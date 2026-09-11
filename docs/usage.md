@@ -28,6 +28,8 @@ mod-agent v0.0.0-dev  ·  工作区 D:\repos\shopfront  ·  分支 feat/checkout
 
 `--help` 会列出全部启动参数，`/help` 列出会话内的斜杠命令。这两处才是权威清单，本页 §4 只是带注释的摘录。有一点现在就要讲明：模型凭证只从配置文件或环境变量读，绝不作为命令行参数传入，否则它会出现在进程列表与 shell 历史里（[security.md §5](./security.md)）。
 
+交互模式默认使用全屏 TUI：标题栏显示工作区、模式与状态，正文区滚动展示事件、工具调用、计划、diff 与验证结果，底部固定输入行并就地弹出审批提示。它用 ANSI 备用屏幕实现，不引入第三方 UI 依赖；检测不到 TTY 时自动直通行式输出，不写任何控制符。需要保留传统 REPL 或做终端录制时用 `--no-tui` 关闭。
+
 ```text
 $ mod --help
 用法: mod [选项] [需求]
@@ -41,6 +43,7 @@ $ mod --help
   --resume <id> / --continue 恢复 / 续跑会话
   --bare                     无人值守最小面
   --no-stream                关闭流式（等完整响应再输出；默认流式）
+  --no-tui                   交互模式退回行式 REPL（默认在真实终端用全屏 TUI）
   --version, -V              版本
   --help, -h                 本帮助
 ```
@@ -132,6 +135,7 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 | `--settings <file\|json>` `--mcp-config <file>` | 显式注入配置与 MCP（CI 推荐）                            | [security.md §3.1](./security.md)                         |
 | `--bare`                                        | 无人值守最小面，不自动加载任何仓库自带扩展与规则         | [security.md §3.1](./security.md)                         |
 | `--no-stream`                                   | 关闭流式，退回一次性响应（默认流式）                     | [model-gateway.md §6.1](./model-gateway.md#_6-1-流式-sse) |
+| `--no-tui`                                      | 交互模式退回行式 REPL；默认在真实终端启用全屏 TUI        | 本文约定                                                  |
 | `--skip-permissions-unsafe`                     | 移除全部护栏，仅限一次性隔离容器                         | [security.md §3.1](./security.md)                         |
 
 带"本文约定"的行是本页第一次把它们写死，实现时若与专题冲突以专题为准。`--print` 与 `--output-format` 的语义不是拍脑袋：headless 是 ADR-7 定的 CLI-first 一等公民，事件流直接序列化成 `stream-json`，退出码即成败（0 成功、非 0 失败，2 表示被人主动打断，[agent-loop.md §6.3](./agent-loop.md)）。

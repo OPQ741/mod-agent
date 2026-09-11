@@ -28,6 +28,7 @@ import { parseOutputFormat } from "./render.js"
 import { CliSession } from "./session.js"
 import { runRepl } from "./repl.js"
 import { createInteractivePrompter } from "./approval.js"
+import { createTuiIo, type TuiIo } from "./tui.js"
 import { SqliteStore } from "../store/sqlite.js"
 import { resolveContextWindowTokens, resolveModelProfile } from "../model/catalog.js"
 import {
@@ -68,6 +69,8 @@ interface GlobalOptions {
   maxCost?: string
   /** `--no-stream` 时为 false；默认 true（provider 支持就流式）。 */
   stream?: boolean
+  /** 交互模式下是否启用全屏 TUI；`--no-tui` 时为 false。 */
+  tui?: boolean
   verbose?: boolean
 }
 
@@ -113,6 +116,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
      * 得不偿失。"能流就流"本来就是默认，不需要一个显式开启的开关。
      */
     .option("--no-stream", "关闭流式：等完整响应再输出（回放、排查不认 SSE 的兼容端点时用）")
+    .option("--no-tui", "交互模式退回行式 REPL（默认在真实终端里使用全屏 TUI）")
     .option("--max-rounds <n>", "覆盖预算：最大轮次")
     .option("--max-cost <usd>", "覆盖预算：最大花费")
     .option("-v, --verbose", "输出调试日志")
@@ -350,18 +354,44 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     io.err(`[worktree] 分支 ${worktree.branch}（基于 ${worktree.baseCommit.slice(0, 12)}）\n`)
   }
 
-  const session = await CliSession.open({
-    workspaceRoot,
-    settings,
-    provider: resolution.provider,
-    io,
-    format,
-    sqliteFile: stateFile,
-    logLevel: options.verbose ? "debug" : "warn",
-    hasTty: io.isTty,
-    ...(options.stream === false ? { streaming: false } : {}),
-    ...(input.now ? { now: input.now } : {}),
-  })
+  /**
+   * 交互模式默认全屏 TUI。三个条件同时成立才启用：
+   * 真的在交互（没有 --print / --resume，也不是位置参数一次性任务）、
+   * stdin 是 TTY、stdout 也是 TTY。任何一条不满足都退回行式 REPL，
+   * 否则重定向到文件时会写一堆控制符。
+   */
+  const replMode: TaskMode = mode ?? settings.mode ?? "plan"
+  const interactive =
+    options.print === undefined &&
+    input.promptArgs.length === 0 &&
+    !options.resume &&
+    !options.continue
+  const tuiEnabled =
+    interactive && options.tui !== false && io.isTty && process.stdout.isTTY === true
+  const tui: TuiIo | undefined = tuiEnabled
+    ? createTuiIo(io, { workspace: workspaceRoot, mode: replMode })
+    : undefined
+  const sessionIo = tui ?? io
+
+  let session: CliSession
+  try {
+    session = await CliSession.open({
+      workspaceRoot,
+      settings,
+      provider: resolution.provider,
+      io: sessionIo,
+      format,
+      sqliteFile: stateFile,
+      logLevel: options.verbose ? "debug" : "warn",
+      hasTty: io.isTty,
+      ...(options.stream === false ? { streaming: false } : {}),
+      ...(input.now ? { now: input.now } : {}),
+    })
+  } catch (err) {
+    // TUI 已经切到备用屏幕；open 失败必须先把终端还原，再让上层报错
+    tui?.close()
+    throw err
+  }
 
   try {
     const budget = buildBudgetOverride(options)
@@ -373,7 +403,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
       ...(bare || options.noValidation ? { noValidation: true } : {}),
       ...(bare ? { skipProjectRules: true } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
-      resolveApproval: createInteractivePrompter(io),
+      resolveApproval: createInteractivePrompter(sessionIo),
     }
 
     if (options.resume) {
@@ -403,8 +433,9 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
 
     return await runRepl({
       session,
-      io,
-      mode: mode ?? settings.mode ?? "plan",
+      io: sessionIo,
+      mode: replMode,
+      ...(tui ? { tui } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
     })
   } finally {

@@ -246,7 +246,7 @@ Agent Teams 是 [roadmap.md](./roadmap.md) 的 Phase 6/7 能力，且对实现�
 | 5   | teams 不用 worktree 隔离 teammate                                        | 我们做 teams 时**必须反过来**：文件分区是前置条件，不然并行写冲突                                            |
 | 6   | 任务状态同步有延迟                                                       | 事件流上给 teammate 一个 `task_state_stale` 事件让上层容忍                                                   |
 | 7   | 关闭流程可能很慢                                                         | 提供 `--force-shutdown` 与硬超时，防止 lead 关不掉                                                           |
-| 8   | 分屏显示需要 tmux 或 iTerm2                                              | Ink TUI 里做原生 pane 布局，不依赖外部终端                                                                   |
+| 8   | 分屏显示需要 tmux 或 iTerm2                                              | TUI 里做原生 pane 布局，不依赖外部终端                                                                       |
 | 9   | spawn 时不能给单个 teammate 设权限模式、spawn 后 model 与 fast mode 固定 | 与 [security.md §4.2](./security.md) 传播规则一致：teammate 继承 lead 权限（`dontAsk` 除外）                 |
 
 **成本红线**：官方明说 token 消耗"significantly more tokens"，随人数线性放大。in-process teammate 的 prompt cache 默认持 5 分钟（`subagentPromptCacheTtl` 可调 `1h`）。这三条一起决定了：**没有明确"多角色长期协商"需求的任务，不要上 teams**（见 [§8.3](#_8-3-什么时候才需要团队)）。

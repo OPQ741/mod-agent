@@ -14,7 +14,7 @@
 flowchart TD
     subgraph L1["用户交互层（CLI / TUI）"]
         U1["命令与子命令<br/>Commander"]
-        U2["流式渲染 / 工具状态 / 权限确认<br/>Ink"]
+        U2["流式渲染 / 工具状态 / 权限确认<br/>原生 ANSI"]
         U3["计划确认 · Diff 审阅 · 阻塞澄清"]
     end
     subgraph L2["编排与规划层"]
@@ -86,7 +86,7 @@ flowchart LR
 | ADR-4  | 混合检索（词法 + 符号 + 关系），不纯靠向量 RAG                                            | 编码任务锚定精确标识符，纯语义召回不足                                                                                  |
 | ADR-5  | 任务状态外置持久化（TaskState + Checkpoint）                                              | 对抗目标漂移，压缩 / 重启后不丢失原始目标与约束                                                                         |
 | ADR-6  | LLM 网关统一封装（多模型路由 / 缓存 / 限流 / 重试）                                       | 隔离 provider 差异，成本与质量的关键杠杆                                                                                |
-| ADR-7  | CLI-first（Commander + Ink + SQLite），不先做 Web 平台                                    | 纵向闭环最快；Web/BFF/PostgreSQL 留到团队阶段                                                                           |
+| ADR-7  | CLI-first（Commander + 原生 ANSI + SQLite），不先做 Web 平台                              | 纵向闭环最快；Web/BFF/PostgreSQL 留到团队阶段                                                                           |
 | ADR-8  | 工具经 Zod schema 校验入参、Policy 层独立判定权限                                         | 权限判定不依赖模型自然语言自述，安全可独立测试                                                                          |
 | ADR-9  | 分层配置合并语义按键类型区分：数组取并集、标量按最 specific 层替换                        | 与 Claude Code 一致（`permissions.allow` 数组跨层合并、`model` 标量取最高层），避免"更具体的规则赢"这类直觉写错方向     |
 | ADR-10 | CLI 与 Agent SDK 共用同一 runtime 内核，两前端只是入参/输出适配                           | 防止同一 loop 因入口不同行为漂移；SDK 用 `query()` 起子进程复用 CLI 的事件流、权限、hooks、MCP 加载                     |
@@ -167,7 +167,7 @@ flowchart TB
 | ------------- | ----------------------------------------------- | ---------------------- | ---------------------------------------- |
 | 语言 / 运行时 | TypeScript + Node.js                            | —                      | 流式原生、生态成熟                       |
 | CLI 框架      | Commander                                       | —                      | 子命令组合标准方案                       |
-| 终端渲染      | Ink                                             | —                      | React 风格流式 TUI、工具状态组件         |
+| 终端渲染      | 原生 ANSI                                       | —                      | 备用屏幕 + 分区重绘，不新增运行时依赖    |
 | 数据校验      | Zod                                             | TypeBox                | 入参 / 计划 / 模型输出统一校验           |
 | 本地存储      | SQLite（better-sqlite3）                        | PostgreSQL（团队阶段） | 零运维本地持久化                         |
 | 代码解析      | TypeScript Compiler API / ts-morph；tree-sitter | SCIP                   | 符号定义 / 引用 / 类型；多语言容错语法树 |
@@ -186,7 +186,7 @@ flowchart TB
 ```text
 src/
   cli/                  # Commander 入口、子命令
-  tui/                  # Ink 组件：流式输出、工具状态、Diff、审批
+  tui/                  # ANSI 组件：流式输出、工具状态、Diff、审批
   runtime/              # Agent loop、状态转换、停止条件、预算防护
   planner/              # 需求归一化、计划生成与校验、replan
   context/              # RepoProfile、检索、上下文装配与压缩

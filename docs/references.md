@@ -434,6 +434,6 @@
   快照章节（1–16）：概览 / Agent Loop / 上下文工程 / 工具系统 / 代码编辑 / Hooks / 多 Agent / 记忆 / Skills / Plan Mode / 权限安全 / 用户体验 / 最小组件 / 系统提示词 / 任务系统 / 可观测性
   快照后前沿（17–21）：**/goal 与 /loop、Auto Mode（分类器）、Dynamic Workflows、Agent Teams、Background Fleet**
 
-> 定位说明：该教程是"教学用最小实现"（readline REPL、文件持久化、无沙箱），mod-agent 是"生产级目标架构"（Ink TUI、Zod、SQLite、Docker、Worktree）。本设计文档引用的是其机制设计与边界处理思路，不照搬其最小实现代码；凡涉及安全 / 持久化 / 隔离，以本设计文档的工程化选型为准。
+> 定位说明：该教程是"教学用最小实现"（readline REPL、文件持久化、无沙箱），mod-agent 是"生产级目标架构"（原生 ANSI TUI、Zod、SQLite、Docker、Worktree）。本设计文档引用的是其机制设计与边界处理思路，不照搬其最小实现代码；凡涉及安全 / 持久化 / 隔离，以本设计文档的工程化选型为准。
 
 > 两篇关系：`claude-code-from-scratch` 是"最小实现 + 真实对照"的教学教程，`how-claude-code-works` 是"对真实 Claude Code 全量代码的深度架构分析"。前者覆盖 mod-agent 的 day-1 落地机制，后者补充真实工程的全貌与最新前沿能力（尤其快照后第 17–21 章，是本设计文档 `dynamic-workflows.md` / `agent-teams.md` / `background-fleet.md` 三篇的一手依据）。

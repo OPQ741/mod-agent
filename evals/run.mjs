@@ -46,12 +46,24 @@ async function main() {
     results.push(await runCase(testCase, { runCli, createMemoryIo }))
   }
   const passed = results.filter((result) => result.passed).length
+  const totalCost = results.reduce((sum, result) => sum + (result.costUsd ?? 0), 0)
+  const validated = results.filter((result) => result.validationStatus !== undefined)
+  const firstPass = validated.filter(
+    (result) => result.validationStatus === "passed" && result.repairRounds === 0,
+  )
+  const metrics = {
+    taskSuccessRate: results.length > 0 ? passed / results.length : 0,
+    firstPassValidationRate: validated.length > 0 ? firstPass.length / validated.length : null,
+    costPerSuccessfulTask: passed > 0 ? totalCost / passed : null,
+    totalCostUsd: Number(totalCost.toFixed(6)),
+  }
   const report = {
     version: 1,
     total: results.length,
     passed,
     failed: results.length - passed,
     durationMs: Date.now() - startedAt,
+    metrics,
     cases: results,
   }
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
@@ -99,7 +111,7 @@ async function runCase(testCase, deps) {
         [
           "-p",
           testCase.prompt,
-          "--bare",
+          ...(testCase.bare === false ? [] : ["--bare"]),
           "--script",
           scriptPath,
           "--output-format",
@@ -145,6 +157,15 @@ async function runCase(testCase, deps) {
         const denials = Array.isArray(parsed.permission_denials) ? parsed.permission_denials : []
         if (!denials.some((denial) => denial?.toolName === toolName)) {
           failures.push(`缺少对 ${toolName} 的权限拒绝记录`)
+        }
+      }
+      if (expect.validationStatus) {
+        const actual = parsed.validation?.status
+        if (actual !== expect.validationStatus) {
+          failures.push(
+            `验证状态：期望 ${expect.validationStatus}，实际 ${actual}` +
+              `（${JSON.stringify(parsed.validation?.checks ?? [])}）`,
+          )
         }
       }
     }
@@ -199,6 +220,9 @@ async function runCase(testCase, deps) {
       durationMs: Date.now() - startedAt,
       turns: parsed?.num_turns,
       costUsd: parsed?.total_cost_usd,
+      validationStatus: parsed?.validation?.status,
+      repairRounds: parsed?.usage?.repairRounds,
+      ...(failures.length > 0 ? { stderrTail: io.stderrText().slice(-1_000) } : {}),
       failures,
     }
   } catch (err) {

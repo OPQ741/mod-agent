@@ -70,6 +70,26 @@ describe("sandbox/executable-resolver", () => {
     expect(resolved.args[3]).toContain('"test"')
   })
 
+  it("Windows：环境变量名大小写与白名单过滤结果不一致时仍能找到 npm.cmd", async () => {
+    const dir = await tempDir()
+    await fs.writeFile(path.join(dir, "npm.cmd"), "@echo off\r\n", "utf8")
+
+    // filterEnv 返回的是普通对象，Windows 上原始键名是 `Path` 而不是 `PATH`。
+    // 回归：直接读 env.PATH 会让解析器找不到 npm，validation 里报 Failed to start "npm"。
+    const resolved = await resolveExecutable("npm", ["run", "test"], {
+      platform: "win32",
+      env: {
+        Path: dir,
+        Pathext: ".COM;.EXE;.BAT;.CMD",
+        ComSpec: "C:\\Windows\\System32\\cmd.exe",
+      },
+      cwd: dir,
+    })
+
+    expect(resolved.viaCmdHost).toBe(true)
+    expect(resolved.command).toBe("C:\\Windows\\System32\\cmd.exe")
+  })
+
   it("Windows：.exe 命中时不经 cmd 包装", async () => {
     const dir = await tempDir()
     await fs.writeFile(path.join(dir, "tool.exe"), "", "utf8")

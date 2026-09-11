@@ -127,6 +127,21 @@
       }
     },
     {
+      "name": "validation-passes-first-try",
+      "prompt": "Finish after a successful validation.",
+      "permissionMode": "bypassPermissions",
+      "bare": false,
+      "files": {
+        "package.json": "{\"scripts\":{\"test\":\"node -e \\\"console.log('validation ok')\\\"\"}}\n",
+        "settings.local.json": "{\"permissions\":{\"allow\":[\"test.run(npm run *)\"]}}\n"
+      },
+      "steps": [{ "type": "final", "summary": "validated" }],
+      "expect": {
+        "exit": 0,
+        "validationStatus": "passed"
+      }
+    },
+    {
       "name": "git-commit-staged-only",
       "prompt": "Commit only what is staged.",
       "permissionMode": "bypassPermissions",

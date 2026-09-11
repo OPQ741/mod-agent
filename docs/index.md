@@ -52,7 +52,7 @@ flowchart LR
 | 层次          | 选型                                    | 说明                                                          |
 | ------------- | --------------------------------------- | ------------------------------------------------------------- |
 | 语言 / 运行时 | TypeScript + Node.js                    | 流式 API 原生友好                                             |
-| CLI / TUI     | **Commander + Ink**                     | 命令框架 + React 风格终端渲染，流式输出与工具状态展示         |
+| CLI / TUI     | **Commander + 原生 ANSI**               | 命令框架 + 备用屏幕渲染，流式输出与工具状态展示               |
 | 数据校验      | **Zod**                                 | 工具入参、计划、模型结构化输出统一校验                        |
 | 本地存储      | **SQLite**（better-sqlite3）            | 会话、消息、检查点、记忆的本地持久化                          |
 | LLM 接入      | Model Gateway 统一抽象                  | OpenAI / Anthropic / Ark 等可插拔 Provider，透传 prompt cache |

@@ -10,12 +10,15 @@ import { EXIT_BLOCKED, EXIT_OK, type DriveResult } from "../runtime/driver.js"
 import { TaskModeSchema, type TaskMode } from "../shared/contracts.js"
 import { createInteractivePrompter } from "./approval.js"
 import type { CliIo } from "./io.js"
+import type { TuiIo } from "./tui.js"
 import type { CliSession } from "./session.js"
 
 export interface ReplOptions {
   session: CliSession
   io: CliIo
   mode: TaskMode
+  /** 全屏 TUI；给了就用它更新标题栏状态，没给就是行式 REPL。 */
+  tui?: TuiIo
   signal?: AbortSignal
 }
 
@@ -33,6 +36,7 @@ export const SLASH_HELP = [
 
 export async function runRepl(options: ReplOptions): Promise<number> {
   const { io, session } = options
+  const tui = options.tui
   const prompter = createInteractivePrompter(io)
   let mode: TaskMode = options.mode
   let last: { taskId: string; result: DriveResult } | undefined
@@ -54,6 +58,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
           return "continue"
         }
         mode = parsed.data
+        tui?.setMode(mode)
         io.out(`模式已切换为 ${mode}\n`)
         return "continue"
       }
@@ -106,11 +111,13 @@ export async function runRepl(options: ReplOptions): Promise<number> {
           io.err("用法：/resume <任务 id>\n")
           return "continue"
         }
+        tui?.setStatus("运行中")
         const result = await session.resumeTask(argument, {
           resolveApproval: prompter,
           ...(options.signal ? { signal: options.signal } : {}),
         })
         last = { taskId: argument, result }
+        tui?.setStatus(result.exitCode === EXIT_BLOCKED ? "待审批" : "就绪")
         return "continue"
       }
       default:
@@ -133,6 +140,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
       continue
     }
 
+    tui?.setStatus("运行中")
     const result = await session.runOnce({
       prompt: trimmed,
       mode,
@@ -140,6 +148,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
       resolveApproval: prompter,
     })
     last = { taskId: result.taskId, result }
+    tui?.setStatus(result.exitCode === EXIT_BLOCKED ? "待审批" : "就绪")
     if (result.exitCode === EXIT_BLOCKED) {
       io.err("任务被中断或卡在审批上；改完配置可用 /resume 继续。\n")
     } else if (result.exitCode !== EXIT_OK) {

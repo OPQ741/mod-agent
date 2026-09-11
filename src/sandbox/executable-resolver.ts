@@ -24,6 +24,18 @@ import { AppError } from "../shared/errors.js"
 const DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD"
 
 /**
+ * Windows 的环境变量名不区分大小写，但经过 `filterEnv` 之后拿到的是普通对象，
+ * `env.PATH` 不会像 `process.env` 那样自动匹配 `Path`。
+ * 这里统一按名字不敏感读取，否则白名单过滤后的 `Path` 会让 npm 解析直接落空。
+ */
+function readEnv(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  const direct = env[name]
+  if (direct !== undefined) return direct
+  const key = Object.keys(env).find((candidate) => candidate.toUpperCase() === name.toUpperCase())
+  return key === undefined ? undefined : env[key]
+}
+
+/**
  * `cmd.exe` 里有特殊含义、且无法可靠转义的字符。
  * 注意 `(` `)` 也在内：`cmd /c` 会把它当成命令块起始，普通命令里出现就说明参数不该走这条路。
  */
@@ -82,7 +94,7 @@ async function findWindowsExecutable(
   context: { env: NodeJS.ProcessEnv; cwd: string },
 ): Promise<string | undefined> {
   const { env, cwd } = context
-  const pathext = (env.PATHEXT ?? DEFAULT_PATHEXT)
+  const pathext = (readEnv(env, "PATHEXT") ?? DEFAULT_PATHEXT)
     .split(";")
     .map((part) => part.trim())
     .filter(Boolean)
@@ -91,7 +103,7 @@ async function findWindowsExecutable(
   if (/[\\/]/.test(executable)) {
     bases.push(path.resolve(cwd, executable))
   } else {
-    for (const dir of (env.PATH ?? "").split(";")) {
+    for (const dir of (readEnv(env, "PATH") ?? "").split(";")) {
       if (dir.trim().length > 0) bases.push(path.join(dir.trim(), executable))
     }
     // Windows 的查找顺序里当前目录优先于 PATH；显式补上，避免与 shell 行为不一致
@@ -187,7 +199,7 @@ function buildCmdHostInvocation(
   const inner = [`"${shim}"`, ...args.map((arg) => `"${arg}"`)].join(" ")
   const commandLine = `"${inner}"`
   return {
-    command: env.ComSpec ?? "cmd.exe",
+    command: readEnv(env, "ComSpec") ?? "cmd.exe",
     args: ["/d", "/s", "/c", commandLine],
     viaCmdHost: true,
     shimPath: shim,
