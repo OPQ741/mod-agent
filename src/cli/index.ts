@@ -28,6 +28,7 @@ import { parseOutputFormat } from "./render.js"
 import { CliSession } from "./session.js"
 import { runRepl } from "./repl.js"
 import { createInteractivePrompter } from "./approval.js"
+import { SqliteStore } from "../store/sqlite.js"
 import { resolveContextWindowTokens, resolveModelProfile } from "../model/catalog.js"
 import {
   createWorktree,
@@ -280,12 +281,52 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
    * 会话与任务都跑在 worktree 里，但**状态文件留在主检出**：
    * worktree 随时可能被删除，把任务历史写进去等于把历史一起删掉。
    */
+  const stateFile = defaultStateFile(baseWorkspaceRoot, env, input.homeDir)
   let workspaceRoot = baseWorkspaceRoot
   let worktree: WorktreeInfo | undefined
   const wantWorktree = input.worktreeExplicit ?? settings.worktree ?? false
-  if (wantWorktree && (options.resume || options.continue)) {
-    io.err("--worktree 不能与 --resume / --continue 组合：恢复的任务属于它原本的工作区。\n")
-    return EXIT_ERROR
+  const resuming = Boolean(options.resume || options.continue)
+
+  /**
+   * 恢复必须回到**任务自己的**工作区，而不是当前 shell 所在目录。
+   *
+   * 状态库在主检出（或 ~/.mod），任务记录里有 `workspaceRoot`；用主检出开
+   * runtime 去恢复一个 worktree 任务，会让所有路径守卫、验证命令与 diff
+   * 全部落到错误目录。这里先读记录，再决定 session 的 workspaceRoot。
+   */
+  if (options.resume) {
+    const opened = await SqliteStore.open(stateFile)
+    if (!opened.store) {
+      io.err(`无法打开状态库：${opened.reason}\n`)
+      return EXIT_ERROR
+    }
+    try {
+      const task = await opened.store.getTask(options.resume)
+      if (!task) {
+        io.err(`找不到任务 ${options.resume}（用 --resume 需要同一个状态库）\n`)
+        return EXIT_ERROR
+      }
+      const recorded = path.resolve(task.workspaceRoot)
+      try {
+        await fs.access(recorded)
+      } catch {
+        io.err(
+          `任务 ${options.resume} 的工作区已不存在：${recorded}\n` +
+            "（可能已被 worktree clean 删除；请用原 worktree 路径恢复或重新创建任务）\n",
+        )
+        return EXIT_ERROR
+      }
+      if (recorded !== path.resolve(baseWorkspaceRoot)) {
+        io.err(`[恢复] 使用任务原工作区：${recorded}\n`)
+      }
+      workspaceRoot = recorded
+    } finally {
+      await opened.store.close()
+    }
+  }
+
+  if (wantWorktree && resuming) {
+    io.err("[恢复] 忽略 --worktree：恢复任务必须使用它原本的工作区。\n")
   }
 
   const script = options.script ? await loadScriptFile(options.script) : undefined
@@ -297,7 +338,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
   for (const note of resolution.notes) io.err(`[模型] ${note}\n`)
 
   // 模型解析成功后再建 worktree：前面的失败不该在仓库旁边留下一个空检出
-  if (wantWorktree) {
+  if (wantWorktree && !resuming) {
     try {
       worktree = await createWorktree({ cwd: baseWorkspaceRoot })
     } catch (err) {
@@ -315,7 +356,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     provider: resolution.provider,
     io,
     format,
-    sqliteFile: defaultStateFile(baseWorkspaceRoot, env, input.homeDir),
+    sqliteFile: stateFile,
     logLevel: options.verbose ? "debug" : "warn",
     hasTty: io.isTty,
     ...(options.stream === false ? { streaming: false } : {}),

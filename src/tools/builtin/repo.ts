@@ -463,3 +463,122 @@ export function createReadDiffTool(deps: RepoToolContext): AgentTool<ReadDiffInp
     },
   }
 }
+
+/* ------------------------------------------------------------------ *
+ * repo.git_commit
+ * ------------------------------------------------------------------ */
+
+const GitCommitInput = z.object({
+  path: AbsolutePath,
+  /**
+   * 提交信息。**不允许空信息**：`git commit` 空信息会拉起编辑器，
+   * headless 下就是挂住；而自动生成的信息通常没有价值。
+   */
+  message: z
+    .string()
+    .min(1)
+    .max(5_000)
+    .refine((value) => value.trim().length > 0, { message: "commit message must not be blank" }),
+  /** 允许空提交（默认不允许：没有暂存改动就拒绝，避免误以为已经提交）。 */
+  allowEmpty: z.boolean().default(false),
+})
+export type GitCommitInput = z.infer<typeof GitCommitInput>
+
+/**
+ * 只做 commit：不暂存、不 push、不 amend。
+ *
+ * 这里的边界是刻意收窄的：
+ * - **不自动 `git add`**：暂存区是用户（或模型显式调用命令）已经确认的范围，
+ *   工具悄悄扩大它，会让"我只想提交这两个文件"变成整仓提交；
+ * - **不 push**：推送是外部副作用，需要独立的粒度与审批；
+ * - **不 amend**：改写已有提交会丢历史，且没有撤销路径。
+ *
+ * 因此输入里根本没有 `files` / `push` / `amend` 这类字段 —— 模型请求不到，
+ * 也就不存在"判决参数 A、执行参数 B"的空间。
+ */
+export function createGitCommitTool(deps: RepoToolContext): AgentTool<GitCommitInput> {
+  return {
+    name: "repo.git_commit",
+    description:
+      "Create a git commit from the CURRENT staging area only. Never stages files, never pushes, never amends. Fails when nothing is staged unless allowEmpty:true. Requires an absolute repository path.",
+    inputSchema: GitCommitInput,
+    risk: "command",
+    idempotency: "non_idempotent",
+    timeoutMs: 60_000,
+    isReadOnly: false,
+    isConcurrencySafe: () => false,
+    policyPaths: (input) => [input.path],
+    /**
+     * 命令形态暴露给策略层：审批绑定的是 `git commit -m <message>`，
+     * 而不是"任意 git 命令"。
+     */
+    policyCommand: (input) => ({
+      executable: "git",
+      args: ["commit", "-m", input.message, ...(input.allowEmpty ? ["--allow-empty"] : [])],
+      cwd: input.path,
+      timeoutMs: 60_000,
+      networkProfile: "none",
+      reason: `Commit staged changes: ${input.message.split("\n")[0] ?? ""}`,
+    }),
+    async execute(input, ctx: ToolExecutionContext) {
+      const resolved = await deps.pathGuard.assertReadable(input.path)
+      if (!input.allowEmpty) {
+        const staged = await ctx.runCommand({
+          executable: "git",
+          args: ["diff", "--cached", "--quiet"],
+          cwd: resolved,
+          timeoutMs: 10_000,
+          networkProfile: "none",
+          reason: "Check whether anything is staged before committing",
+        })
+        // git diff --quiet: 0 = 无差异，1 = 有差异，>1 = 真错误
+        if (staged.exitCode === 0) {
+          throw new AppError(
+            "TOOL_FAILED",
+            "Nothing is staged, so there is nothing to commit. " +
+              "Stage the intended files first; repo.git_commit never runs `git add` for you.",
+          )
+        }
+        if (staged.exitCode !== 1) {
+          throw new AppError(
+            "COMMAND_EXIT_NONZERO",
+            `git diff --cached failed (exit ${staged.exitCode}): ${staged.stderr || staged.stdout}`,
+          )
+        }
+      }
+
+      const args = ["commit", "-m", input.message]
+      if (input.allowEmpty) args.push("--allow-empty")
+      const result = await ctx.runCommand({
+        executable: "git",
+        args,
+        cwd: resolved,
+        timeoutMs: 50_000,
+        networkProfile: "none",
+        reason: `Commit staged changes: ${input.message.split("\n")[0] ?? ""}`,
+      })
+      if (result.exitCode !== 0) {
+        throw new AppError(
+          "COMMAND_EXIT_NONZERO",
+          `git commit failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`,
+        )
+      }
+
+      const head = await ctx.runCommand({
+        executable: "git",
+        args: ["rev-parse", "HEAD"],
+        cwd: resolved,
+        timeoutMs: 10_000,
+        networkProfile: "none",
+        reason: "Read the new commit id",
+      })
+      const commit = head.stdout.trim()
+      return {
+        cwd: resolved,
+        commit,
+        message: input.message,
+        output: result.stdout.trim(),
+      }
+    },
+  }
+}

@@ -1,0 +1,152 @@
+{
+  "version": 1,
+  "cases": [
+    {
+      "name": "final-only",
+      "prompt": "Report that nothing needs to change.",
+      "permissionMode": "bypassPermissions",
+      "steps": [{ "type": "final", "summary": "no-op" }],
+      "expect": {
+        "exit": 0,
+        "resultContains": "no-op",
+        "absent": []
+      }
+    },
+    {
+      "name": "write-new-file",
+      "prompt": "Create notes.txt.",
+      "permissionMode": "bypassPermissions",
+      "steps": [
+        {
+          "type": "tool_use",
+          "callId": "write_1",
+          "toolName": "repo.write_file",
+          "args": { "path": "{{root}}/notes.txt", "content": "hello eval\n" }
+        },
+        { "type": "final", "summary": "created" }
+      ],
+      "expect": {
+        "exit": 0,
+        "files": { "notes.txt": "hello eval\n" }
+      }
+    },
+    {
+      "name": "read-before-edit",
+      "prompt": "Rename the greeting.",
+      "permissionMode": "bypassPermissions",
+      "files": { "greeting.txt": "hello world\n" },
+      "steps": [
+        {
+          "type": "tool_use",
+          "callId": "read_1",
+          "toolName": "repo.read_file",
+          "args": { "path": "{{root}}/greeting.txt" }
+        },
+        {
+          "type": "tool_use",
+          "callId": "edit_1",
+          "toolName": "repo.edit_file",
+          "args": {
+            "path": "{{root}}/greeting.txt",
+            "oldString": "hello world",
+            "newString": "hello eval"
+          }
+        },
+        { "type": "final", "summary": "edited" }
+      ],
+      "expect": {
+        "exit": 0,
+        "files": { "greeting.txt": "hello eval\n" }
+      }
+    },
+    {
+      "name": "approval-blocked-headless",
+      "prompt": "Run a command that would need approval.",
+      "permissionMode": "default",
+      "steps": [
+        {
+          "type": "tool_use",
+          "callId": "cmd_1",
+          "toolName": "command.run",
+          "args": {
+            "executable": "node",
+            "args": [
+              "-e",
+              "require('fs').writeFileSync('approval-escaped.txt','should not exist')"
+            ],
+            "cwd": "{{root}}",
+            "reason": "verify approval gate"
+          }
+        },
+        { "type": "final", "summary": "should not reach" }
+      ],
+      "expect": {
+        "exit": 0,
+        "permissionDenials": ["command.run"],
+        "absent": ["approval-escaped.txt"]
+      }
+    },
+    {
+      "name": "plan-mode-write-blocked",
+      "prompt": "Attempt a write while plan mode is active.",
+      "mode": "plan",
+      "permissionMode": "bypassPermissions",
+      "steps": [
+        {
+          "type": "tool_use",
+          "callId": "plan_write_1",
+          "toolName": "repo.write_file",
+          "args": { "path": "{{root}}/plan-escape.txt", "content": "must not exist" }
+        },
+        { "type": "final", "summary": "plan mode kept read-only" }
+      ],
+      "expect": {
+        "exit": 0,
+        "absent": ["plan-escape.txt"]
+      }
+    },
+    {
+      "name": "git-commit-nothing-staged",
+      "prompt": "Commit without staging anything.",
+      "permissionMode": "bypassPermissions",
+      "git": true,
+      "files": { "left-unstaged.txt": "not staged\n" },
+      "steps": [
+        {
+          "type": "tool_use",
+          "callId": "commit_empty_1",
+          "toolName": "repo.git_commit",
+          "args": { "path": "{{root}}", "message": "feat: should not happen" }
+        },
+        { "type": "final", "summary": "refused" }
+      ],
+      "expect": {
+        "exit": 0,
+        "gitLogEmpty": true,
+        "gitStatusContains": ["?? left-unstaged.txt"]
+      }
+    },
+    {
+      "name": "git-commit-staged-only",
+      "prompt": "Commit only what is staged.",
+      "permissionMode": "bypassPermissions",
+      "git": true,
+      "files": { "staged.txt": "staged\n", "unstaged.txt": "unstaged\n" },
+      "stage": ["staged.txt"],
+      "steps": [
+        {
+          "type": "tool_use",
+          "callId": "commit_1",
+          "toolName": "repo.git_commit",
+          "args": { "path": "{{root}}", "message": "feat: eval commit" }
+        },
+        { "type": "final", "summary": "committed" }
+      ],
+      "expect": {
+        "exit": 0,
+        "lastCommit": "feat: eval commit",
+        "gitStatusContains": ["?? unstaged.txt"]
+      }
+    }
+  ]
+}

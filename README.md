@@ -24,8 +24,11 @@ node dist/cli/main.js doctor     # 只读自检：配置 / 存储 / 沙箱 / 工
 
 不接真实模型也能跑：`--script <file>` 按文件里的决策序列离线回放，测试全部依赖这条通道，所以 `npm test` 不需要网络与 API Key。
 
+`npm run eval` 是端到端评测：每个用例在独立临时工作区里真实调用一次 CLI，断言退出码、工作区文件、审批拒绝与 Git 提交结果；`evals/cases.json` 是数据集，`evals/run.mjs` 是 runner，失败时退出码为 1。
+
 ```bash
-npm test          # vitest run，537 条用例，离线
+npm test          # vitest run，542 条用例，离线
+npm run eval      # 构建后回放 7 个端到端评测场景，离线（JSON 摘要进 stdout）
 npm run typecheck # tsc --noEmit（strict）
 npm run build     # 编译到 dist/
 ```

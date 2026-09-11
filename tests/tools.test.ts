@@ -20,6 +20,7 @@ import {
   createReadFileTool,
   createSearchTextTool,
   createGitStatusTool,
+  createGitCommitTool,
 } from "../src/tools/builtin/repo.js"
 import { createEditFileTool, createWriteFileTool } from "../src/tools/builtin/edit.js"
 import {
@@ -741,6 +742,70 @@ describe("tools/builtin: repo 工具（ACI 纪律）", () => {
       expect(out.capped).toBe(true)
       expect(out.hits).toEqual([])
       expect(out.note).toMatch(/narrow/i)
+    })
+  })
+
+  it("repo.git_commit 只提交暂存区：绝不自动 git add，也不碰 push / amend", async () => {
+    await withWorkspace(async (ws) => {
+      const runner = fakeCommandRunner((req) => {
+        if (req.args[0] === "diff") return { exitCode: 1 }
+        if (req.args[0] === "commit") return { stdout: "[main abc123] msg\n", exitCode: 0 }
+        if (req.args[0] === "rev-parse") return { stdout: "abc123\n", exitCode: 0 }
+        return { exitCode: 0 }
+      })
+      const tool = createGitCommitTool({
+        pathGuard: makePathGuard(ws),
+        excludeDirs: [],
+      })
+      const out = (await tool.execute(
+        { path: ws.root, message: "feat: test", allowEmpty: false },
+        makeToolContext({ workspace: ws, runCommand: runner }),
+      )) as { commit: string }
+
+      const calls = (runner as unknown as { calls: Array<{ executable: string; args: string[] }> })
+        .calls
+      expect(out.commit).toBe("abc123")
+      // 真实执行过的 git 子命令里不能出现 add / push / --amend
+      for (const call of calls) {
+        expect(call.args).not.toContain("add")
+        expect(call.args).not.toContain("push")
+        expect(call.args).not.toContain("--amend")
+      }
+      expect(calls.map((c) => c.args[0])).toEqual(["diff", "commit", "rev-parse"])
+      expect(calls[1]?.args).toEqual(["commit", "-m", "feat: test"])
+      // 审批绑定的 argv 必须与真正执行的 argv 一致：allowEmpty 也要出现在策略命令里
+      expect(
+        tool.policyCommand?.({ path: ws.root, message: "feat: test", allowEmpty: true })?.args,
+      ).toEqual(["commit", "-m", "feat: test", "--allow-empty"])
+    })
+  })
+
+  it("repo.git_commit 在暂存区为空时拒绝，而不是制造一个空提交", async () => {
+    await withWorkspace(async (ws) => {
+      const runner = fakeCommandRunner({ exitCode: 0 })
+      const tool = createGitCommitTool({
+        pathGuard: makePathGuard(ws),
+        excludeDirs: [],
+      })
+      await expect(
+        tool.execute(
+          { path: ws.root, message: "feat: test", allowEmpty: false },
+          makeToolContext({ workspace: ws, runCommand: runner }),
+        ),
+      ).rejects.toThrow(/Nothing is staged/)
+      const calls = (runner as unknown as { calls: Array<{ executable: string; args: string[] }> })
+        .calls
+      expect(calls.some((c) => c.args[0] === "commit")).toBe(false)
+    })
+  })
+
+  it("repo.git_commit 拒绝空白提交信息（空信息会拉起编辑器并挂住 headless）", async () => {
+    await withWorkspace(async (ws) => {
+      const tool = createGitCommitTool({
+        pathGuard: makePathGuard(ws),
+        excludeDirs: [],
+      })
+      expect(tool.inputSchema.safeParse({ path: ws.root, message: "   " }).success).toBe(false)
     })
   })
 

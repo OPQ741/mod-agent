@@ -161,6 +161,112 @@ describe("CLI · 元命令", () => {
     expect(result.stderr).toContain("改动保留在")
   })
 
+  it("--resume 回到任务原来的 worktree，而不是当前主检出", async () => {
+    const { cwd, homeDir } = await setup()
+    await initGitRepo(cwd)
+    const askScript = await writeScript(cwd, [{ type: "ask", question: "continue?" }])
+    const first = await run(
+      [
+        "-p",
+        "start in worktree",
+        "--script",
+        askScript,
+        "--worktree",
+        "--mode",
+        "edit",
+        "--permission-mode",
+        "bypassPermissions",
+        "--output-format",
+        "json",
+      ],
+      { cwd, homeDir },
+    )
+    expect(first.code).toBe(EXIT_BLOCKED)
+    const taskId = (JSON.parse(first.stdout) as { task_id?: string }).task_id
+    expect(taskId).toBeTruthy()
+    const wtPath = (/独立工作区：(.+)/.exec(first.stderr)?.[1] ?? "").trim()
+    expect(wtPath).not.toBe("")
+    temps.push(wtPath)
+
+    const resumeScript = await writeScript(cwd, [
+      {
+        type: "tool_use",
+        callId: "call_resume_write",
+        toolName: "repo.write_file",
+        args: { path: path.join(wtPath, "resume.txt"), content: "resumed\n" },
+      },
+      { type: "final", summary: "done" },
+    ])
+    const second = await run(
+      [
+        "--resume",
+        taskId as string,
+        "--script",
+        resumeScript,
+        "--permission-mode",
+        "bypassPermissions",
+        "--output-format",
+        "json",
+      ],
+      { cwd, homeDir },
+    )
+    expect(second.code).toBe(EXIT_OK)
+    expect(second.stderr).toContain("[恢复] 使用任务原工作区")
+    await expect(fs.readFile(path.join(wtPath, "resume.txt"), "utf8")).resolves.toBe("resumed\n")
+    // 主检出不能出现同名文件：恢复如果落错工作区，这条断言会立刻失败
+    await expect(fs.access(path.join(cwd, "resume.txt"))).rejects.toThrow()
+  })
+
+  it("repo.git_commit 真正提交已暂存改动，且不会顺手把未暂存文件加进去", async () => {
+    const { cwd, homeDir } = await setup()
+    await initGitRepo(cwd)
+    await fs.writeFile(path.join(cwd, "staged.txt"), "staged\n", "utf8")
+    await fs.writeFile(path.join(cwd, "unstaged.txt"), "unstaged\n", "utf8")
+    await promisify(execFile)("git", ["add", "staged.txt"], {
+      cwd,
+      windowsHide: true,
+      shell: false,
+    })
+
+    const script = await writeScript(cwd, [
+      {
+        type: "tool_use",
+        callId: "call_git_commit",
+        toolName: "repo.git_commit",
+        args: { path: cwd, message: "feat: commit staged only" },
+      },
+      { type: "final", summary: "committed" },
+    ])
+    const result = await run(
+      [
+        "-p",
+        "commit staged",
+        "--script",
+        script,
+        "--mode",
+        "edit",
+        "--permission-mode",
+        "bypassPermissions",
+      ],
+      { cwd, homeDir },
+    )
+    expect(result.code).toBe(EXIT_OK)
+
+    const subject = await promisify(execFile)("git", ["log", "-1", "--pretty=%s"], {
+      cwd,
+      windowsHide: true,
+      shell: false,
+    })
+    expect(subject.stdout.trim()).toBe("feat: commit staged only")
+    // unstaged.txt 必须还在工作区：工具如果偷偷 git add -A，它就会进这次提交
+    const status = await promisify(execFile)("git", ["status", "--porcelain"], {
+      cwd,
+      windowsHide: true,
+      shell: false,
+    })
+    expect(status.stdout).toContain("?? unstaged.txt")
+  })
+
   it("--worktree 在非 Git 目录中失败，并说明需要 Git 仓库", async () => {
     const { cwd, homeDir } = await setup()
     const script = await writeScript(cwd, [{ type: "final", summary: "ok" }])

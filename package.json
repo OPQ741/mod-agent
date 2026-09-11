@@ -56,6 +56,7 @@
     "cli": "node dist/cli/main.js",
     "test": "vitest run",
     "test:watch": "vitest",
+    "eval": "npm run build && node evals/run.mjs",
     "verify": "npm run typecheck && npm run test",
     "lint": "npm run lint:eslint && npm run lint:md && npm run lint:links && npm run lint:agents && npm run format:check",
     "lint:eslint": "eslint .",

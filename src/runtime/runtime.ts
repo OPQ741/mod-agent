@@ -45,6 +45,7 @@ import {
 } from "../skills/loader.js"
 import { createMcpConnection, createMcpTool, type McpConnection } from "../mcp/client.js"
 import {
+  createGitCommitTool,
   createGitStatusTool,
   createListFilesTool,
   createReadDiffTool,
@@ -287,6 +288,7 @@ export class AgentRuntime {
     this.registry.register(createSearchTextTool(repoCtx))
     this.registry.register(createGitStatusTool(repoCtx))
     this.registry.register(createReadDiffTool(repoCtx))
+    this.registry.register(createGitCommitTool(repoCtx))
 
     /**
      * 编辑工具不再持有引擎：它从 `ctx.editEngine` 取**当前任务**的会话。

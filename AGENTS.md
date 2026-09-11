@@ -29,7 +29,7 @@
 
 ## 1. 项目当前阶段
 
-TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。**当前处于代码阶段**：`src/` 下已有可运行的 Agent Runtime（`runtime/loop.ts` 唯一主循环 → `tools/executor.ts` → `policy/` → `sandbox/` → `store/`），`tests/` 有 537 条离线用例（`npm test` 不联网、不烧 API 额度）；`docs/`（24 篇源文档）与实现并行维护，文档写目标架构，代码是它的落地。判断"某能力是否存在"一律以 `src/` 为准，不要只读文档下结论。
+TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。**当前处于代码阶段**：`src/` 下已有可运行的 Agent Runtime（`runtime/loop.ts` 唯一主循环 → `tools/executor.ts` → `policy/` → `sandbox/` → `store/`），`tests/` 有 542 条离线用例（`npm test` 不联网、不烧 API 额度）；`docs/`（24 篇源文档）与实现并行维护，文档写目标架构，代码是它的落地。判断"某能力是否存在"一律以 `src/` 为准，不要只读文档下结论。
 
 ## 2. 开始任何任务前
 
@@ -52,8 +52,9 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - `npm run format:check` — 仅检查格式，不写文件。
 - `npm run typecheck` — TypeScript strict 类型检查（`tsc --noEmit`）。
 - `npm run build` — 编译到 `dist/`（`tsc -p tsconfig.build.json`）。
-- `npm run test` — 全量离线测试（`vitest run`，537 用例，不联网、不需要 API Key）。
+- `npm run test` — 全量离线测试（`vitest run`，542 用例，不联网、不需要 API Key）。
 - `npm run test:watch` — 监听模式，改一处跑相关用例时用。
+- `npm run eval` — 构建后跑 `evals/` 端到端评测（7 个确定性场景，离线；JSON 摘要进 stdout，失败退出码 1）。
 - `npm run cli` — 跑编译产物 `node dist/cli/main.js`（需先 `npm run build`）。
 - `npm run verify` — `typecheck` + `test`；改代码后至少跑这一条。
 
@@ -82,6 +83,7 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 | 改编辑引擎 / read-before-edit                         | `src/patch/edit.ts`（`EditEngine`）；已读表**按任务**装配，见 `src/runtime/runtime.ts` 的 `run()`      | `npm run test`（`tests/patch.test.ts`）         |
 | 改模型适配 / 网关重试与记账                           | `src/model/*`；统一契约在 `types.ts`，重试退避在 `gateway.ts`                                          | `npm run test`（`tests/model.test.ts`）         |
 | 改持久化 / 检查点 / 恢复                              | `src/store/sqlite.ts`、`memory.ts`、`src/store/types.ts`                                               | `npm run test`（`tests/sandbox-store.test.ts`） |
+| 改离线评测集                                          | `evals/cases.json`（用例）、`evals/run.mjs`（断言与报告）；每条用例独立临时工作区                      | `npm run eval`                                  |
 
 原则：能一次改一处就一次改一处，不掺入与任务无关的重构或格式化。真要跨多文件才能改对，走 PR 模板，把改动动机与影响面写清楚。
 
@@ -114,6 +116,7 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - 核心模块不得直接 import 具体模型 SDK，只能经统一的模型适配接口调用。
 - 所有外部工具入参必须校验、返回必须处理错误与超时；有副作用的操作走权限分级。
 - 高风险操作（写文件、执行 Shell、Git 推送）需要显式审批，不允许只靠 Prompt 约束模型。
+- Git 写能力只开 `repo.git_commit` 一个口子：只提交暂存区，不自动 `git add`、不 push、不 amend；扩展它必须先补审批绑定与回归测试。
 - 策略判定必须发生在 PreToolUse 钩子**之后**：钩子能改写入参，先判定后执行会让"批准 A、执行 B"。
 - 路径判定用 realpath，且目标不存在时也要解析最近存在的祖先 —— 否则符号链接父目录会变成写路径逃逸。
 - 能力声明必须与实现一致：声明 `streaming: true` 就必须真的提供 `generateStream()`，且流式与非流式的最终 `ModelResponse` 逐字段一致（流式只负责拼回同形状的原始响应，复用同一段解析）。
