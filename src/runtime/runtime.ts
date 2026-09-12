@@ -60,6 +60,13 @@ import {
   type DeferredToolEntry,
   type PlanController,
 } from "../tools/builtin/plan.js"
+import { createDefinitionTool, createSymbolsTool } from "../tools/builtin/symbols.js"
+import {
+  createSubagentTool,
+  SUBAGENT_READ_ONLY_TOOLS,
+  type SubagentResult,
+  type SpawnInput,
+} from "../tools/builtin/subagent.js"
 import { selectSandbox, type SandboxBackend } from "../sandbox/index.js"
 import type { SandboxSelection } from "../sandbox/index.js"
 import { ModelGateway } from "../model/gateway.js"
@@ -72,7 +79,7 @@ import { buildDynamicContext, buildStaticSystemPrompt } from "../context/system-
 import type { ValidationCheck } from "../validation/runner.js"
 import { discoverChecks } from "../tools/builtin/command.js"
 import { runTask, type LoopDeps, type LoopOptions, type LoopOutcome } from "./loop.js"
-import { createUsage } from "../shared/contracts.js"
+import { createUsage, type ToolExecutionContext } from "../shared/contracts.js"
 import { canTransition, isResumable } from "./state-machine.js"
 import { updateTaskWithRetry } from "./task-write.js"
 import { redactSecrets, stripInvisibleCharacters } from "../shared/sanitize.js"
@@ -124,6 +131,10 @@ export interface RunOptions {
    * CI 里跑无人值守任务时，仓库自带的规则不该成为影响结果的隐藏变量。
    */
   skipProjectRules?: boolean
+  /** 额外工具白名单；子 Agent 用它将能力面收窄到只读工具。 */
+  allowedTools?: ReadonlySet<string>
+  /** 子 Agent 不启动 MCP：避免侦察任务顺手拉起浏览器/远端 server。 */
+  skipMcp?: boolean
 }
 
 /** 单个任务独占的运行态；任务结束即销毁，不复用到下一个任务。 */
@@ -172,6 +183,8 @@ export class AgentRuntime {
    * 这是必须明确的并发契约 —— 第一版先拒绝，而不是"看起来能用"。
    */
   private readonly runningTasks = new Set<string>()
+  /** taskId → 子 Agent 深度；父任务是 0，子 Agent 是 1，首版不允许更深。 */
+  private readonly subagentDepth = new Map<string, number>()
   private readonly storeDegradedReason: string | undefined
   private readonly now: () => Date
 
@@ -287,6 +300,8 @@ export class AgentRuntime {
       }),
     )
     this.registry.register(createSearchTextTool(repoCtx))
+    this.registry.register(createSymbolsTool({ workspaceRoot: this.workspaceRoot, ...repoCtx }))
+    this.registry.register(createDefinitionTool({ workspaceRoot: this.workspaceRoot, ...repoCtx }))
     this.registry.register(createGitStatusTool(repoCtx))
     this.registry.register(createReadDiffTool(repoCtx))
     this.registry.register(createGitCommitTool(repoCtx))
@@ -323,6 +338,11 @@ export class AgentRuntime {
     const planController = this.planController()
     this.registry.registerWithLengthCheck(createEnterPlanModeTool(planController), "builtin")
     this.registry.registerWithLengthCheck(createExitPlanModeTool(planController), "builtin")
+    this.registry.register(
+      createSubagentTool({
+        spawn: (input, ctx) => this.spawnSubagent(input, ctx),
+      }),
+    )
     this.registry.register(
       createToolSearchTool({
         listDeferred: () => this.deferredToolEntries(),
@@ -530,6 +550,96 @@ export class AgentRuntime {
   }
 
   /**
+   * 只读侦察子 Agent。
+   *
+   * 复用同一条 `run()`，不另起循环：子任务有自己的 taskId、消息、检查点与预算，
+   * 但和父任务共享 store、workspace、模型网关。父循环在工具调用里等待它，
+   * 所以同一时刻只会有一个活跃的父/子循环，不会产生两套事件序号。
+   *
+   * 首版边界：mode 固定 plan、工具白名单只读、不能再 spawn、跳过 MCP。
+   */
+  private async spawnSubagent(
+    input: SpawnInput,
+    ctx: ToolExecutionContext,
+  ): Promise<SubagentResult> {
+    const parentDepth = this.subagentDepth.get(ctx.taskId) ?? 0
+    if (parentDepth >= 1) {
+      throw new AppError(
+        "SUBAGENT_DEPTH_EXCEEDED",
+        "sub-agents cannot spawn another sub-agent in this version (max depth 1)",
+      )
+    }
+    if (ctx.signal.aborted)
+      throw new AppError("TOOL_CANCELLED", "sub-agent was cancelled before it started")
+
+    const childTaskId = await this.createTask({
+      title: `subagent: ${input.task.slice(0, 80)}`,
+      userRequest: input.task,
+      mode: "plan",
+      budget: {
+        maxRounds: input.maxRounds,
+        maxToolCalls: 40,
+        maxCostUsd: 0.25,
+        maxWallClockMs: 5 * 60_000,
+        maxNoProgressRounds: 2,
+        maxRepairRounds: 0,
+      },
+    })
+    this.subagentDepth.set(childTaskId, parentDepth + 1)
+    this.logger.info("subagent.started", { parentTaskId: ctx.taskId, childTaskId })
+
+    try {
+      const run = this.run(childTaskId, {
+        signal: ctx.signal,
+        validationChecks: [],
+        skipMcp: true,
+        allowedTools: new Set(SUBAGENT_READ_ONLY_TOOLS),
+      })
+      let outcome: LoopOutcome
+      for (;;) {
+        const next = await run.next()
+        if (next.done) {
+          outcome = next.value
+          break
+        }
+        // 子 Agent 的事件留在自己的任务里；父工具只拿回摘要，避免 transcript 污染父上下文
+      }
+
+      const state = await this.store.getTask(childTaskId)
+      const status: SubagentResult["status"] =
+        outcome.status === "completed"
+          ? "completed"
+          : outcome.status === "failed"
+            ? "failed"
+            : "blocked"
+      this.logger.info("subagent.finished", { childTaskId, status })
+      return {
+        childTaskId,
+        status,
+        summary: outcome.summary ?? "",
+        changedFiles: outcome.changedFiles,
+        turns: outcome.turns,
+        ...(state?.usage
+          ? {
+              usage: {
+                inputTokens: state.usage.inputTokens,
+                outputTokens: state.usage.outputTokens,
+                costUsd: state.usage.costUsd,
+              },
+            }
+          : {}),
+      }
+    } catch (err) {
+      if (err instanceof AppError) throw err
+      throw new AppError("TOOL_FAILED", err instanceof Error ? err.message : String(err), {
+        cause: err,
+      })
+    } finally {
+      this.subagentDepth.delete(childTaskId)
+    }
+  }
+
+  /**
    * 运行任务。返回 async generator —— 消费端不消费就不会继续跑（背压）。
    *
    * 这一层只负责两件事：**单飞锁**与**任务级状态的生命周期**。
@@ -590,11 +700,12 @@ export class AgentRuntime {
       : undefined
     const rules = wantRules ? await bundleRules(this.workspaceRoot, ruleTarget) : { combined: "" }
     if (wantRules) await this.loadProjectSkills()
-    await this.loadMcpServers()
+    if (options.skipMcp !== true) await this.loadMcpServers()
     const assembled = this.registry.assemble({
       taskMode: state.mode,
       permissionMode: this.settings.permissionMode ?? "default",
       activatedDeferred: scoped.activatedDeferred,
+      ...(options.allowedTools ? { allowTools: options.allowedTools } : {}),
     })
 
     const systemPrompt = buildStaticSystemPrompt({

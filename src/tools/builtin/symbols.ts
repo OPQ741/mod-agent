@@ -1,0 +1,302 @@
+/**
+ * AST 符号索引（TS/JS）。
+ *
+ * 文本搜索回答"这个字符串在哪"，这里回答"这个声明是什么、定义在哪"。
+ * 第一版只做单文件声明的轻量索引，不建跨文件引用图：引用仍然交给
+ * `repo.search_text`，避免把语义索引做成一个需要长期增量维护的数据库。
+ *
+ * TypeScript 编译器按需加载：没装 `typescript` 的运行环境会得到明确错误，
+ * 而不是静默退回纯文本搜索。
+ */
+
+import { promises as fs } from "node:fs"
+import path from "node:path"
+import { z } from "zod"
+
+import { AppError } from "../../shared/errors.js"
+import type { AgentTool } from "../../shared/contracts.js"
+import type { PathGuard } from "../../policy/pathguard.js"
+
+const INDEXED_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"])
+const MAX_FILES = 2_000
+const MAX_SYMBOLS = 2_000
+const CACHE_TTL_MS = 2_000
+
+export type SymbolKind =
+  "function" | "class" | "interface" | "type" | "enum" | "variable" | "method" | "property"
+
+export interface SymbolRecord {
+  name: string
+  qualifiedName: string
+  kind: SymbolKind
+  file: string
+  line: number
+  column: number
+  exported: boolean
+  signature: string
+}
+
+const SymbolQuery = z.object({
+  query: z.string().min(1).max(200).describe("符号名片段；大小写不敏感"),
+  kind: z
+    .enum(["function", "class", "interface", "type", "enum", "variable", "method", "property"])
+    .optional(),
+  limit: z.number().int().positive().max(100).default(30),
+})
+export type SymbolQuery = z.infer<typeof SymbolQuery>
+
+const DefinitionQuery = z.object({
+  symbol: z.string().min(1).max(200).describe("精确符号名，也支持 Class.method"),
+  limit: z.number().int().positive().max(20).default(5),
+})
+export type DefinitionQuery = z.infer<typeof DefinitionQuery>
+
+interface CachedIndex {
+  expiresAt: number
+  symbols: SymbolRecord[]
+  truncated: boolean
+}
+
+export interface SymbolIndexDeps {
+  workspaceRoot: string
+  pathGuard: PathGuard
+  excludeDirs: readonly string[]
+}
+
+export function createSymbolIndexService(deps: SymbolIndexDeps): {
+  symbols(query: SymbolQuery): Promise<{ symbols: SymbolRecord[]; truncated: boolean }>
+  definition(query: DefinitionQuery): Promise<{ symbol: string; definitions: SymbolRecord[] }>
+} {
+  let cache: CachedIndex | undefined
+
+  const getSymbols = async (): Promise<CachedIndex> => {
+    if (cache && cache.expiresAt > Date.now()) return cache
+    const index = await buildIndex(deps.workspaceRoot, deps.excludeDirs)
+    cache = { ...index, expiresAt: Date.now() + CACHE_TTL_MS }
+    return cache
+  }
+
+  return {
+    async symbols(query) {
+      const index = await getSymbols()
+      const needle = query.query.toLowerCase()
+      const matches = index.symbols
+        .filter((symbol) => (query.kind ? symbol.kind === query.kind : true))
+        .filter((symbol) => symbol.name.toLowerCase().includes(needle))
+        .sort((a, b) => rank(a.name, needle) - rank(b.name, needle) || a.file.localeCompare(b.file))
+      return { symbols: matches.slice(0, query.limit), truncated: matches.length > query.limit }
+    },
+    async definition(query) {
+      const needle = query.symbol.toLowerCase()
+      const index = await getSymbols()
+      const definitions = index.symbols
+        .filter(
+          (symbol) =>
+            symbol.qualifiedName.toLowerCase() === needle || symbol.name.toLowerCase() === needle,
+        )
+        .slice(0, query.limit)
+      return { symbol: query.symbol, definitions }
+    },
+  }
+}
+
+function rank(name: string, needle: string): number {
+  const lower = name.toLowerCase()
+  if (lower === needle) return 0
+  if (lower.startsWith(needle)) return 1
+  return 2
+}
+
+async function buildIndex(
+  root: string,
+  excludeDirs: readonly string[],
+): Promise<{ symbols: SymbolRecord[]; truncated: boolean }> {
+  const files = await collectFiles(root, new Set(excludeDirs), MAX_FILES + 1)
+  const truncated = files.length > MAX_FILES
+  const ts = await loadTypeScript()
+  const symbols: SymbolRecord[] = []
+
+  for (const file of files.slice(0, MAX_FILES)) {
+    let content: string
+    try {
+      content = await fs.readFile(file, "utf8")
+    } catch {
+      continue
+    }
+    const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true)
+    visitDeclarations(ts, source, file, root, symbols)
+    if (symbols.length >= MAX_SYMBOLS) {
+      return { symbols: symbols.slice(0, MAX_SYMBOLS), truncated: true }
+    }
+  }
+  return { symbols, truncated }
+}
+
+async function collectFiles(
+  root: string,
+  excludeDirs: ReadonlySet<string>,
+  maxFiles: number,
+): Promise<string[]> {
+  const files: string[] = []
+  const walk = async (dir: string): Promise<void> => {
+    let entries: import("node:fs").Dirent[]
+    try {
+      entries = await fs.readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (files.length >= maxFiles) return
+      if (entry.name === ".git" || entry.name === "node_modules" || excludeDirs.has(entry.name)) {
+        continue
+      }
+      const absolute = path.join(dir, entry.name)
+      if (entry.isDirectory()) await walk(absolute)
+      else if (entry.isFile() && INDEXED_EXTENSIONS.has(path.extname(entry.name)))
+        files.push(absolute)
+    }
+  }
+  await walk(root)
+  return files
+}
+
+function visitDeclarations(
+  ts: typeof import("typescript"),
+  source: import("typescript").SourceFile,
+  file: string,
+  root: string,
+  out: SymbolRecord[],
+): void {
+  const visit = (node: import("typescript").Node, container?: string): void => {
+    const entry = declarationEntry(ts, node, container)
+    if (entry) {
+      const nameNode = entry.nameNode
+      const position = source.getLineAndCharacterOfPosition(nameNode.getStart(source))
+      out.push({
+        name: entry.name,
+        qualifiedName: container ? `${container}.${entry.name}` : entry.name,
+        kind: entry.kind,
+        file: path.relative(root, file) || path.basename(file),
+        line: position.line + 1,
+        column: position.character + 1,
+        exported: hasExportModifier(ts, node),
+        signature: node.getText(source).split(/\r?\n/, 1)[0]?.trim().slice(0, 160) ?? entry.name,
+      })
+    }
+    const nextContainer =
+      entry && (entry.kind === "class" || entry.kind === "interface")
+        ? container
+          ? `${container}.${entry.name}`
+          : entry.name
+        : container
+    node.forEachChild((child) => visit(child, nextContainer))
+  }
+  visit(source)
+}
+
+function declarationEntry(
+  ts: typeof import("typescript"),
+  node: import("typescript").Node,
+  container?: string,
+): { name: string; kind: SymbolKind; nameNode: import("typescript").Node } | undefined {
+  if (
+    ts.isFunctionDeclaration(node) ||
+    ts.isClassDeclaration(node) ||
+    ts.isInterfaceDeclaration(node) ||
+    ts.isTypeAliasDeclaration(node) ||
+    ts.isEnumDeclaration(node)
+  ) {
+    const nameNode = (node as { name?: import("typescript").Node }).name
+    if (!nameNode || !ts.isIdentifier(nameNode)) return undefined
+    const kind: SymbolKind = ts.isFunctionDeclaration(node)
+      ? "function"
+      : ts.isClassDeclaration(node)
+        ? "class"
+        : ts.isInterfaceDeclaration(node)
+          ? "interface"
+          : ts.isTypeAliasDeclaration(node)
+            ? "type"
+            : "enum"
+    return { name: nameNode.text, kind, nameNode }
+  }
+  if (
+    container &&
+    (ts.isMethodDeclaration(node) ||
+      ts.isMethodSignature(node) ||
+      ts.isPropertyDeclaration(node) ||
+      ts.isPropertySignature(node))
+  ) {
+    const nameNode = (node as { name?: import("typescript").Node }).name
+    if (!nameNode || !ts.isIdentifier(nameNode)) return undefined
+    return {
+      name: nameNode.text,
+      kind: ts.isMethodDeclaration(node) || ts.isMethodSignature(node) ? "method" : "property",
+      nameNode,
+    }
+  }
+  if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name)) {
+    return { name: node.name.text, kind: "variable", nameNode: node.name }
+  }
+  return undefined
+}
+
+function hasExportModifier(
+  ts: typeof import("typescript"),
+  node: import("typescript").Node,
+): boolean {
+  const modifiers = (
+    node as { modifiers?: import("typescript").NodeArray<import("typescript").ModifierLike> }
+  ).modifiers
+  return modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ?? false
+}
+
+async function loadTypeScript(): Promise<typeof import("typescript")> {
+  try {
+    return await import("typescript")
+  } catch (err) {
+    throw new AppError(
+      "SYMBOL_INDEX_UNAVAILABLE",
+      "TypeScript is not installed; repo.symbols/repo.definition are unavailable. Use repo.search_text instead.",
+      { cause: err },
+    )
+  }
+}
+
+export function createSymbolsTool(deps: SymbolIndexDeps): AgentTool<SymbolQuery> {
+  const service = createSymbolIndexService(deps)
+  return {
+    name: "repo.symbols",
+    description:
+      "Search TypeScript/JavaScript declarations (functions, classes, interfaces, types, enums, variables, members) by name. This is an AST symbol lookup, not a text search: use repo.search_text for call sites and string occurrences.",
+    inputSchema: SymbolQuery,
+    risk: "read",
+    idempotency: "safe",
+    timeoutMs: 20_000,
+    isReadOnly: true,
+    isConcurrencySafe: () => true,
+    async execute(input) {
+      return service.symbols(input)
+    },
+  }
+}
+
+export function createDefinitionTool(deps: SymbolIndexDeps): AgentTool<DefinitionQuery> {
+  const service = createSymbolIndexService(deps)
+  return {
+    name: "repo.definition",
+    description:
+      "Find the declaration of an exact TypeScript/JavaScript symbol (supports Class.method). Use repo.symbols for partial-name discovery.",
+    inputSchema: DefinitionQuery,
+    risk: "read",
+    idempotency: "safe",
+    timeoutMs: 20_000,
+    isReadOnly: true,
+    isConcurrencySafe: () => true,
+    async execute(input) {
+      return service.definition(input)
+    },
+  }
+}
+
+// keep the public contract import explicit for DTS consumers
+export type SymbolTool = AgentTool<SymbolQuery>

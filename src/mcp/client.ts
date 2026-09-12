@@ -172,6 +172,7 @@ export class McpClient implements McpConnection {
   private nextId = 1
   private stderrTail = ""
   private closed = false
+  private stateless = false
 
   constructor(
     readonly serverName: string,
@@ -211,23 +212,58 @@ export class McpClient implements McpConnection {
 
     createInterface({ input: child.stdout }).on("line", (line) => this.onLine(line))
 
-    await this.request(
-      "initialize",
-      {
-        protocolVersion: "2024-11-05",
-        capabilities: {},
-        clientInfo: { name: "mod-agent", version: "0.0.0" },
-      },
+    await this.negotiate(timeoutMs)
+    const listed = await this.request(
+      "tools/list",
+      this.stateless ? { _meta: statelessClientMeta() } : {},
       timeoutMs,
     )
-    this.notify("notifications/initialized", {})
-    const listed = await this.request("tools/list", {}, timeoutMs)
     return parseToolList(listed)
+  }
+
+  /**
+   * 先按 2025-11-25 及更早的 `initialize` 握手；server 返回 method-not-found 时，
+   * 再按 2026-07-28 的 `server/discover` 走无状态路径。
+   *
+   * 顺序不能反过来：2026 之前的 server 可能不认识 `server/discover`，先探测会把
+   * 兼容性最好的旧路径变成异常路径。探测请求超时也不杀子进程，否则旧 server
+   * 卡一下就没法回退。
+   */
+  private async negotiate(timeoutMs: number): Promise<void> {
+    try {
+      await this.request(
+        "initialize",
+        {
+          protocolVersion: MCP_LEGACY_PROTOCOL_VERSION,
+          capabilities: {},
+          clientInfo: CLIENT_INFO,
+        },
+        timeoutMs,
+        { killOnTimeout: false },
+      )
+      this.notify("notifications/initialized", {})
+      return
+    } catch (legacyError) {
+      try {
+        await this.request("server/discover", { _meta: statelessClientMeta() }, timeoutMs, {
+          killOnTimeout: false,
+        })
+        this.stateless = true
+      } catch (discoverError) {
+        throw new Error(
+          `MCP handshake failed: legacy initialize and server/discover both failed (${messageOf(legacyError)}; ${messageOf(discoverError)})`,
+          { cause: discoverError },
+        )
+      }
+    }
   }
 
   async callTool(name: string, args: Record<string, unknown>): Promise<McpCallResult> {
     const timeoutMs = this.config.timeoutMs ?? 10_000
-    const result = await this.request("tools/call", { name, arguments: args }, timeoutMs)
+    const params = this.stateless
+      ? { name, arguments: args, _meta: statelessClientMeta() }
+      : { name, arguments: args }
+    const result = await this.request("tools/call", params, timeoutMs)
     return parseCallResult(result)
   }
 
@@ -256,6 +292,7 @@ export class McpClient implements McpConnection {
     method: string,
     params: Record<string, unknown>,
     timeoutMs: number,
+    options: { killOnTimeout?: boolean } = {},
   ): Promise<unknown> {
     if (!this.child) return Promise.reject(new Error("MCP server is not running"))
     const id = this.nextId++
@@ -263,6 +300,7 @@ export class McpClient implements McpConnection {
       const timer = setTimeout(() => {
         this.pending.delete(id)
         reject(new Error(`MCP ${method} timed out after ${timeoutMs}ms`))
+        if (options.killOnTimeout === false) return
         // 超时的 server 不能继续留在连接池里：下一次请求可能永远等不到响应
         this.failAll(new Error(`MCP ${method} timed out`))
         this.child?.kill()
@@ -304,7 +342,23 @@ export class McpClient implements McpConnection {
   }
 }
 
-const MCP_PROTOCOL_VERSION = "2024-11-05"
+/** 现行 MCP 规范：2026-07-28 无状态内核。 */
+const MCP_PROTOCOL_VERSION = "2026-07-28"
+/** 兼容旧 server 的最后一个有状态版本。 */
+const MCP_LEGACY_PROTOCOL_VERSION = "2024-11-05"
+const CLIENT_INFO = { name: "mod-agent", version: "0.0.0" } as const
+
+function statelessClientMeta(): Record<string, unknown> {
+  return {
+    protocolVersion: MCP_PROTOCOL_VERSION,
+    clientInfo: CLIENT_INFO,
+    capabilities: {},
+  }
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
 
 /**
  * MCP Streamable HTTP 客户端（非 stdio 传输）。
@@ -321,6 +375,7 @@ export class McpHttpClient implements McpConnection {
   private sessionId: string | undefined
   private nextId = 1
   private closed = false
+  private stateless = false
   private readonly effectiveConfig: McpHttpConfig
 
   constructor(
@@ -332,22 +387,48 @@ export class McpHttpClient implements McpConnection {
   }
 
   async connect(): Promise<McpToolDefinition[]> {
-    await this.request(
-      "initialize",
-      {
-        protocolVersion: MCP_PROTOCOL_VERSION,
-        capabilities: {},
-        clientInfo: { name: "mod-agent", version: "0.0.0" },
-      },
-      true,
+    await this.negotiate()
+    const listed = await this.request(
+      "tools/list",
+      this.stateless ? { _meta: statelessClientMeta() } : {},
+      false,
     )
-    await this.notify("notifications/initialized", {})
-    const listed = await this.request("tools/list", {}, false)
     return parseToolList(listed)
   }
 
+  /** 同 stdio：先旧握手，失败再走 2026 的 server/discover。 */
+  private async negotiate(): Promise<void> {
+    try {
+      await this.request(
+        "initialize",
+        {
+          protocolVersion: MCP_LEGACY_PROTOCOL_VERSION,
+          capabilities: {},
+          clientInfo: CLIENT_INFO,
+        },
+        true,
+      )
+      await this.notify("notifications/initialized", {})
+      return
+    } catch (legacyError) {
+      try {
+        await this.request("server/discover", { _meta: statelessClientMeta() }, true)
+        this.stateless = true
+        this.sessionId = undefined
+      } catch (discoverError) {
+        throw new Error(
+          `MCP handshake failed: legacy initialize and server/discover both failed (${messageOf(legacyError)}; ${messageOf(discoverError)})`,
+          { cause: discoverError },
+        )
+      }
+    }
+  }
+
   async callTool(name: string, args: Record<string, unknown>): Promise<McpCallResult> {
-    const result = await this.request("tools/call", { name, arguments: args }, false)
+    const params = this.stateless
+      ? { name, arguments: args, _meta: statelessClientMeta() }
+      : { name, arguments: args }
+    const result = await this.request("tools/call", params, false)
     return parseCallResult(result)
   }
 
@@ -392,8 +473,18 @@ export class McpHttpClient implements McpConnection {
         accept: "application/json, text/event-stream",
         ...(this.effectiveConfig.headers ?? {}),
       }
-      if (this.sessionId) headers["mcp-session-id"] = this.sessionId
-      if (!allowBeforeInit) headers["mcp-protocol-version"] = MCP_PROTOCOL_VERSION
+      const method = String(payload.method ?? "")
+      if (this.stateless) {
+        headers["MCP-Protocol-Version"] = MCP_PROTOCOL_VERSION
+        headers["Mcp-Method"] = method
+        if (method === "tools/call") {
+          const toolName = (payload.params as { name?: unknown } | undefined)?.name
+          if (typeof toolName === "string") headers["Mcp-Name"] = toolName
+        }
+      } else {
+        if (this.sessionId) headers["mcp-session-id"] = this.sessionId
+        if (!allowBeforeInit) headers["mcp-protocol-version"] = MCP_LEGACY_PROTOCOL_VERSION
+      }
       const response = await fetch(this.effectiveConfig.url, {
         method: "POST",
         headers,
@@ -401,7 +492,7 @@ export class McpHttpClient implements McpConnection {
         signal: controller.signal,
       })
       const sessionId = response.headers.get("mcp-session-id")
-      if (sessionId) this.sessionId = sessionId
+      if (sessionId && !this.stateless) this.sessionId = sessionId
       const text = await response.text()
       if (!response.ok) throw new Error(httpError(response, text))
       return text.trim().length > 0 ? text : undefined

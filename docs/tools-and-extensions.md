@@ -113,6 +113,16 @@ Client 侧兼容清单（落到实现）：
 - 信任一个 server 之前，先跑一次低成本健康检查；
 - 一次性 HTTP 调用、或"包一个巨大通用 wrapper"的场景，不要用 MCP，直接写个简单工具更合适。
 
+### 1.3 已落地的两类扩展工具
+
+**`agent.spawn`（P4-3 MVP）**：只读侦察子 Agent。父任务把一段 `task` 交给子任务，子任务以 `plan` 模式、独立预算运行，只返回摘要与 `changedFiles`（首版为空），不把子任务完整 transcript 灌回父上下文。硬边界：
+
+- 子 Agent 工具表只含 `repo.list_files` / `repo.read_file` / `repo.search_text` / `repo.symbols` / `repo.definition` / `repo.read_diff` / `repo.git_status`；
+- 子 Agent 不能再调用 `agent.spawn`（深度上限 1），不加载 MCP，不能写文件或跑命令；
+- 子预算独立：默认 8 轮、40 次工具调用、0.25 美元、5 分钟；父层取消会向下传递。
+
+**`repo.symbols` / `repo.definition`（P4-4 MVP）**：用 TypeScript AST 在授权工作区内建符号索引，支持按名称/种类搜索声明，以及按 `Class.method` 查定义。索引是内存缓存（5 分钟），最多 2000 文件 / 2000 符号；TypeScript 是可选运行时能力，缺失时返回 `SYMBOL_INDEX_UNAVAILABLE`，不影响其余工具。两个工具都是 `read` 风险、只读、可并发。
+
 ## 2. 工具描述契约（ACI）
 
 ```ts

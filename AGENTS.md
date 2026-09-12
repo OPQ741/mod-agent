@@ -29,7 +29,7 @@
 
 ## 1. 项目当前阶段
 
-TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。**当前处于代码阶段**：`src/` 下已有可运行的 Agent Runtime（`runtime/loop.ts` 唯一主循环 → `tools/executor.ts` → `policy/` → `sandbox/` → `store/`），`tests/` 有 553 条离线用例（`npm test` 不联网、不烧 API 额度）；`docs/`（30 篇源文档）与实现并行维护，文档写目标架构，代码是它的落地。判断"某能力是否存在"一律以 `src/` 为准，不要只读文档下结论。
+TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。**当前处于代码阶段**：`src/` 下已有可运行的 Agent Runtime（`runtime/loop.ts` 唯一主循环 → `tools/executor.ts` → `policy/` → `sandbox/` → `store/`），`tests/` 有 558 条离线用例（`npm test` 不联网、不烧 API 额度）；`docs/`（30 篇源文档）与实现并行维护，文档写目标架构，代码是它的落地。判断"某能力是否存在"一律以 `src/` 为准，不要只读文档下结论。
 
 ## 2. 开始任何任务前
 
@@ -52,9 +52,9 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - `npm run format:check` — 仅检查格式，不写文件。
 - `npm run typecheck` — TypeScript strict 类型检查（`tsc --noEmit`）。
 - `npm run build` — 编译到 `dist/`（`tsc -p tsconfig.build.json`）。
-- `npm run test` — 全量离线测试（`vitest run`，553 用例，不联网、不需要 API Key）。
+- `npm run test` — 全量离线测试（`vitest run`，558 用例，不联网、不需要 API Key）。
 - `npm run test:watch` — 监听模式，改一处跑相关用例时用。
-- `npm run eval` — 构建后跑 `evals/` 端到端评测（8 个确定性场景，离线；JSON 摘要进 stdout，失败退出码 1）。
+- `npm run eval` — 构建后跑 `evals/` 端到端评测（39 个确定性场景，离线；JSON 摘要进 stdout，失败退出码 1）。
 - `npm run cli` — 跑编译产物 `node dist/cli/main.js`（需先 `npm run build`）。
 - `npm run verify` — `typecheck` + `test`；改代码后至少跑这一条。
 
@@ -79,6 +79,8 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 | 改贡献者指引 / 治理文件                               | `README.md`、`CONTRIBUTING.md`、`SECURITY.md`、`CODE_OF_CONDUCT.md`、`AGENTS.md`、`CHANGELOG.md`       | `npm run lint:md`                               |
 | 改主循环 / 循环边界行为（截断、取消、预算、审批）     | `src/runtime/loop.ts`；状态迁移在 `src/runtime/state-machine.ts`，驱动在 `driver.ts`                   | `npm run typecheck` → `npm run test`            |
 | 新增 / 修改内置工具                                   | `src/tools/builtin/*`；工具契约（`AgentTool` / `ToolExecutionContext`）在 `src/shared/contracts.ts`    | `npm run test`（`tests/tools.test.ts`）         |
+| 修改只读子 Agent                                      | `src/tools/builtin/subagent.ts`；注册与生命周期在 `src/runtime/runtime.ts`                             | `npm run test`（`tests/subagent.test.ts`）      |
+| 修改 AST 符号索引                                     | `src/tools/builtin/symbols.ts`；注册在 `src/runtime/runtime.ts`                                        | `npm run test`（`tests/symbols.test.ts`）       |
 | 改权限、路径守卫、命令判定                            | `src/policy/engine.ts`、`pathguard.ts`、`command.ts`、`rules.ts`；含符号链接与穿越用例                 | `npm run test`（`tests/policy.test.ts`）        |
 | 改编辑引擎 / read-before-edit                         | `src/patch/edit.ts`（`EditEngine`）；已读表**按任务**装配，见 `src/runtime/runtime.ts` 的 `run()`      | `npm run test`（`tests/patch.test.ts`）         |
 | 改模型适配 / 网关重试与记账                           | `src/model/*`；统一契约在 `types.ts`，重试退避在 `gateway.ts`                                          | `npm run test`（`tests/model.test.ts`）         |

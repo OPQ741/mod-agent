@@ -159,9 +159,9 @@ flowchart LR
 
 ### 测试与评测
 
-- [ ] 至少 30–50 个内部任务用例，覆盖功能、bug、测试、重构与安全边界；
+- [x] 至少 30–50 个内部任务用例，覆盖功能、bug、测试、重构与安全边界；
 - [x] 每个改动记录实际运行的验证命令与退出码；
 - [x] Prompt、模型、工具或检索更改后自动跑关键回归集；
 - [x] 有 Task Success、First-pass Validation、Cost per Successful Task 等指标。
 
-未勾选的三项不是漏写：Docker 沙箱隔离尚未在真实 Docker 环境验证；30–50 条端到端任务用例还没补齐；“无关文件变更”目前只有 `maxChangedFiles` / `maxChangedLines` 阈值守卫，没有按计划语义判定哪些文件无关，所以对应条目仍留空。其余条目以 `src/` 实现与 `tests/` 离线用例为准。
+未勾选的两项不是漏写：Docker 沙箱隔离尚未在真实 Docker 环境验证；“无关文件变更”目前只有 `maxChangedFiles` / `maxChangedLines` 阈值守卫，没有按计划语义判定哪些文件无关，所以对应条目仍留空。离线评测已扩到 39 条。其余条目以 `src/` 实现与 `tests/` 离线用例为准。

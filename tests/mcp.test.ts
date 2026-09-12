@@ -15,7 +15,12 @@ import { once } from "node:events"
 
 import { PolicyEngine } from "../src/policy/engine.js"
 import { mergeSettings } from "../src/config/settings.js"
-import { expandMcpTemplate, resolveHttpConfig, resolveStdioConfig } from "../src/mcp/client.js"
+import {
+  expandMcpTemplate,
+  resolveHttpConfig,
+  resolveStdioConfig,
+  McpHttpClient,
+} from "../src/mcp/client.js"
 import { resolveMcpServers } from "../src/mcp/presets.js"
 import { createTempWorkspace, createTestRuntime, settingsWith } from "./helpers.js"
 import { driveTask } from "../src/runtime/driver.js"
@@ -347,6 +352,90 @@ describe("MCP · stdio 客户端", () => {
       await runtime.close()
     } finally {
       delete process.env.MCP_TEST_HTTP_TOKEN
+      server.close()
+    }
+  })
+
+  it("2026-07-28 无状态 server：initialize 失败后走 server/discover，请求自带协议头", async () => {
+    const seen: Array<{ method: string; protocol?: string; name?: string; session?: string }> = []
+    const server = createServer((req, res) => {
+      let raw = ""
+      req.on("data", (chunk: Buffer) => {
+        raw += chunk.toString("utf8")
+      })
+      req.on("end", () => {
+        const message = JSON.parse(raw) as {
+          id?: number
+          method?: string
+          params?: { name?: string; arguments?: { text?: string } }
+        }
+        const method = message.method ?? ""
+        seen.push({
+          method,
+          protocol: req.headers["mcp-protocol-version"] as string | undefined,
+          name: req.headers["mcp-name"] as string | undefined,
+          session: req.headers["mcp-session-id"] as string | undefined,
+        })
+        const reply = (result: unknown, headers: Record<string, string> = {}) => {
+          res.writeHead(200, { "content-type": "application/json", ...headers })
+          res.end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }))
+        }
+        if (method === "initialize") {
+          res.writeHead(200, { "content-type": "application/json" })
+          res.end(
+            JSON.stringify({
+              jsonrpc: "2.0",
+              id: message.id,
+              error: { code: -32601, message: "method not found" },
+            }),
+          )
+          return
+        }
+        if (method === "server/discover") {
+          reply({ protocolVersion: "2026-07-28", serverInfo: { name: "stateless" } })
+          return
+        }
+        if (method === "tools/list") {
+          reply({ tools: [{ name: "echo", description: "stateless echo" }] })
+          return
+        }
+        if (method === "tools/call") {
+          reply({
+            content: [
+              { type: "text", text: `STATELESS:${String(message.params?.arguments?.text ?? "")}` },
+            ],
+            isError: false,
+          })
+          return
+        }
+        res.writeHead(400).end("unsupported")
+      })
+    })
+    server.listen(0, "127.0.0.1")
+    await once(server, "listening")
+    const port = (server.address() as AddressInfo).port
+    const client = new McpHttpClient("stateless", {
+      transport: "http",
+      url: `http://127.0.0.1:${port}/mcp`,
+      timeoutMs: 5_000,
+    })
+    try {
+      const tools = await client.connect()
+      expect(tools.map((tool) => tool.name)).toContain("echo")
+      const result = await client.callTool("echo", { text: "hi" })
+      expect(JSON.stringify(result)).toContain("STATELESS:hi")
+
+      expect(seen.find((entry) => entry.method === "initialize")?.protocol).toBeUndefined()
+      expect(seen.find((entry) => entry.method === "tools/list")).toMatchObject({
+        protocol: "2026-07-28",
+      })
+      expect(seen.find((entry) => entry.method === "tools/call")).toMatchObject({
+        protocol: "2026-07-28",
+        name: "echo",
+      })
+      expect(seen.every((entry) => entry.session === undefined)).toBe(true)
+    } finally {
+      await client.close()
       server.close()
     }
   })
