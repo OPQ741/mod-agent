@@ -161,6 +161,35 @@ describe("主循环 · final 分支", () => {
     expect(report!.uri.startsWith(ws.root)).toBe(true)
   })
 
+  it("改动文件数超过 maxChangedFiles → 任务失败，而不是继续交付", async () => {
+    const ws = await workspace()
+    const { runtime, taskId } = await boot({
+      ws,
+      settings: settingsWith({
+        mode: "edit",
+        permissionMode: "bypassPermissions",
+        limits: { maxChangedFiles: 1 },
+      }),
+      script: [
+        toolUse("repo.write_file", { path: ws.abs("a.txt"), content: "a\n" }),
+        toolUse("repo.write_file", { path: ws.abs("b.txt"), content: "b\n" }),
+        final("should not deliver"),
+      ],
+    })
+    const { events, outcome } = await collect(runtime.run(taskId))
+
+    expect(outcome.status).toBe("failed")
+    await expect(runtime.store.getTask(taskId)).resolves.toMatchObject({ status: "failed" })
+    expect(
+      events.some(
+        (event) =>
+          event.type === "task.failed" &&
+          (event.payload as { code?: string }).code === "CHANGE_SCOPE_EXCEEDED",
+      ),
+    ).toBe(true)
+    await runtime.close()
+  })
+
   it("验证通过 → 经 validating 阶段 → completed，事件与报告都带真实退出码", async () => {
     const ws = await workspace()
     const { runtime, taskId } = await boot({ ws, script: [final("done")] })

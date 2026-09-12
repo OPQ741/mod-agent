@@ -44,6 +44,7 @@ import {
   type ProjectSkill,
 } from "../skills/loader.js"
 import { createMcpConnection, createMcpTool, type McpConnection } from "../mcp/client.js"
+import { resolveMcpServers } from "../mcp/presets.js"
 import {
   createGitCommitTool,
   createGitStatusTool,
@@ -426,7 +427,12 @@ export class AgentRuntime {
   private async loadMcpServers(): Promise<void> {
     if (this.mcpLoaded) return
     this.mcpLoaded = true
-    for (const [serverName, config] of Object.entries(this.settings.mcpServers ?? {})) {
+    const { servers, warnings } = resolveMcpServers(
+      this.settings.mcpServers ?? {},
+      this.settings.mcpPresets ?? [],
+    )
+    for (const warning of warnings) this.logger.warn("mcp.preset_skipped", { reason: warning })
+    for (const [serverName, config] of Object.entries(servers)) {
       const client = createMcpConnection(serverName, config, this.workspaceRoot)
       try {
         const definitions = await client.connect()

@@ -95,6 +95,27 @@ jobs:
         # 少了 .js 后缀这类问题只有真跑一次才会暴露。
         run: node dist/cli/main.js --version
 
+  # 评测离线且不烧 API 额度，必须进 CI：否则 Prompt / 工具改动只有本地跑过，
+  # 合并后没有第二道门禁。`npm run eval` 自己会先构建。
+  eval:
+    name: Offline Eval
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run offline end-to-end evals
+        run: npm run eval
+
   docs-build:
     name: VitePress Build
     runs-on: ubuntu-latest

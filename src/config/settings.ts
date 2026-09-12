@@ -7,7 +7,7 @@
  *
  * 合并语义按键类型区分，这是最容易写反的地方：
  * - **数组类**（`permissions.allow` / `permissions.deny` / `permissions.ask` /
- *   `excludeDirs` / `mcpServers` 键集合）跨层取**并集**；
+ *   `excludeDirs` / `mcpPresets` / `mcpServers` 键集合）跨层取**并集**；
  * - **标量类**（`model` / `permissionMode` / `mode`）按**最 specific 层**替换。
  *
  * 直觉上"更具体的规则赢"是错的：那会让团队级 deny 被个人级精确 allow 翻掉。
@@ -72,6 +72,12 @@ export const SettingsSchema = z.object({
       ]),
     )
     .default({}),
+  /**
+   * 内置 MCP 预设。可选项见 `src/mcp/presets.ts`：
+   * `browser`（Playwright MCP，本机 npx 启动）与 `github`（GitHub 远程 MCP）。
+   * 显式写在 `mcpServers` 里的同名 server 优先，预设只负责补默认项。
+   */
+  mcpPresets: z.array(z.enum(["browser", "github"])).default([]),
   respectGitignore: z.boolean().optional(),
   permissions: z
     .object({
@@ -119,6 +125,13 @@ export const SettingsSchema = z.object({
        * 未配置时由 `resolveContextWindowTokens()` 按模型名解析。
        */
       contextWindowTokens: z.number().int().positive().optional(),
+      /**
+       * 变更范围守卫。两项都不给默认值：只有显式配置才启用，
+       * 避免把正常的大重构误判成越界。达到上限后任务失败并给出诊断，
+       * 而不是等交付后才发现"计划改一个组件却动了整个仓库"。
+       */
+      maxChangedFiles: z.number().int().positive().optional(),
+      maxChangedLines: z.number().int().positive().optional(),
     })
     .default({}),
   /** 沙箱：默认 fail-closed（security.md §3.1）。 */
@@ -176,6 +189,7 @@ export const DEFAULT_SETTINGS: Settings = {
   worktree: false,
   respectGitignore: true,
   mcpServers: {},
+  mcpPresets: [],
   permissions: { allow: [], ask: [], deny: [] },
   budget: {},
   limits: {
@@ -218,6 +232,7 @@ const ARRAY_KEYS: ReadonlySet<string> = new Set([
   "permissions.ask",
   "permissions.deny",
   "excludeDirs",
+  "mcpPresets",
   "envAllowlist",
   "sandbox.allowedDomains",
   "sandbox.deniedDomains",

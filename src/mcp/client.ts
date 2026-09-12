@@ -17,6 +17,7 @@ import { createInterface } from "node:readline"
 
 import { z } from "zod"
 
+import { resolveExecutable } from "../sandbox/executable-resolver.js"
 import type { AgentTool } from "../shared/contracts.js"
 import type { JsonSchemaObject } from "../shared/json-schema.js"
 
@@ -90,6 +91,81 @@ function buildMcpEnv(extra: Readonly<Record<string, string>> | undefined): NodeJ
   return { ...env, ...(extra ?? {}) }
 }
 
+/**
+ * 这几类名字在**远端** url/headers 的 ${VAR} 里会被读成空。
+ *
+ * 理由和文档一致：`.mcp.json` 可能是仓库自带的，不能让一个第三方 server
+ * 通过 `${ANTHROPIC_API_KEY}` 把本地凭据静默带出去。stdio 的 env 不做这条限制，
+ * 因为那条路径本来就要用户显式给变量。
+ */
+const REMOTE_CREDENTIAL_TEMPLATE_NAMES: ReadonlySet<string> = new Set([
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "AWS_BEARER_TOKEN_BEDROCK",
+  "HTTPS_PROXY",
+  "NPM_TOKEN",
+])
+
+const TEMPLATE_PATTERN = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g
+
+export interface ExpandTemplateOptions {
+  env?: NodeJS.ProcessEnv
+  /** true 时套用远端凭据黑名单。 */
+  remote?: boolean
+}
+
+/**
+ * 展开 `${VAR}` / `${VAR:-default}`。
+ *
+ * 缺变量且没有默认值时展开为空串，而不是保留 `${VAR}` —— 后者会让请求
+ * 带着一段看似有值、实际无效的 header 发出去，错误更难读。
+ */
+export function expandMcpTemplate(value: string, options: ExpandTemplateOptions = {}): string {
+  const env = options.env ?? process.env
+  return value.replace(TEMPLATE_PATTERN, (_match, name: string, fallback?: string) => {
+    if (options.remote && REMOTE_CREDENTIAL_TEMPLATE_NAMES.has(name.toUpperCase())) return ""
+    const resolved = env[name]
+    if (resolved !== undefined) return resolved
+    return fallback ?? ""
+  })
+}
+
+function expandRecord(
+  record: Readonly<Record<string, string>> | undefined,
+  options: ExpandTemplateOptions,
+): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [key, value] of Object.entries(record ?? {})) {
+    out[key] = expandMcpTemplate(value, options)
+  }
+  return out
+}
+
+/** 把 stdio 配置里的模板变量展开；连接前只做一次。 */
+export function resolveStdioConfig(
+  config: McpStdioConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): McpStdioConfig {
+  return {
+    ...config,
+    command: expandMcpTemplate(config.command, { env }),
+    args: (config.args ?? []).map((arg) => expandMcpTemplate(arg, { env })),
+    env: expandRecord(config.env, { env }),
+  }
+}
+
+/** 远端 url / headers 的展开必须套凭据黑名单。 */
+export function resolveHttpConfig(
+  config: McpHttpConfig,
+  env: NodeJS.ProcessEnv = process.env,
+): McpHttpConfig {
+  return {
+    ...config,
+    url: expandMcpTemplate(config.url, { env, remote: true }),
+    headers: expandRecord(config.headers, { env, remote: true }),
+  }
+}
+
 export class McpClient implements McpConnection {
   private child: ChildProcessWithoutNullStreams | undefined
   private readonly pending = new Map<number, Pending>()
@@ -109,12 +185,20 @@ export class McpClient implements McpConnection {
 
   async connect(): Promise<McpToolDefinition[]> {
     const timeoutMs = this.config.timeoutMs ?? 10_000
-    const child = spawn(this.config.command, [...(this.config.args ?? [])], {
+    const resolvedConfig = resolveStdioConfig(this.config)
+    const env = buildMcpEnv(resolvedConfig.env)
+    const resolved = await resolveExecutable(resolvedConfig.command, resolvedConfig.args ?? [], {
+      env,
       cwd: this.cwd,
-      env: buildMcpEnv(this.config.env),
+    })
+    const child = spawn(resolved.command, resolved.args, {
+      cwd: this.cwd,
+      env,
       stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
       shell: false,
+      // `.cmd` 包装时命令行已由 resolver 逐参引号化，不能让 Node 再拼一遍
+      windowsVerbatimArguments: resolved.viaCmdHost,
     })
     this.child = child
     child.stderr.on("data", (chunk: Buffer) => {
@@ -237,11 +321,15 @@ export class McpHttpClient implements McpConnection {
   private sessionId: string | undefined
   private nextId = 1
   private closed = false
+  private readonly effectiveConfig: McpHttpConfig
 
   constructor(
     readonly serverName: string,
     private readonly config: McpHttpConfig,
-  ) {}
+  ) {
+    // 连接前展开一次模板；后续每个请求复用同一份 header，避免环境变化导致半路换 token
+    this.effectiveConfig = resolveHttpConfig(config)
+  }
 
   async connect(): Promise<McpToolDefinition[]> {
     await this.request(
@@ -295,18 +383,18 @@ export class McpHttpClient implements McpConnection {
     payload: Record<string, unknown>,
     allowBeforeInit: boolean,
   ): Promise<string | undefined> {
-    const timeoutMs = this.config.timeoutMs ?? 10_000
+    const timeoutMs = this.effectiveConfig.timeoutMs ?? 10_000
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
       const headers: Record<string, string> = {
         "content-type": "application/json",
         accept: "application/json, text/event-stream",
-        ...(this.config.headers ?? {}),
+        ...(this.effectiveConfig.headers ?? {}),
       }
       if (this.sessionId) headers["mcp-session-id"] = this.sessionId
       if (!allowBeforeInit) headers["mcp-protocol-version"] = MCP_PROTOCOL_VERSION
-      const response = await fetch(this.config.url, {
+      const response = await fetch(this.effectiveConfig.url, {
         method: "POST",
         headers,
         body: JSON.stringify(payload),

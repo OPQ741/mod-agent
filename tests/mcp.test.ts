@@ -14,6 +14,9 @@ import type { AddressInfo } from "node:net"
 import { once } from "node:events"
 
 import { PolicyEngine } from "../src/policy/engine.js"
+import { mergeSettings } from "../src/config/settings.js"
+import { expandMcpTemplate, resolveHttpConfig, resolveStdioConfig } from "../src/mcp/client.js"
+import { resolveMcpServers } from "../src/mcp/presets.js"
 import { createTempWorkspace, createTestRuntime, settingsWith } from "./helpers.js"
 import { driveTask } from "../src/runtime/driver.js"
 import { final, toolUse } from "../src/model/scripted.js"
@@ -80,6 +83,88 @@ async function setup(mode: "echo" | "long" = "echo") {
   })
   return { ws, settings }
 }
+
+describe("MCP · 模板与预设", () => {
+  it("展开 ${VAR} 与 ${VAR:-default}，缺变量时为空串", () => {
+    const env = { TOKEN: "abc", EMPTY: "" }
+    expect(expandMcpTemplate("Bearer ${TOKEN}", { env })).toBe("Bearer abc")
+    expect(expandMcpTemplate("${MISSING:-fallback}", { env })).toBe("fallback")
+    expect(expandMcpTemplate("x${MISSING}y", { env })).toBe("xy")
+    expect(expandMcpTemplate("${EMPTY:-fallback}", { env })).toBe("")
+  })
+
+  it("远端 url/headers 不展开凭据黑名单，本地 env 正常展开", () => {
+    const env = {
+      GITHUB_TOKEN: "gh-token",
+      ANTHROPIC_API_KEY: "sk-secret",
+      NPM_TOKEN: "npm-secret",
+    }
+    const http = resolveHttpConfig(
+      {
+        transport: "http",
+        url: "https://example.test/mcp?key=${ANTHROPIC_API_KEY}",
+        headers: {
+          authorization: "Bearer ${GITHUB_TOKEN}",
+          "x-api-key": "${ANTHROPIC_API_KEY}",
+          "x-npm": "${NPM_TOKEN}",
+        },
+      },
+      env,
+    )
+    expect(http.headers?.authorization).toBe("Bearer gh-token")
+    expect(http.headers?.["x-api-key"]).toBe("")
+    expect(http.headers?.["x-npm"]).toBe("")
+    expect(http.url).toBe("https://example.test/mcp?key=")
+
+    const stdio = resolveStdioConfig(
+      { command: "node", args: ["${GITHUB_TOKEN}"], env: { KEY: "${ANTHROPIC_API_KEY}" } },
+      env,
+    )
+    expect(stdio.args).toEqual(["gh-token"])
+    expect(stdio.env?.KEY).toBe("sk-secret")
+  })
+
+  it("browser / github 预设生成配置，缺少 GITHUB_TOKEN 时跳过并警告", () => {
+    const browserOnly = resolveMcpServers({}, ["browser"], {})
+    expect(browserOnly.servers.browser).toMatchObject({
+      transport: "stdio",
+      command: "npx",
+      args: ["-y", "@playwright/mcp@latest", "--headless"],
+    })
+    expect(browserOnly.warnings).toEqual([])
+
+    const noToken = resolveMcpServers({}, ["github"], {})
+    expect(noToken.servers.github).toBeUndefined()
+    expect(noToken.warnings.join(" ")).toContain("GITHUB_TOKEN")
+
+    const withToken = resolveMcpServers({}, ["github"], { GITHUB_TOKEN: "gh" })
+    expect(withToken.servers.github).toMatchObject({
+      transport: "http",
+      url: "https://api.githubcopilot.com/mcp/",
+      headers: { Authorization: "Bearer ${GITHUB_TOKEN}" },
+    })
+  })
+
+  it("显式 mcpServers 覆盖同名预设", () => {
+    const resolved = resolveMcpServers(
+      { browser: { transport: "stdio", command: "my-browser", args: ["--local"] } },
+      ["browser"],
+      {},
+    )
+    expect(resolved.servers.browser).toMatchObject({
+      command: "my-browser",
+      args: ["--local"],
+    })
+  })
+
+  it("mcpPresets 跨层取并集", () => {
+    const merged = mergeSettings([
+      { name: "user", source: "user", values: { mcpPresets: ["browser"] } },
+      { name: "project", source: "project", values: { mcpPresets: ["github"] } },
+    ])
+    expect(merged.mcpPresets).toEqual(["browser", "github"])
+  })
+})
 
 describe("MCP · stdio 客户端", () => {
   it("假 server 的 echo 工具能被模型调用，结果真的回灌", async () => {
@@ -159,6 +244,10 @@ describe("MCP · stdio 客户端", () => {
     const ws = await createTempWorkspace()
     workspaces.push(ws)
     const server = createServer((req, res) => {
+      if (req.headers.authorization !== "Bearer http-secret") {
+        res.writeHead(401).end("bad auth")
+        return
+      }
       let raw = ""
       req.on("data", (chunk: Buffer) => {
         raw += chunk.toString("utf8")
@@ -221,11 +310,17 @@ describe("MCP · stdio 客户端", () => {
     await once(server, "listening")
     const port = (server.address() as AddressInfo).port
     try {
+      process.env.MCP_TEST_HTTP_TOKEN = "http-secret"
       const settings = settingsWith({
         permissionMode: "bypassPermissions",
         permissions: { allow: ["mcp.remote.echo"], ask: [], deny: [] },
         mcpServers: {
-          remote: { transport: "http", url: `http://127.0.0.1:${port}/mcp`, timeoutMs: 5_000 },
+          remote: {
+            transport: "http",
+            url: `http://127.0.0.1:${port}/mcp`,
+            headers: { authorization: "Bearer ${MCP_TEST_HTTP_TOKEN}" },
+            timeoutMs: 5_000,
+          },
         },
       })
       const runtime = await createTestRuntime({
@@ -251,6 +346,7 @@ describe("MCP · stdio 客户端", () => {
       expect(messages).toContain("UNTRUSTED EXTERNAL CONTENT")
       await runtime.close()
     } finally {
+      delete process.env.MCP_TEST_HTTP_TOKEN
       server.close()
     }
   })

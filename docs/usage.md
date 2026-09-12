@@ -161,15 +161,22 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
     "ask": ["Write(**/.env*)"],
     "deny": ["Exec(sudo:*)"], // deny 永远优先，任何模式翻不了案
   },
+  "mcpPresets": [], // 内置 MCP 预设：browser | github
   "budget": {
     "max_cost_usd": 2.0, // 单任务花费上限
     "max_rounds": 30, // 单任务最大轮次
+  },
+  "limits": {
+    "maxChangedFiles": 20, // 超出即失败，防止一次任务改半个仓库
+    "maxChangedLines": 2000, // 按 git diff 增删行总和计
   },
   "checkpoint": false, // 影子快照，默认关；开了才敢让 agent 连跑
 }
 ```
 
 三个字段值得单独点一下：`permissions` 的合并语义是 `allow` 跨层取并集、`deny`/`ask` 优先且立即生效，团队能给你放权、绝不能越权替你解禁；`budget` 两项在 §8 讲成本时展开；`checkpoint` 默认关闭，因为快照占磁盘、会拖慢每次提交，它与自动批准是捆绑设计，开了才敢让 agent 连续自主干活（[code-editing.md §3.1](./code-editing.md)）。
+
+MCP 预设解决“接什么”而不改变信任边界：`mcpPresets: ["browser", "github"]` 会补上两个 server，其中 `browser` 用 `npx @playwright/mcp` 起本机浏览器，`github` 走 GitHub 远程 MCP 并读取 `GITHUB_TOKEN`。显式写在 `mcpServers` 里的同名配置优先，所以想换 endpoint、加 header 或改成本地 server 时不用关预设。外部工具仍然按 `external_side_effect` 处理，调用前要显式放行；缺 `GITHUB_TOKEN` 时 `github` 预设会被跳过并给出 warning，不会带着空凭据反复重连。
 
 ## 5. 审批对话框长什么样
 

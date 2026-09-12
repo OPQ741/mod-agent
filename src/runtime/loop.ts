@@ -56,6 +56,7 @@ import type { EditEngine } from "../patch/edit.js"
 import type { Settings } from "../config/settings.js"
 import type { Logger, Metrics } from "../observability/logger.js"
 import { assertWithinBudget, budgetPressure } from "./budget.js"
+import { evaluateChangeScope, parseNumstatChangedLines } from "./change-scope.js"
 import { ProgressGuard, fingerprintResult } from "./progress.js"
 import { assertTransition } from "./state-machine.js"
 import { compact, dedupeMessages } from "../context/compaction.js"
@@ -1760,6 +1761,22 @@ export async function* runTask(
         yield await sink.emit("file.changed", { path: file }, callId)
       }
 
+      /**
+       * 变更范围守卫：故意放在工具执行之后、下一轮之前。
+       * 如果等到交付才检查，模型已经把整个仓库改完了；这里一越界就停，
+       * 用户还能从检查点回退。
+       */
+      const scopeViolation = await inspectChangeScope(deps, state.workspaceRoot, changedFiles.size)
+      if (scopeViolation) {
+        yield await sink.emit("task.failed", {
+          code: "CHANGE_SCOPE_EXCEEDED",
+          message: scopeViolation,
+        })
+        const settled = await finish("failed", "error_during_execution", scopeViolation)
+        if (settled.event) yield settled.event
+        return settled.outcome
+      }
+
       if (result.status === "succeeded") deps.metrics.increment("tool.succeeded")
       else deps.metrics.increment("tool.failed")
 
@@ -2202,6 +2219,46 @@ function buildDeliverySummary(
     }
   }
   return lines.join("\n")
+}
+
+/**
+ * 变更范围守卫：文件数直接数 `changedFiles`；行数用 `git diff --numstat`。
+ *
+ * 没有配置阈值时零成本返回；`git` 不可用（非 git 工作区）或命令失败时不阻断，
+ * 因为这条守卫是"额外的安全网"，不该成为仓库能否运行的硬依赖。
+ */
+async function inspectChangeScope(
+  deps: LoopDeps,
+  workspaceRoot: string,
+  fileCount: number,
+): Promise<string | undefined> {
+  const limits = {
+    maxChangedFiles: deps.settings.limits.maxChangedFiles,
+    maxChangedLines: deps.settings.limits.maxChangedLines,
+  }
+  if (limits.maxChangedFiles === undefined && limits.maxChangedLines === undefined) return undefined
+
+  let changedLines: number | undefined
+  if (limits.maxChangedLines !== undefined) {
+    try {
+      const result = await deps.runCommand({
+        executable: "git",
+        args: ["diff", "--numstat"],
+        cwd: workspaceRoot,
+        timeoutMs: 10_000,
+        networkProfile: "none",
+        reason: "Change scope guard",
+        onTimeout: "kill",
+      })
+      if (result.exitCode === 0) changedLines = parseNumstatChangedLines(result.stdout)
+    } catch (err) {
+      deps.logger.warn("change_scope.numstat_failed", {
+        error: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+
+  return evaluateChangeScope({ fileCount, limits }, changedLines)
 }
 
 /** 计算当前 diff（交付前用）。 */
