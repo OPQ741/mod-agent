@@ -22,6 +22,7 @@ import { createMemoryIo } from "../src/cli/io.js"
 import { renderEventText, parseOutputFormat, buildJsonResult } from "../src/cli/render.js"
 import { createInteractivePrompter, createDenyResolver } from "../src/cli/approval.js"
 import { EXIT_ERROR, EXIT_OK, EXIT_BLOCKED } from "../src/runtime/driver.js"
+import { SqliteStore } from "../src/store/sqlite.js"
 import { type TempWorkspace } from "./helpers.js"
 
 const temps: string[] = []
@@ -66,6 +67,8 @@ async function run(
     homeDir: options.homeDir,
     // 不继承真实环境：避免宿主上的 ANTHROPIC_API_KEY / MOD_AGENT_* 影响断言
     env: options.env ?? {},
+    // 首次配置要求输入/输出都是 TTY；测试里跟随 isTty 一起开
+    isOutputTty: options.isTty ?? false,
   })
   return { code, stdout: io.stdoutText(), stderr: io.stderrText() }
 }
@@ -429,6 +432,111 @@ describe("CLI · doctor 与 config", () => {
     expect(result.stdout).toContain("策略版本")
     expect(result.stdout).toContain("模型窗口")
     expect(result.stdout).toContain("计费单价")
+    expect(result.stdout).toContain("模型后端")
+    expect(result.stdout).toContain("凭证")
+  })
+
+  it("缺少模型凭证：不创建任务，直接给出环境变量与自检入口", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(["--print", "解释一下架构", "--mode", "ask"], { cwd, homeDir })
+
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stdout).toBe("")
+    expect(result.stderr).toContain("[未配置模型凭证]")
+    expect(result.stderr).toContain("ANTHROPIC_API_KEY")
+    expect(result.stderr).toContain("npm run cli")
+    expect(result.stderr).toContain("/doctor")
+    // 预检发生在 createTask 之前：不应该出现 queued / executing 这类假状态
+    expect(result.stderr).not.toContain("queued")
+    expect(result.stderr).not.toContain("executing")
+
+    const store = await SqliteStore.open(path.join(homeDir, ".mod", "state.sqlite"))
+    if (store.store) {
+      expect(await store.store.listTasks()).toHaveLength(0)
+      await store.store.close()
+    }
+  })
+
+  it("交互式 /doctor 人读输出，任务缺凭证时停在 REPL 而不是创建失败任务", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run([], {
+      cwd,
+      homeDir,
+      isTty: true,
+      // 0 = 跳过首次配置；这个用例要验证的是“没 Key 也能继续用本地命令”
+      answers: ["0", "/doctor", "解释一下架构", "/exit"],
+    })
+
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain("模型后端")
+    expect(result.stdout).toContain("凭证 缺失")
+    expect(result.stdout).toContain("ANTHROPIC_API_KEY")
+    expect(result.stdout).not.toContain('"workspaceRoot"')
+    expect(result.stderr).toContain("[未配置模型凭证]")
+    expect(result.stderr).not.toContain("queued")
+    expect(result.stderr).not.toContain("executing")
+  })
+
+  it("首次交互缺凭证：选择 Anthropic 后隐藏写入 ~/.mod/credentials，终端不回显 Key", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run([], {
+      cwd,
+      homeDir,
+      isTty: true,
+      answers: ["1", "sk-ant-first-run", "/exit"],
+    })
+
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain("首次运行：未检测到模型凭证")
+    expect(result.stdout).toContain("已就绪")
+    expect(result.stdout).not.toContain("sk-ant-first-run")
+    expect(result.stderr).not.toContain("sk-ant-first-run")
+
+    const file = path.join(homeDir, ".mod", "credentials")
+    const raw = await fs.readFile(file, "utf8")
+    const parsed = JSON.parse(raw) as {
+      provider?: string
+      anthropic?: { apiKey?: string }
+    }
+    expect(parsed.provider).toBe("anthropic")
+    expect(parsed.anthropic?.apiKey).toBe("sk-ant-first-run")
+  })
+
+  it("首次交互选择稍后配置：不写文件，仍能进入 REPL", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run([], {
+      cwd,
+      homeDir,
+      isTty: true,
+      answers: ["0", "/exit"],
+    })
+
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain("已跳过首次配置")
+    await expect(fs.access(path.join(homeDir, ".mod", "credentials"))).rejects.toThrow()
+  })
+
+  it("首次交互选择 OpenAI 兼容：保存 provider、Key 与 Base URL", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run([], {
+      cwd,
+      homeDir,
+      isTty: true,
+      answers: ["2", "sk-openai-first-run", "http://localhost:11434/v1", "/exit"],
+    })
+
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain("供应商 OpenAI 兼容")
+    expect(result.stdout).not.toContain("sk-openai-first-run")
+
+    const raw = await fs.readFile(path.join(homeDir, ".mod", "credentials"), "utf8")
+    const parsed = JSON.parse(raw) as {
+      provider?: string
+      openai?: { apiKey?: string; baseUrl?: string }
+    }
+    expect(parsed.provider).toBe("openai-compat")
+    expect(parsed.openai?.apiKey).toBe("sk-openai-first-run")
+    expect(parsed.openai?.baseUrl).toBe("http://localhost:11434/v1")
   })
 
   it("doctor --json：可被 JSON.parse，且沙箱覆盖声明是数组", async () => {

@@ -1,0 +1,156 @@
+/**
+ * 交互式首次运行引导。
+ *
+ * 只在真实 TTY、交互模式、且当前 provider 必须凭证但没拿到时触发。
+ * 非交互 / CI 绝不弹问，直接沿用现有的可操作错误提示。
+ */
+
+import type { Settings } from "../config/settings.js"
+import type { TaskMode } from "../shared/contracts.js"
+import type { CliIo } from "./io.js"
+import { displayCredentialsPath, saveCredentials, type StoredProviderId } from "./credentials.js"
+import { resolveProvider, type ProviderResolution } from "./provider.js"
+
+export interface FirstRunSetupOptions {
+  io: CliIo
+  homeDir?: string
+  settings: Settings
+  env: NodeJS.ProcessEnv
+  mode: TaskMode
+  /** 当前解析出来的后端，作为选择菜单的默认项。 */
+  defaultProvider: StoredProviderId
+}
+
+const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+
+export async function runFirstRunSetup(
+  options: FirstRunSetupOptions,
+): Promise<ProviderResolution | undefined> {
+  const { io } = options
+  io.out("\n首次运行：未检测到模型凭证。\n")
+
+  const provider = await chooseProvider(io, options.defaultProvider)
+  if (!provider) return undefined
+
+  if (!io.askSecret) {
+    io.err("当前终端不支持隐藏输入，无法安全地粘贴 API Key；请改用环境变量。\n")
+    return undefined
+  }
+
+  const secret = await io.askSecret(
+    `? 粘贴 API Key（输入不回显，仅写入 ${displayCredentialsPath()}，不进命令行参数） `,
+  )
+  // 隐藏输入走的是 raw 模式，没有回显也就没有换行；这里补一行，
+  // 否则后面的“已就绪”会接在提示符同一行。
+  io.out("\n")
+  if (secret === null) {
+    io.err("已取消首次配置。\n")
+    return undefined
+  }
+  const apiKey = secret.trim()
+  if (apiKey.length === 0) {
+    io.out("已跳过首次配置；稍后可用 /doctor 查看配置状态。\n")
+    return undefined
+  }
+
+  let baseUrl: string | undefined
+  if (provider === "openai-compat") {
+    const answer = await askOpenAiBaseUrl(io)
+    if (answer === null) {
+      io.err("已取消首次配置。\n")
+      return undefined
+    }
+    baseUrl = answer
+  }
+
+  try {
+    await saveCredentials(
+      {
+        provider,
+        apiKey,
+        ...(baseUrl ? { baseUrl } : {}),
+      },
+      options.homeDir,
+    )
+  } catch (err) {
+    // 这里只报告失败原因与路径，绝不把 apiKey 拼进错误
+    io.err(
+      `写入 ${displayCredentialsPath()} 失败：${err instanceof Error ? err.message : String(err)}\n`,
+    )
+    return undefined
+  }
+
+  const resolution = await resolveProvider({
+    settings: options.settings,
+    env: options.env,
+    ...(options.homeDir ? { homeDir: options.homeDir } : {}),
+  })
+  if (resolution.authRequired && !resolution.credentialsPresent) {
+    io.err(
+      `凭证已写入，但当前配置仍解析到 ${resolution.id}，没有读到它的 Key；请检查 settings.provider / MOD_AGENT_PROVIDER，或运行 /doctor。\n`,
+    )
+    return undefined
+  }
+
+  const providerLabel =
+    resolution.id === "anthropic"
+      ? "Anthropic"
+      : resolution.id === "openai-compat"
+        ? "OpenAI 兼容"
+        : resolution.id
+  io.out(
+    `✓ 已就绪，供应商 ${providerLabel} · 模型 ${options.settings.model ?? "(provider default)"} · 模式 ${options.mode}\n`,
+  )
+  io.out(`凭证已写入 ${displayCredentialsPath()}（权限 0600，Key 不回显）。\n`)
+  return resolution
+}
+
+async function chooseProvider(
+  io: CliIo,
+  defaultProvider: StoredProviderId,
+): Promise<StoredProviderId | undefined> {
+  const anthropicLabel = defaultProvider === "anthropic" ? "Anthropic（默认）" : "Anthropic"
+  const openaiLabel = defaultProvider === "openai-compat" ? "OpenAI 兼容（默认）" : "OpenAI 兼容"
+  const question = `? 选择模型供应商  1) ${anthropicLabel}  2) ${openaiLabel}  0) 稍后配置 `
+
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const answer = await io.ask(question)
+    if (answer === null) return undefined
+    const normalized = answer.trim().toLowerCase()
+    if (normalized === "") return defaultProvider
+    if (normalized === "1" || normalized === "anthropic") {
+      return "anthropic"
+    }
+    if (normalized === "2" || normalized === "openai" || normalized === "openai-compat") {
+      return "openai-compat"
+    }
+    if (normalized === "0" || normalized === "skip" || normalized === "s") {
+      io.out("已跳过首次配置；稍后可用 /doctor 查看配置状态。\n")
+      return undefined
+    }
+    io.err("请输入 1、2 或 0。\n")
+  }
+  io.err("连续三次输入无法识别，已跳过首次配置。\n")
+  return undefined
+}
+
+async function askOpenAiBaseUrl(io: CliIo): Promise<string | null> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const answer = await io.ask(`? Base URL（默认 ${DEFAULT_OPENAI_BASE_URL}） `)
+    if (answer === null) return null
+    const trimmed = answer.trim()
+    if (trimmed.length === 0) return DEFAULT_OPENAI_BASE_URL
+    try {
+      const parsed = new URL(trimmed)
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        io.err("Base URL 必须是 http(s) 地址。\n")
+        continue
+      }
+      return trimmed.replace(/\/+$/, "")
+    } catch {
+      io.err("Base URL 不是合法地址。\n")
+    }
+  }
+  io.err("Base URL 连续三次不合法，已取消首次配置。\n")
+  return null
+}

@@ -13,6 +13,7 @@ import { createMemoryIo } from "../src/cli/io.js"
 import { runRepl } from "../src/cli/repl.js"
 import { createTuiIo } from "../src/cli/tui.js"
 import type { CliSession } from "../src/cli/session.js"
+import { AppError } from "../src/shared/errors.js"
 
 describe("cli/tui", () => {
   it("全屏布局包含标题、事件、错误与输入提示，退出时恢复屏幕", async () => {
@@ -109,5 +110,61 @@ describe("cli/tui", () => {
     expect(raw).toContain("plan")
     expect(raw).toContain("运行中")
     expect(raw).toContain("do the thing")
+  })
+
+  it("/doctor 输出人读诊断，而不是原始 JSON", async () => {
+    const base = createMemoryIo({ isTty: true, answers: ["/doctor", "/exit"] })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "ask",
+      columns: 80,
+      rows: 16,
+      attachResize: false,
+    })
+    const session = {
+      runtime: { workspaceRoot: "C:\\work\\repo" },
+      doctorText: async () =>
+        "模型后端    anthropic · 凭证 缺失\n需要环境变量：ANTHROPIC_API_KEY\n",
+    } as unknown as CliSession
+
+    const code = await runRepl({ session, io: tui, mode: "ask", tui })
+    tui.close()
+
+    expect(code).toBe(0)
+    const raw = base.stdoutText()
+    expect(raw).toContain("模型后端")
+    expect(raw).toContain("ANTHROPIC_API_KEY")
+    expect(raw).not.toContain('"workspaceRoot"')
+  })
+
+  it("凭证缺失时停在输入循环，不创建任务也不显示轮次统计", async () => {
+    const base = createMemoryIo({ isTty: true, answers: ["解释架构", "/exit"] })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "ask",
+      columns: 80,
+      rows: 16,
+      attachResize: false,
+    })
+    const session = {
+      runtime: { workspaceRoot: "C:\\work\\repo" },
+      runOnce: async () => {
+        throw new AppError(
+          "MODEL_AUTH_FAILED",
+          "[未配置模型凭证]\n当前后端：anthropic\n需要环境变量：ANTHROPIC_API_KEY",
+          { details: { reason: "missing_credentials" } },
+        )
+      },
+    } as unknown as CliSession
+
+    const code = await runRepl({ session, io: tui, mode: "ask", tui })
+    tui.close()
+
+    expect(code).toBe(0)
+    const raw = base.stdoutText()
+    expect(raw).toContain("未配置模型凭证")
+    expect(raw).toContain("ANTHROPIC_API_KEY")
+    expect(raw).toContain("未配置模型")
+    expect(raw).not.toContain("轮次 1")
   })
 })

@@ -12,23 +12,38 @@
 
 ## 1. 装好之后第一次启动
 
-`mod` 会启动一个持久会话。你在会话中描述需求，Agent 根据当前权限读取代码、修改文件并运行验证。首次启动若尚未配置凭证，会引导完成模型配置。
+`mod` 会启动一个持久会话。你在会话中描述需求，Agent 根据当前权限读取代码、修改文件并运行验证。
+
+首次启动时，如果当前 provider 需要凭证而环境里没有，交互模式会先引导配置：
 
 ```text
-$ mod
-mod-agent v0.0.0-dev  ·  工作区 D:\repos\shopfront  ·  分支 feat/checkout
 首次运行：未检测到模型凭证。
-? 选择模型供应商  Anthropic
-? 粘贴 API Key（输入不回显，仅写入 ~/.mod/credentials，不进命令行参数）  ********
-✓ 已就绪，默认模型 sonnet · 默认模式 plan
-输入需求即开始，Ctrl-D 退出，/help 看命令。
+? 选择模型供应商  1) Anthropic（默认）  2) OpenAI 兼容  0) 稍后配置
+? 粘贴 API Key（输入不回显，仅写入 ~/.mod/credentials，不进命令行参数）
+✓ 已就绪，供应商 Anthropic · 模型 (provider default) · 模式 plan
+```
+
+Key 不回显，只写入 `~/.mod/credentials`（POSIX 权限 `0600`），不会进入命令行参数、shell history、日志或 `doctor` 输出。也可以继续用环境变量，环境变量优先于本地文件：
+
+```powershell
+$env:ANTHROPIC_API_KEY = "sk-ant-..."
+mod
+```
+
+```text
+mod-agent v0.0.0-dev  ·  工作区 D:\repos\shopfront  ·  模式 plan
+输入需求即开始，/help 看命令，Ctrl-D 退出。
 
 > _
 ```
 
-`--help` 会列出全部启动参数，`/help` 列出会话内的斜杠命令。这两处才是权威清单，本页 §4 只是带注释的摘录。有一点现在就要讲明：模型凭证只从配置文件或环境变量读，绝不作为命令行参数传入，否则它会出现在进程列表与 shell 历史里（[security.md §5](./security.md)）。
+选 `0) 稍后配置` 仍然可以进入交互会话，`/help`、`/doctor`、`/diff`、`/files` 等本地命令可用；一旦输入需要模型的任务，会在创建任务前被拦下并提示缺少的凭证来源，而不是先排一个必然失败的任务。OpenAI 兼容端点可在引导里选择 `2`，再填 API Key 与 Base URL（默认 `https://api.openai.com/v1`）；本地匿名端点允许不带 key。引导只负责保存，不联网校验 Key，无效 Key 会在第一次真实请求时才以 401/403 暴露。headless / CI 没有 TTY，不会弹首次配置，必须显式提供环境变量。
+
+`--help` 会列出全部启动参数，`/help` 列出会话内的斜杠命令。这两处才是权威清单，本页 §4 只是带注释的摘录。凭证绝不作为命令行参数传入，否则它会出现在进程列表与 shell 历史里（[security.md §5](./security.md)）。
 
 交互模式默认使用全屏 TUI：标题栏显示工作区、模式与状态，正文区滚动展示事件、工具调用、计划、diff 与验证结果，底部固定输入行并就地弹出审批提示。它用 ANSI 备用屏幕实现，不引入第三方 UI 依赖；检测不到 TTY 时自动直通行式输出，不写任何控制符。需要保留传统 REPL 或做终端录制时用 `--no-tui` 关闭。
+
+按 `Ctrl-C` 或 `Ctrl-D` 都可以退出。`Ctrl-C` 会先中断当前任务，再关闭输入并恢复终端；如果进程因任务卡住没有退出，再按一次是强制退出。
 
 ```text
 $ mod --help

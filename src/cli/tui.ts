@@ -46,6 +46,12 @@ const ALT_SCREEN_ON = "\x1b[?1049h"
 const ALT_SCREEN_OFF = "\x1b[?1049l"
 const HIDE_CURSOR = "\x1b[?25l"
 const SHOW_CURSOR = "\x1b[?25h"
+
+/** 强制退出前兜底：只对真实终端输出，避免污染 headless 的 stdout。 */
+export function restoreTerminal(): void {
+  if (!process.stdout.isTTY) return
+  process.stdout.write(`${SHOW_CURSOR}${ALT_SCREEN_OFF}`)
+}
 const CLEAR = "\x1b[2J\x1b[H"
 const RESET = "\x1b[0m"
 const REVERSE = "\x1b[7m"

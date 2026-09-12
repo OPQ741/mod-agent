@@ -17,11 +17,16 @@ import type { Settings } from "../config/settings.js"
 import type { CliIo } from "./io.js"
 import { buildJsonResult, renderEventText, renderFinalText, type OutputFormat } from "./render.js"
 import { createDenyResolver } from "./approval.js"
+import { formatMissingCredentials, type ProviderAuth } from "./provider.js"
+import { AppError } from "../shared/errors.js"
+import { formatDoctorReport } from "./doctor.js"
 
 export interface SessionOptions {
   workspaceRoot: string
   settings: Settings
   provider: ModelProvider
+  /** 模型后端的凭证状态；只用于预检与诊断，不参与除错。 */
+  providerAuth?: ProviderAuth
   io: CliIo
   format: OutputFormat
   /** 存储文件；不给则用内存 store（进程一退就没了）。 */
@@ -50,6 +55,8 @@ export class CliSession {
   readonly metrics: Metrics
   private readonly io: CliIo
   private readonly format: OutputFormat
+  private readonly settings: Settings
+  private readonly providerAuth?: ProviderAuth
   /**
    * 本次任务已经流式打到 stdout 的正文。
    *
@@ -59,11 +66,38 @@ export class CliSession {
    */
   private streamedText = ""
 
-  private constructor(runtime: AgentRuntime, metrics: Metrics, io: CliIo, format: OutputFormat) {
+  private constructor(
+    runtime: AgentRuntime,
+    metrics: Metrics,
+    io: CliIo,
+    format: OutputFormat,
+    settings: Settings,
+    providerAuth?: ProviderAuth,
+  ) {
     this.runtime = runtime
     this.metrics = metrics
     this.io = io
     this.format = format
+    this.settings = settings
+    this.providerAuth = providerAuth
+  }
+
+  /** 当前后端是否具备发起模型请求的最低条件。 */
+  get modelReady(): boolean {
+    if (!this.providerAuth) return true
+    return !this.providerAuth.authRequired || this.providerAuth.credentialsPresent
+  }
+
+  /** 在创建任务前预检，避免"缺 key 也先排队再失败"的假任务记录。 */
+  assertModelReady(): void {
+    if (this.modelReady || !this.providerAuth) return
+    throw new AppError("MODEL_AUTH_FAILED", formatMissingCredentials(this.providerAuth), {
+      details: {
+        provider: this.providerAuth.id,
+        credentialEnv: this.providerAuth.credentialEnv,
+        reason: "missing_credentials",
+      },
+    })
   }
 
   static async open(options: SessionOptions): Promise<CliSession> {
@@ -83,11 +117,19 @@ export class CliSession {
       ...(options.sqliteFile ? { sqliteFile: options.sqliteFile } : {}),
       ...(options.now ? { now: options.now } : {}),
     })
-    return new CliSession(runtime, metrics, options.io, options.format)
+    return new CliSession(
+      runtime,
+      metrics,
+      options.io,
+      options.format,
+      options.settings,
+      options.providerAuth,
+    )
   }
 
   /** 跑一个新任务（headless 与交互共用这一条路径）。 */
   async runOnce(options: RunOnceOptions): Promise<DriveResult & { taskId: string }> {
+    this.assertModelReady()
     const taskId = await this.runtime.createTask({
       title: titleFromPrompt(options.prompt),
       userRequest: options.prompt,
@@ -103,6 +145,7 @@ export class CliSession {
     taskId: string,
     options: Omit<RunOnceOptions, "prompt"> = {},
   ): Promise<DriveResult> {
+    this.assertModelReady()
     const state = await this.runtime.store.getTask(taskId)
     if (!state) throw new Error(`找不到任务 ${taskId}（用 --resume 需要同一个存储文件）`)
     await this.runtime.resume(taskId)
@@ -190,6 +233,18 @@ export class CliSession {
 
   async doctor(): Promise<DoctorReport> {
     return this.runtime.doctor()
+  }
+
+  /** 交互式 `/doctor` 的人读输出；与 `mod doctor` 共用同一套字段。 */
+  async doctorText(): Promise<string> {
+    const report = await this.doctor()
+    const auth: ProviderAuth = this.providerAuth ?? {
+      id: "scripted",
+      credentialsPresent: true,
+      authRequired: false,
+      notes: ["no provider auth information"],
+    }
+    return formatDoctorReport(report, auth, this.settings)
   }
 
   async diff(statOnly = true): Promise<string> {

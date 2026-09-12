@@ -23,12 +23,19 @@ import {
 import { AppError } from "../shared/errors.js"
 import { EXIT_ERROR, EXIT_OK } from "../runtime/driver.js"
 import { createProcessIo, type CliIo } from "./io.js"
-import { CREDENTIAL_ENV, loadScriptFile, resolveProvider } from "./provider.js"
+import {
+  CREDENTIAL_ENV,
+  formatMissingCredentials,
+  loadScriptFile,
+  resolveProvider,
+} from "./provider.js"
 import { parseOutputFormat } from "./render.js"
 import { CliSession } from "./session.js"
 import { runRepl } from "./repl.js"
 import { createInteractivePrompter } from "./approval.js"
-import { createTuiIo, type TuiIo } from "./tui.js"
+import { createTuiIo, restoreTerminal, type TuiIo } from "./tui.js"
+import { formatDoctorReport } from "./doctor.js"
+import { runFirstRunSetup } from "./setup.js"
 import { SqliteStore } from "../store/sqlite.js"
 import { resolveContextWindowTokens, resolveModelProfile } from "../model/catalog.js"
 import {
@@ -49,6 +56,8 @@ export interface CliContext {
   now?: () => Date
   /** Ctrl-C 用的中断信号；由 `main()` 注入，测试里可以自己控。 */
   signal?: AbortSignal
+  /** 测试注入；默认取 `process.stdout.isTTY`，首次配置必须同时有可交互输出。 */
+  isOutputTty?: boolean
 }
 
 interface GlobalOptions {
@@ -140,6 +149,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         ...(context.homeDir ? { homeDir: context.homeDir } : {}),
         ...(context.now ? { now: context.now } : {}),
         ...(context.signal ? { signal: context.signal } : {}),
+        isOutputTty: context.isOutputTty ?? Boolean(process.stdout.isTTY),
       })
     })
 
@@ -243,6 +253,8 @@ interface ExecuteMainInput {
   homeDir?: string
   now?: () => Date
   signal?: AbortSignal
+  /** 首次配置要求 stdout 也是可交互终端；测试可注入。 */
+  isOutputTty?: boolean
 }
 
 async function executeMain(input: ExecuteMainInput): Promise<number> {
@@ -333,13 +345,67 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     io.err("[恢复] 忽略 --worktree：恢复任务必须使用它原本的工作区。\n")
   }
 
+  const replMode: TaskMode = mode ?? settings.mode ?? "plan"
+  const interactive =
+    options.print === undefined &&
+    input.promptArgs.length === 0 &&
+    !options.resume &&
+    !options.continue
+  const requestedPrompt = (options.print ?? input.promptArgs.join(" ")).trim()
+  const continuesExistingTask = Boolean(options.resume || options.continue)
+
   const script = options.script ? await loadScriptFile(options.script) : undefined
-  const resolution = await resolveProvider({
+  let resolution = await resolveProvider({
     settings,
     env,
     ...(script ? { script } : {}),
+    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
-  for (const note of resolution.notes) io.err(`[模型] ${note}\n`)
+  let missingRequiredCredentials = resolution.authRequired && !resolution.credentialsPresent
+
+  /**
+   * 首次运行引导只发生在“真实 TTY + 交互模式 + 必需凭证缺失”三者同时成立时。
+   * 引导放在建 worktree / 建 session 之前：用户中途取消不会留下空检出。
+   * 非 TTY 与 headless 继续走原来的快速失败，不弹任何问题。
+   */
+  if (interactive && missingRequiredCredentials && io.isTty && input.isOutputTty !== false) {
+    const configured = await runFirstRunSetup({
+      io,
+      ...(input.homeDir ? { homeDir: input.homeDir } : {}),
+      settings,
+      env,
+      mode: replMode,
+      defaultProvider: resolution.id === "openai-compat" ? "openai-compat" : "anthropic",
+    })
+    if (configured) {
+      resolution = configured
+      missingRequiredCredentials = resolution.authRequired && !resolution.credentialsPresent
+    }
+  }
+
+  for (const note of resolution.notes) {
+    // 缺必需凭证时，下面会打印完整的人读说明；这里不再重复一行"缺少凭证"
+    if (missingRequiredCredentials && note.startsWith("缺少模型凭证")) continue
+    io.err(`[模型] ${note}\n`)
+  }
+
+  /**
+   * 非交互路径（headless / resume / continue）在创建 worktree 前就预检凭证：
+   * 缺 key 时任务根本发不出去，先建一个空检出只会留下垃圾目录。
+   *
+   * 交互模式不能在这里退出：用户还需要 `/help`、`/doctor`、`/diff` 这些
+   * 不需要模型凭证的本地命令来排查。
+   *
+   * 空 prompt 先不拦：那属于参数错误，应该由后面的"缺少需求"提示处理。
+   */
+  if (
+    !interactive &&
+    (requestedPrompt.length > 0 || continuesExistingTask) &&
+    missingRequiredCredentials
+  ) {
+    io.err(`${formatMissingCredentials(resolution)}\n`)
+    return EXIT_ERROR
+  }
 
   // 模型解析成功后再建 worktree：前面的失败不该在仓库旁边留下一个空检出
   if (wantWorktree && !resuming) {
@@ -360,17 +426,14 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
    * stdin 是 TTY、stdout 也是 TTY。任何一条不满足都退回行式 REPL，
    * 否则重定向到文件时会写一堆控制符。
    */
-  const replMode: TaskMode = mode ?? settings.mode ?? "plan"
-  const interactive =
-    options.print === undefined &&
-    input.promptArgs.length === 0 &&
-    !options.resume &&
-    !options.continue
   const tuiEnabled =
     interactive && options.tui !== false && io.isTty && process.stdout.isTTY === true
   const tui: TuiIo | undefined = tuiEnabled
     ? createTuiIo(io, { workspace: workspaceRoot, mode: replMode })
     : undefined
+  if (tui && missingRequiredCredentials) {
+    tui.setStatus("未配置模型")
+  }
   const sessionIo = tui ?? io
 
   let session: CliSession
@@ -379,6 +442,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
       workspaceRoot,
       settings,
       provider: resolution.provider,
+      providerAuth: resolution,
       io: sessionIo,
       format,
       sqliteFile: stateFile,
@@ -605,11 +669,16 @@ async function executeDoctor(input: {
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
   // doctor 只诊断，不真的去调模型：给一个不带凭证的 provider，避免误触发网络请求
-  const resolution = await resolveProvider({ settings: loaded.settings, env })
+  const resolution = await resolveProvider({
+    settings: loaded.settings,
+    env,
+    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
+  })
   const session = await CliSession.open({
     workspaceRoot,
     settings: loaded.settings,
     provider: resolution.provider,
+    providerAuth: resolution,
     io,
     format: "text",
     // doctor 要报告**真实**会用到的存储，所以指向与正式运行同一个状态文件
@@ -620,63 +689,40 @@ async function executeDoctor(input: {
     const credentials = {
       provider: resolution.id,
       credentialsPresent: resolution.credentialsPresent,
+      authRequired: resolution.authRequired,
+      credentialSaved: Boolean(
+        resolution.credentialSource && resolution.credentialSource !== "none",
+      ),
+      credentialSource: resolution.credentialSource,
+      credentialEnv: resolution.credentialEnv,
       notes: resolution.notes,
     }
-    /**
-     * 实际生效的窗口与单价：压缩阈值与预算门禁都按这两个值算。
-     * doctor 必须把"用的是配置还是画像"说清楚，否则用户看到 128k 的模型
-     * 却以为还在按 200k 压缩，就无从判断该不该改配置。
-     */
-    const profile = resolveModelProfile(loaded.settings.model)
-    const contextWindowTokens = resolveContextWindowTokens(
-      loaded.settings.limits.contextWindowTokens,
-      loaded.settings.model,
-    )
-    const pricing = loaded.settings.pricing ?? profile.pricing
-    const model = {
-      name: loaded.settings.model ?? "(provider default)",
-      contextWindowTokens,
-      windowSource: loaded.settings.limits.contextWindowTokens
-        ? "settings"
-        : `profile:${profile.id}`,
-      pricing,
-      pricingSource: loaded.settings.pricing ? "settings" : `profile:${profile.id}`,
-    }
     if (input.asJson) {
+      /**
+       * 实际生效的窗口与单价：压缩阈值与预算门禁都按这两个值算。
+       * doctor 必须把"用的是配置还是画像"说清楚，否则用户看到 128k 的模型
+       * 却以为还在按 200k 压缩，就无从判断该不该改配置。
+       */
+      const profile = resolveModelProfile(loaded.settings.model)
+      const contextWindowTokens = resolveContextWindowTokens(
+        loaded.settings.limits.contextWindowTokens,
+        loaded.settings.model,
+      )
+      const pricing = loaded.settings.pricing ?? profile.pricing
+      const model = {
+        name: loaded.settings.model ?? "(provider default)",
+        contextWindowTokens,
+        windowSource: loaded.settings.limits.contextWindowTokens
+          ? "settings"
+          : `profile:${profile.id}`,
+        pricing,
+        pricingSource: loaded.settings.pricing ? "settings" : `profile:${profile.id}`,
+      }
       io.out(
         `${JSON.stringify({ ...report, credentials, model, warnings: loaded.warnings }, null, 2)}\n`,
       )
     } else {
-      io.out(`工作区      ${report.workspaceRoot}\n`)
-      io.out(`运行时      node ${report.node} · ${report.platform}\n`)
-      io.out(
-        `存储        ${report.storeKind}${report.storeDegradedReason ? `（降级：${report.storeDegradedReason}）` : ""}\n`,
-      )
-      io.out(`沙箱        ${report.sandbox.backend}${report.sandbox.degraded ? "（降级）" : ""}\n`)
-      for (const line of report.sandbox.coverage) io.out(`            ${line}\n`)
-      for (const server of report.mcpServers) {
-        io.out(
-          server.connected
-            ? `MCP         ${server.name} 已连接 · ${server.tools?.length ?? 0} 个工具\n`
-            : `MCP         ${server.name} 连接失败：${server.error ?? "未知原因"}\n`,
-        )
-      }
-      io.out(
-        `模型后端    ${credentials.provider} · 凭证 ${credentials.credentialsPresent ? "已配置" : "缺失"}\n`,
-      )
-      for (const note of credentials.notes) io.out(`            ${note}\n`)
-      io.out(
-        `模型窗口    ${model.name} · ${contextWindowTokens} tokens（${model.windowSource === "settings" ? "配置覆盖" : `画像 ${profile.id}`}）\n`,
-      )
-      io.out(
-        `计费单价    $${pricing.inputUsdPerMTok}/M 输入 · $${pricing.outputUsdPerMTok}/M 输出（${model.pricingSource === "settings" ? "配置覆盖" : "参考价"}）\n`,
-      )
-      io.out(`工具        ${report.tools.join(", ")}\n`)
-      io.out(
-        `验证命令    ${report.discoveredChecks.length > 0 ? report.discoveredChecks.map((c) => `${c.id}(${c.command.join(" ")})`).join(" · ") : "(未发现)"}\n`,
-      )
-      io.out(`策略版本    ${report.policyVersion}\n`)
-      for (const warning of loaded.warnings) io.out(`[配置] ${warning}\n`)
+      io.out(formatDoctorReport(report, resolution, loaded.settings, loaded.warnings))
     }
     return EXIT_OK
   } finally {
@@ -777,6 +823,22 @@ function buildBudgetOverride(options: GlobalOptions): Partial<Budget> | undefine
 function reportFailure(io: CliIo, err: unknown): number {
   const appError = err instanceof AppError ? err : undefined
   const message = err instanceof Error ? err.message : String(err)
+  /**
+   * 凭证缺失的 message 已经是完整的人读说明（含设置命令与自检入口），
+   * 再套一层 `[失败] MODEL_AUTH_FAILED` 只会把它压成一行。
+   */
+  if (
+    appError?.code === "MODEL_AUTH_FAILED" &&
+    appError.details?.reason === "missing_credentials"
+  ) {
+    io.err(`${message}\n`)
+    return EXIT_ERROR
+  }
+  if (appError?.code === "MODEL_AUTH_FAILED") {
+    io.err(`[失败] ${appError.code} ${message}\n`)
+    io.err("提示：运行 /doctor 查看当前后端与凭证状态；401/403 通常是 Key 无效、过期或无权限。\n")
+    return EXIT_ERROR
+  }
   io.err(`[失败]${appError ? ` ${appError.code}` : ""} ${message}\n`)
   return EXIT_ERROR
 }
@@ -811,21 +873,38 @@ async function readVersion(): Promise<string> {
  * `from: "user"` 模式，多传这两位会把 node 的路径当成子命令名，
  * 结果是 `mod doctor` 落到默认分支去跑任务 —— 症状很怪，但原因就在这两位上。
  */
-export async function main(argv: string[] = process.argv.slice(2)): Promise<never> {
+export async function main(argv: string[] = process.argv.slice(2)): Promise<void> {
+  const io = createProcessIo()
   const controller = new AbortController()
   let interrupted = false
   const onSignal = (): void => {
-    if (interrupted) process.exit(130)
+    if (interrupted) {
+      // 第二次 Ctrl-C：用户明确要求立刻退出；先尽力还原终端，再硬退出
+      restoreTerminal()
+      io.close()
+      process.exit(130)
+    }
     interrupted = true
     controller.abort()
+    // 关键：关闭输入流，让正在等待的 `io.ask()` 立刻拿到 null。
+    // 只 abort 任务而不关输入，Ctrl-C 会停在提示符上，看起来像“没反应”。
+    io.close()
   }
   process.on("SIGINT", onSignal)
 
-  const code = await runCli(argv, { signal: controller.signal }).catch((err: unknown) =>
-    reportFailure(createProcessIo(), err),
-  )
-  process.off("SIGINT", onSignal)
-  process.exit(code)
+  let code: number
+  try {
+    code = await runCli(argv, { io, signal: controller.signal })
+  } catch (err) {
+    code = reportFailure(io, err)
+  } finally {
+    process.off("SIGINT", onSignal)
+    // 交还终端；不要在这里 process.exit，否则 stdout 里未刷出的
+    // ALT_SCREEN_OFF / SHOW_CURSOR 可能被截断，终端会卡在备用屏幕。
+    restoreTerminal()
+    io.close()
+  }
+  process.exitCode = interrupted ? 130 : code
 }
 
 export { CREDENTIAL_ENV }

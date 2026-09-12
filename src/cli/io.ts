@@ -20,6 +20,11 @@ export interface CliIo {
    * 这与"用户直接回车"必须区分开：前者要退出循环，后者只是空输入。
    */
   ask(question: string): Promise<string | null>
+  /**
+   * 问一行但不回显。只用于首次配置粘贴 API Key 这类**不能出现在终端历史 /
+   * 截图里**的输入；非 TTY 返回 null，调用方应走非交互错误提示。
+   */
+  askSecret?(question: string): Promise<string | null>
   close(): void
 }
 
@@ -28,6 +33,8 @@ export interface ProcessIoOptions {
   stderr?: (text: string) => void
   input?: NodeJS.ReadableStream
   isTty?: boolean
+  /** 是否让 readline 自己回显输入；默认跟随 stdout 是否真的终端。 */
+  terminal?: boolean
 }
 
 export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
@@ -35,9 +42,13 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
   const writeErr = options.stderr ?? ((text: string) => process.stderr.write(text))
   const input = options.input ?? process.stdin
   const isTty = options.isTty ?? Boolean((input as { isTTY?: boolean }).isTTY)
+  const terminal = options.terminal ?? Boolean((process.stdout as { isTTY?: boolean }).isTTY)
 
   let rl: readline.Interface | undefined
+  let secretRl: readline.Interface | undefined
   let closed = false
+  /** 为 askSecret 临时关闭普通 readline 时，不要把整个 IO 标记成已关闭。 */
+  const reopeningForSecret = new Set<readline.Interface>()
 
   const ensureRl = (): readline.Interface => {
     if (!rl) {
@@ -48,10 +59,11 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
           callback()
         },
       })
-      rl = readline.createInterface({ input, output, terminal: false })
-      rl.on("close", () => {
-        closed = true
-        rl = undefined
+      const iface = readline.createInterface({ input, output, terminal })
+      rl = iface
+      iface.on("close", () => {
+        if (!reopeningForSecret.delete(iface)) closed = true
+        if (rl === iface) rl = undefined
       })
     }
     return rl
@@ -78,7 +90,43 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
         iface.question(question, (answer) => finish(answer))
       })
     },
+    async askSecret(question: string): Promise<string | null> {
+      if (!isTty || closed) return null
+      // 同一 stdin 上不能同时挂两个 readline：普通 readline 会抢走下一行。
+      // 先把它关掉（但不标记整个 IO 关闭），secret 结束后下一次 ask 再重建。
+      if (rl) {
+        const current = rl
+        reopeningForSecret.add(current)
+        current.close()
+        rl = undefined
+      }
+      // 不传 output：readline 不会把输入回显到任何流；terminal:true 会把
+      // 终端切到 raw 模式，避免终端驱动自己把字符打出来。
+      writeOut(question)
+      const iface = readline.createInterface({ input, terminal: true })
+      secretRl = iface
+      return new Promise<string | null>((resolve) => {
+        let settled = false
+        const finish = (value: string | null): void => {
+          if (settled) return
+          settled = true
+          iface.off("close", onClose)
+          iface.close()
+          if (secretRl === iface) secretRl = undefined
+          resolve(value)
+        }
+        const onClose = (): void => finish(null)
+        iface.on("close", onClose)
+        iface.question("", (answer) => finish(answer))
+      })
+    },
     close(): void {
+      // 一旦关闭就不再允许后续 `ask()` 重新打开 readline：
+      // 否则 Ctrl-C / Ctrl-D 关掉的输入流会在下一轮循环里“复活”，
+      // 用户看到的是进程卡住、再按一次才退。
+      closed = true
+      secretRl?.close()
+      secretRl = undefined
       rl?.close()
       rl = undefined
     },
@@ -99,6 +147,11 @@ export function createMemoryIo(options: { isTty?: boolean; answers?: string[] } 
     err: (text) => errChunks.push(text),
     async ask(): Promise<string | null> {
       // 允许显式放入空串（模拟"直接回车"），只有答案耗尽才表示输入结束
+      if (answers.length === 0) return null
+      return answers.shift() ?? null
+    },
+    async askSecret(): Promise<string | null> {
+      // 测试里没有真实终端回显，答案队列与 ask 共用即可
       if (answers.length === 0) return null
       return answers.shift() ?? null
     },

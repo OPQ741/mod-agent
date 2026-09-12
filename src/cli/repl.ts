@@ -9,6 +9,7 @@
 import { EXIT_BLOCKED, EXIT_OK, type DriveResult } from "../runtime/driver.js"
 import { TaskModeSchema, type TaskMode } from "../shared/contracts.js"
 import { createInteractivePrompter } from "./approval.js"
+import { AppError } from "../shared/errors.js"
 import type { CliIo } from "./io.js"
 import type { TuiIo } from "./tui.js"
 import type { CliSession } from "./session.js"
@@ -29,9 +30,11 @@ export const SLASH_HELP = [
   "/files             上一次任务改动的文件",
   "/cost              上一次任务的用量与花费",
   "/status            上一次任务的状态",
-  "/doctor            环境与配置诊断",
+  "/doctor            环境与配置诊断（含模型凭证）",
   "/resume <任务 id>  从检查点继续跑",
   "/exit              退出（Ctrl-D 同效）",
+  "",
+  "首次使用：交互式启动会引导写入 ~/.mod/credentials；也可用 ANTHROPIC_API_KEY。本地命令不需要凭证。",
 ].join("\n")
 
 export async function runRepl(options: ReplOptions): Promise<number> {
@@ -40,6 +43,22 @@ export async function runRepl(options: ReplOptions): Promise<number> {
   const prompter = createInteractivePrompter(io)
   let mode: TaskMode = options.mode
   let last: { taskId: string; result: DriveResult } | undefined
+
+  /**
+   * 模型凭证缺失不是"任务失败"，而是"还没开始"。
+   *
+   * 这里单独收口：不创建任务、不打印轮次/费用、不退出 REPL，
+   * 用户配好环境变量后可以在新终端重新进入，或先 /doctor 排查。
+   */
+  const reportAuthFailure = (err: unknown): boolean => {
+    if (!(err instanceof AppError) || err.code !== "MODEL_AUTH_FAILED") return false
+    io.err(`${err.message}\n`)
+    if (err.details?.reason !== "missing_credentials") {
+      io.err("提示：运行 /doctor 查看当前后端与凭证状态；401/403 通常是 Key 无效、过期或无权限。\n")
+    }
+    tui?.setStatus("未配置模型")
+    return true
+  }
 
   const handleSlash = async (input: string): Promise<"continue" | "exit"> => {
     const [command, ...rest] = input.slice(1).split(/\s+/)
@@ -102,8 +121,8 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         return "continue"
       }
       case "doctor": {
-        const report = await session.doctor()
-        io.out(`${JSON.stringify(report, null, 2)}\n`)
+        const text = await session.doctorText()
+        io.out(text.endsWith("\n") ? text : `${text}\n`)
         return "continue"
       }
       case "resume": {
@@ -112,10 +131,16 @@ export async function runRepl(options: ReplOptions): Promise<number> {
           return "continue"
         }
         tui?.setStatus("运行中")
-        const result = await session.resumeTask(argument, {
-          resolveApproval: prompter,
-          ...(options.signal ? { signal: options.signal } : {}),
-        })
+        let result: DriveResult
+        try {
+          result = await session.resumeTask(argument, {
+            resolveApproval: prompter,
+            ...(options.signal ? { signal: options.signal } : {}),
+          })
+        } catch (err) {
+          if (reportAuthFailure(err)) return "continue"
+          throw err
+        }
         last = { taskId: argument, result }
         tui?.setStatus(result.exitCode === EXIT_BLOCKED ? "待审批" : "就绪")
         return "continue"
@@ -141,12 +166,18 @@ export async function runRepl(options: ReplOptions): Promise<number> {
     }
 
     tui?.setStatus("运行中")
-    const result = await session.runOnce({
-      prompt: trimmed,
-      mode,
-      ...(options.signal ? { signal: options.signal } : {}),
-      resolveApproval: prompter,
-    })
+    let result: DriveResult & { taskId: string }
+    try {
+      result = await session.runOnce({
+        prompt: trimmed,
+        mode,
+        ...(options.signal ? { signal: options.signal } : {}),
+        resolveApproval: prompter,
+      })
+    } catch (err) {
+      if (reportAuthFailure(err)) continue
+      throw err
+    }
     last = { taskId: result.taskId, result }
     tui?.setStatus(result.exitCode === EXIT_BLOCKED ? "待审批" : "就绪")
     if (result.exitCode === EXIT_BLOCKED) {
