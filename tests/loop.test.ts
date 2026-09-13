@@ -495,6 +495,13 @@ describe("主循环 · 审批分支", () => {
     expect(outcome.status).toBe("awaiting_approval")
     expect(outcome.subtype).toBe("approval_required")
 
+    // 停在审批点时，状态迁移也必须留下事件：库里状态变了、事件流里没有，
+    // 回放就还原不出"为什么停在这里"
+    const tos = events
+      .filter((e) => e.type === "task.status_changed")
+      .map((e) => (e.payload as { to: string }).to)
+    expect(tos).toContain("awaiting_approval")
+
     const required = events.find((e) => e.type === "approval.required")
     expect(required).toBeDefined()
     const payload = required!.payload as { approvalId: string; tool: string; parameterHash: string }

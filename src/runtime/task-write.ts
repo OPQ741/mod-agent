@@ -18,6 +18,7 @@
  */
 
 import { AppError } from "../shared/errors.js"
+import type { TaskEvent, TaskStatus } from "../shared/contracts.js"
 import { VersionConflictError, type Store, type TaskState } from "../store/types.js"
 
 /** 冲突重试的默认退避（毫秒）。第三次之后不再等待，避免把一次取消拖成秒级。 */
@@ -96,4 +97,67 @@ export async function updateTaskWithRetry(
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** 原子迁移的结果：`applied` 为真时 `event` 与状态是在同一个事务里落库的。 */
+export interface TransitionWriteResult extends TaskWriteResult {
+  event?: TaskEvent
+}
+
+/**
+ * 状态迁移的唯一正确写法：**状态 + 事件同事务**，冲突按退避重试，守卫命中就放弃。
+ *
+ * 为什么不复用 `updateTaskWithRetry` 再单独 `emit`：那是两次写入，中间崩溃就会
+ * 留下"库里已完成、事件流里没有这次转换"的半条事实 —— 回放和审计看到的是另一个
+ * 故事（ADR-2 / data-and-events.md）。`store.transition()` 把两者放进一个事务，
+ * 这里负责把乐观锁冲突转成重读重试。
+ *
+ * 事件的 seq 由调用方先 `reserve` 再在成功后 `commit`：失败路径不能推进游标，
+ * 否则每冲突一次就在事件表里留一个空洞。
+ */
+export async function transitionWithRetry(
+  store: Store,
+  taskId: string,
+  to: TaskStatus,
+  buildEvent: (from: TaskStatus) => TaskEvent,
+  options: TaskWriteOptions & { patch?: Partial<TaskState> } = {},
+): Promise<TransitionWriteResult> {
+  const retries = options.retries ?? DEFAULT_RETRIES
+  const backoff = options.backoffMs ?? DEFAULT_BACKOFF
+  const sleep = options.sleep ?? delay
+  let conflicts = 0
+
+  for (let attempt = 0; ; attempt += 1) {
+    const state = await store.getTask(taskId)
+    if (!state) {
+      throw new AppError("INVALID_INPUT", `Task not found: ${taskId}`, { details: { taskId } })
+    }
+    // 已经是目标状态：另一个执行方先写成了同一件事，不需要再补一条事件
+    if (state.status === to) {
+      return { applied: false, state, conflicts, reason: "state_guard" }
+    }
+    if (options.stopIf?.(state)) {
+      return { applied: false, state, conflicts, reason: "state_guard" }
+    }
+
+    const event = buildEvent(state.status)
+    try {
+      const next = await store.transition(taskId, to, event, state.stateVersion, options.patch)
+      return { applied: true, state: next, previous: state, event, conflicts }
+    } catch (err) {
+      if (!(err instanceof VersionConflictError)) throw err
+      conflicts += 1
+      if (attempt >= retries) {
+        const latest = await store.getTask(taskId)
+        return {
+          applied: false,
+          state: latest ?? state,
+          conflicts,
+          reason: "version_conflict",
+        }
+      }
+      const wait = backoff[Math.min(attempt, backoff.length - 1)] ?? 0
+      if (wait > 0) await sleep(wait)
+    }
+  }
 }

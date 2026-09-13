@@ -114,14 +114,27 @@ export class MemoryStore implements Store {
     to: TaskStatus,
     event: TaskEvent,
     expectedVersion: number,
+    patch: Partial<TaskState> = {},
   ): Promise<TaskState> {
     const current = this.tasks.get(taskId)
     if (!current) throw new Error(`Task not found: ${taskId}`)
     if (current.stateVersion !== expectedVersion) {
       throw new VersionConflictError(taskId, expectedVersion, current.stateVersion)
     }
-    await this.appendEvents(taskId, [event])
-    return this.updateTask(taskId, { status: to }, expectedVersion)
+    /**
+     * 先落状态、再落事件，事件失败就手工回滚状态。
+     *
+     * 反过来先 append 的后果是：updateTask 抛冲突时事件留在表里，重试再用同一个
+     * seq 就会撞唯一约束 —— 内存实现没有真事务，顺序和回滚得自己保证。
+     */
+    const next = await this.updateTask(taskId, { ...patch, status: to }, expectedVersion)
+    try {
+      await this.appendEvents(taskId, [event])
+    } catch (err) {
+      this.tasks.set(taskId, current)
+      throw err
+    }
+    return next
   }
 
   async appendMessages(taskId: string, messages: readonly ModelMessage[]): Promise<void> {

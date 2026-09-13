@@ -367,6 +367,28 @@ export class SqliteStore implements Store {
     if (current.stateVersion !== expectedVersion) {
       throw new VersionConflictError(taskId, expectedVersion, current.stateVersion)
     }
+    if (this.applyUpdate(taskId, patch, current, expectedVersion) === 0) {
+      throw new VersionConflictError(
+        taskId,
+        expectedVersion,
+        (await this.getTask(taskId))?.stateVersion ?? -1,
+      )
+    }
+    return (await this.getTask(taskId)) as TaskState
+  }
+
+  /**
+   * 合并 patch 写库，返回受影响行数。
+   *
+   * `updateTask` 与 `transition` 共用这一条 SQL：状态迁移要在**同一个事务**里
+   * 顺便落 `usage` 这类伴随字段，两段各自拼 UPDATE 迟早会漂移成两套字段映射。
+   */
+  private applyUpdate(
+    taskId: string,
+    patch: Partial<TaskState>,
+    current: TaskState,
+    expectedVersion: number,
+  ): number {
     const now = new Date().toISOString()
     const result = this.db
       .prepare(
@@ -395,14 +417,7 @@ export class SqliteStore implements Store {
         taskId,
         expectedVersion,
       )
-    if (changesOf(result) === 0) {
-      throw new VersionConflictError(
-        taskId,
-        expectedVersion,
-        (await this.getTask(taskId))?.stateVersion ?? -1,
-      )
-    }
-    return (await this.getTask(taskId)) as TaskState
+    return changesOf(result)
   }
 
   async listTasks(): Promise<TaskState[]> {
@@ -469,20 +484,19 @@ export class SqliteStore implements Store {
     to: TaskStatus,
     event: TaskEvent,
     expectedVersion: number,
+    patch: Partial<TaskState> = {},
   ): Promise<TaskState> {
     this.assertOpen()
     this.db.exec("BEGIN IMMEDIATE")
     try {
-      const result = this.db
-        .prepare(
-          `UPDATE coding_tasks SET status = ?, state_version = state_version + 1, updated_at = ? WHERE id = ? AND state_version = ?`,
-        )
-        .run(to, new Date().toISOString(), taskId, expectedVersion)
-      if (changesOf(result) === 0) {
-        const current = this.db
-          .prepare(`SELECT state_version FROM coding_tasks WHERE id = ?`)
-          .get(taskId) as { state_version: number } | undefined
-        throw new VersionConflictError(taskId, expectedVersion, current?.state_version ?? -1)
+      // 事务内重读：版本号和伴随字段都必须以库里的现状为底，不能用调用方快照
+      const current = await this.getTask(taskId)
+      if (!current) throw new Error(`Task not found: ${taskId}`)
+      if (current.stateVersion !== expectedVersion) {
+        throw new VersionConflictError(taskId, expectedVersion, current.stateVersion)
+      }
+      if (this.applyUpdate(taskId, { ...patch, status: to }, current, expectedVersion) === 0) {
+        throw new VersionConflictError(taskId, expectedVersion, current.stateVersion + 1)
       }
       this.db
         .prepare(

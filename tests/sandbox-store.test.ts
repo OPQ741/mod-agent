@@ -598,6 +598,48 @@ function storeTests(
       }
     })
 
+    it("transition 失败时事件不落地：状态与事件要么同时写进，要么都不写", async () => {
+      const { store, cleanup } = await create()
+      try {
+        await store.createTask({
+          id: "task_1",
+          title: "t",
+          userRequest: "r",
+          mode: "edit",
+          status: "queued",
+          workspaceRoot: "D:/w",
+          budget: { ...DEFAULT_BUDGET },
+          usage: createUsage(0),
+        })
+        const event = {
+          eventId: "task_1:1",
+          taskId: "task_1",
+          seq: 1,
+          type: "task.status_changed" as const,
+          timestamp: new Date().toISOString(),
+          payload: { from: "queued", to: "executing" },
+          parentCallId: null,
+        }
+        const usage = { ...createUsage(0), inputTokens: 42 }
+
+        // 版本过旧：这次迁移整体作废，事件也不能留下（否则"库里还在 queued、事件说已开跑"）
+        await expect(
+          store.transition("task_1", "executing", event, 99, { usage }),
+        ).rejects.toBeInstanceOf(VersionConflictError)
+        expect(await store.readAllEvents("task_1")).toHaveLength(0)
+        expect((await store.getTask("task_1"))?.status).toBe("queued")
+        expect((await store.getTask("task_1"))?.usage.inputTokens).toBe(0)
+
+        // 成功路径：伴随字段（usage）与状态、事件一起落地
+        const applied = await store.transition("task_1", "executing", event, 1, { usage })
+        expect(applied.status).toBe("executing")
+        expect(applied.usage.inputTokens).toBe(42)
+        expect(await store.readAllEvents("task_1")).toHaveLength(1)
+      } finally {
+        await cleanup()
+      }
+    })
+
     it("审批只生效一次：重复决策报错", async () => {
       const { store, cleanup } = await create()
       try {

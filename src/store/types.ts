@@ -138,12 +138,18 @@ export interface Store {
   appendEvents(taskId: string, events: readonly TaskEvent[]): Promise<AppendResult>
   readEventsSince(taskId: string, seq: number): Promise<TaskEvent[]>
   readAllEvents(taskId: string): Promise<TaskEvent[]>
-  /** 同一事务内"更新状态 + 追加事件"。 */
+  /**
+   * 同一事务内"更新状态 + 追加事件"。
+   *
+   * `patch` 用来带上必须与状态一起落地的伴随字段（典型是 `usage`）：
+   * 分两次写会留下"状态已变、用量还是上一轮"的半条事实，恢复后成本账目对不上。
+   */
   transition(
     taskId: string,
     to: TaskStatus,
     event: TaskEvent,
     expectedVersion: number,
+    patch?: Partial<TaskState>,
   ): Promise<TaskState>
 
   /* 会话历史 */

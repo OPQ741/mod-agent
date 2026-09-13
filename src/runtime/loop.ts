@@ -47,7 +47,7 @@ import type { ContentBlock, ModelMessage, ModelRequest, ModelResponse } from "..
 import { resolveContextWindowTokens } from "../model/catalog.js"
 import type { ModelGateway, RetryEvent } from "../model/gateway.js"
 import type { Store } from "../store/types.js"
-import { updateTaskWithRetry } from "./task-write.js"
+import { transitionWithRetry } from "./task-write.js"
 import type { ExecutionOutcome, ToolExecutor } from "../tools/executor.js"
 import { ToolRegistry } from "../tools/registry.js"
 import type { PolicyEngine } from "../policy/engine.js"
@@ -259,17 +259,35 @@ class EventSink {
     payload: unknown,
     parentCallId?: string | null,
   ): Promise<TaskEvent> {
-    this.seq += 1
-    const event: TaskEvent = {
-      eventId: `${this.taskId}:${this.seq}`,
+    const event = this.reserve(type, payload, parentCallId)
+    this.commit(event)
+    await this.store.appendEvents(this.taskId, [event])
+    return event
+  }
+
+  /**
+   * 预分配下一个事件，但**不落库、不推进游标**。
+   *
+   * 用于"状态迁移 + 事件"同事务写入：事件得先有 seq 才能塞进 `store.transition()`
+   * 所在的事务里；只有事务提交成功，调用方才允许 `commit()` 推进游标。失败路径
+   * 不推进，于是不会在事件表里留下空洞（下一顺位会被下一条事件正常用掉）。
+   */
+  reserve(type: TaskEvent["type"], payload: unknown, parentCallId?: string | null): TaskEvent {
+    const seq = this.seq + 1
+    return {
+      eventId: `${this.taskId}:${seq}`,
       taskId: this.taskId,
-      seq: this.seq,
+      seq,
       type,
       timestamp: new Date().toISOString(),
       payload,
       parentCallId: parentCallId ?? null,
     }
-    await this.store.appendEvents(this.taskId, [event])
+  }
+
+  /** 事务成功后确认这条事件的序号；失败路径必须**不要**调用，否则后续 emit 会撞唯一约束。 */
+  commit(event: TaskEvent): TaskEvent {
+    if (event.seq > this.seq) this.seq = event.seq
     return event
   }
 
@@ -401,22 +419,28 @@ export async function* runTask(
     let event: TaskEvent | undefined
     if (latest && assertSafeTransition(from, status)) {
       /**
-       * 用重试写入而不是裸 `updateTask`：从上面 `getTask` 到这里之间，
-       * 「取消/暂停」可能刚好落库。裸 CAS 会抛 `VersionConflictError`，
-       * 而它是普通 Error，`toAppError` 兜不住 —— 直接把生成器掀翻。
+       * 状态与事件必须**同事务**落库（ADR-2）。之前是先 `updateTask` 再 `emit`，
+       * 两步之间进程被杀，就会留下"库里已完成、事件流里没有这次转换"的半条事实，
+       * 回放与审计看到的是另一个故事。
+       *
+       * 重试仍然必要：从上面 `getTask` 到这里之间，「取消/暂停」可能刚好落库，
+       * 裸 CAS 会抛 `VersionConflictError`，而它是普通 Error，`toAppError` 兜不住 ——
+       * 直接把生成器掀翻。
        *
        * 守卫同样关键：重读时若当前状态已不允许转到目标（典型是别人先写了
        * `cancelling`，而这里想写 `completed`），就**放弃写入**。
        * 用户取消优先于收尾：把取消覆盖成"成功交付"比冲突本身更糟。
        */
-      const written = await updateTaskWithRetry(
+      const written = await transitionWithRetry(
         deps.store,
         options.taskId,
-        { status, usage },
-        { stopIf: (current) => !assertSafeTransition(current.status, status) },
+        status,
+        (observedFrom) =>
+          sink.reserve("task.status_changed", { from: observedFrom, to: status, subtype }),
+        { stopIf: (current) => !assertSafeTransition(current.status, status), patch: { usage } },
       )
-      if (written.applied) {
-        event = await sink.emit("task.status_changed", { from, to: status, subtype })
+      if (written.applied && written.event) {
+        event = sink.commit(written.event)
       } else {
         deps.logger.warn("task.finish_write_abandoned", {
           taskId: options.taskId,
@@ -465,7 +489,6 @@ export async function* runTask(
 
   // 进入执行态
   if (!isTerminalStatus(state.status) && state.status !== "executing") {
-    yield await sink.emit("task.status_changed", { from: state.status, to: "executing" })
     /**
      * `state` 是循环开始时的快照，版本号可能已经旧了（创建与开跑之间还有一次写入）。
      * 用重试写入，避免"刚开跑就撞乐观锁"表现为任务卡在 queued。
@@ -473,15 +496,31 @@ export async function* runTask(
      * 守卫只看**终态与 cancelling**，不套用完整迁移表：`queued → executing`
      * 这条真实路径本来就不在表里（任务创建后直接开跑，不经过 initializing），
      * 用迁移表做守卫会把每个任务都挡在 queued。
+     *
+     * 事件与状态同事务：先发"已开跑"再写库，中间崩溃会让事件流声称任务在跑、
+     * 库里却还停在 queued。
      */
-    await updateTaskWithRetry(
+    const started = await transitionWithRetry(
       deps.store,
       options.taskId,
-      { status: "executing" },
+      "executing",
+      (observedFrom) =>
+        sink.reserve("task.status_changed", { from: observedFrom, to: "executing" }),
       {
         stopIf: (current) => isTerminalStatus(current.status) || current.status === "cancelling",
+        patch: { usage },
       },
     )
+    if (started.applied && started.event) {
+      yield sink.commit(started.event)
+    } else {
+      deps.logger.warn("task.start_write_abandoned", {
+        taskId: options.taskId,
+        actual: started.state.status,
+        reason: started.reason,
+        conflicts: started.conflicts,
+      })
+    }
   }
 
   let currentStatus: TaskStatus = "executing"
@@ -500,24 +539,29 @@ export async function* runTask(
     const latest = await deps.store.getTask(options.taskId)
     if (!latest || latest.status === to) return undefined
     if (!assertSafeTransition(latest.status, to)) return undefined
-    const written = await updateTaskWithRetry(
+    const written = await transitionWithRetry(
       deps.store,
       options.taskId,
-      { status: to, usage },
+      to,
+      (observedFrom) => sink.reserve("task.status_changed", { from: observedFrom, to }),
       // 重读后若已不允许转到 `to`（例如中途被取消），放弃而不是硬写
-      { stopIf: (current) => !assertSafeTransition(current.status, to) },
+      { stopIf: (current) => !assertSafeTransition(current.status, to), patch: { usage } },
     )
     if (!written.applied) {
-      deps.logger.warn("task.transition_abandoned", {
-        taskId: options.taskId,
-        attempted: to,
-        actual: written.state.status,
-        reason: written.reason,
-      })
+      // 竞态下别人已经写成了目标状态：不算失败，也不必刷一条误导性的告警
+      if (written.state.status !== to) {
+        deps.logger.warn("task.transition_abandoned", {
+          taskId: options.taskId,
+          attempted: to,
+          actual: written.state.status,
+          reason: written.reason,
+          conflicts: written.conflicts,
+        })
+      }
       return undefined
     }
     currentStatus = to
-    return sink.emit("task.status_changed", { from: latest.status, to })
+    return written.event ? sink.commit(written.event) : undefined
   }
 
   /**
@@ -1417,17 +1461,11 @@ export async function* runTask(
               reason: control.outcome.approval.reason,
             })
             deps.metrics.increment("policy.decision.ask")
-            const latestState = await deps.store.getTask(options.taskId)
-            if (latestState) {
-              await updateTaskWithRetry(
-                deps.store,
-                options.taskId,
-                { status: "awaiting_approval", usage },
-                {
-                  stopIf: (current) => !assertSafeTransition(current.status, "awaiting_approval"),
-                },
-              )
-            }
+            /**
+             * 不再这里单独写 `awaiting_approval`。那次写入不带事件，随后 `finish`
+             * 又因为"已经是目标状态"而拒绝转换 —— 结果是状态变了、事件流里却没记录。
+             * 统一交给 `finish`：状态与事件同事务落地，一条不少。
+             */
             const settledTask = await finish(
               "awaiting_approval",
               "approval_required",
@@ -1715,16 +1753,7 @@ export async function* runTask(
         })
         deps.metrics.increment("policy.decision.ask")
 
-        const latestState = await deps.store.getTask(options.taskId)
-        if (latestState) {
-          // 审批前落库同样要抗竞争：用户可能正在取消，不该把状态写回 awaiting_approval
-          await updateTaskWithRetry(
-            deps.store,
-            options.taskId,
-            { status: "awaiting_approval", usage },
-            { stopIf: (current) => !assertSafeTransition(current.status, "awaiting_approval") },
-          )
-        }
+        // 状态转换交给 `finish` 原子完成（状态 + 事件同事务），这里不预写。
         const settled = await finish(
           "awaiting_approval",
           "approval_required",
