@@ -73,6 +73,8 @@ export interface DecisionCore {
 
 /** auto 档的独立裁决器。不可用时必须回落到 default，而不是直接放行。 */
 export interface AutoClassifier {
+  /** 便于日志与诊断分辨具体实现（可选，纯描述性）。 */
+  name?: string
   classify(request: PolicyRequest): Promise<"allow" | "deny" | "ask">
 }
 

@@ -366,6 +366,36 @@ describe("主循环 · 工具执行", () => {
     expect(events.some((e) => e.type === "file.changed")).toBe(true)
   })
 
+  it("auto 档不再恒 ask：无 TTY 也能自动落盘工作区写入", async () => {
+    const ws = await workspace()
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        toolUse("repo.write_file", {
+          path: ws.abs("src/auto.ts"),
+          content: "export const a = 1\n",
+        }),
+        final("done"),
+      ],
+      settings: settingsWith({ mode: "edit", permissionMode: "auto" }),
+    })
+    const { outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe("completed")
+    expect(await ws.exists("src/auto.ts")).toBe(true)
+  })
+
+  it("auto 档的命令仍要确认：未命中白名单走 ask，不会静默执行", async () => {
+    const ws = await workspace()
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [toolUse("command.run", commandArgs(ws)), final("blocked")],
+      settings: settingsWith({ mode: "edit", permissionMode: "auto" }),
+      hasTty: true,
+    })
+    await collect(runtime.run(taskId))
+    expect(runtime.metrics.snapshot().counters["policy.decision.ask"]).toBeGreaterThan(0)
+  })
+
   it("read-before-edit：没读就改会被挡下（文件保持原样）", async () => {
     const ws = await workspace({ "src/a.ts": "const a = 1\n" })
     const { runtime, taskId } = await boot({

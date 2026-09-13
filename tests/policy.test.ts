@@ -44,6 +44,7 @@ import {
   matchSimpleIgnore,
 } from "../src/policy/pathguard.js"
 import { PolicyEngine, evaluateOnce, indexRules } from "../src/policy/engine.js"
+import { AUTO_CLASSIFIER_NAME, createAutoClassifier } from "../src/policy/classifier.js"
 import { AppError } from "../src/shared/errors.js"
 import { normalizeCommandRequest } from "../src/shared/contracts.js"
 import { createTempWorkspace, settingsWith } from "./helpers.js"
@@ -633,6 +634,13 @@ describe("policy/engine: 六个权限档位", () => {
     expect(allowClassifier.effect).toBe("allow")
   })
 
+  it("auto + 内置分类器：工作区写入在无 TTY 下也能放行（不再恒 ask）", async () => {
+    const engine = policy({}, { hasTty: false, classifier: createAutoClassifier() })
+    const write = await engine.evaluate({ ...base, permissionMode: "auto" })
+    expect(write.effect).toBe("allow")
+    expect(write.reason).toMatch(/classifier allowed/)
+  })
+
   it("显式 ask 规则优先于任何档位", async () => {
     const engine = policy({ permissions: { ask: ["Bash(npm run deploy)"] } })
     const decision = await engine.evaluate({
@@ -887,5 +895,69 @@ describe("policy/engine: evaluateValidation 的来源裁决", () => {
     )
     expect(decision.effect).toBe("deny")
     expect(decision.bypassImmune).toBe(true)
+  })
+})
+
+describe("policy/classifier: auto 档的确定性裁决", () => {
+  const base = {
+    toolName: "Write",
+    risk: "workspace_write" as const,
+    args: {},
+    permissionMode: "auto" as const,
+    taskMode: "edit" as const,
+  }
+
+  it("只读与工作区写入放行；外部副作用与未知一律 ask", async () => {
+    const classifier = createAutoClassifier()
+    expect(classifier.name).toBe(AUTO_CLASSIFIER_NAME)
+    expect(await classifier.classify({ ...base, risk: "read" })).toBe("allow")
+    expect(await classifier.classify(base)).toBe("allow")
+    expect(
+      await classifier.classify({ ...base, risk: "external_side_effect", toolName: "mcp.demo" }),
+    ).toBe("ask")
+  })
+
+  it("工作区写入可以显式关掉（只读档）", async () => {
+    const classifier = createAutoClassifier({ allowWorkspaceWrites: false })
+    expect(await classifier.classify(base)).toBe("ask")
+  })
+
+  it("命令默认不放行；白名单内、非 sudo、可解析才放行", async () => {
+    const strict = createAutoClassifier()
+    expect(
+      await strict.classify({ ...base, risk: "command", command: cmd("node", ["-e", "0"]) }),
+    ).toBe("ask")
+
+    const allowlist = createAutoClassifier({ allowedCommands: ["node"] })
+    expect(
+      await allowlist.classify({ ...base, risk: "command", command: cmd("node", ["--version"]) }),
+    ).toBe("allow")
+    // `node -e` 属于"静态不可解析"形状：即使可执行文件在名单里也退回确认
+    expect(
+      await allowlist.classify({ ...base, risk: "command", command: cmd("node", ["-e", "0"]) }),
+    ).toBe("ask")
+    // 白名单只认名单内的可执行文件
+    expect(
+      await allowlist.classify({
+        ...base,
+        risk: "command",
+        command: cmd("sh", ["-c", "rm -rf /"]),
+      }),
+    ).toBe("ask")
+    // sudo 与无法静态解析的包装一律退回确认，不受白名单影响
+    expect(
+      await allowlist.classify({
+        ...base,
+        risk: "command",
+        command: cmd("sudo", ["node", "--version"]),
+      }),
+    ).toBe("ask")
+    expect(
+      await allowlist.classify({
+        ...base,
+        risk: "command",
+        command: cmd("eval", ["node --version"]),
+      }),
+    ).toBe("ask")
   })
 })

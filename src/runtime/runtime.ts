@@ -27,6 +27,7 @@ import { sha256 } from "../shared/hash.js"
 import { DEFAULT_SETTINGS, type Settings } from "../config/settings.js"
 import { PathGuard, loadGitignorePatterns } from "../policy/pathguard.js"
 import { PolicyEngine } from "../policy/engine.js"
+import { createAutoClassifier } from "../policy/classifier.js"
 import { EditEngine } from "../patch/edit.js"
 import { ToolRegistry } from "../tools/registry.js"
 import { ToolExecutor } from "../tools/executor.js"
@@ -220,10 +221,17 @@ export class AgentRuntime {
      * 任务 A 读过 `src/a.ts` 之后，任务 B 不读直接改也会通过校验。
      */
 
+    /**
+     * auto 档的裁决器：确定性、fail-closed（见 `policy/classifier.ts`）。
+     *
+     * 只在 `permissionMode: "auto"` 时被调用；之前这里不传 classifier，
+     * 于是 auto 档恒回落 ask —— 非交互环境下等于"什么都不能做"，档位名存实亡。
+     */
     this.policy = new PolicyEngine({
       settings: this.settings,
       cwd: this.workspaceRoot,
       hasTty: options.hasTty ?? false,
+      classifier: createAutoClassifier(),
     })
 
     this.gateway = new ModelGateway({
