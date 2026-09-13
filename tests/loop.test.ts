@@ -25,7 +25,7 @@ import {
 } from "./helpers.js"
 import { ask, final, parallelToolUse, toolUse } from "../src/model/scripted.js"
 import { driveTask, exitCodeFor, EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from "../src/runtime/driver.js"
-import type { LoopOutcome } from "../src/runtime/loop.js"
+import { nextEventSeq, type LoopOutcome } from "../src/runtime/loop.js"
 import type { ModelRequest } from "../src/model/types.js"
 import type { Settings } from "../src/config/settings.js"
 import type { ScriptStep } from "../src/model/scripted.js"
@@ -1289,5 +1289,34 @@ describe("主循环 · 上下文压缩", () => {
           (e.payload as { reason?: string }).reason === "context_compacted",
       ),
     ).toBe(false)
+  })
+})
+
+describe("loop: 事件序号接库里最大值，不按事件条数续号", () => {
+  it("nextEventSeq 取最大 seq（空表为 0）", () => {
+    expect(nextEventSeq([])).toBe(0)
+    expect(nextEventSeq([{ seq: 1 }, { seq: 3 }] as TaskEvent[])).toBe(3)
+  })
+
+  it("历史有空洞时续跑不撞 (task_id, seq) 唯一约束", async () => {
+    const ws = await workspace()
+    const { runtime, taskId } = await boot({ ws, script: [final("done")] })
+    const seed = (seq: number): TaskEvent => ({
+      eventId: `${taskId}:${seq}`,
+      taskId,
+      seq,
+      type: "task.warning",
+      timestamp: new Date().toISOString(),
+      payload: { reason: "seeded" },
+      parentCallId: null,
+    })
+    // 1 与 3：模拟"写入失败留下空洞"的历史。按条数续号会算出 3，直接撞已有行。
+    await runtime.store.appendEvents(taskId, [seed(1), seed(3)])
+
+    const { events } = await collect(runtime.run(taskId))
+    expect(Math.min(...events.map((event) => event.seq))).toBe(4)
+
+    const stored = await runtime.store.readAllEvents(taskId)
+    expect(new Set(stored.map((event) => event.seq)).size).toBe(stored.length)
   })
 })

@@ -19,6 +19,7 @@ import {
   expandImports,
 } from "../src/context/rules.js"
 import {
+  buildAnchorsBlock,
   buildContinuationPrompt,
   buildDynamicContext,
   buildRulesReminder,
@@ -110,6 +111,82 @@ describe("context/system-prompt: 不可信输入包裹", () => {
     const prompt = buildContinuationPrompt("objective: fix the parser")
     expect(prompt).toContain("objective: fix the parser")
     expect(prompt).toMatch(/preserved verbatim|summarized/)
+  })
+})
+
+describe("context/system-prompt: 锚点块（压缩不丢关键事实）", () => {
+  it("目标、计划、最近失败、阻塞项与预算都在，且带固定包裹标签", () => {
+    const block = buildAnchorsBlock({
+      objective: "fix the parser regression",
+      plan: { summary: "refactor then verify", pending: ["1: read parser", "2: add test"] },
+      lastFailure: {
+        checkId: "typecheck",
+        exitCode: 1,
+        summary: "src/parser.ts(12,5): error TS2322",
+        artifactUri: "file:///tmp/typecheck.log",
+      },
+      blockers: ["repo.edit_file: path outside workspace"],
+      budget: { roundsUsed: 4, maxRounds: 30, costUsd: 0.12, maxCostUsd: 2 },
+    })
+    expect(block.startsWith("<anchors>")).toBe(true)
+    expect(block.endsWith("</anchors>")).toBe(true)
+    expect(block).toContain("objective: fix the parser regression")
+    expect(block).toContain("plan: 2 pending")
+    expect(block).toContain("1: read parser")
+    expect(block).toContain("last-failure: typecheck (exit 1)")
+    expect(block).toContain("error TS2322")
+    expect(block).toContain("[artifact file:///tmp/typecheck.log]")
+    expect(block).toContain("blockers: repo.edit_file")
+    expect(block).toContain("rounds 4/30")
+    expect(block).toContain("$0.12/$2.00")
+  })
+
+  it("没有失败 / 计划时不留空行或占位符", () => {
+    const block = buildAnchorsBlock({ objective: "just answer" })
+    expect(block).not.toContain("last-failure")
+    expect(block).not.toContain("plan:")
+    expect(block).not.toContain("blockers:")
+  })
+})
+
+describe("context/compaction: 结构化折叠保留锚点", () => {
+  it("折叠行保留工具名、目标路径、错误码与落盘 uri", async () => {
+    const long = "x".repeat(3_000)
+    const messages: ModelMessage[] = [
+      { role: "user", content: "REQUEST" },
+      {
+        role: "assistant",
+        content: [
+          { type: "tool_use", id: "c1", name: "repo.read_file", input: { path: "src/a.ts" } },
+          {
+            type: "tool_use",
+            id: "c2",
+            name: "test.run",
+            input: { cwd: "/repo", command: ["npm", "test"] },
+          },
+        ],
+      },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", toolUseId: "c1", content: long, isError: false },
+          {
+            type: "tool_result",
+            toolUseId: "c2",
+            content: `Error [TEST_FAILED]: 3 failed\n"uri": "/tmp/test.log"\n${long}`,
+            isError: true,
+          },
+        ],
+      },
+      { role: "assistant", content: "recent answer" },
+    ]
+    const result = await compact(messages, { contextWindowTokens: 500, keepRecentRounds: 1 })
+    expect(result.compacted).toBe(true)
+    const text = JSON.stringify(result.messages)
+    expect(text).toContain("repo.read_file")
+    expect(text).toContain("src/a.ts")
+    expect(text).toContain("error[TEST_FAILED]")
+    expect(text).toContain("artifact=/tmp/test.log")
   })
 })
 

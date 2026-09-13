@@ -60,6 +60,7 @@ import { evaluateChangeScope, parseNumstatChangedLines } from "./change-scope.js
 import { ProgressGuard, fingerprintResult } from "./progress.js"
 import { assertTransition } from "./state-machine.js"
 import { compact, dedupeMessages } from "../context/compaction.js"
+import { buildAnchorsBlock, type TaskAnchors } from "../context/system-prompt.js"
 import type { ValidationCheck } from "../validation/runner.js"
 import {
   VALIDATION_TIMEOUT_MS,
@@ -259,10 +260,29 @@ class EventSink {
     payload: unknown,
     parentCallId?: string | null,
   ): Promise<TaskEvent> {
-    const event = this.reserve(type, payload, parentCallId)
+    let event = this.reserve(type, payload, parentCallId)
+    try {
+      await this.store.appendEvents(this.taskId, [event])
+    } catch {
+      /**
+       * 唯一能自愈的失败是 seq 已被别的写入方占掉（外部取消/另一执行方追加了事件）。
+       * 对齐库里的真实最大 seq 后重试一次；其它错误（磁盘、连接已关）会在重试时
+       * 原样抛出，不要在这里把真实故障伪装成"重试成功"。
+       */
+      await this.resync()
+      event = this.reserve(type, payload, parentCallId)
+      await this.store.appendEvents(this.taskId, [event])
+    }
     this.commit(event)
-    await this.store.appendEvents(this.taskId, [event])
     return event
+  }
+
+  /** 按库里已有的最大 seq 校准游标（用于 resume 与 seq 冲突后的自愈）。 */
+  private async resync(): Promise<void> {
+    const tail = await this.store.readEventsSince(this.taskId, this.seq)
+    for (const event of tail) {
+      if (event.seq > this.seq) this.seq = event.seq
+    }
   }
 
   /**
@@ -301,6 +321,21 @@ class EventSink {
  * ------------------------------------------------------------------ */
 
 /**
+ * 下一个可用的事件序号 = 库里**最大 seq + 1**，而不是"事件条数 + 1"。
+ *
+ * 用条数续号只在事件严格连续时才成立：一旦历史里出现过空洞（写入失败、手工
+ * 清理、外部写入方跳过号），续号会撞上已存在的 seq，表现为恢复后第一条事件
+ * 就报唯一约束冲突。
+ */
+export function nextEventSeq(events: readonly TaskEvent[]): number {
+  let max = 0
+  for (const event of events) {
+    if (event.seq > max) max = event.seq
+  }
+  return max
+}
+
+/**
  * 推进一次任务。返回 async generator，逐条产出事件。
  *
  * 调用方（CLI / SDK / TUI）消费这个生成器；不消费就不会继续跑，这是背压的来源。
@@ -314,7 +349,7 @@ export async function* runTask(
   if (!state) throw new AppError("INVALID_INPUT", `Task not found: ${options.taskId}`)
 
   const events = await deps.store.readAllEvents(options.taskId)
-  const sink = new EventSink(deps.store, options.taskId, events.length)
+  const sink = new EventSink(deps.store, options.taskId, nextEventSeq(events))
 
   const usage: BudgetUsage = { ...state.usage, startedAt: state.usage.startedAt || now().getTime() }
   const progressGuard = new ProgressGuard({ maxNoProgressRounds: state.budget.maxNoProgressRounds })
@@ -335,6 +370,14 @@ export async function* runTask(
    * 若不继承，续跑的每一轮上下文都没有 pending-steps，等于恢复即丢失计划。
    */
   let activePlan: ExecutionPlan | undefined = resumedCheckpoint?.plan
+  /**
+   * 最近一次验证失败的锚点。
+   *
+   * 它不进消息流，而是每轮由 `buildAnchorsBlock` 重新注入：压缩可能把
+   * `[validation-failed]` 那段叙述摘要掉，但"哪个 check 挂了、exit 几、完整输出
+   * 在哪个 artifact"必须永远在场，否则模型会在压缩后凭印象乱改。
+   */
+  let lastFailure: TaskAnchors["lastFailure"]
   /** 已发过 file.changed 事件的文件，避免恢复后重复播报。 */
   const emittedChangedFiles = new Set<string>(resumedCheckpoint?.changedFiles ?? [])
   const isFreshTask = state.messages.length === 0
@@ -628,9 +671,40 @@ export async function* runTask(
      * 否则只读档与 `tool_search` 都只是给模型看的提示，谁点名谁就能跑。
      */
     const availableToolNames = new Set(assembled.executable)
+    /**
+     * 锚点块：目标、计划、最近失败、被拒原因、预算余额。
+     *
+     * 这些内容**每轮重新渲染**、不参与折叠/摘要。压缩最危险的失败模式是"摘要
+     * 漏掉关键事实，之后每一步都信任它"；锚点让关键事实根本不经摘要。
+     */
+    const anchors = buildAnchorsBlock({
+      objective: state.userRequest,
+      ...(activePlan
+        ? {
+            plan: {
+              summary: activePlan.summary,
+              pending: activePlan.steps.map((step) => `${step.id}: ${step.objective}`),
+            },
+          }
+        : {}),
+      ...(lastFailure ? { lastFailure } : {}),
+      ...(permissionDenials.length > 0
+        ? {
+            blockers: permissionDenials
+              .slice(-3)
+              .map((denial) => `${denial.toolName}: ${denial.reason}`),
+          }
+        : {}),
+      budget: {
+        roundsUsed: turns,
+        maxRounds: state.budget.maxRounds,
+        costUsd: usage.costUsd,
+        maxCostUsd: state.budget.maxCostUsd,
+      },
+    })
     const contextMessages: ModelMessage[] = [
       { role: "system", content: options.systemPrompt },
-      { role: "user", content: options.dynamicContext(turns + 1, activePlan) },
+      { role: "user", content: `${options.dynamicContext(turns + 1, activePlan)}\n\n${anchors}` },
       ...messages,
     ]
 
@@ -1019,6 +1093,8 @@ export async function* runTask(
             persistArtifact(deps, options.taskId, content, kind),
         })
         if (options.acceptanceCriteria) mapAcceptance(options.acceptanceCriteria, validation)
+        // 失败锚点跟着最新一次验证走：修好后自动消失，不会留着旧错误误导下一轮
+        lastFailure = pickFailureAnchor(validation)
         yield await sink.emit("validation.completed", {
           status: validation.status,
           checks: validation.checks.length,
@@ -2216,6 +2292,18 @@ export function renderToolResultForModel(result: ToolExecutionResult): string {
   const message = result.error?.message ?? "Tool failed"
   const retryable = result.error?.retryable ? " (retryable)" : ""
   return `Error [${code}]${retryable}: ${message}`
+}
+
+/** 从最新一次验证里挑出"该记住的失败"：只取第一条 failed check。 */
+function pickFailureAnchor(validation: ValidationReport): TaskAnchors["lastFailure"] {
+  const failed = validation.checks.find((check) => check.status === "failed")
+  if (!failed) return undefined
+  return {
+    checkId: failed.id,
+    ...(failed.exitCode !== undefined ? { exitCode: failed.exitCode } : {}),
+    summary: failed.summary,
+    ...(failed.artifactUri ? { artifactUri: failed.artifactUri } : {}),
+  }
 }
 
 function buildDeliverySummary(

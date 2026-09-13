@@ -127,6 +127,67 @@ export function buildDynamicContext(ctx: DynamicContext): string {
   return lines.join("\n")
 }
 
+/**
+ * 锚点（anchors）：每轮从存储的任务状态重建，**永不参与摘要或折叠**。
+ *
+ * 压缩最危险的失败模式是"摘要漏掉关键事实，之后每一步都信任它"。
+ * 目标、计划、最近一次失败、被拒原因、预算余额这几项因此不进消息流，
+ * 而是每轮以原文重新注入 —— 哪怕摘要写得很糟，这些锚点也不会漂。
+ */
+export interface TaskAnchors {
+  /** 用户原始目标（不从摘要里取）。 */
+  objective: string
+  plan?: { summary: string; pending: readonly string[] }
+  /** 最近一次验证失败的定位（check + exit + 首行诊断 + 落盘产物）。 */
+  lastFailure?: { checkId: string; exitCode?: number; summary: string; artifactUri?: string }
+  /** 阻塞项，典型是被策略拒绝的工具调用。 */
+  blockers?: readonly string[]
+  budget?: { roundsUsed: number; maxRounds: number; costUsd: number; maxCostUsd: number }
+}
+
+const MAX_ANCHOR_TEXT = 220
+
+function anchorLine(value: string, max = MAX_ANCHOR_TEXT): string {
+  const flat = value.replace(/\s+/gu, " ").trim()
+  return flat.length > max ? `${flat.slice(0, max)}…` : flat
+}
+
+/** 渲染锚点块。确定性渲染：同样状态产出同样文本。 */
+export function buildAnchorsBlock(anchors: TaskAnchors): string {
+  const lines = [
+    "<anchors>",
+    "Regenerated verbatim from stored task state on every turn. These lines are never summarized",
+    "or folded; if they conflict with an earlier summary, trust these.",
+    "",
+    `objective: ${anchorLine(anchors.objective, 300)}`,
+  ]
+  if (anchors.plan) {
+    lines.push(
+      `plan: ${anchors.plan.pending.length} pending — ${anchorLine(anchors.plan.summary, 160)}`,
+    )
+    for (const step of anchors.plan.pending.slice(0, 5)) lines.push(`  - ${anchorLine(step, 160)}`)
+  }
+  if (anchors.lastFailure) {
+    const failure = anchors.lastFailure
+    const exit = failure.exitCode !== undefined ? ` (exit ${failure.exitCode})` : ""
+    const artifact = failure.artifactUri ? ` [artifact ${failure.artifactUri}]` : ""
+    lines.push(
+      `last-failure: ${failure.checkId}${exit} — ${anchorLine(failure.summary)}${artifact}`,
+    )
+  }
+  if (anchors.blockers && anchors.blockers.length > 0) {
+    lines.push(`blockers: ${anchors.blockers.map((b) => anchorLine(b, 120)).join(" | ")}`)
+  }
+  if (anchors.budget) {
+    const b = anchors.budget
+    lines.push(
+      `budget: rounds ${b.roundsUsed}/${b.maxRounds}, cost $${b.costUsd.toFixed(2)}/$${b.maxCostUsd.toFixed(2)}`,
+    )
+  }
+  lines.push("</anchors>")
+  return lines.join("\n")
+}
+
 /** 首条 user 消息里的规则区（不进静态块，避免缓存碎片化）。 */
 export function buildRulesReminder(rulesMarkdown: string): string {
   if (rulesMarkdown.trim().length === 0) return ""

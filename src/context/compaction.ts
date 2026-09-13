@@ -95,23 +95,40 @@ export async function compact(
   const middle = messages.slice(head.count, tailStart)
   const tailMessages = messages.slice(tailStart)
 
+  const toolCalls = collectToolCalls(messages)
   let folded = 0
   const foldedMiddle: ModelMessage[] = []
   for (const message of middle) {
     if (message.role === "tool" || isToolResultUser(message)) {
-      folded += 1
-      foldedMiddle.push({
-        role: "user",
-        content: `[folded observation] ${oneLineDigest(messageToText(message))}`,
-      })
+      const observations = observationsOf(message)
+      folded += Math.max(1, observations.length)
+      const lines =
+        observations.length > 0
+          ? observations.map((observation) => {
+              const meta = observation.toolUseId ? toolCalls.get(observation.toolUseId) : undefined
+              return foldObservation(observation.text, {
+                ...(meta ? { toolName: meta.name, target: toolTarget(meta.input) } : {}),
+                isError: observation.isError,
+              })
+            })
+          : [foldObservation(messageToText(message), {})]
+      foldedMiddle.push({ role: "user", content: lines.join("\n") })
       continue
     }
     if (message.role === "assistant" && containsOnlyToolUse(message)) {
       // 与它的结果一起折叠：只留一行轨迹，不留下悬空的 tool_use
       folded += 1
+      const blocks = Array.isArray(message.content) ? message.content : []
+      const calls = blocks.filter(
+        (block): block is Extract<ContentBlock, { type: "tool_use" }> => block.type === "tool_use",
+      )
+      const lines = calls.map((call) => foldToolCall(toolCalls.get(call.id) ?? { name: call.name }))
       foldedMiddle.push({
         role: "assistant",
-        content: `[folded tool call] ${oneLineDigest(messageToText(message))}`,
+        content:
+          lines.length > 0
+            ? lines.join("\n")
+            : `[folded tool call] ${oneLineDigest(messageToText(message))}`,
       })
       continue
     }
@@ -144,6 +161,105 @@ export async function compact(
     beforeTokens,
     afterTokens,
   }
+}
+
+/* ------------------------------------------------------------------ *
+ * 结构化折叠
+ * ------------------------------------------------------------------ */
+
+const MAX_FOLD_CHARS = 220
+/** 工具失败统一渲染成 `Error [CODE]: message`（见 renderToolResultForModel）。 */
+const ERROR_CODE_RE = /^Error \[([A-Z0-9_]+)\]/u
+/** 大结果落盘后输出对象里带 `uri`；这是唯一的回读入口。 */
+const ARTIFACT_URI_RE = /"uri"\s*:\s*"([^"]+)"/u
+const PERSISTED_TO_RE = /persisted to ([^\s."]+)/u
+
+interface ToolCallMeta {
+  name: string
+  input?: Record<string, unknown>
+}
+
+/** 扫描历史里所有 tool_use，建立 id → 工具名/入参 的映射。 */
+function collectToolCalls(messages: readonly ModelMessage[]): Map<string, ToolCallMeta> {
+  const calls = new Map<string, ToolCallMeta>()
+  for (const message of messages) {
+    if (message.role !== "assistant" || !Array.isArray(message.content)) continue
+    for (const block of message.content) {
+      if (block.type === "tool_use") calls.set(block.id, { name: block.name, input: block.input })
+    }
+  }
+  return calls
+}
+
+interface Observation {
+  toolUseId?: string
+  text: string
+  isError: boolean
+}
+
+/** 一条 tool 消息（或 user 里的 tool_result 块）可能承载多个并行结果。 */
+function observationsOf(message: ModelMessage): Observation[] {
+  if (typeof message.content === "string") {
+    return [
+      {
+        ...(message.toolCallId ? { toolUseId: message.toolCallId } : {}),
+        text: message.content,
+        isError: false,
+      },
+    ]
+  }
+  const out: Observation[] = []
+  for (const block of message.content) {
+    if (block.type === "tool_result") {
+      out.push({ toolUseId: block.toolUseId, text: block.content, isError: block.isError })
+    }
+  }
+  return out
+}
+
+/** 从工具入参里挑最能标识"这次操作落在哪"的字段。 */
+function toolTarget(input: Record<string, unknown> | undefined): string | undefined {
+  if (!input) return undefined
+  for (const key of ["path", "file_path", "file", "pattern", "query", "url"]) {
+    const value = input[key]
+    if (typeof value === "string" && value.trim().length > 0) return value.trim()
+  }
+  if (Array.isArray(input.command)) return input.command.map(String).join(" ")
+  if (typeof input.executable === "string") {
+    const args = Array.isArray(input.args) ? input.args.map(String) : []
+    return [input.executable, ...args].join(" ")
+  }
+  return typeof input.cwd === "string" ? input.cwd : undefined
+}
+
+/**
+ * 把一条 observation 折成**结构化一行**：工具名 / 目标 / 状态 / 诊断首段 / 落盘产物。
+ *
+ * 纯文本摘要会把 `file:line`、错误码、artifact uri 压丢 —— 这几样正是"事后要回读"
+ * 的锚点。保留它们，模型才知道"这个文件我读过、这次是 TEST_FAILED、完整输出在哪个路径"，
+ * 不必靠猜或重新跑一遍。
+ */
+export function foldObservation(
+  text: string,
+  meta: { toolName?: string; target?: string; isError?: boolean } = {},
+): string {
+  const code = ERROR_CODE_RE.exec(text)?.[1]
+  const artifact = ARTIFACT_URI_RE.exec(text)?.[1] ?? PERSISTED_TO_RE.exec(text)?.[1]
+  const status = code ? `error[${code}]` : meta.isError ? "failed" : "ok"
+  const parts: string[] = [meta.toolName ?? "tool"]
+  if (meta.target) parts.push(oneLineDigest(meta.target))
+  parts.push(status)
+  const digest = oneLineDigest(text.replace(ERROR_CODE_RE, ""))
+  if (digest.length > 0) parts.push(digest)
+  if (artifact) parts.push(`artifact=${artifact}`)
+  const line = `[folded observation] ${parts.join(" | ")}`
+  return line.length > MAX_FOLD_CHARS ? `${line.slice(0, MAX_FOLD_CHARS)}…` : line
+}
+
+/** 被折叠的 tool_use：只留"调了什么、落在哪"，参数全丢。 */
+export function foldToolCall(meta: ToolCallMeta): string {
+  const target = toolTarget(meta.input)
+  return `[folded tool call] ${meta.name}${target ? `(${oneLineDigest(target)})` : ""}`
 }
 
 /* ------------------------------------------------------------------ *
