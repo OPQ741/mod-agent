@@ -1,0 +1,426 @@
+/**
+ * Repo Map：仓库级"有哪些文件、各自导出什么"的轻量地图（context-engineering.md §3）。
+ *
+ * 为什么不用向量检索：代码库的相关性首先来自**引用关系**——被 import 越多的文件，
+ * 越可能是入口。这里用 import 图 + PageRank 排序，只输出签名，不输出实现体，
+ * 默认控制在 ~800 token 内，让模型"知道有这么个入口"，正文再按需 read_file。
+ *
+ * 三条纪律：
+ * 1. **只做相对导入的解析**。路径别名（tsconfig paths）不猜，猜错会连出错误依赖；
+ * 2. **增量**。按 (mtime, size) 复用上次解析结果，避免每次任务都全量重扫；
+ * 3. **确定性**。同样的文件树产出同样的地图（排序按分数后按路径），
+ *    否则动态上下文每轮抖动，前缀缓存全废。
+ */
+
+import { promises as fs } from "node:fs"
+import path from "node:path"
+
+import { estimateTokens } from "../shared/tokens.js"
+import type { Logger } from "../observability/logger.js"
+
+const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"])
+
+const DEFAULT_EXCLUDES = [
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  "coverage",
+  ".next",
+  ".turbo",
+  ".vitepress",
+]
+
+const MAX_FILE_BYTES = 512 * 1024
+const MAX_SYMBOLS_PER_FILE = 8
+const MAX_FILES = 2_000
+const DEFAULT_MAX_TOKENS = 800
+/** 仓库太小（文件数低于这个）时不塞地图：消息里再挂一份"清单"只是噪音。 */
+const DEFAULT_MIN_FILES = 20
+const DAMPING = 0.85
+const ITERATIONS = 12
+
+const SYMBOL_RE =
+  /export\s+(?:declare\s+)?(?:default\s+)?(?:abstract\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([A-Za-z_$][\w$]*)/gu
+const EXPORT_LIST_RE = /export\s+(?:type\s+)?\{([^}]+)\}/gu
+const IMPORT_RE = /\bfrom\s+["']([^"']+)["']/gu
+const REQUIRE_RE = /\brequire\s*\(\s*["']([^"']+)["']\s*\)/gu
+
+export interface RepoMapOptions {
+  maxTokens?: number
+  maxFiles?: number
+  minFiles?: number
+  /** 额外的忽略目录（settings.excludeDirs）。 */
+  excludeDirs?: readonly string[]
+  signal?: AbortSignal
+}
+
+export interface RepoMapFile {
+  /** 相对仓库根，统一用 `/`。 */
+  path: string
+  symbols: string[]
+  imports: string[]
+}
+
+export interface RepoMapStats {
+  scanned: number
+  parsed: number
+  reused: number
+}
+
+export interface RepoMapResult {
+  /** 已渲染好的 `<repo-map>` 块；仓库太小或没有可索引文件时为空串。 */
+  text: string
+  files: RepoMapFile[]
+  ranked: Array<{ path: string; score: number }>
+  tokenEstimate: number
+  truncated: boolean
+  stats: RepoMapStats
+}
+
+interface CachedFile {
+  mtimeMs: number
+  size: number
+  symbols: string[]
+  /** 原始（未解析）导入字符串；解析推迟到每次 refresh（文件可能新增/删除）。 */
+  rawImports: string[]
+}
+
+interface CacheEntry {
+  files: Map<string, CachedFile>
+}
+
+/**
+ * 一个仓库根对应一个索引实例。增量状态挂在实例上，
+ * 同一进程内多次 runTask / 子代理共享同一份缓存。
+ */
+export class RepoMapIndex {
+  private readonly cache: CacheEntry = { files: new Map() }
+  private lastResult: RepoMapResult | undefined
+
+  constructor(private readonly root: string) {}
+
+  /** 重新扫描（只重读 mtime/size 变化的文件），返回渲染后的地图。 */
+  async refresh(options: RepoMapOptions = {}): Promise<RepoMapResult> {
+    const absRoot = path.resolve(this.root)
+    const maxFiles = options.maxFiles ?? MAX_FILES
+    const excludes = [...DEFAULT_EXCLUDES, ...(options.excludeDirs ?? [])]
+    const stats: RepoMapStats = { scanned: 0, parsed: 0, reused: 0 }
+
+    const discovered = await walk(absRoot, excludes, maxFiles, options.signal, stats)
+    const seen = new Set(discovered.map((file) => file.rel))
+
+    // 删掉已不存在的文件
+    for (const rel of [...this.cache.files.keys()]) {
+      if (!seen.has(rel)) this.cache.files.delete(rel)
+    }
+
+    for (const file of discovered) {
+      const cached = this.cache.files.get(file.rel)
+      if (cached && cached.mtimeMs === file.mtimeMs && cached.size === file.size) {
+        stats.reused += 1
+        continue
+      }
+      const parsed = await parseFile(file.abs, options.signal)
+      stats.parsed += 1
+      this.cache.files.set(file.rel, {
+        mtimeMs: file.mtimeMs,
+        size: file.size,
+        symbols: parsed.symbols,
+        rawImports: parsed.rawImports,
+      })
+    }
+
+    const files: RepoMapFile[] = []
+    for (const [rel, entry] of this.cache.files) {
+      files.push({
+        path: rel,
+        symbols: entry.symbols,
+        imports: resolveImports(rel, entry.rawImports, this.cache.files),
+      })
+    }
+    files.sort((a, b) => comparePath(a.path, b.path))
+
+    const minFiles = options.minFiles ?? DEFAULT_MIN_FILES
+    if (files.length < minFiles) {
+      const empty: RepoMapResult = {
+        text: "",
+        files,
+        ranked: [],
+        tokenEstimate: 0,
+        truncated: false,
+        stats,
+      }
+      this.lastResult = empty
+      return empty
+    }
+
+    const ranks = pageRank(files)
+    const ranked = [...ranks.entries()]
+      .map(([rel, score]) => ({ path: rel, score }))
+      .sort((a, b) => (b.score === a.score ? comparePath(a.path, b.path) : b.score - a.score))
+
+    const rendered = renderRepoMap(files, ranked, options.maxTokens ?? DEFAULT_MAX_TOKENS)
+    const result: RepoMapResult = { ...rendered, files, ranked, stats }
+    this.lastResult = result
+    return result
+  }
+
+  /** 上一次 refresh 的结果（只读，供测试与诊断）。 */
+  get last(): RepoMapResult | undefined {
+    return this.lastResult
+  }
+}
+
+const indexes = new Map<string, RepoMapIndex>()
+
+/** 按仓库根复用索引实例。 */
+export function repoMapIndexFor(root: string): RepoMapIndex {
+  const abs = path.resolve(root)
+  let index = indexes.get(abs)
+  if (!index) {
+    index = new RepoMapIndex(abs)
+    indexes.set(abs, index)
+  }
+  return index
+}
+
+/**
+ * 任务启动时取一份地图。任何失败都只降级为"没有地图"，不阻断任务：
+ * 地图是增强项，不是运行前提。
+ */
+export async function loadRepoMap(
+  root: string,
+  options: RepoMapOptions & { logger?: Logger } = {},
+): Promise<RepoMapResult | undefined> {
+  try {
+    return await repoMapIndexFor(root).refresh(options)
+  } catch (err) {
+    options.logger?.warn("repo_map.failed", {
+      error: err instanceof Error ? err.message : String(err),
+    })
+    return undefined
+  }
+}
+
+/* ------------------------------------------------------------------ *
+ * 扫描与解析
+ * ------------------------------------------------------------------ */
+
+interface DiscoveredFile {
+  rel: string
+  abs: string
+  mtimeMs: number
+  size: number
+}
+
+async function walk(
+  root: string,
+  excludes: readonly string[],
+  maxFiles: number,
+  signal: AbortSignal | undefined,
+  stats: RepoMapStats,
+  rel = "",
+): Promise<DiscoveredFile[]> {
+  const out: DiscoveredFile[] = []
+  let entries
+  try {
+    entries = await fs.readdir(path.join(root, rel), { withFileTypes: true })
+  } catch {
+    return out
+  }
+  for (const entry of entries) {
+    signal?.throwIfAborted()
+    const childRel = rel ? `${rel}/${entry.name}` : entry.name
+    if (entry.isDirectory()) {
+      if (entry.name.startsWith(".") || excludes.includes(entry.name)) continue
+      if (excludes.some((excluded) => childRel === excluded)) continue
+      if (stats.scanned >= maxFiles) return out
+      out.push(...(await walk(root, excludes, maxFiles, signal, stats, childRel)))
+      continue
+    }
+    if (!entry.isFile()) continue
+    if (!SOURCE_EXTENSIONS.has(path.extname(entry.name))) continue
+    if (stats.scanned >= maxFiles) return out
+    try {
+      const stat = await fs.stat(path.join(root, childRel))
+      if (stat.size > MAX_FILE_BYTES) continue
+      stats.scanned += 1
+      out.push({
+        rel: childRel,
+        abs: path.join(root, childRel),
+        mtimeMs: stat.mtimeMs,
+        size: stat.size,
+      })
+    } catch {
+      continue
+    }
+  }
+  return out
+}
+
+async function parseFile(
+  abs: string,
+  signal: AbortSignal | undefined,
+): Promise<{ symbols: string[]; rawImports: string[] }> {
+  let text: string
+  try {
+    text = await fs.readFile(abs, "utf8")
+  } catch {
+    return { symbols: [], rawImports: [] }
+  }
+  signal?.throwIfAborted()
+
+  const symbols = new Set<string>()
+  for (const match of text.matchAll(SYMBOL_RE)) {
+    const name = match[1]
+    if (name) symbols.add(name)
+    if (symbols.size >= MAX_SYMBOLS_PER_FILE) break
+  }
+  for (const match of text.matchAll(EXPORT_LIST_RE)) {
+    for (const raw of (match[1] ?? "").split(",")) {
+      const name = raw
+        .trim()
+        .split(/\s+as\s+/u)
+        .pop()
+        ?.trim()
+      if (name && /^[A-Za-z_$][\w$]*$/u.test(name)) symbols.add(name)
+      if (symbols.size >= MAX_SYMBOLS_PER_FILE) break
+    }
+  }
+
+  const rawImports: string[] = []
+  for (const re of [IMPORT_RE, REQUIRE_RE]) {
+    for (const match of text.matchAll(re)) {
+      const spec = match[1]
+      if (spec) rawImports.push(spec)
+    }
+  }
+  return { symbols: [...symbols], rawImports }
+}
+
+/** 把相对导入解析成索引内存在的文件；解析不到就当没有这条边。 */
+function resolveImports(
+  fromRel: string,
+  rawImports: readonly string[],
+  files: ReadonlyMap<string, CachedFile>,
+): string[] {
+  const out = new Set<string>()
+  for (const spec of rawImports) {
+    if (!spec.startsWith("./") && !spec.startsWith("../")) continue
+    const dir = path.posix.dirname(fromRel)
+    const joined = normalizePosix(path.posix.join(dir, spec))
+    for (const candidate of candidatesOf(joined)) {
+      if (files.has(candidate)) {
+        out.add(candidate)
+        break
+      }
+    }
+  }
+  return [...out]
+}
+
+function candidatesOf(base: string): string[] {
+  const ext = path.posix.extname(base)
+  if (ext) return [base]
+  return [
+    `${base}.ts`,
+    `${base}.tsx`,
+    `${base}.js`,
+    `${base}.jsx`,
+    `${base}.mts`,
+    `${base}.cts`,
+    `${base}.mjs`,
+    `${base}.cjs`,
+    `${base}/index.ts`,
+    `${base}/index.tsx`,
+    `${base}/index.js`,
+  ]
+}
+
+function normalizePosix(value: string): string {
+  const normalized = path.posix.normalize(value)
+  return normalized.startsWith("./") ? normalized.slice(2) : normalized
+}
+
+/** 排序的次级键：分数相同按路径字典序，保证地图逐字节可复现。 */
+function comparePath(a: string, b: string): number {
+  if (a === b) return 0
+  return a < b ? -1 : 1
+}
+
+/* ------------------------------------------------------------------ *
+ * 排序与渲染
+ * ------------------------------------------------------------------ */
+
+/** 按 import 图算 PageRank：被越多文件依赖，分数越高。 */
+function pageRank(files: readonly RepoMapFile[]): Map<string, number> {
+  const nodes = files.map((file) => file.path)
+  const edges = new Map<string, Set<string>>()
+  for (const file of files) {
+    const targets = new Set<string>()
+    for (const dependency of file.imports) {
+      if (dependency !== file.path) targets.add(dependency)
+    }
+    edges.set(file.path, targets)
+  }
+
+  const count = nodes.length
+  const ranks = new Map(nodes.map((node) => [node, 1 / count]))
+  for (let i = 0; i < ITERATIONS; i += 1) {
+    const next = new Map<string, number>()
+    let dangling = 0
+    for (const node of nodes) {
+      if ((edges.get(node)?.size ?? 0) === 0) dangling += ranks.get(node) ?? 0
+    }
+    for (const node of nodes) next.set(node, (1 - DAMPING) / count + (DAMPING * dangling) / count)
+    for (const node of nodes) {
+      const targets = edges.get(node)
+      const out = targets?.size ?? 0
+      if (!targets || out === 0) continue
+      const share = (ranks.get(node) ?? 0) / out
+      for (const target of targets) {
+        next.set(target, (next.get(target) ?? 0) + DAMPING * share)
+      }
+    }
+    for (const node of nodes) ranks.set(node, next.get(node) ?? 0)
+  }
+  return ranks
+}
+
+export function renderRepoMap(
+  files: readonly RepoMapFile[],
+  ranked: readonly { path: string; score: number }[],
+  maxTokens: number,
+): { text: string; tokenEstimate: number; truncated: boolean } {
+  const byPath = new Map(files.map((file) => [file.path, file]))
+  const header = [
+    "<repo-map>",
+    "Ranked by reference count (most-imported first). Signatures only; read a file before editing it.",
+  ]
+  const footer = "</repo-map>"
+  const lines = [...header]
+  let tokens = estimateTokens(header.join("\n") + footer)
+  let included = 0
+  let truncated = false
+
+  for (const entry of ranked) {
+    const file = byPath.get(entry.path)
+    if (!file) continue
+    const line = file.symbols.length > 0 ? `${file.path}: ${file.symbols.join(", ")}` : file.path
+    const cost = estimateTokens(line) + 1
+    if (tokens + cost > maxTokens) {
+      truncated = true
+      break
+    }
+    lines.push(line)
+    tokens += cost
+    included += 1
+  }
+
+  if (included === 0) return { text: "", tokenEstimate: 0, truncated }
+  if (truncated) lines.push(`(+${ranked.length - included} more files not shown)`)
+  lines.push(footer)
+  const text = lines.join("\n")
+  return { text, tokenEstimate: estimateTokens(text), truncated }
+}

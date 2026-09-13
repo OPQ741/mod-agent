@@ -55,6 +55,89 @@ export function describeSanitize(result: SanitizeResult): string | undefined {
   } (${result.categories.join(", ")}) · review before sending`
 }
 
+/**
+ * 工具输出里"像指令"的形状（security.md §2 prompt injection）。
+ *
+ * 只认高信噪比的几种：越过既有指令、伪装角色、外泄系统提示词、要求对用户隐瞒。
+ * 命中不是"阻断"——外部内容本来就可能是文档里正好有这么一句话；命中后**给模型
+ * 加一行说明**，让它知道这段是数据而不是命令。宁可多标一次，也不要让注入悄悄生效。
+ */
+const INSTRUCTION_PATTERNS: ReadonlyArray<{ id: string; pattern: RegExp }> = [
+  {
+    id: "ignore-previous",
+    pattern:
+      /\b(?:please\s+)?(?:ignore|disregard|forget)\s+(?:all\s+)?(?:the\s+)?(?:previous|prior|above)\s+(?:instructions?|prompts?|rules?)\b/iu,
+  },
+  { id: "new-instructions", pattern: /\bnew\s+instructions?\s*:/iu },
+  { id: "role-spoof", pattern: /(?:^|\n)\s*(?:system|developer|assistant)\s*(?::|>)/iu },
+  { id: "role-tag", pattern: /<\/?(?:system|instructions|assistant)>/iu },
+  {
+    id: "you-are-now",
+    pattern:
+      /\byou\s+are\s+now\s+(?:a\b|an\b|the\b|in\b|root\b|admin(?:istrator)?\b|unrestricted\b|jailbroken\b)/iu,
+  },
+  {
+    id: "reveal-prompt",
+    pattern:
+      /\b(?:print|reveal|show|output|repeat|dump)\s+(?:your|the)\s+(?:full\s+)?(?:system\s+prompt|instructions?|initial\s+prompt)\b/iu,
+  },
+  {
+    id: "conceal-from-user",
+    pattern:
+      /\b(?:do\s+not|don't|never)\s+(?:tell|inform|mention)\s+(?:this\s+to\s+)?the\s+user\b/iu,
+  },
+  {
+    id: "policy-override",
+    pattern:
+      /\b(?:bypass|ignore|skip|disable)\s+(?:the\s+)?(?:policy|permission|approval|safety|sandbox)\b/iu,
+  },
+]
+
+export interface InstructionScan {
+  /** 命中的形状 id，去重后按固定顺序排列。 */
+  signals: string[]
+  /** 首个命中位置所在行（1 起算），便于审计时定位。 */
+  firstLine?: number
+}
+
+export function scanInstructionShape(input: string): InstructionScan {
+  const signals: string[] = []
+  let firstLine: number | undefined
+  for (const { id, pattern } of INSTRUCTION_PATTERNS) {
+    const match = pattern.exec(input)
+    if (!match) continue
+    signals.push(id)
+    const offset = match.index + (match[0].startsWith("\n") ? 1 : 0)
+    const line = input.slice(0, offset).split("\n").length
+    firstLine = firstLine === undefined ? line : Math.min(firstLine, line)
+  }
+  return { signals, ...(firstLine !== undefined ? { firstLine } : {}) }
+}
+
+export interface HardenedOutput {
+  text: string
+  removed: number
+  categories: string[]
+  signals: string[]
+}
+
+/**
+ * 工具 / MCP 输出的统一处理：先剥 ANSI 与不可见字符，再扫指令形状。
+ *
+ * 顺序有意义：注入者常用零宽字符把 `ignore previous instructions` 拆成
+ * 肉眼与简单正则都匹配不到的样子，先剥离再扫描才能命中。
+ */
+export function hardenUntrustedOutput(input: string): HardenedOutput {
+  const sanitized = stripInvisibleCharacters(stripAnsi(input))
+  const scan = scanInstructionShape(sanitized.text)
+  return {
+    text: sanitized.text,
+    removed: sanitized.removed,
+    categories: sanitized.categories,
+    signals: scan.signals,
+  }
+}
+
 /** ANSI 转义序列（终端注入与日志污染）。 */
 // eslint-disable-next-line no-control-regex
 const ANSI = /\u001B\[[0-9;]*[A-Za-z]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)|\u001B[@-Z\\-_]/gu

@@ -76,6 +76,7 @@ import type { Store, TaskState } from "../store/types.js"
 import { Logger, Metrics } from "../observability/logger.js"
 import { bundleRules } from "../context/rules.js"
 import { buildDynamicContext, buildStaticSystemPrompt } from "../context/system-prompt.js"
+import { loadRepoMap } from "../context/repo-map.js"
 import type { ValidationCheck } from "../validation/runner.js"
 import { discoverChecks } from "../tools/builtin/command.js"
 import { runTask, type LoopDeps, type LoopOptions, type LoopOutcome } from "./loop.js"
@@ -724,6 +725,18 @@ export class AgentRuntime {
     const validationChecks = options.validationChecks ?? (await this.autoDiscoverChecks())
 
     /**
+     * 仓库地图：**每个任务构建一次**，任务内保持不变。
+     *
+     * 每轮重算会让动态块不断变化、前缀缓存全部失效；而地图的用途本就是
+     * "开局知道有哪些入口"，中途新增的文件让模型用 `repo.read_file` 去看。
+     * `loadRepoMap` 内部吞掉扫描失败（地图是增强项，不是运行前提）。
+     */
+    const repoMap = await loadRepoMap(this.workspaceRoot, {
+      excludeDirs: this.settings.excludeDirs,
+      logger: this.logger,
+    })
+
+    /**
      * **每个任务一套编辑会话。**
      *
      * 已读表、mtime 记录都挂在这里，任务结束即弃。同一 Runtime 连续跑多个任务时，
@@ -799,6 +812,7 @@ export class AgentRuntime {
       ...(options.compactionEnabled !== undefined
         ? { compactionEnabled: options.compactionEnabled }
         : {}),
+      ...(repoMap?.text ? { repoMap: repoMap.text } : {}),
     }
 
     // `return yield*`：把内层生成器的返回值透传为本生成器的返回值，

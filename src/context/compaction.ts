@@ -140,16 +140,24 @@ export async function compact(
   let summary: string | undefined
   let droppedRounds = 0
 
-  // 规则式还不够：调用兜底摘要器把中段压成一段，仍然保持配对完整
-  if (afterTokens > options.contextWindowTokens * 0.6 && options.summarizer) {
-    summary = await options.summarizer(middle)
-    compactedMessages = [
-      ...head.messages,
-      { role: "user", content: buildContinuationPrompt(summary) },
-      ...tailMessages,
-    ]
-    droppedRounds = middle.length
-    afterTokens = estimateMessagesTokens(compactedMessages)
+  // 规则式还不够：调用兜底摘要器把中段压成一段，仍然保持配对完整。
+  //
+  // 两个"不做"的条件，都是踩过的坑：
+  // - 中段为空时调用摘要毫无收益，只是白烧一次调用；
+  // - 摘要器返回空串（模型拒绝 / 网络失败被调用方吞掉）时**必须回落规则折叠**，
+  //   否则会把中段整段删掉、只留一个空的 `<context-compacted>` —— 那不是压缩，是丢历史。
+  if (middle.length > 0 && options.summarizer && afterTokens > options.contextWindowTokens * 0.6) {
+    const summaryText = (await options.summarizer(middle)).trim()
+    if (summaryText.length > 0) {
+      summary = summaryText
+      compactedMessages = [
+        ...head.messages,
+        { role: "user", content: buildContinuationPrompt(summary) },
+        ...tailMessages,
+      ]
+      droppedRounds = middle.length
+      afterTokens = estimateMessagesTokens(compactedMessages)
+    }
   }
 
   return {

@@ -18,6 +18,7 @@ import { createInterface } from "node:readline"
 import { z } from "zod"
 
 import { resolveExecutable } from "../sandbox/executable-resolver.js"
+import { stripInvisibleCharacters } from "../shared/sanitize.js"
 import type { AgentTool } from "../shared/contracts.js"
 import type { JsonSchemaObject } from "../shared/json-schema.js"
 
@@ -566,12 +567,17 @@ export function createMcpTool(input: {
   client: McpConnection
 }): AgentTool<Record<string, unknown>> {
   const toolName = `mcp.${slug(input.serverName)}.${slug(input.definition.name)}`
+  /**
+   * server 提供的 description 会**原样进入工具 schema**：不可见字符在这里剥掉，
+   * 否则模型看到的工具说明里可能夹着零宽字符拼出来的指令（schema 是可信通道，
+   * 不能成为注入通道）。
+   */
+  const cleanDescription = stripInvisibleCharacters(input.definition.description ?? "").text.trim()
   return {
     name: toolName,
     description:
       `[external MCP server "${input.serverName}"] ` +
-      (input.definition.description?.trim() ||
-        `Calls the "${input.definition.name}" tool exposed by this MCP server.`),
+      (cleanDescription || `Calls the "${input.definition.name}" tool exposed by this MCP server.`),
     inputSchema: EmptyObject,
     ...(input.definition.inputSchema ? { externalInputSchema: input.definition.inputSchema } : {}),
     risk: "external_side_effect",

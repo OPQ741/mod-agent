@@ -415,6 +415,49 @@ describe("context/compaction: 只在 turn boundary 压缩且不破坏配对", ()
     expect(result.afterTokens).toBeLessThan(result.beforeTokens)
   })
 
+  it("摘要器返回空串时回落规则折叠：不丢中段、不留空 continuation", async () => {
+    const messages: ModelMessage[] = [
+      { role: "system", content: "sys" },
+      { role: "user", content: "ORIGINAL REQUEST" },
+      ...Array.from({ length: 8 }, (_, i): ModelMessage => ({
+        role: i % 2 === 0 ? "assistant" : "tool",
+        ...(i % 2 === 1 ? { toolCallId: `c${i}` } : {}),
+        content: bigText(2_500),
+      })),
+      { role: "assistant", content: "final" },
+    ]
+    const result = await compact(messages, {
+      contextWindowTokens: 1_500,
+      keepRecentRounds: 1,
+      summarizer: async () => "   ",
+    })
+    expect(result.summary).toBeUndefined()
+    expect(result.droppedRounds).toBe(0)
+    expect(JSON.stringify(result.messages)).not.toContain("<context-compacted>")
+    // 折叠仍然发生：中段没有被整段删掉
+    expect(JSON.stringify(result.messages)).toContain("[folded")
+  })
+
+  it("摘要器抛错时由调用方决定降级；compact 本身不吞异常、也不丢历史", async () => {
+    const messages: ModelMessage[] = [
+      { role: "user", content: "REQUEST" },
+      ...Array.from({ length: 6 }, (_, i): ModelMessage => ({
+        role: i % 2 === 0 ? ("assistant" as const) : ("tool" as const),
+        ...(i % 2 === 1 ? { toolCallId: `c${i}` } : {}),
+        content: bigText(2_000),
+      })),
+    ]
+    await expect(
+      compact(messages, {
+        contextWindowTokens: 1_000,
+        keepRecentRounds: 1,
+        summarizer: async () => {
+          throw new Error("boom")
+        },
+      }),
+    ).rejects.toThrow("boom")
+  })
+
   it("没有摘要器时只做规则式压缩，绝不自己编造内容", async () => {
     const messages: ModelMessage[] = [
       { role: "user", content: "REQUEST" },
