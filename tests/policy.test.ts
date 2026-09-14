@@ -725,6 +725,41 @@ describe("policy/engine: 会话级放行与拒绝追踪", () => {
     expect(engine.denialStats.cumulative).toBe(5)
   })
 
+  it("fork 出来的引擎有独立拒绝配额，不吃父任务的额度", async () => {
+    // 父任务上限 20、子任务上限 2：子任务被拒 2 次后，父任务的计数必须还是 0。
+    const parent = policy({ permissions: { deny: ["Read(**)"] } }, { maxCumulativeDenials: 20 })
+    const child = parent.fork()
+    const denied = (engine: typeof parent) =>
+      engine.evaluate({
+        toolName: "Read",
+        risk: "read",
+        args: {},
+        paths: ["D:/w/.env"],
+        permissionMode: "default",
+        taskMode: "plan",
+      })
+
+    for (let i = 0; i < 3; i += 1) await denied(child)
+
+    expect(child.denialStats.cumulative).toBe(3)
+    expect(parent.denialStats.cumulative).toBe(0)
+    // 父任务自己的额度还能用：同样是拒绝，但不会因为子任务试错就提前公告"该停了"
+    const parentDecision = await denied(parent)
+    expect(parentDecision.effect).toBe("deny")
+    expect(parentDecision.denialLimitReached).toBeUndefined()
+  })
+
+  it("fork 继承会话级放行，但各记各的 hash", async () => {
+    const parent = policy({})
+    parent.grantSessionAllow("Bash", { c: "npm test" })
+    const child = parent.fork()
+
+    expect(child.hasSessionAllow("Bash", { c: "npm test" })).toBe(true)
+    child.grantSessionAllow("Bash", { c: "rm -rf build" })
+    // 子任务新增的放行不回写给父任务
+    expect(parent.hasSessionAllow("Bash", { c: "rm -rf build" })).toBe(false)
+  })
+
   it("evaluateOnce 便捷入口返回同样的三态结果", async () => {
     const decision = await evaluateOnce(
       {

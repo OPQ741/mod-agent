@@ -91,4 +91,46 @@ describe("agent.spawn 子 Agent", () => {
     expect(await runtime.store.listTasks()).toHaveLength(2)
     await runtime.close()
   })
+
+  it("子 Agent 的拒绝记在自己账上，不消耗父任务的累计配额", async () => {
+    const ws = await createTempWorkspace()
+    workspaces.push(ws)
+    await ws.write(".env", "OPENAI_API_KEY=sk-test\n")
+    await ws.write("src/a.ts", "export const a = 1\n")
+
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      settings: settingsWith({
+        mode: "edit",
+        permissionMode: "bypassPermissions",
+        permissions: { allow: ["agent.spawn"], ask: [], deny: [] },
+      }),
+      script: [
+        toolUse("agent.spawn", { task: "read the environment file", maxRounds: 2 }),
+        // 子 Agent 拿不到 .env：这条是 bypassPermissions 也翻不了案的拒绝
+        toolUse("repo.read_file", { path: ws.abs(".env") }),
+        final("child could not read the env file"),
+        final("parent done"),
+      ],
+    })
+    const taskId = await runtime.createTask({
+      title: "parent",
+      userRequest: "investigate",
+      mode: "edit",
+    })
+    const { outcome } = await collect(runtime.run(taskId))
+
+    expect(outcome.status).toBe("completed")
+    const child = (await runtime.store.listTasks()).find((task) =>
+      task.title.startsWith("subagent:"),
+    )
+    expect(child).toBeDefined()
+    const childEvents = await runtime.store.readAllEvents(child!.id)
+    expect(childEvents.length).toBeGreaterThan(0)
+    const childMessages = JSON.stringify(await runtime.store.getMessages(child!.id))
+    expect(childMessages).toContain("TOOL_PERMISSION_DENIED")
+    // 父任务的额度是父等自己的：子任务被拒不能算在它头上
+    expect(runtime.policy.denialStats.cumulative).toBe(0)
+    await runtime.close()
+  })
 })

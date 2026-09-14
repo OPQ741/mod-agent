@@ -137,6 +137,13 @@ export interface RunOptions {
   allowedTools?: ReadonlySet<string>
   /** 子 Agent 不启动 MCP：避免侦察任务顺手拉起浏览器/远端 server。 */
   skipMcp?: boolean
+  /**
+   * 本任务使用的策略引擎（内部参数，非用户配置）。
+   *
+   * 子 Agent 必须拿 `policy.fork()` 的实例：拒绝配额要按任务算，不能和父任务共用一份
+   * （详见 `PolicyEngine.fork` 的注释）。普通任务不传，沿用 runtime 单例。
+   */
+  policy?: PolicyEngine
 }
 
 /** 单个任务独占的运行态；任务结束即销毁，不复用到下一个任务。 */
@@ -603,6 +610,11 @@ export class AgentRuntime {
         validationChecks: [],
         skipMcp: true,
         allowedTools: new Set(SUBAGENT_READ_ONLY_TOOLS),
+        /**
+         * 子 Agent 用独立配额：只读侦察被拒的探查不能消耗父任务的 20 次额度。
+         * 会话级放行仍然继承（同一会话里用户批准过的参数不必再问一遍）。
+         */
+        policy: this.policy.fork(),
       })
       let outcome: LoopOutcome
       for (;;) {
@@ -758,7 +770,7 @@ export class AgentRuntime {
       registry: this.registry,
       executor: this.executor,
       gateway: this.gateway,
-      policy: this.policy,
+      policy: options.policy ?? this.policy,
       pathGuard: this.pathGuard,
       editEngine,
       settings: this.settings,
@@ -766,7 +778,12 @@ export class AgentRuntime {
       metrics: this.metrics,
       runCommand: (req, runOptions) =>
         this.sandbox.exec(
-          normalize(req, this.sandbox.defaultNetworkProfile),
+          /**
+           * 这里**不**替所有命令补默认网络档位：默认值由各后端按自己的能力补齐
+           * （受限子进程 → `inherit`，Docker → `none`）。分层沙箱要靠"未指定"这个
+           * 信息把只读 git 检查留在宿主；提前填成 `none` 会把它们全部送进容器。
+           */
+          req,
           options.signal,
           /**
            * 增量输出在离开内核前就脱敏。

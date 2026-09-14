@@ -7,7 +7,7 @@
 
 import type {
   CommandOutputChunk,
-  CommandRequest,
+  CommandRequestInput,
   CommandResult,
   NetworkProfile,
 } from "../shared/contracts.js"
@@ -33,9 +33,14 @@ export interface SandboxBackend {
   readonly defaultNetworkProfile: NetworkProfile
   /** 后端是否真的可用（Docker 在不在、bubblewrap 装没装）。 */
   isAvailable(): Promise<boolean>
-  /** 执行命令。后端不可用时必须抛 SANDBOX_UNAVAILABLE，由调用方决定是否 fail-closed。 */
+  /**
+   * 执行命令。后端不可用时必须抛 SANDBOX_UNAVAILABLE，由调用方决定是否 fail-closed。
+   *
+   * 入参允许省略 `args` / `networkProfile` 等默认项：**默认值由各后端按自己的能力补齐**，
+   * 这样分层沙箱才能看见"调用方根本没指定网络档位"这一事实。
+   */
   exec(
-    request: CommandRequest,
+    request: CommandRequestInput,
     signal?: AbortSignal,
     options?: { onOutput?: (chunk: CommandOutputChunk) => void },
   ): Promise<CommandResult>

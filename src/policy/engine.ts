@@ -161,6 +161,33 @@ export class PolicyEngine {
     return { consecutive: this.consecutiveDenials, cumulative: this.cumulativeDenials }
   }
 
+  /**
+   * 派生一个**拥有独立拒绝配额**的引擎（子 Agent 专用）。
+   *
+   * 为什么必须派生：`PolicyEngine` 是 runtime 单例，`cumulativeDenials` 跨父子共享。
+   * 只读子 Agent 里被拒的探查（写文件、外部副作用）会消耗父任务那 20 次额度，
+   * 于是"子任务乱试几次"足以把父任务逼停 —— 而两边的拒绝在事件流里是分开记的，
+   * 账本却共用一份，属于看不见的串账。
+   *
+   * 继承 `sessionAllow`：用户本次会话批准过的具体参数，子任务执行同一次调用
+   * 不该再问一遍；拒绝计数则各自从 0 起算。
+   */
+  fork(): PolicyEngine {
+    const child = new PolicyEngine({
+      settings: this.settings,
+      cwd: this.pathCtx.cwd,
+      homeDir: this.pathCtx.homeDir,
+      hasTty: this.hasTty,
+      ...(this.classifier ? { classifier: this.classifier } : {}),
+      consecutiveDenyFallback: this.consecutiveDenyFallback,
+      maxCumulativeDenials: this.maxCumulativeDenials,
+    })
+    for (const [toolName, hash] of this.sessionAllow) {
+      child.sessionAllow.set(toolName, hash)
+    }
+    return child
+  }
+
   /* ---------------- 主入口 ---------------- */
 
   async evaluate(request: PolicyRequest): Promise<PolicyDecision> {

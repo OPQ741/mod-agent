@@ -12,13 +12,15 @@ import path from "node:path"
 import {
   normalizeCommandRequest,
   type CommandOutputChunk,
-  type CommandRequest,
+  type CommandRequestInput,
   type CommandResult,
   type NetworkProfile,
 } from "../shared/contracts.js"
 import { AppError } from "../shared/errors.js"
 import type { Settings } from "../config/settings.js"
 import { runProcess, OutputBudget, type RunProcessResult } from "./process-runner.js"
+import { TieredSandboxBackend } from "./tiered.js"
+import { selectSandboxImage } from "./image.js"
 import type { SandboxBackend, SandboxProbeResult } from "./types.js"
 
 export type { SandboxBackend, SandboxProbeResult }
@@ -68,12 +70,19 @@ export class RestrictedSubprocessBackend implements SandboxBackend {
   }
 
   async exec(
-    request: CommandRequest,
+    request: CommandRequestInput,
     signal?: AbortSignal,
     options?: { onOutput?: (chunk: CommandOutputChunk) => void },
   ): Promise<CommandResult> {
+    /**
+     * 默认网络档位在**后端内部**补齐，而不是在 runtime 里统一补。
+     *
+     * 分层沙箱要按"这条命令连同它的网络要求"选后端：runtime 先替所有命令填上
+     * 重档的 `none`，轻档就永远拿不到"未指定"这个信息，只读 git 检查也会被送进容器。
+     */
+    const req = normalizeCommandRequest(request, { networkProfile: this.defaultNetworkProfile })
     // 规则 ②：命令 cwd 必须落在授权工作区内，不允许 `cd ..` 逃逸
-    const cwd = this.options.assertCwd(request.cwd)
+    const cwd = this.options.assertCwd(req.cwd)
 
     /**
      * 网络档位：这里**只能做意图拦截**，不是强制隔离。
@@ -83,19 +92,19 @@ export class RestrictedSubprocessBackend implements SandboxBackend {
      * 这类间接联网 —— 所以错误码叫 `NETWORK_INTENT_BLOCKED` 而不是 `NETWORK_BLOCKED`，
      * 文案也写明"启发式"。要真断网请用 Docker 后端（`--network none`）。
      */
-    if (request.networkProfile === "none" && this.capabilities.networkIsolation === false) {
-      if (networkIntentGuard(request)) {
+    if (req.networkProfile === "none" && this.capabilities.networkIsolation === false) {
+      if (networkIntentGuard(req)) {
         throw new AppError(
           "NETWORK_INTENT_BLOCKED",
           "Command looks like it needs network access, and the active sandbox backend cannot enforce network isolation " +
             "(heuristic intent guard, not a hard block). Use the Docker sandbox backend for real network isolation.",
-          { details: { executable: request.executable, networkProfile: request.networkProfile } },
+          { details: { executable: req.executable, networkProfile: req.networkProfile } },
         )
       }
     }
 
     const result: RunProcessResult = await runProcess(
-      { ...request, cwd },
+      { ...req, cwd },
       {
         maxOutputChars: this.options.maxOutputChars,
         maxTotalOutputBytes: this.options.maxTotalOutputBytes,
@@ -108,7 +117,7 @@ export class RestrictedSubprocessBackend implements SandboxBackend {
 
     if (result.spawnError) {
       throw new AppError("COMMAND_EXIT_NONZERO", result.spawnError, {
-        details: { executable: request.executable, args: request.args },
+        details: { executable: req.executable, args: req.args },
       })
     }
     return {
@@ -145,8 +154,8 @@ class LazyBudget {
 const NETWORK_INTENT_PATTERN =
   /\b(curl|wget|nc|netcat|ssh|scp|rsync|git\s+(clone|fetch|pull|push)|npm\s+(install|publish)|pip\s+install|apt-get|apk\s+add)\b/i
 
-function networkIntentGuard(request: CommandRequest): boolean {
-  const line = `${request.executable} ${request.args.join(" ")}`
+function networkIntentGuard(request: { executable: string; args?: string[] }): boolean {
+  const line = `${request.executable} ${(request.args ?? []).join(" ")}`
   return NETWORK_INTENT_PATTERN.test(line)
 }
 
@@ -165,6 +174,9 @@ export class DockerBackend implements SandboxBackend {
   /** 有真隔离才能把 `none` 作为默认 —— 这时默认值描述的是事实。 */
   readonly defaultNetworkProfile = "none" as const
 
+  /** 实际使用的镜像（探测结果或显式配置），供 doctor 与测试断言。 */
+  readonly image: string
+
   constructor(
     private readonly options: {
       workspaceRoot: string
@@ -173,7 +185,9 @@ export class DockerBackend implements SandboxBackend {
       image?: string
       envAllowlist?: readonly string[]
     },
-  ) {}
+  ) {
+    this.image = options.image ?? "node:22-alpine"
+  }
 
   async isAvailable(): Promise<boolean> {
     const probe = await runProcess(
@@ -191,27 +205,29 @@ export class DockerBackend implements SandboxBackend {
   }
 
   async exec(
-    request: CommandRequest,
+    request: CommandRequestInput,
     signal?: AbortSignal,
     options?: { onOutput?: (chunk: CommandOutputChunk) => void },
   ): Promise<CommandResult> {
-    const image = this.options.image ?? "node:22-alpine"
+    const image = this.image
+    // 与受限子进程后端同理：默认网络档位在这里补齐（Docker 的默认是 `none`）。
+    const req = normalizeCommandRequest(request, { networkProfile: this.defaultNetworkProfile })
     const args = buildDockerRunArgs({
       workspaceRoot: this.options.workspaceRoot,
-      cwd: request.cwd,
+      cwd: req.cwd,
       image,
-      networkProfile: request.networkProfile,
-      executable: request.executable,
-      args: request.args,
+      networkProfile: req.networkProfile,
+      executable: req.executable,
+      args: req.args,
     })
     const result = await runProcess(
       normalizeCommandRequest({
         executable: "docker",
         args,
         cwd: this.options.workspaceRoot,
-        timeoutMs: request.timeoutMs,
-        networkProfile: request.networkProfile,
-        reason: request.reason,
+        timeoutMs: req.timeoutMs,
+        networkProfile: req.networkProfile,
+        reason: req.reason,
       }),
       {
         maxOutputChars: this.options.maxOutputChars,
@@ -339,22 +355,39 @@ export async function selectSandbox(options: {
     }
   }
 
+  /**
+   * 镜像按项目探测，而不是写死 `node:22-alpine`：
+   * Node 项目带 `.node` 原生扩展时需要 glibc（alpine 的 musl 装不起来），
+   * Python / Go / Rust 项目则必须换掉整个工具链镜像。
+   */
+  const imageChoice = await selectSandboxImage({
+    workspaceRoot,
+    ...(settings.sandbox.image ? { configured: settings.sandbox.image } : {}),
+  })
   const docker = new DockerBackend({
     workspaceRoot,
     maxOutputChars: settings.limits.commandMaxOutputChars,
     maxTotalOutputBytes: settings.limits.commandMaxTotalOutputBytes,
     envAllowlist: settings.envAllowlist,
+    image: imageChoice.image,
   })
   const available = options.probeDocker ? await options.probeDocker() : await docker.isAvailable()
   if (available) {
     return {
-      backend: docker,
+      /**
+       * 打开沙箱后**不是**所有命令都进容器：只读 Git 检查留在宿主进程后端，
+       * 否则高频的 `git status` / `git diff` 每条都要付一次容器冷启动。
+       * 路由与边界见 `sandbox/tiered.ts`（轻档只认只读 git、显式 `none` 永远走容器）。
+       */
+      backend: new TieredSandboxBackend({ light: restricted, isolated: docker }),
       coverage: [
-        "container isolation: network off by default, all Linux capabilities dropped, no-new-privileges",
-        "mount: only the authorized workspace",
-        "pids / memory / cpu limits",
-        "process lifecycle and output limits",
-        "NOT covered: container runs as the image's default user; root filesystem stays writable",
+        "tiered sandbox: read-only git inspection runs on the host (process limits only; no fs/network isolation)",
+        "all other commands run in the container: network off by default, all capabilities dropped, no-new-privileges",
+        `container image: ${imageChoice.image} (${imageChoice.reason})`,
+        "mount: only the authorized workspace (container tier); dependencies already installed in the workspace stay visible",
+        "pids / memory / cpu limits (container tier)",
+        "process lifecycle and output limits (both tiers)",
+        "NOT covered: the light tier has no network or filesystem isolation; explicit networkProfile=none always routes to the container tier",
       ],
       degraded: false,
     }

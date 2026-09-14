@@ -142,6 +142,11 @@ export const SettingsSchema = z.object({
       allowedDomains: z.array(z.string()).default([]),
       deniedDomains: z.array(z.string()).default([]),
       networkMode: z.enum(["full", "limited"]).default("limited"),
+      /**
+       * 容器镜像覆盖。省略时按项目清单自动探测（`src/sandbox/image.ts`），
+       * 探测不出退回 `node:22-alpine`。
+       */
+      image: z.string().optional(),
     })
     .default({}),
   /**
