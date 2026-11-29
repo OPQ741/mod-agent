@@ -77,15 +77,13 @@ export function createListFilesTool(deps: RepoToolContext): AgentTool<ListFilesI
         truncated: scan.truncated || entries.length > filtered.length,
         totalFound: entries.length,
         files: filtered.map((entry) => ({ path: entry.rel, bytes: entry.bytes })),
-        ...(
-          scan.truncated || entries.length > filtered.length
-            ? {
-                hint: scan.truncated
-                  ? `Scan stopped at the directory/file safety limit. Showing ${filtered.length} of at least ${entries.length}; narrow the directory or add an extension filter.`
-                  : `Showing ${filtered.length} of ${entries.length}. Narrow the directory or add an extension filter.`,
-              }
-            : {}
-        ),
+        ...(scan.truncated || entries.length > filtered.length
+          ? {
+              hint: scan.truncated
+                ? `Scan stopped at the directory/file safety limit. Showing ${filtered.length} of at least ${entries.length}; narrow the directory or add an extension filter.`
+                : `Showing ${filtered.length} of ${entries.length}. Narrow the directory or add an extension filter.`,
+            }
+          : {}),
       }
     },
   }
@@ -538,7 +536,9 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
         scannedFiles: files.length,
         scannedBytes,
         ...(truncated
-          ? { note: "Search reached a safety budget. Narrow the path or file type for a complete scan." }
+          ? {
+              note: "Search reached a safety budget. Narrow the path or file type for a complete scan.",
+            }
           : ctx.budgetTokens < 1_000
             ? { note: "Context budget is tight; only counts returned." }
             : {}),
