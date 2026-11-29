@@ -40,6 +40,11 @@ jobs:
           npm run lint:links
           npm run lint:agents
 
+      - name: Diagnose CLI formatting
+        run: |
+          npx prettier src/cli/index.ts --write
+          git diff -- src/cli/index.ts
+
       - name: Prettier check
         run: npm run format:check
 
