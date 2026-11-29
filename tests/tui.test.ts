@@ -124,11 +124,14 @@ describe("cli/tui", () => {
       rows: 16,
       attachResize: false,
     })
+    let currentStyle = "default"
     const session = {
-      runtime: { workspaceRoot: "C:\\\\work\\\\repo" },
-      outputStyle: "default" as string,
+      runtime: { workspaceRoot: "C:\\work\\repo" },
+      get outputStyle() {
+        return currentStyle
+      },
       setOutputStyle(style: string) {
-        this.outputStyle = style
+        currentStyle = style
       },
     } as unknown as CliSession
     const code = await runRepl({ session, io: tui, mode: "edit", tui })
