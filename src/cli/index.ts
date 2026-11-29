@@ -13,7 +13,11 @@ import path from "node:path"
 import { promises as fs } from "node:fs"
 import { Command } from "commander"
 
-import { loadSettings } from "../config/settings.js"
+import {
+  loadSettings,
+  requiresWorkspaceTrustForMcp,
+} from "../config/settings.js"
+import { WorkspaceTrustStore } from "../security/workspace-trust.js"
 import {
   PermissionModeSchema,
   TaskModeSchema,
@@ -21,7 +25,7 @@ import {
   type TaskMode,
 } from "../shared/contracts.js"
 import { AppError } from "../shared/errors.js"
-import { EXIT_ERROR, EXIT_OK } from "../runtime/driver.js"
+import { EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from "../runtime/driver.js"
 import { createProcessIo, type CliIo } from "./io.js"
 import {
   CREDENTIAL_ENV,
@@ -169,6 +173,35 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       })
     })
 
+  program
+    .command("trust")
+    .description("信任当前工作区，允许启动其中配置的 MCP Server")
+    .option("--yes", "跳过确认（仅适用于明确的自动化调用）")
+    .option("-C, --cwd <dir>", "工作区目录")
+    .action(async (options: { yes?: boolean; cwd?: string }) => {
+      exitCode = await executeWorkspaceTrust({
+        io,
+        cwd: resolveCwd(options, program, cwd),
+        homeDir: context.homeDir,
+        action: "trust",
+        yes: Boolean(options.yes),
+      })
+    })
+
+  program
+    .command("untrust")
+    .description("撤销当前工作区的信任，阻止后续 MCP Server 启动")
+    .option("-C, --cwd <dir>", "工作区目录")
+    .action(async (options: { cwd?: string }) => {
+      exitCode = await executeWorkspaceTrust({
+        io,
+        cwd: resolveCwd(options, program, cwd),
+        homeDir: context.homeDir,
+        action: "untrust",
+        yes: true,
+      })
+    })
+
   const config = program.command("config").description("查看生效配置与分层来源")
   config
     .command("show")
@@ -269,6 +302,18 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
   for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
+
+  const workspaceTrust = await resolveWorkspaceTrustState(
+    baseWorkspaceRoot,
+    loaded.layers,
+    input.homeDir,
+  )
+  if (workspaceTrust.required && !workspaceTrust.trusted) {
+    io.err(
+      "[安全] 检测到工作区 MCP 配置，但该工作区尚未信任。MCP Server 不会启动；" +
+        "检查配置后运行 mod trust。\n",
+    )
+  }
 
   let settings = loaded.settings
   if (options.model) settings = { ...settings, model: options.model }
@@ -441,6 +486,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     session = await CliSession.open({
       workspaceRoot,
       settings,
+      workspaceTrust,
       provider: resolution.provider,
       providerAuth: resolution,
       io: sessionIo,
@@ -653,6 +699,64 @@ async function executeWorktreeClean(input: {
  * doctor / config
  * ------------------------------------------------------------------ */
 
+async function resolveWorkspaceTrustState(
+  workspaceRoot: string,
+  layers: Awaited<ReturnType<typeof loadSettings>>["layers"],
+  homeDir?: string,
+): Promise<{ required: boolean; trusted: boolean }> {
+  const required = requiresWorkspaceTrustForMcp(layers)
+  if (!required) return { required: false, trusted: true }
+  const trusted = await new WorkspaceTrustStore(homeDir).isTrusted(workspaceRoot)
+  return { required, trusted }
+}
+
+async function executeWorkspaceTrust(input: {
+  io: CliIo
+  cwd: string
+  homeDir?: string
+  action: "trust" | "untrust"
+  yes: boolean
+}): Promise<number> {
+  const { io } = input
+  const store = new WorkspaceTrustStore(input.homeDir)
+
+  if (input.action === "trust" && !input.yes) {
+    if (!io.isTty) {
+      io.err("非交互环境下请显式运行 mod trust --yes。\n")
+      return EXIT_BLOCKED
+    }
+    const question =
+      "信任工作区 " +
+      path.resolve(input.cwd) +
+      "？这将允许其中声明的 MCP Server 启动子进程或连接网络服务。[y/N] "
+    const answer = await io.ask(question)
+    if (answer === null || !/^(y|yes)$/i.test(answer.trim())) {
+      io.err("未修改工作区信任状态。\n")
+      return EXIT_BLOCKED
+    }
+  }
+
+  if (input.action === "trust") {
+    const added = await store.trust(input.cwd)
+    const canonical = await fs.realpath(input.cwd)
+    io.out(
+      added
+        ? "已信任工作区：" + canonical + "\n"
+        : "工作区已处于信任状态：" + canonical + "\n",
+    )
+    return EXIT_OK
+  }
+
+  const removed = await store.untrust(input.cwd)
+  const canonical = await fs.realpath(input.cwd)
+  io.out(
+    removed
+      ? "已撤销工作区信任：" + canonical + "\n"
+      : "工作区原本就未信任：" + canonical + "\n",
+  )
+  return EXIT_OK
+}
+
 async function executeDoctor(input: {
   io: CliIo
   env: NodeJS.ProcessEnv
@@ -668,6 +772,11 @@ async function executeDoctor(input: {
     ...(input.cliSettings ? { cliSettings: input.cliSettings } : {}),
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
+  const workspaceTrust = await resolveWorkspaceTrustState(
+    workspaceRoot,
+    loaded.layers,
+    input.homeDir,
+  )
   // doctor 只诊断，不真的去调模型：给一个不带凭证的 provider，避免误触发网络请求
   const resolution = await resolveProvider({
     settings: loaded.settings,
@@ -677,6 +786,7 @@ async function executeDoctor(input: {
   const session = await CliSession.open({
     workspaceRoot,
     settings: loaded.settings,
+    workspaceTrust,
     provider: resolution.provider,
     providerAuth: resolution,
     io,
