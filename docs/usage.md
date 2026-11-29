@@ -191,6 +191,25 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 
 MCP 预设解决“接什么”而不改变信任边界：`mcpPresets: ["browser", "github"]` 会补上两个 server，其中 `browser` 用 `npx @playwright/mcp` 起本机浏览器，`github` 走 GitHub 远程 MCP 并读取 `GITHUB_TOKEN`。显式写在 `mcpServers` 里的同名配置优先，所以想换 endpoint、加 header 或改成本地 server 时不用关预设。外部工具仍然按 `external_side_effect` 处理，调用前要显式放行；缺 `GITHUB_TOKEN` 时 `github` 预设会被跳过并给出 warning，不会带着空凭据反复重连。
 
+### 4.4 工作区信任与 MCP
+
+仓库中的团队或项目配置如果声明了 `mcpServers` 或 `mcpPresets`，mod-agent 不会在首次打开仓库时自动启动这些服务。先检查 `.mod/settings.json` 或 `settings.local.json` 中的命令、参数、环境变量和远端地址，再信任工作区：
+
+```bash
+mod doctor
+mod trust
+```
+
+真实交互终端会要求确认。CI 或其他非交互环境必须显式运行 `mod trust --yes`，否则信任操作会被拒绝。撤销信任：
+
+```bash
+mod untrust
+```
+
+信任记录保存在当前用户的 `~/.mod/trusted-workspaces.json`，不会提交到仓库。它按工作区真实路径生效。未信任时，`mod doctor` 会显示 MCP server 被阻止，Agent 不会启动本机 MCP 子进程或连接远端 MCP 服务。
+
+信任工作区只允许连接 MCP Server，不会自动批准它提供的工具调用。MCP 工具仍按外部副作用处理，实际调用继续经过权限规则和审批流程。更多边界见 [security.md §4.3](./security.md#_4-3-工作区信任与-mcp-启动)。
+
 ## 5. 审批对话框长什么样
 
 agent 要写文件、跑命令、联网，而当前档位判为"该问人"时，弹一个框。权限判定的规则引擎是权威（[security.md §4.2](./security.md)），这里只讲你会看到什么、能选什么。

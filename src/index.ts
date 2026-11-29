@@ -14,6 +14,7 @@ export type {
   DoctorReport,
   RunOptions,
   RuntimeOptions,
+  WorkspaceTrustState,
 } from "./runtime/runtime.js"
 export { driveTask, exitCodeFor, EXIT_OK, EXIT_ERROR, EXIT_BLOCKED } from "./runtime/driver.js"
 export type {
@@ -86,6 +87,7 @@ export {
 
 /* 安全与编辑 */
 export { PolicyEngine } from "./policy/engine.js"
+export { WorkspaceTrustStore } from "./security/workspace-trust.js"
 export { PathGuard, CODE_LIKE_PATHS } from "./policy/pathguard.js"
 export {
   parseCommandLine,
@@ -123,7 +125,13 @@ export type {
 export { Logger, Metrics, noopLogger } from "./observability/logger.js"
 
 /* 配置与契约 */
-export { DEFAULT_SETTINGS, loadSettings, mergeSettings, SettingsSchema } from "./config/settings.js"
+export {
+  DEFAULT_SETTINGS,
+  loadSettings,
+  mergeSettings,
+  requiresWorkspaceTrustForMcp,
+  SettingsSchema,
+} from "./config/settings.js"
 export type { Settings, SettingsLayer, LoadedSettings } from "./config/settings.js"
 export * from "./shared/contracts.js"
 export { AppError, ERROR_CODES, toAppError, RETRYABLE } from "./shared/errors.js"

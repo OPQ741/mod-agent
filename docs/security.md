@@ -245,6 +245,38 @@ flowchart TD
 
 分类器如何脱敏、两段式快慢路径与 fail-closed 细节见 [autonomy.md §3](./autonomy.md#_3-动作自动批准-auto-mode)。
 
+### 4.3 工作区信任与 MCP 启动
+
+项目配置可能随仓库一起进入工作区。若其中声明了 MCP Server，自动加载就可能启动本机子进程，或向配置中的远端地址发送请求。因此，来自工作区的 MCP 配置在首次使用前需要用户明确确认。
+
+以下配置来源会触发工作区信任检查：
+
+- 团队配置：`.mod/settings.json`
+- 项目配置：`settings.local.json`
+
+只要这些配置层声明了 `mcpServers` 或 `mcpPresets`，工作区就必须先被信任。托管配置、命令行显式传入的 `--settings` 和用户目录下的配置视为用户或管理员主动提供，不触发这项工作区检查。
+
+信任记录保存在用户目录的 `~/.mod/trusted-workspaces.json`，不会写入仓库。记录使用工作区的规范化真实路径；信任文件采用受限文件权限，并拒绝符号链接和无法识别的文件格式。
+
+首次信任前先检查仓库中的 MCP 配置及其启动命令、参数、环境变量和远端 URL，再执行：
+
+```bash
+mod doctor
+mod trust
+```
+
+交互式 `mod trust` 会显示工作区路径并要求确认。自动化环境必须显式执行 `mod trust --yes`；没有该参数时，非交互调用会拒绝修改信任记录。需要撤销时执行：
+
+```bash
+mod untrust
+```
+
+未信任的工作区不会启动其中声明的 stdio MCP 子进程，也不会连接 HTTP MCP endpoint。此时 `mod doctor` 会将对应 server 标记为 blocked。Runtime 本身也执行相同检查；通过 SDK 直接创建 Runtime、配置了 MCP 却没有显式提供信任状态时，默认按未信任处理。
+
+**工作区信任不等于 MCP 工具授权。** 信任只允许 Runtime 连接 Server 并读取工具定义；外部工具调用仍按 `external_side_effect` 风险交由策略引擎处理，原有的 deny / ask / 显式 allow 规则继续生效。撤销信任影响后续 Runtime 启动，不会强制终止已经运行中的会话或子进程；当前会话结束后，新的会话将按撤销后的状态阻止连接。
+
+信任按工作区路径持久保存。仓库中的 MCP 配置发生变化后，应重新审查新增或修改的命令、参数、环境变量和 URL；不再需要该工作区的 MCP 能力时，使用 `mod untrust` 撤销信任。
+
 ## 5. 网络、密钥与外部数据
 
 - 外网域名走 allowlist，拒绝云元数据地址、localhost / 私有网段；区分公司内网白名单与普通互联网；
