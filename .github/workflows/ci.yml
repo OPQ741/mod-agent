@@ -40,6 +40,11 @@ jobs:
           npm run lint:links
           npm run lint:agents
 
+      - name: Preview testing guide formatting
+        run: |
+          npx prettier docs/testing-guide.md --write
+          git diff -- docs/testing-guide.md
+
       - name: Prettier check
         run: npm run format:check
 
