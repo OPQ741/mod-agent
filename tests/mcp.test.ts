@@ -303,7 +303,7 @@ describe("MCP · stdio 客户端", () => {
         mcpServers: {
           remote: {
             transport: "http",
-            url: \`http://127.0.0.1:\${port}/mcp\`,
+            url: "http://127.0.0.1:" + port + "/mcp",
             timeoutMs: 1_000,
           },
         },
