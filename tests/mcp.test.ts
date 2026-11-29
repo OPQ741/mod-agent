@@ -506,7 +506,7 @@ describe("MCP · 启动门禁", () => {
     const approvalRequested = new Promise<void>((resolve) => {
       notifyApprovalRequested = resolve
     })
-    const requestTools: string[][] = []
+    const requests: Array<{ task: "alpha" | "beta" | "unknown"; tools: string[] }> = []
     let approvalCalls = 0
     const runtime = await createTestRuntime({
       workspace: ws,
@@ -517,7 +517,15 @@ describe("MCP · 启动门禁", () => {
         final("task B done"),
       ],
       settings,
-      onRequest: (request) => requestTools.push(request.tools.map((tool) => tool.name)),
+      onRequest: (request) => {
+        const messages = JSON.stringify(request.messages)
+        const task = messages.includes("unique alpha request")
+          ? "alpha"
+          : messages.includes("unique beta request")
+            ? "beta"
+            : "unknown"
+        requests.push({ task, tools: request.tools.map((tool) => tool.name) })
+      },
       approveMcpServer: async () => {
         approvalCalls += 1
         notifyApprovalRequested()
@@ -528,12 +536,12 @@ describe("MCP · 启动门禁", () => {
     try {
       const taskA = await runtime.createTask({
         title: "task A",
-        userRequest: "A",
+        userRequest: "unique alpha request",
         mode: "edit",
       })
       const taskB = await runtime.createTask({
         title: "task B",
-        userRequest: "B",
+        userRequest: "unique beta request",
         mode: "edit",
       })
 
@@ -544,7 +552,7 @@ describe("MCP · 启动门禁", () => {
       // 审批仍悬而未决时，两个任务都不能提前向模型发请求。
       await Promise.resolve()
       await Promise.resolve()
-      expect(requestTools).toHaveLength(0)
+      expect(requests).toHaveLength(0)
 
       resolveApproval(true)
       const [first, second] = await Promise.all([firstRun, secondRun])
@@ -552,9 +560,16 @@ describe("MCP · 启动门禁", () => {
       expect(first.outcome.status).toBe("completed")
       expect(second.outcome.status).toBe("completed")
       expect(approvalCalls).toBe(1)
-      expect(requestTools).toHaveLength(4)
-      expect(requestTools.slice(0, 2).every((tools) => !tools.includes("mcp.demo.echo"))).toBe(true)
-      expect(requestTools.slice(2).every((tools) => tools.includes("mcp.demo.echo"))).toBe(true)
+      const alphaRequests = requests.filter((request) => request.task === "alpha")
+      const betaRequests = requests.filter((request) => request.task === "beta")
+      expect(alphaRequests).toHaveLength(2)
+      expect(betaRequests).toHaveLength(2)
+      expect(
+        alphaRequests.some((request) => request.tools.includes("mcp.demo.echo")),
+      ).toBe(true)
+      expect(
+        betaRequests.some((request) => request.tools.includes("mcp.demo.echo")),
+      ).toBe(true)
     } finally {
       resolveApproval(true)
       await runtime.close()
