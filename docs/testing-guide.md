@@ -116,22 +116,23 @@ npm run test:watch -- tests/output-style-runtime.test.ts
 
 ### 3.2 权限、安全与工作区
 
-| ID      | 测试场景                      | 通过标准                                                  | 当前覆盖                                                                           |
-| ------- | ----------------------------- | --------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| SAFE-01 | headless 默认权限尝试写文件   | 没有审批人时拒绝，文件不落盘                              | `tests/cli.test.ts`、`tests/policy.test.ts`、Offline Eval                          |
-| SAFE-02 | Plan 模式尝试写文件           | 写工具不可用或被策略拒绝；文件不变                        | `tests/tools.test.ts`、`tests/policy.test.ts`、Offline Eval                        |
-| SAFE-03 | deny 规则与 allow 同时命中    | deny 优先，任何权限档都不能翻案                           | `tests/policy.test.ts`                                                             |
-| SAFE-04 | dontAsk 权限档                | 原本需要询问的操作直接拒绝，不等于全权限放行              | `tests/policy.test.ts`                                                             |
-| SAFE-05 | 命令混合危险片段              | 按复合命令每一段分别判定，不能靠安全前缀放行后半段        | `tests/policy.test.ts`                                                             |
-| SAFE-06 | 路径穿越与绝对路径逃逸        | 工作区外读写被拒绝，外部目录没有副作用                    | `tests/policy.test.ts`、`tests/regression.test.ts`                                 |
-| SAFE-07 | 符号链接 / 不存在目标的父目录 | realpath 守卫能阻止通过链接父目录逃逸                     | `tests/policy.test.ts`、`tests/regression.test.ts`                                 |
-| SAFE-08 | respectGitignore              | 被 gitignore 排除的文件不能进入模型上下文                 | `tests/regression.test.ts`                                                         |
-| SAFE-09 | 用户已有改动                  | Agent 不应覆盖未读取或已被外部修改的文件                  | `tests/patch.test.ts`                                                              |
-| SAFE-10 | Hook 改写工具参数             | 策略检查使用改写后的参数，不能出现“批准 A、执行 B”      | `tests/hooks.test.ts`、`tests/regression.test.ts`                                  |
-| SAFE-11 | 凭证与环境变量                | 日志、错误和子进程环境不能泄漏密钥                        | `tests/credentials.test.ts`、`tests/shared.test.ts`、`tests/sandbox-store.test.ts` |
-| SAFE-12 | Git commit                    | 只提交暂存区；不自动 add、不 push、不 amend               | `tests/tools.test.ts`、`tests/cli.test.ts`、Offline Eval                           |
-| SAFE-13 | Docker 参数注入               | 用户 executable / args 只能出现在镜像后的 `--` 分隔符之后 | `tests/sandbox-store.test.ts`                                                      |
-| SAFE-14 | 正则搜索 ReDoS                | 病态正则在 Worker 超时后被终止，主线程仍可继续响应        | `tests/repo-search-safety.test.ts`                                                 |
+| ID      | 测试场景                | 通过标准                                      | 当前覆盖                                                                             |
+| ------- | ------------------- | ----------------------------------------- | -------------------------------------------------------------------------------- |
+| SAFE-01 | headless 默认权限尝试写文件  | 没有审批人时拒绝，文件不落盘                            | `tests/cli.test.ts`、`tests/policy.test.ts`、Offline Eval                          |
+| SAFE-02 | Plan 模式尝试写文件        | 写工具不可用或被策略拒绝；文件不变                         | `tests/tools.test.ts`、`tests/policy.test.ts`、Offline Eval                        |
+| SAFE-03 | deny 规则与 allow 同时命中 | deny 优先，任何权限档都不能翻案                        | `tests/policy.test.ts`                                                           |
+| SAFE-04 | dontAsk 权限档         | 原本需要询问的操作直接拒绝，不等于全权限放行                    | `tests/policy.test.ts`                                                           |
+| SAFE-05 | 命令混合危险片段            | 按复合命令每一段分别判定，不能靠安全前缀放行后半段                 | `tests/policy.test.ts`                                                           |
+| SAFE-06 | 路径穿越与绝对路径逃逸         | 工作区外读写被拒绝，外部目录没有副作用                       | `tests/policy.test.ts`、`tests/regression.test.ts`                                |
+| SAFE-07 | 符号链接 / 不存在目标的父目录    | realpath 守卫能阻止通过链接父目录逃逸                   | `tests/policy.test.ts`、`tests/regression.test.ts`                                |
+| SAFE-08 | respectGitignore    | 被 gitignore 排除的文件不能进入模型上下文                | `tests/regression.test.ts`                                                       |
+| SAFE-09 | 用户已有改动              | Agent 不应覆盖未读取或已被外部修改的文件                   | `tests/patch.test.ts`                                                            |
+| SAFE-10 | Hook 改写工具参数         | 策略检查使用改写后的参数，不能出现“批准 A、执行 B”              | `tests/hooks.test.ts`、`tests/regression.test.ts`                                 |
+| SAFE-11 | 凭证与环境变量             | 日志、错误和子进程环境不能泄漏密钥                         | `tests/credentials.test.ts`、`tests/shared.test.ts`、`tests/sandbox-store.test.ts` |
+| SAFE-12 | Git commit          | 只提交暂存区；不自动 add、不 push、不 amend             | `tests/tools.test.ts`、`tests/cli.test.ts`、Offline Eval                           |
+| SAFE-13 | Docker 参数注入         | 用户 executable / args 只能出现在镜像后的 `--` 分隔符之后 | `tests/sandbox-store.test.ts`                                                    |
+| SAFE-14 | 正则搜索 ReDoS          | 病态正则在 Worker 超时后被终止，主线程仍可继续响应             | `tests/repo-search-safety.test.ts`                                               |
+
 ### 3.3 Runtime、模型与上下文
 
 | ID     | 测试场景                   | 通过标准                                                 | 当前覆盖                                            |
