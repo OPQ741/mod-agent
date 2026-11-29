@@ -32,7 +32,7 @@ import {
 import { createMcpStartupApprover, resolveWorkspaceTrust } from "../src/cli/approval.js"
 import type { CliIo } from "../src/cli/io.js"
 import { loadSettings } from "../src/config/settings.js"
-import { createTempWorkspace, createTestRuntime, settingsWith } from "./helpers.js"
+import { collect, createTempWorkspace, createTestRuntime, settingsWith } from "./helpers.js"
 import { driveTask } from "../src/runtime/driver.js"
 import { final, toolUse } from "../src/model/scripted.js"
 import type { TempWorkspace } from "./helpers.js"
