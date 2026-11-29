@@ -94,9 +94,9 @@ describe("context/system-prompt: 动静分离（前缀缓存的前提）", () =>
 
   it("Default 不增加提示词；其他内置风格只改变表达指引", () => {
     const baseline = buildStaticSystemPrompt(STATIC_PROMPT_OPTIONS)
-    expect(
-      buildStaticSystemPrompt({ ...STATIC_PROMPT_OPTIONS, outputStyle: "default" }),
-    ).toBe(baseline)
+    expect(buildStaticSystemPrompt({ ...STATIC_PROMPT_OPTIONS, outputStyle: "default" })).toBe(
+      baseline,
+    )
     for (const style of ["proactive", "concise", "explanatory", "learning"] as const) {
       const prompt = buildStaticSystemPrompt({ ...STATIC_PROMPT_OPTIONS, outputStyle: style })
       expect(prompt).toContain(`Output style: ${style.charAt(0).toUpperCase()}${style.slice(1)}`)

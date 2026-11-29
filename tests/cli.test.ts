@@ -145,10 +145,10 @@ describe("CLI · 元命令", () => {
 
   it("--output-style 拒绝未知值", async () => {
     const { cwd, homeDir } = await setup()
-    const result = await run(
-      ["--output-style", "not-a-style", "--print", "hello"],
-      { cwd, homeDir },
-    )
+    const result = await run(["--output-style", "not-a-style", "--print", "hello"], {
+      cwd,
+      homeDir,
+    })
     expect(result.code).toBe(EXIT_ERROR)
     expect(result.stderr).toContain("--output-style 非法：not-a-style")
   })

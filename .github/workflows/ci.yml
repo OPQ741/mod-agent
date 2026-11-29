@@ -40,11 +40,6 @@ jobs:
           npm run lint:links
           npm run lint:agents
 
-      - name: Preview Prettier formatting for changed tests
-        run: |
-          npx prettier tests/cli.test.ts tests/context.test.ts --write
-          git diff -- tests/cli.test.ts tests/context.test.ts
-
       - name: Prettier check
         run: npm run format:check
 
