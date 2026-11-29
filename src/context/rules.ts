@@ -229,9 +229,23 @@ async function expandImportsWithBudget(
       continue
     }
 
-    const imported = await readRuleFile(root, target)
+    if (budget.filesRead >= MAX_IMPORT_FILES) {
+      out.push("<!-- import file limit (" + MAX_IMPORT_FILES + ") reached -->")
+      continue
+    }
+    const remainingBytes = MAX_IMPORT_TOTAL_BYTES - budget.bytesRead
+    if (remainingBytes <= 0 || budget.tokensRead >= MAX_IMPORT_TOKENS) {
+      out.push("<!-- import content budget reached -->")
+      continue
+    }
+
+    const imported = await readRuleFile(root, target, Math.min(MAX_IMPORT_FILE_BYTES, remainingBytes))
     if (imported.status === "outside") {
       out.push("<!-- import outside workspace: " + rawTarget + " -->")
+      continue
+    }
+    if (imported.status === "too-large") {
+      out.push("<!-- import file or content budget reached: " + rawTarget + " -->")
       continue
     }
     if (imported.status !== "ok") {
@@ -240,10 +254,6 @@ async function expandImportsWithBudget(
     }
     if (seen.has(imported.path)) {
       out.push("<!-- circular import skipped: " + rawTarget + " -->")
-      continue
-    }
-    if (budget.filesRead >= MAX_IMPORT_FILES) {
-      out.push("<!-- import file limit (" + MAX_IMPORT_FILES + ") reached -->")
       continue
     }
 
