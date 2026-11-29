@@ -3,7 +3,11 @@ import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { once } from "node:events"
 
-import { isRestrictedMcpAddress, postMcpHttp, resolveMcpHttpTarget } from "../src/mcp/http-security.js"
+import {
+  isRestrictedMcpAddress,
+  postMcpHttp,
+  resolveMcpHttpTarget,
+} from "../src/mcp/http-security.js"
 
 describe("MCP HTTP outbound target security", () => {
   it("only accepts absolute HTTP(S) endpoints without embedded credentials or fragments", async () => {
@@ -30,9 +34,9 @@ describe("MCP HTTP outbound target security", () => {
       ["::ffff:127.0.0.1", 6],
     ] as const) {
       expect(isRestrictedMcpAddress(address, family)).toBe(true)
-      await expect(resolveMcpHttpTarget(`https://${family === 6 ? "[" + address + "]" : address}/mcp`)).rejects.toThrow(
-        /private, link-local, or reserved/,
-      )
+      await expect(
+        resolveMcpHttpTarget(`https://${family === 6 ? "[" + address + "]" : address}/mcp`),
+      ).rejects.toThrow(/private, link-local, or reserved/)
     }
   })
 
@@ -56,9 +60,9 @@ describe("MCP HTTP outbound target security", () => {
       { address: "8.8.8.8", family: 4 },
       { address: "10.0.0.8", family: 4 },
     ]
-    await expect(resolveMcpHttpTarget("https://mcp.example.test/rpc", false, resolver)).rejects.toThrow(
-      /private, link-local, or reserved/,
-    )
+    await expect(
+      resolveMcpHttpTarget("https://mcp.example.test/rpc", false, resolver),
+    ).rejects.toThrow(/private, link-local, or reserved/)
   })
 
   it("returns the complete validated DNS answer set for connection pinning", async () => {

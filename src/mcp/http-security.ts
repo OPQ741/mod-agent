@@ -103,7 +103,10 @@ function parseIpv6(address: string): bigint | undefined {
   let groups: string[]
   if (compression >= 0) {
     const left = normalized.slice(0, compression).split(":").filter(Boolean)
-    const right = normalized.slice(compression + 2).split(":").filter(Boolean)
+    const right = normalized
+      .slice(compression + 2)
+      .split(":")
+      .filter(Boolean)
     const missing = 8 - left.length - right.length
     if (missing < 1) return undefined
     groups = [...left, ...Array.from({ length: missing }, () => "0"), ...right]
@@ -125,7 +128,7 @@ function matchesIpv4Subnet(address: string, network: string, prefix: number): bo
   const networkValue = parseIpv4(network)
   if (ipValue === undefined || networkValue === undefined) return false
   const shift = 32n - BigInt(prefix)
-  return (ipValue >> shift) === (networkValue >> shift)
+  return ipValue >> shift === networkValue >> shift
 }
 
 function matchesIpv6Subnet(address: string, network: string, prefix: number): boolean {
@@ -133,7 +136,7 @@ function matchesIpv6Subnet(address: string, network: string, prefix: number): bo
   const networkValue = parseIpv6(network)
   if (ipValue === undefined || networkValue === undefined) return false
   const shift = 128n - BigInt(prefix)
-  return (ipValue >> shift) === (networkValue >> shift)
+  return ipValue >> shift === networkValue >> shift
 }
 
 function matchesAnySubnet(
@@ -149,9 +152,7 @@ function matchesAnySubnet(
 }
 
 function normalizedHostname(hostname: string): string {
-  return hostname.startsWith("[") && hostname.endsWith("]")
-    ? hostname.slice(1, -1)
-    : hostname
+  return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname
 }
 
 function isAlwaysBlockedMcpAddress(address: string, family: number): boolean {
@@ -165,11 +166,7 @@ function isAlwaysBlockedMcpAddress(address: string, family: number): boolean {
 
 function isLocalMcpAddress(address: string, family: number): boolean {
   if (family !== 4 && family !== 6) return true
-  return matchesAnySubnet(
-    address,
-    family,
-    family === 4 ? LOCAL_IPV4_NETWORKS : LOCAL_IPV6_NETWORKS,
-  )
+  return matchesAnySubnet(address, family, family === 4 ? LOCAL_IPV4_NETWORKS : LOCAL_IPV6_NETWORKS)
 }
 
 export function isRestrictedMcpAddress(address: string, family = isIP(address)): boolean {
@@ -183,8 +180,7 @@ export function isRestrictedMcpAddress(address: string, family = isIP(address)):
 export async function resolveMcpHttpTarget(
   rawUrl: string,
   allowPrivateNetwork = false,
-  resolver: McpDnsResolver = async (hostname) =>
-    dnsLookup(hostname, { all: true, verbatim: true }),
+  resolver: McpDnsResolver = async (hostname) => dnsLookup(hostname, { all: true, verbatim: true }),
 ): Promise<ResolvedMcpHttpTarget> {
   let url: URL
   try {
@@ -246,7 +242,10 @@ function createPinnedLookup(
 ): NonNullable<RequestOptions["lookup"]> {
   return (hostname, options, callback) => {
     if (options.all) {
-      callback(null, addresses.map((entry) => ({ ...entry })))
+      callback(
+        null,
+        addresses.map((entry) => ({ ...entry })),
+      )
       return
     }
     const first = addresses[0]
