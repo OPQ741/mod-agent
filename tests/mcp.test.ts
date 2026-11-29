@@ -256,7 +256,6 @@ describe("MCP · stdio 客户端", () => {
       workspace: ws,
       script: [final("done")],
       settings,
-      workspaceTrust: { required: true, trusted: false },
     })
 
     const report = await runtime.doctor()
@@ -265,6 +264,45 @@ describe("MCP · stdio 客户端", () => {
     expect(status).toMatchObject({ connected: false, blocked: true })
     expect(await ws.exists("server-started")).toBe(false)
     await runtime.close()
+  })
+
+  it("工作区未信任时不会连接 HTTP MCP endpoint", async () => {
+    let requestCount = 0
+    const server = createServer((_req, res) => {
+      requestCount += 1
+      res.writeHead(500).end("should not be called")
+    })
+    server.listen(0, "127.0.0.1")
+    await once(server, "listening")
+    const port = (server.address() as AddressInfo).port
+    const ws = await createTempWorkspace()
+    workspaces.push(ws)
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [],
+      settings: settingsWith({
+        mcpServers: {
+          remote: {
+            transport: "http",
+            url: \`http://127.0.0.1:\${port}/mcp\`,
+            timeoutMs: 1_000,
+          },
+        },
+      }),
+    })
+
+    try {
+      const report = await runtime.doctor()
+      expect(report.workspaceTrust).toEqual({ required: true, trusted: false })
+      expect(report.mcpServers.find((entry) => entry.name === "remote")).toMatchObject({
+        connected: false,
+        blocked: true,
+      })
+      expect(requestCount).toBe(0)
+    } finally {
+      await runtime.close()
+      server.close()
+    }
   })
 
   it("server 拿不到父进程的密钥，只有 mcpServers.env 里显式给的变量", async () => {

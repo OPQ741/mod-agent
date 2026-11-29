@@ -305,6 +305,9 @@ mod untrust
 - [ ] 沙箱辅助二进制自身有完整性校验，不被 agent 覆写；
 - [ ] `bypassPermissions` 在 Linux / macOS 上以 root 或 `sudo` 启动时被拒、以 `--restricted` 启动时被拒（fail-closed，与厂商一致；出处 https://code.claude.com/docs/en/permission-modes ）；
 - [ ] Managed 层配置文件解析失败时**拒绝启动**，而不是"当作没有策略继续跑"；
+- [ ] 工作区中的 MCP 配置未经用户信任时，不启动 stdio 子进程，也不连接 HTTP endpoint；
+- [ ] 信任记录保存在用户目录，不写入仓库；损坏文件与 symlink 均 fail-closed；
+- [ ] 工作区信任不会放宽 MCP 工具的 external-side-effect 权限与审批规则；
 - [ ] Worktree 隔离四条硬拦截（[code-editing.md §3.3](./code-editing.md#_3-3-worktree-隔离的四条硬拦截)）默认 bypass-immune，`--dangerously-skip-permissions` 也不豁免；
 - [ ] 输入净化管线剥离零宽 / 双向 / Unicode Tag 字符，剥离时提示用户 review（[§1](#_1-威胁模型)）；
 - [ ] 权限模式跨 `--resume` 恢复按矩阵重算（[agent-loop.md §5.2](./agent-loop.md#_5-2-权限模式的恢复矩阵)），高危档不静默继承。
