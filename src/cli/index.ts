@@ -32,7 +32,7 @@ import {
 import { parseOutputFormat } from "./render.js"
 import { CliSession } from "./session.js"
 import { runRepl } from "./repl.js"
-import { createInteractivePrompter } from "./approval.js"
+import { createInteractivePrompter, resolveWorkspaceTrust } from "./approval.js"
 import { createTuiIo, restoreTerminal, type TuiIo } from "./tui.js"
 import { formatDoctorReport } from "./doctor.js"
 import { runFirstRunSetup } from "./setup.js"
@@ -73,6 +73,7 @@ interface GlobalOptions {
   resume?: string
   continue?: boolean
   worktree?: boolean
+  trustWorkspace?: boolean
   noValidation?: boolean
   maxRounds?: string
   maxCost?: string
@@ -114,6 +115,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     .option("--settings <file|json>", "额外一层配置（文件或内联 JSON）")
     .option("--script <file>", "离线回放：按文件里的决策序列跑，不联网")
     .option("--bare", "无人值守最小面：不加载项目规则、不自动发现验证命令")
+    .option("--trust-workspace", "信任当前工作区并加载团队/项目设置")
     .option("-C, --cwd <dir>", "工作区目录")
     .option("--resume <id>", "从检查点恢复指定任务")
     .option("--continue", "接着本工作区最近一个任务跑")
@@ -165,6 +167,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         // `--settings` 与 `-C` 一样会被子命令吞掉，得回 program 上取
         cliSettings: (program.opts() as { settings?: string }).settings,
         homeDir: context.homeDir,
+        trustWorkspace: Boolean((program.opts() as GlobalOptions).trustWorkspace),
         asJson: Boolean(options.json),
       })
     })
@@ -181,6 +184,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         cwd: resolveCwd(options, program, cwd),
         cliSettings: (program.opts() as { settings?: string }).settings,
         homeDir: context.homeDir,
+        trustWorkspace: Boolean((program.opts() as GlobalOptions).trustWorkspace),
         asJson: Boolean(options.json),
       })
     })
@@ -262,9 +266,15 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
   /** 用户所在的主检出：配置、状态文件、worktree 的基准都以它为准。 */
   const baseWorkspaceRoot = path.resolve(options.cwd ?? input.cwd)
   const format = parseOutputFormat(options.outputFormat)
+  const workspaceTrusted = await resolveWorkspaceTrust(io, {
+    workspaceRoot: baseWorkspaceRoot,
+    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
+    explicitTrust: options.trustWorkspace === true,
+  })
 
   const loaded = await loadSettings({
     cwd: baseWorkspaceRoot,
+    workspaceTrusted,
     ...(options.settings ? { cliSettings: options.settings } : {}),
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
@@ -659,12 +669,19 @@ async function executeDoctor(input: {
   cwd: string
   cliSettings?: string
   homeDir?: string
+  trustWorkspace?: boolean
   asJson: boolean
 }): Promise<number> {
   const { io, env } = input
   const workspaceRoot = path.resolve(input.cwd)
+  const workspaceTrusted = await resolveWorkspaceTrust(io, {
+    workspaceRoot,
+    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
+    explicitTrust: input.trustWorkspace === true,
+  })
   const loaded = await loadSettings({
     cwd: workspaceRoot,
+    workspaceTrusted,
     ...(input.cliSettings ? { cliSettings: input.cliSettings } : {}),
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
@@ -736,11 +753,18 @@ async function executeConfig(input: {
   cwd: string
   cliSettings?: string
   homeDir?: string
+  trustWorkspace?: boolean
   asJson: boolean
 }): Promise<number> {
   const workspaceRoot = path.resolve(input.cwd)
+  const workspaceTrusted = await resolveWorkspaceTrust(input.io, {
+    workspaceRoot,
+    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
+    explicitTrust: input.trustWorkspace === true,
+  })
   const loaded = await loadSettings({
     cwd: workspaceRoot,
+    workspaceTrusted,
     ...(input.cliSettings ? { cliSettings: input.cliSettings } : {}),
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
