@@ -183,6 +183,7 @@ cat > package.json <<'JSON'
 {
   "name": "mod-agent-lab",
   "private": true,
+  "type": "module",
   "scripts": {
     "test": "node --test"
   }
