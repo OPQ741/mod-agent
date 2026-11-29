@@ -242,10 +242,7 @@ describe("Runtime · 跨 Runtime 任务租约", () => {
         structuredOutput: false,
         vision: false,
       },
-      generate: async (
-        _request: ModelRequest,
-        signal?: AbortSignal,
-      ): Promise<ModelResponse> => {
+      generate: async (_request: ModelRequest, signal?: AbortSignal): Promise<ModelResponse> => {
         providerSignal = signal
         notifyRequestStarted()
         return new Promise<ModelResponse>((_resolve, reject) => {
