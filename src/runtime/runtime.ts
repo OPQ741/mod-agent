@@ -10,6 +10,7 @@
  */
 
 import path from "node:path"
+import { randomUUID } from "node:crypto"
 import { promises as fs } from "node:fs"
 import os from "node:os"
 import type {
@@ -85,6 +86,9 @@ import { createUsage, type ToolExecutionContext } from "../shared/contracts.js"
 import { canTransition, isResumable } from "./state-machine.js"
 import { updateTaskWithRetry } from "./task-write.js"
 import { redactSecrets, stripInvisibleCharacters } from "../shared/sanitize.js"
+
+const TASK_LEASE_TTL_MS = 30_000
+const TASK_LEASE_HEARTBEAT_MS = 10_000
 
 export interface RuntimeOptions {
   workspaceRoot: string
@@ -192,6 +196,8 @@ export class AgentRuntime {
    * 这是必须明确的并发契约 —— 第一版先拒绝，而不是"看起来能用"。
    */
   private readonly runningTasks = new Set<string>()
+  /** 每个 Runtime 实例使用独立 owner，避免旧实例释放新实例的租约。 */
+  private readonly leaseOwnerId = randomUUID()
   /** taskId → 子 Agent 深度；父任务是 0，子 Agent 是 1，首版不允许更深。 */
   private readonly subagentDepth = new Map<string, number>()
   private readonly storeDegradedReason: string | undefined
@@ -684,10 +690,80 @@ export class AgentRuntime {
     }
 
     this.runningTasks.add(taskId)
-    const scoped = this.taskState(taskId)
+    let leaseAcquired = false
+    let heartbeatTimer: NodeJS.Timeout | undefined
+    let heartbeatInFlight: Promise<void> | undefined
+    let leaseController: AbortController | undefined
+
     try {
-      return yield* this.runInternal(taskId, existing, options, scoped)
+      leaseAcquired = await this.store.acquireTaskLease(
+        taskId,
+        this.leaseOwnerId,
+        TASK_LEASE_TTL_MS,
+        this.now(),
+      )
+      if (!leaseAcquired) {
+        throw new AppError(
+          "INVALID_INPUT",
+          `Task ${taskId} is already leased by another Runtime. Wait for its lease to expire or finish before retrying.`,
+          { details: { taskId } },
+        )
+      }
+
+      leaseController = new AbortController()
+      const signal = options.signal
+        ? AbortSignal.any([options.signal, leaseController.signal])
+        : leaseController.signal
+
+      heartbeatTimer = setInterval(() => {
+        if (heartbeatInFlight) return
+        heartbeatInFlight = this.store
+          .renewTaskLease(taskId, this.leaseOwnerId, TASK_LEASE_TTL_MS, this.now())
+          .then((renewed) => {
+            if (renewed) return
+            const error = new AppError(
+              "INVALID_INPUT",
+              `Runtime lost the execution lease for task ${taskId}; stopping this run to avoid duplicate side effects.`,
+              { details: { taskId } },
+            )
+            this.logger.warn("runtime.task_lease_lost", { taskId, ownerId: this.leaseOwnerId })
+            leaseController?.abort(error)
+          })
+          .catch((cause: unknown) => {
+            const error = new AppError(
+              "INTERNAL",
+              `Could not renew the execution lease for task ${taskId}; stopping this run.`,
+              { cause, details: { taskId } },
+            )
+            this.logger.error("runtime.task_lease_renew_failed", {
+              taskId,
+              ownerId: this.leaseOwnerId,
+              error: cause instanceof Error ? cause.message : String(cause),
+            })
+            leaseController?.abort(error)
+          })
+          .finally(() => {
+            heartbeatInFlight = undefined
+          })
+      }, TASK_LEASE_HEARTBEAT_MS)
+      heartbeatTimer.unref?.()
+
+      const scoped = this.taskState(taskId)
+      return yield* this.runInternal(taskId, existing, { ...options, signal }, scoped)
     } finally {
+      if (heartbeatTimer) clearInterval(heartbeatTimer)
+      await heartbeatInFlight
+      if (leaseAcquired) {
+        try {
+          await this.store.releaseTaskLease(taskId, this.leaseOwnerId)
+        } catch (error) {
+          this.logger.warn("runtime.task_lease_release_failed", {
+            taskId,
+            ownerId: this.leaseOwnerId,
+            error: error instanceof Error ? error.message : String(error),
+          })
+        }
+      }
       /**
        * 任务收尾即销毁任务级状态。
        *
