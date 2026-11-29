@@ -131,12 +131,6 @@ export interface TaskLease {
   expiresAt: string
 }
 
-function validateLeaseInput(ownerId: string, ttlMs: number): void {
-  if (!ownerId.trim()) throw new Error("Task lease ownerId must not be empty")
-  if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) {
-    throw new Error("Task lease ttlMs must be a positive safe integer")
-  }
-}
 
 export interface Store {
   readonly kind: "memory" | "sqlite"

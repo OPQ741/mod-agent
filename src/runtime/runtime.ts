@@ -731,7 +731,7 @@ export class AgentRuntime {
           })
           .catch((cause: unknown) => {
             const error = new AppError(
-              "INTERNAL",
+              "INTERNAL_ERROR",
               `Could not renew the execution lease for task ${taskId}; stopping this run.`,
               { cause, details: { taskId } },
             )
