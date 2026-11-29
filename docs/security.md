@@ -190,6 +190,10 @@ interface CommandRequest {
 
 确需 shell 的 package scripts 在沙箱内执行，靠命令风险分类、网络策略与容器权限约束。shell 字符串安全不只是引号转义问题。破坏性命令硬策略拒绝或人工审批，不依赖模型自我约束。
 
+Docker 后端构造 `docker run` 参数时，必须在镜像名后追加独立的 `--`，再传入用户指定的 executable 与 args。否则以 `--volume`、`--network` 等形式开头的用户参数可能被 Docker 自身解析，而不是交给容器内程序。不要把参数数组重新拼成 shell 字符串。
+
+仓库搜索工具也属于资源消耗边界：`repo.search_text` 的正则匹配应运行在可终止的 Worker 中，而不是直接在 Runtime 主线程执行。搜索还必须限制正则长度、遍历目录数、文件数、单文件大小、总扫描字节数与执行时间；一旦命中预算，应明确返回 `truncated`，不能把部分扫描描述成完整搜索。
+
 ### 4.1 配置优先级与权限规则合并（Claude Code settings 实证，出处：https://code.claude.com/docs/en/settings ）
 
 配置分层（高 → 低）：托管策略 > 命令行 `--settings` > 团队 `.mod/settings.json` > 用户 `~/.mod/settings.json` > 项目 `settings.local.json`。

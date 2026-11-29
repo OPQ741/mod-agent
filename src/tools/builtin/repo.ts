@@ -112,8 +112,9 @@ async function walk(
   excludeDirs: readonly string[],
   limits: WalkLimits = {},
 ): Promise<WalkResult> {
-  const maxFiles = limits.maxFiles ?? Number.POSITIVE_INFINITY
-  const maxDirectories = limits.maxDirectories ?? Number.POSITIVE_INFINITY
+  // Directory enumeration is bounded even for list_files callers that do not pass custom limits.
+  const maxFiles = limits.maxFiles ?? 10_000
+  const maxDirectories = limits.maxDirectories ?? 2_000
   const out: WalkEntry[] = []
   const stack: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }]
   let directoriesVisited = 0
