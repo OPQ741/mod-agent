@@ -122,6 +122,15 @@ export interface AppendResult {
   seq: number
 }
 
+/** 一个 Runtime 对任务的短期执行权。 */
+export interface TaskLease {
+  taskId: string
+  ownerId: string
+  acquiredAt: string
+  heartbeatAt: string
+  expiresAt: string
+}
+
 export interface Store {
   readonly kind: "memory" | "sqlite"
 
@@ -133,6 +142,11 @@ export interface Store {
   /** 乐观锁更新：版本不匹配抛错，本次转换作废。 */
   updateTask(taskId: string, patch: Partial<TaskState>, expectedVersion: number): Promise<TaskState>
   listTasks(): Promise<TaskState[]>
+
+  /* 任务租约（跨 Runtime / 跨进程单飞锁） */
+  acquireTaskLease(taskId: string, ownerId: string, ttlMs: number, now?: Date): Promise<boolean>
+  renewTaskLease(taskId: string, ownerId: string, ttlMs: number, now?: Date): Promise<boolean>
+  releaseTaskLease(taskId: string, ownerId: string): Promise<boolean>
 
   /* 事件（只追加） */
   appendEvents(taskId: string, events: readonly TaskEvent[]): Promise<AppendResult>

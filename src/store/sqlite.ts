@@ -182,6 +182,21 @@ const MIGRATIONS: readonly Migration[] = [
     apply: (db) =>
       ensureColumnOn(db, "task_checkpoints", "changed_files_json", "TEXT NOT NULL DEFAULT '[]'"),
   },
+  {
+    version: 3,
+    name: "task-execution-leases",
+    apply: (db) =>
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS task_leases (
+          task_id      TEXT PRIMARY KEY,
+          owner_id     TEXT NOT NULL,
+          acquired_at  TEXT NOT NULL,
+          heartbeat_at TEXT NOT NULL,
+          expires_at   TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_task_leases_expiry ON task_leases (expires_at);
+      `),
+  },
 ]
 
 /**
@@ -431,6 +446,80 @@ export class SqliteStore implements Store {
       if (task) out.push(task)
     }
     return out
+  }
+
+  /**
+   * 原子获取任务租约。SQLite 写事务将竞争者串行化；只有租约不存在、已过期
+   * 或当前 owner 重入时才能写入。返回 false 表示另一个 Runtime 仍持有有效租约。
+   */
+  async acquireTaskLease(
+    taskId: string,
+    ownerId: string,
+    ttlMs: number,
+    now = new Date(),
+  ): Promise<boolean> {
+    this.assertOpen()
+    if (!ownerId.trim()) throw new Error("Task lease ownerId must not be empty")
+    if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) {
+      throw new Error("Task lease ttlMs must be a positive safe integer")
+    }
+    const timestamp = now.toISOString()
+    const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
+    const result = this.db
+      .prepare(
+        `INSERT INTO task_leases (task_id, owner_id, acquired_at, heartbeat_at, expires_at)
+         SELECT id, ?, ?, ?, ? FROM coding_tasks WHERE id = ?
+         ON CONFLICT(task_id) DO UPDATE SET
+           owner_id = excluded.owner_id,
+           acquired_at = CASE
+             WHEN task_leases.owner_id = excluded.owner_id
+             THEN task_leases.acquired_at
+             ELSE excluded.acquired_at
+           END,
+           heartbeat_at = excluded.heartbeat_at,
+           expires_at = excluded.expires_at
+         WHERE task_leases.owner_id = excluded.owner_id
+            OR task_leases.expires_at <= excluded.heartbeat_at`,
+      )
+      .run(ownerId, timestamp, timestamp, expiresAt, taskId)
+    const changes = changesOf(result)
+    if (changes > 0) return true
+    const exists = this.db.prepare("SELECT 1 AS present FROM coding_tasks WHERE id = ?").get(taskId)
+    if (!exists) throw new Error(`Task not found: ${taskId}`)
+    return false
+  }
+
+  /** 只允许尚未过期的当前 owner 续约；过期后必须重新竞争获取。 */
+  async renewTaskLease(
+    taskId: string,
+    ownerId: string,
+    ttlMs: number,
+    now = new Date(),
+  ): Promise<boolean> {
+    this.assertOpen()
+    if (!ownerId.trim()) throw new Error("Task lease ownerId must not be empty")
+    if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) {
+      throw new Error("Task lease ttlMs must be a positive safe integer")
+    }
+    const timestamp = now.toISOString()
+    const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
+    const result = this.db
+      .prepare(
+        `UPDATE task_leases
+         SET heartbeat_at = ?, expires_at = ?
+         WHERE task_id = ? AND owner_id = ? AND expires_at > ?`,
+      )
+      .run(timestamp, expiresAt, taskId, ownerId, timestamp)
+    return changesOf(result) > 0
+  }
+
+  /** owner 比对保证旧 Runtime 不会误删新 Runtime 已接管的租约。 */
+  async releaseTaskLease(taskId: string, ownerId: string): Promise<boolean> {
+    this.assertOpen()
+    const result = this.db
+      .prepare("DELETE FROM task_leases WHERE task_id = ? AND owner_id = ?")
+      .run(taskId, ownerId)
+    return changesOf(result) > 0
   }
 
   async appendEvents(taskId: string, events: readonly TaskEvent[]): Promise<AppendResult> {

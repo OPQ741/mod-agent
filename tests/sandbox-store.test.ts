@@ -506,6 +506,41 @@ function storeTests(
       }
     })
 
+    it("任务租约：互斥、续约、过期接管与 owner 隔离", async () => {
+      const { store, cleanup } = await create()
+      try {
+        await store.createTask({
+          id: "task_lease",
+          title: "lease",
+          userRequest: "r",
+          mode: "edit",
+          status: "queued",
+          workspaceRoot: "D:/w",
+          budget: { ...DEFAULT_BUDGET },
+          usage: createUsage(0),
+        })
+        const start = new Date("2026-11-29T00:00:00.000Z")
+        const plus = (ms: number) => new Date(start.getTime() + ms)
+
+        expect(await store.acquireTaskLease("task_lease", "owner-a", 1_000, start)).toBe(true)
+        expect(await store.acquireTaskLease("task_lease", "owner-b", 1_000, plus(500))).toBe(false)
+        expect(await store.renewTaskLease("task_lease", "owner-b", 1_000, plus(600))).toBe(false)
+        expect(await store.renewTaskLease("task_lease", "owner-a", 1_000, plus(800))).toBe(true)
+        // 续约将租约延长到 t=1800，t=1500 时其他 owner 仍不能接管。
+        expect(await store.acquireTaskLease("task_lease", "owner-b", 1_000, plus(1_500))).toBe(
+          false,
+        )
+        expect(await store.acquireTaskLease("task_lease", "owner-b", 1_000, plus(1_800))).toBe(true)
+        // 旧 owner 不能续约，也不能释放新 owner 已接管的租约。
+        expect(await store.renewTaskLease("task_lease", "owner-a", 1_000, plus(1_900))).toBe(false)
+        expect(await store.releaseTaskLease("task_lease", "owner-a")).toBe(false)
+        expect(await store.releaseTaskLease("task_lease", "owner-b")).toBe(true)
+        expect(await store.releaseTaskLease("task_lease", "owner-b")).toBe(false)
+      } finally {
+        await cleanup()
+      }
+    })
+
     it("乐观锁：版本不匹配的更新作废（两个循环同时写同一任务时必备）", async () => {
       const { store, cleanup } = await create()
       try {
@@ -934,6 +969,47 @@ describe("store/sqlite: 回落与实例结构", () => {
       expect(result.degradedReason).toBeUndefined()
       await result.store.close()
     } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it("两个 SQLite 连接竞争同一任务时，只允许一个 owner 获取租约", async () => {
+    const ws = await createTempWorkspace("mod-sqlite-lease-")
+    const file = path.join(ws.root, "state.sqlite")
+    const first = (await SqliteStore.open(file)).store
+    const second = (await SqliteStore.open(file)).store
+    try {
+      expect(first).toBeDefined()
+      expect(second).toBeDefined()
+      await first!.createTask({
+        id: "task_shared_lease",
+        title: "lease",
+        userRequest: "r",
+        mode: "edit",
+        status: "queued",
+        workspaceRoot: ws.root,
+        budget: { ...DEFAULT_BUDGET },
+        usage: createUsage(0),
+      })
+
+      const now = new Date("2026-11-29T00:00:00.000Z")
+      const [a, b] = await Promise.all([
+        first!.acquireTaskLease("task_shared_lease", "process-a", 5_000, now),
+        second!.acquireTaskLease("task_shared_lease", "process-b", 5_000, now),
+      ])
+      expect([a, b].filter(Boolean)).toHaveLength(1)
+
+      const winner = a ? first! : second!
+      const winnerId = a ? "process-a" : "process-b"
+      const loser = a ? second! : first!
+      const loserId = a ? "process-b" : "process-a"
+      expect(await winner.renewTaskLease("task_shared_lease", winnerId, 5_000, now)).toBe(true)
+      expect(await loser.releaseTaskLease("task_shared_lease", loserId)).toBe(false)
+      expect(await winner.releaseTaskLease("task_shared_lease", winnerId)).toBe(true)
+      expect(await loser.acquireTaskLease("task_shared_lease", loserId, 5_000, now)).toBe(true)
+    } finally {
+      await first?.close()
+      await second?.close()
       await ws.cleanup()
     }
   })
