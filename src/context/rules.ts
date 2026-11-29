@@ -13,6 +13,7 @@ import { promises as fs } from "node:fs"
 import path from "node:path"
 import { contentHash } from "../shared/hash.js"
 import { stripInvisibleCharacters } from "../shared/sanitize.js"
+import { estimateTokens } from "../shared/tokens.js"
 
 export const RULE_FILE_NAMES: ReadonlyArray<string> = ["AGENTS.md", "CLAUDE.md"]
 const MAX_IMPORT_DEPTH = 4
@@ -37,20 +38,94 @@ export interface RulesBundle {
  * 返回顺序：**根在前、就近在后**。这条顺序是就近覆盖语义的实现方式，
  * 不是"近处覆盖远处"的覆盖逻辑 —— 全部内容都会进入上下文。
  */
+const MAX_IMPORT_FILE_BYTES = 512 * 1024
+const MAX_IMPORT_TOTAL_BYTES = 2 * 1024 * 1024
+const MAX_IMPORT_FILES = 128
+const MAX_IMPORT_TOKENS = 100_000
+
+interface ImportBudget {
+  filesRead: number
+  bytesRead: number
+  tokensRead: number
+}
+
+type RuleFileRead =
+  | { status: "ok"; path: string; content: string; bytes: number }
+  | { status: "outside" | "missing" | "not-file" | "too-large" }
+
+function isPathInside(root: string, target: string): boolean {
+  const relative = path.relative(root, target)
+  return relative === "" ||
+    (relative !== ".." &&
+      !relative.startsWith(".." + path.sep) &&
+      !path.isAbsolute(relative))
+}
+
+function createImportBudget(): ImportBudget {
+  return { filesRead: 0, bytesRead: 0, tokensRead: 0 }
+}
+
+/**
+ * Read a rule file only after checking both its lexical and canonical path.
+ * realpath prevents a symlink inside the workspace from exposing an outside file.
+ */
+async function readRuleFile(
+  workspaceRoot: string,
+  target: string,
+  maxBytes = MAX_IMPORT_FILE_BYTES,
+): Promise<RuleFileRead> {
+  const absolute = path.resolve(target)
+  if (!isPathInside(workspaceRoot, absolute)) return { status: "outside" }
+
+  let realPath: string
+  try {
+    realPath = await fs.realpath(absolute)
+  } catch {
+    return { status: "missing" }
+  }
+  if (!isPathInside(workspaceRoot, realPath)) return { status: "outside" }
+
+  try {
+    const stat = await fs.stat(realPath)
+    if (!stat.isFile()) return { status: "not-file" }
+    if (stat.size > maxBytes) return { status: "too-large" }
+    const content = await fs.readFile(realPath, "utf8")
+    return {
+      status: "ok",
+      path: realPath,
+      content,
+      bytes: Buffer.byteLength(content, "utf8"),
+    }
+  } catch {
+    return { status: "missing" }
+  }
+}
+
+/**
+ * Collect rule files from workspace root to target directory.
+ * Rule files reached through symlinks are accepted only when their real path
+ * remains inside the workspace.
+ */
 export async function collectRuleFiles(
   workspaceRoot: string,
   targetDir: string = workspaceRoot,
 ): Promise<LoadedRuleFile[]> {
-  const root = path.resolve(workspaceRoot)
-  const target = path.resolve(targetDir)
-  const relative = path.relative(root, target)
-  if (relative.startsWith("..")) {
-    throw new Error(`Target ${target} is outside workspace root ${root}`)
+  const lexicalRoot = path.resolve(workspaceRoot)
+  const lexicalTarget = path.resolve(targetDir)
+  if (!isPathInside(lexicalRoot, lexicalTarget)) {
+    throw new Error("Target " + lexicalTarget + " is outside workspace root " + lexicalRoot)
   }
 
-  const segments = relative.length === 0 ? [] : relative.split(path.sep)
+  const root = await fs.realpath(lexicalRoot)
+  const target = await fs.realpath(lexicalTarget)
+  if (!isPathInside(root, target)) {
+    throw new Error("Target " + target + " is outside workspace root " + root)
+  }
+
+  const relative = path.relative(root, target)
   const dirs: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }]
   let current = root
+  const segments = relative.length === 0 ? [] : relative.split(path.sep)
   segments.forEach((segment, index) => {
     current = path.join(current, segment)
     dirs.push({ dir: current, depth: index + 1 })
@@ -59,17 +134,15 @@ export async function collectRuleFiles(
   const found: LoadedRuleFile[] = []
   for (const { dir, depth } of dirs) {
     for (const name of RULE_FILE_NAMES) {
-      const candidate = path.join(dir, name)
-      const content = await readIfFile(candidate)
-      if (content === undefined) continue
-      const cleaned = stripInvisibleCharacters(content)
+      const result = await readRuleFile(root, path.join(dir, name))
+      if (result.status !== "ok") continue
+      const cleaned = stripInvisibleCharacters(result.content)
       found.push({
-        path: candidate,
+        path: result.path,
         sha256: contentHash(cleaned.text),
         depth,
         content: cleaned.text,
       })
-      // 同一目录里 AGENTS.md 优先，找到就不再读 CLAUDE.md
       break
     }
   }
@@ -77,37 +150,51 @@ export async function collectRuleFiles(
 }
 
 export async function bundleRules(workspaceRoot: string, targetDir?: string): Promise<RulesBundle> {
-  const files = await collectRuleFiles(workspaceRoot, targetDir)
-  // 展开 @import：规则文件常常拆成"根 AGENTS.md + 若干共享片段"，
-  // 不展开的话模型只看到一行 `@import ./shared.md`，共享约定等于没加载。
+  const root = await fs.realpath(workspaceRoot)
+  const files = await collectRuleFiles(root, targetDir ?? root)
+  const budget = createImportBudget()
   const expanded: LoadedRuleFile[] = []
   for (const file of files) {
-    expanded.push({ ...file, content: await expandImports(file.content, file.path) })
+    expanded.push({
+      ...file,
+      content: await expandImports(file.content, file.path, 0, new Set([file.path]), root, budget),
+    })
   }
   const combined = expanded
     .map(
-      (file) => `<project-rules source="${file.path}">\n${file.content.trim()}\n</project-rules>`,
+      (file) => '<project-rules source="' + file.path + '">\n' +
+        file.content.trim() + "\n</project-rules>",
     )
     .join("\n\n")
   return { files: expanded, combined }
 }
 
 /**
- * 展开 `@path` 导入（`context-engineering.md §2.1` 第 5 条，最多 4 跳）。
- * 路径相对**含 import 的那份文件**解析，不是 cwd。
+ * Expand @import paths relative to the importing file. Every import is confined
+ * to workspaceRoot. Without an explicit root, only the containing directory is
+ * allowed; bundleRules supplies the full workspace root.
  */
 export async function expandImports(
   content: string,
   containingFile: string,
   depth = 0,
   visited: ReadonlySet<string> = new Set(),
+  workspaceRoot: string = path.dirname(containingFile),
+  budget: ImportBudget = createImportBudget(),
 ): Promise<string> {
   if (depth >= MAX_IMPORT_DEPTH) {
-    return `${content}\n\n<!-- import depth limit (${MAX_IMPORT_DEPTH}) reached -->`
+    return content + "\n\n<!-- import depth limit (" + MAX_IMPORT_DEPTH + ") reached -->"
   }
+
+  const root = await fs.realpath(workspaceRoot)
+  const containingPath = path.resolve(containingFile)
+  if (!isPathInside(root, containingPath)) {
+    throw new Error("Rules file " + containingPath + " is outside workspace root " + root)
+  }
+
   const lines = content.split("\n")
   const out: string[] = []
-  const containingDir = path.dirname(containingFile)
+  const containingDir = path.dirname(containingPath)
   const seen = new Set(visited)
 
   for (const line of lines) {
@@ -116,32 +203,49 @@ export async function expandImports(
       out.push(line)
       continue
     }
+
     const rawTarget = match[1].replace(/\\(?=\s)/g, " ")
     const target = path.resolve(containingDir, rawTarget)
-    if (seen.has(target)) {
-      out.push(`<!-- circular import skipped: ${rawTarget} -->`)
+    if (!isPathInside(root, target)) {
+      out.push("<!-- import outside workspace: " + rawTarget + " -->")
       continue
     }
-    seen.add(target)
-    const imported = await readIfFile(target)
-    if (imported === undefined) {
-      out.push(`<!-- import not found: ${rawTarget} -->`)
+
+    const imported = await readRuleFile(root, target)
+    if (imported.status === "outside") {
+      out.push("<!-- import outside workspace: " + rawTarget + " -->")
       continue
     }
-    out.push(await expandImports(imported, target, depth + 1, seen))
+    if (imported.status !== "ok") {
+      out.push("<!-- import not found or rejected: " + rawTarget + " -->")
+      continue
+    }
+    if (seen.has(imported.path)) {
+      out.push("<!-- circular import skipped: " + rawTarget + " -->")
+      continue
+    }
+    if (budget.filesRead >= MAX_IMPORT_FILES) {
+      out.push("<!-- import file limit (" + MAX_IMPORT_FILES + ") reached -->")
+      continue
+    }
+
+    const cleaned = stripInvisibleCharacters(imported.content).text
+    const tokens = estimateTokens(cleaned)
+    if (
+      budget.bytesRead + imported.bytes > MAX_IMPORT_TOTAL_BYTES ||
+      budget.tokensRead + tokens > MAX_IMPORT_TOKENS
+    ) {
+      out.push("<!-- import content budget reached -->")
+      continue
+    }
+
+    budget.filesRead += 1
+    budget.bytesRead += imported.bytes
+    budget.tokensRead += tokens
+    seen.add(imported.path)
+    out.push(await expandImports(cleaned, imported.path, depth + 1, seen, root, budget))
   }
   return out.join("\n")
-}
-
-async function readIfFile(target: string): Promise<string | undefined> {
-  try {
-    const stat = await fs.stat(target)
-    if (!stat.isFile()) return undefined
-    if (stat.size > 4 * 1024 * 1024) return undefined
-    return await fs.readFile(target, "utf8")
-  } catch {
-    return undefined
-  }
 }
 
 export { MAX_IMPORT_DEPTH }

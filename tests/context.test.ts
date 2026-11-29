@@ -253,6 +253,111 @@ describe("context/rules: AGENTS.md 就近拼接（非覆盖）", () => {
     }
   })
 
+  it("@import 不允许通过相对路径读取工作区外文件", async () => {
+    const ws = await createTempWorkspace()
+    const outside = await createTempWorkspace("mod-outside-")
+    try {
+      await outside.write("secret.md", "OUTSIDE SECRET")
+      const relative = path.relative(ws.root, outside.abs("secret.md"))
+      await ws.write("AGENTS.md", "before\n@import " + relative + "\nafter")
+
+      const bundle = await bundleRules(ws.root)
+      expect(bundle.combined).not.toContain("OUTSIDE SECRET")
+      expect(bundle.combined).toContain("import outside workspace")
+      expect(bundle.combined).toContain("before")
+      expect(bundle.combined).toContain("after")
+    } finally {
+      await ws.cleanup()
+      await outside.cleanup()
+    }
+  })
+
+  it("@import 不允许读取工作区外的绝对路径", async () => {
+    const ws = await createTempWorkspace()
+    const outside = await createTempWorkspace("mod-outside-")
+    try {
+      await outside.write("secret.md", "ABSOLUTE OUTSIDE SECRET")
+      await ws.write("AGENTS.md", "@import " + outside.abs("secret.md"))
+
+      const bundle = await bundleRules(ws.root)
+      expect(bundle.combined).not.toContain("ABSOLUTE OUTSIDE SECRET")
+      expect(bundle.combined).toContain("import outside workspace")
+    } finally {
+      await ws.cleanup()
+      await outside.cleanup()
+    }
+  })
+
+  it.skipIf(process.platform === "win32")(
+    "@import 不允许通过符号链接读取工作区外文件",
+    async () => {
+      const ws = await createTempWorkspace()
+      const outside = await createTempWorkspace("mod-outside-")
+      try {
+        await outside.write("secret.md", "SYMLINK OUTSIDE SECRET")
+        await fs.symlink(outside.abs("secret.md"), ws.abs("linked.md"))
+        await ws.write("AGENTS.md", "before\n@import ./linked.md\nafter")
+
+        const bundle = await bundleRules(ws.root)
+        expect(bundle.combined).not.toContain("SYMLINK OUTSIDE SECRET")
+        expect(bundle.combined).toContain("import outside workspace")
+      } finally {
+        await ws.cleanup()
+        await outside.cleanup()
+      }
+    },
+  )
+
+  it.skipIf(process.platform === "win32")(
+    "规则文件自身的符号链接不能指向工作区外部",
+    async () => {
+      const ws = await createTempWorkspace()
+      const outside = await createTempWorkspace("mod-outside-")
+      try {
+        await outside.write("AGENTS.md", "OUTSIDE ROOT RULE")
+        await fs.symlink(outside.abs("AGENTS.md"), ws.abs("AGENTS.md"))
+
+        const bundle = await bundleRules(ws.root)
+        expect(bundle.combined).not.toContain("OUTSIDE ROOT RULE")
+        expect(bundle.files).toEqual([])
+      } finally {
+        await ws.cleanup()
+        await outside.cleanup()
+      }
+    },
+  )
+
+  it("工作区内的父目录导入仍可正常解析", async () => {
+    const ws = await createTempWorkspace()
+    try {
+      await ws.write("shared.md", "SHARED PARENT RULE")
+      await ws.write("nested/AGENTS.md", "nested rules\n@import ../shared.md")
+
+      const bundle = await bundleRules(ws.root, ws.abs("nested"))
+      expect(bundle.combined).toContain("SHARED PARENT RULE")
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it("@import 的循环引用按真实路径检测并停止", async () => {
+    const ws = await createTempWorkspace()
+    try {
+      await ws.write("a.md", "@import ./b.md")
+      await ws.write("b.md", "@import ./a.md")
+      const expanded = await expandImports(
+        "@import ./a.md",
+        ws.abs("AGENTS.md"),
+        0,
+        new Set(),
+        ws.root,
+      )
+      expect(expanded).toContain("circular import skipped")
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
   it("规则文件里的不可见字符被剥离（防提示注入）", async () => {
     const ws = await createTempWorkspace()
     try {
