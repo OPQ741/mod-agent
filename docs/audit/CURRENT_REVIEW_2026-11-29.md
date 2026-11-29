@@ -28,6 +28,7 @@ collectRuleFiles() 会检查目标目录是否位于工作区内，但 expandImp
 readIfFile() 的 stat() 会跟随符号链接。因此，仓库里的规则文件可以通过 @import ../... 或指向外部文件的 symlink，要求 Agent 读取工作区之外的文件。读取到的内容会被拼进 project rules，随后可能随模型请求发送给配置的 Provider。
 
 建议：
+
 - 将 workspaceRoot 显式传入 expandImports()，对每次导入做路径解析和 realpath containment 检查；
 - 拒绝指向工作区外部的符号链接；
 - 为导入层数、文件数、总字节数和 token 数分别设置上限；
@@ -42,6 +43,7 @@ readIfFile() 的 stat() 会跟随符号链接。因此，仓库里的规则文�
 stdio MCP Server 最终通过 spawn(command, args, { shell: false }) 启动。虽然没有使用 shell，且环境变量经过白名单筛选，但这仍然是在宿主机上启动一个本地进程。若仓库配置在用户尚未信任仓库时自动加载，打开仓库就可能触发未审查的命令。HTTP MCP 配置也需要处理访问本机和内网地址的风险。
 
 建议：
+
 - 为工作区增加显式 trust 状态；未信任仓库时，不自动加载项目 MCP、Hooks 或其他可执行扩展；
 - 首次启用 MCP 时展示 server 名称、传输类型、命令、参数、工作目录、环境变量和远端 URL，并要求用户确认；
 - 把团队 / 管理员安全策略与项目可配置项分开，项目配置不能降低用户或管理员设定的安全下限；
@@ -56,6 +58,7 @@ DEFAULT_SETTINGS.sandbox.enabled 当前为 false。未启用真实沙箱时，�
 因此，PathGuard 对内置文件工具的限制不能等同于 Shell 子进程的文件系统隔离；命令内部的 Node、Python 或其他程序仍可能读取当前用户有权访问的文件或访问网络。networkIntentGuard 只能识别部分命令意图，不是网络层防火墙。
 
 建议：
+
 - 在 CLI 和任务报告中明确显示当前执行后端及其隔离能力，避免把受限子进程称为“沙箱”；
 - 提供明确的执行安全档位：真实隔离环境不可用时，对要求隔离的任务 fail closed；
 - Docker 或平台级沙箱限制工作区外文件访问、网络出口、资源用量和特权挂载；
