@@ -47,17 +47,16 @@ flowchart LR
 
 ## 技术栈
 
-| 层次 | 当前实现 | 说明 |
-| --- | --- | --- |
-| 语言 / 运行时 | TypeScript + Node.js 22.5+ | ESM；SQLite 使用 Node 内置 `node:sqlite` |
-| CLI | Commander + 原生 ANSI | 命令解析、REPL、流式输出和审批交互 |
-| 数据校验 | Zod | 校验工具入参、任务计划和配置 |
-| 本地存储 | `node:sqlite` / 内存 Store | 任务、消息、事件、检查点和审批记录 |
-| LLM 接入 | Model Gateway | Anthropic Messages API 和 OpenAI-compatible Provider |
-| 协议扩展 | 内部 MCP Client | 支持 stdio 与 Streamable HTTP；不是通过官方 TypeScript SDK 接入 |
-| 命令执行 | 受限子进程；可选 Docker | Docker 沙箱需显式启用；未启用时不提供文件系统和网络隔离 |
-| 代码检索 | 文件遍历、文本搜索、TypeScript 符号工具 | 词法搜索与符号查询分开处理 |
-| 工作区隔离 | Git Worktree（可选） | 默认不创建 Worktree；当前支持创建、查看和清理，不自动合并 |
+| 层次          | 当前实现                                | 说明                                                            |
+| ------------- | --------------------------------------- | --------------------------------------------------------------- |
+| CLI           | Commander + 原生 ANSI                   | 命令解析、REPL、流式输出和审批交互                              |
+| 数据校验      | Zod                                     | 校验工具入参、任务计划和配置                                    |
+| 本地存储      | `node:sqlite` / 内存 Store              | 任务、消息、事件、检查点和审批记录                              |
+| LLM 接入      | Model Gateway                           | Anthropic Messages API 和 OpenAI-compatible Provider            |
+| 协议扩展      | 内部 MCP Client                         | 支持 stdio 与 Streamable HTTP；不是通过官方 TypeScript SDK 接入 |
+| 命令执行      | 受限子进程；可选 Docker                 | Docker 沙箱需显式启用；未启用时不提供文件系统和网络隔离         |
+| 代码检索      | 文件遍历、文本搜索、TypeScript 符号工具 | 词法搜索与符号查询分开处理                                      |
+| 工作区隔离    | Git Worktree（可选）                    | 默认不创建 Worktree；当前支持创建、查看和清理，不自动合并       |
 
 > 远期方向（MVP 不做）：把单 CLI 扩展为 Web 控制台 + BFF + PostgreSQL + 队列的团队平台（多租户、RBAC、PR/Issue 集成）。相关设计见 `roadmap.md` Phase 5。
 
