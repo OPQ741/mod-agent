@@ -9,7 +9,7 @@
  * 3. `@import` 递归深度硬上限 4 —— 防止循环引用把上下文吃光。
  */
 
-import { promises as fs } from "node:fs"
+import { constants as fsConstants, promises as fs } from "node:fs"
 import path from "node:path"
 import { contentHash } from "../shared/hash.js"
 import { stripInvisibleCharacters } from "../shared/sanitize.js"
@@ -61,6 +61,15 @@ function isPathInside(root: string, target: string): boolean {
   )
 }
 
+function isSymlinkLoop(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as NodeJS.ErrnoException).code === "ELOOP"
+  )
+}
+
 function createImportBudget(): ImportBudget {
   return { filesRead: 0, bytesRead: 0, tokensRead: 0 }
 }
@@ -85,19 +94,35 @@ async function readRuleFile(
   }
   if (!isPathInside(workspaceRoot, realPath)) return { status: "outside" }
 
+  let handle: Awaited<ReturnType<typeof fs.open>> | undefined
   try {
-    const stat = await fs.stat(realPath)
-    if (!stat.isFile()) return { status: "not-file" }
-    if (stat.size > maxBytes) return { status: "too-large" }
-    const content = await fs.readFile(realPath, "utf8")
+    const flags = fsConstants.O_RDONLY | (process.platform === "win32" ? 0 : fsConstants.O_NOFOLLOW)
+    handle = await fs.open(realPath, flags)
+    const openedStat = await handle.stat()
+    if (!openedStat.isFile()) return { status: "not-file" }
+    if (openedStat.size > maxBytes) return { status: "too-large" }
+
+    // Compare the opened descriptor with the current canonical path. Reading is
+    // performed through the descriptor, so a later path swap cannot redirect it.
+    const currentPath = await fs.realpath(realPath)
+    if (!isPathInside(workspaceRoot, currentPath)) return { status: "outside" }
+    const currentStat = await fs.stat(currentPath)
+    if (openedStat.dev !== currentStat.dev || openedStat.ino !== currentStat.ino) {
+      return { status: "missing" }
+    }
+
+    const content = await handle.readFile("utf8")
     return {
       status: "ok",
-      path: realPath,
+      path: currentPath,
       content,
       bytes: Buffer.byteLength(content, "utf8"),
     }
-  } catch {
+  } catch (error) {
+    if (isSymlinkLoop(error)) return { status: "outside" }
     return { status: "missing" }
+  } finally {
+    await handle?.close()
   }
 }
 

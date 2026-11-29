@@ -14,6 +14,7 @@
  */
 
 import { z } from "zod"
+import { OutputStyleSchema } from "../shared/contracts.js"
 import { readFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import path from "node:path"
@@ -31,6 +32,8 @@ export const SettingsSchema = z.object({
   baseUrl: z.string().url().optional(),
   /** overview.md §1.2 任务模式。 */
   mode: z.enum(["ask", "plan", "edit", "autopilot"]).optional(),
+  /** 表达风格；与任务模式、权限档位互不影响。 */
+  outputStyle: OutputStyleSchema.default("default"),
   /** security.md §4.2 权限档位。 */
   permissionMode: z
     .enum(["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"])
@@ -67,6 +70,8 @@ export const SettingsSchema = z.object({
           /** Streamable HTTP endpoint（POST JSON-RPC）。 */
           url: z.string().url(),
           headers: z.record(z.string(), z.string()).default({}),
+          /** 明确允许连接 loopback / 私网 / 链路本地地址；默认拒绝。 */
+          allowPrivateNetwork: z.boolean().default(false),
           timeoutMs: z.number().int().positive().default(10_000),
         }),
       ]),
@@ -189,6 +194,7 @@ export type SettingsInput = z.input<typeof SettingsSchema>
 
 export const DEFAULT_SETTINGS: Settings = {
   mode: "plan",
+  outputStyle: "default",
   permissionMode: "default",
   // 隔离会改变"改动落在哪里"，所以默认关闭，必须由用户显式开启
   worktree: false,
@@ -416,20 +422,22 @@ export interface LoadSettingsOptions {
   /** 命令行 --settings，可以是文件路径或内联 JSON。 */
   cliSettings?: string
   homeDir?: string
+  /** 只有用户信任当前工作区后，才加载仓库提交的 team/project 配置层。 */
+  workspaceTrusted?: boolean
 }
 
 export interface LoadedSettings {
   settings: Settings
   layers: SettingsLayer[]
-  /** 加载过程中被跳过或解析失败的文件（fail-closed 只针对 managed 层）。 */
+  /** 加载过程中被跳过或解析失败的文件；未信任工作区的 team/project 层会跳过。 */
   warnings: string[]
 }
 
 /**
  * 从磁盘加载分层配置。
  *
- * fail-closed 规则（security.md §6）：**managed 层解析失败时拒绝启动**，
- * 而不是"当作没有策略继续跑"。其余层解析失败只记警告。
+ * fail-closed 规则：**managed 层解析失败时拒绝启动**，而不是当作没有策略继续运行。
+ * team/project 层只有在工作区已获信任时才加载；其余解析失败只记录警告。
  */
 export async function loadSettings(options: LoadSettingsOptions): Promise<LoadedSettings> {
   const homeDir = options.homeDir ?? os.homedir()
@@ -462,6 +470,12 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
   ]
   for (const { name, file } of candidates) {
     if (!existsSync(file)) continue
+    if ((name === "team" || name === "project") && options.workspaceTrusted !== true) {
+      warnings.push(
+        `Skipped ${file}: workspace is not trusted; run interactively or pass --trust-workspace.`,
+      )
+      continue
+    }
     const parsed = await readSettingsFile(file)
     if (parsed.ok) layers.push({ name, source: file, values: parsed.value })
     else warnings.push(`Skipped ${file}: ${parsed.error}`)

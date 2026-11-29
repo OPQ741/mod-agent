@@ -11,12 +11,12 @@
 import { Logger, Metrics, type LogLevel } from "../observability/logger.js"
 import { AgentRuntime, type DoctorReport } from "../runtime/runtime.js"
 import { driveTask, type DriveResult, type ApprovalResolver } from "../runtime/driver.js"
-import type { Budget, TaskMode, TaskEvent } from "../shared/contracts.js"
+import type { Budget, OutputStyle, TaskMode, TaskEvent } from "../shared/contracts.js"
 import type { ModelProvider } from "../model/types.js"
 import type { Settings } from "../config/settings.js"
 import type { CliIo } from "./io.js"
 import { buildJsonResult, renderEventText, renderFinalText, type OutputFormat } from "./render.js"
-import { createDenyResolver } from "./approval.js"
+import { createDenyResolver, createMcpStartupApprover } from "./approval.js"
 import { formatMissingCredentials, type ProviderAuth } from "./provider.js"
 import { AppError } from "../shared/errors.js"
 import { formatDoctorReport } from "./doctor.js"
@@ -29,6 +29,8 @@ export interface SessionOptions {
   providerAuth?: ProviderAuth
   io: CliIo
   format: OutputFormat
+  /** 用户目录；用于读取和保存 MCP server 信任记录。 */
+  homeDir?: string
   /** 存储文件；不给则用内存 store（进程一退就没了）。 */
   sqliteFile?: string
   logLevel?: LogLevel
@@ -82,6 +84,15 @@ export class CliSession {
     this.providerAuth = providerAuth
   }
 
+  /** 当前会话使用的输出风格。 */
+  get outputStyle(): OutputStyle {
+    return this.runtime.getOutputStyle()
+  }
+
+  setOutputStyle(style: OutputStyle): void {
+    this.runtime.setOutputStyle(style)
+  }
+
   /** 当前后端是否具备发起模型请求的最低条件。 */
   get modelReady(): boolean {
     if (!this.providerAuth) return true
@@ -112,6 +123,10 @@ export class CliSession {
       provider: options.provider,
       logger,
       metrics,
+      approveMcpServer: createMcpStartupApprover(options.io, {
+        workspaceRoot: options.workspaceRoot,
+        ...(options.homeDir ? { homeDir: options.homeDir } : {}),
+      }),
       hasTty: options.hasTty ?? options.io.isTty,
       ...(options.streaming === false ? { streaming: false } : {}),
       ...(options.sqliteFile ? { sqliteFile: options.sqliteFile } : {}),

@@ -23,6 +23,7 @@ import { renderEventText, parseOutputFormat, buildJsonResult } from "../src/cli/
 import { createInteractivePrompter, createDenyResolver } from "../src/cli/approval.js"
 import { EXIT_ERROR, EXIT_OK, EXIT_BLOCKED } from "../src/runtime/driver.js"
 import { SqliteStore } from "../src/store/sqlite.js"
+import { TrustStore } from "../src/mcp/trust.js"
 import { type TempWorkspace } from "./helpers.js"
 
 const temps: string[] = []
@@ -128,6 +129,44 @@ async function setup(): Promise<{ cwd: string; homeDir: string; workspace: TempW
  * 元命令
  * ------------------------------------------------------------------ */
 
+describe("CLI · 工作区信任命令", () => {
+  it("trust --yes 保存长期信任；untrust 同时撤销工作区和 MCP Server 信任", async () => {
+    const { cwd, homeDir } = await setup()
+    const store = new TrustStore(homeDir)
+    const fingerprint = "a".repeat(64)
+
+    expect(await store.isWorkspaceTrusted(cwd)).toBe(false)
+    const blocked = await run(["trust"], { cwd, homeDir })
+    expect(blocked.code).toBe(EXIT_BLOCKED)
+    expect(blocked.stderr).toContain("mod trust --yes")
+
+    const trusted = await run(["trust", "--yes"], { cwd, homeDir })
+    expect(trusted.code).toBe(EXIT_OK)
+    expect(trusted.stdout).toContain("已信任工作区")
+    expect(await store.isWorkspaceTrusted(cwd)).toBe(true)
+
+    await store.trust(cwd, "demo", fingerprint)
+    expect(await store.isTrusted(cwd, "demo", fingerprint)).toBe(true)
+
+    const revoked = await run(["untrust"], { cwd, homeDir })
+    expect(revoked.code).toBe(EXIT_OK)
+    expect(revoked.stdout).toContain("已撤销工作区信任")
+    expect(await store.isWorkspaceTrusted(cwd)).toBe(false)
+    expect(await store.isTrusted(cwd, "demo", fingerprint)).toBe(false)
+  })
+
+  it("TTY 下 trust 命令要求用户明确确认", async () => {
+    const { cwd, homeDir } = await setup()
+    const declined = await run(["trust"], { cwd, homeDir, isTty: true, answers: ["n"] })
+    expect(declined.code).toBe(EXIT_BLOCKED)
+    expect(declined.stdout).not.toContain("已信任工作区")
+
+    const accepted = await run(["trust"], { cwd, homeDir, isTty: true, answers: ["y"] })
+    expect(accepted.code).toBe(EXIT_OK)
+    expect(accepted.stdout).toContain("已信任工作区")
+  })
+})
+
 describe("CLI · 元命令", () => {
   it("--help 列出主选项与子命令，退出码 0", async () => {
     const { cwd, homeDir } = await setup()
@@ -135,11 +174,32 @@ describe("CLI · 元命令", () => {
     expect(result.code).toBe(EXIT_OK)
     expect(result.stdout).toContain("--print")
     expect(result.stdout).toContain("--output-format")
+    expect(result.stdout).toContain("--output-style")
     expect(result.stdout).toContain("doctor")
     expect(result.stdout).toContain("config")
     // worktree 是一个真实能力，--help 里不该再写"暂未实现"
     expect(result.stdout).toContain("--worktree")
     expect(result.stdout).not.toContain("暂未实现")
+  })
+
+  it("--output-style 拒绝未知值", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(["--output-style", "not-a-style", "--print", "hello"], {
+      cwd,
+      homeDir,
+    })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stderr).toContain("--output-style 非法：not-a-style")
+  })
+
+  it("--output-style 接受内置风格且不区分大小写", async () => {
+    const { cwd, homeDir } = await setup()
+    const script = await writeScript(cwd, [{ type: "final", summary: "ok" }])
+    const result = await run(
+      ["--output-style", "Concise", "--print", "hello", "--script", script],
+      { cwd, homeDir },
+    )
+    expect(result.code).toBe(EXIT_OK)
   })
 
   it("显式 --worktree：创建独立检出执行任务，并打印保存改动的位置", async () => {
@@ -580,7 +640,7 @@ describe("CLI · doctor 与 config", () => {
       JSON.stringify({ mode: "ask" }),
       "utf8",
     )
-    const result = await run(["config", "show", "-C", cwd, "--json"], {
+    const result = await run(["--trust-workspace", "config", "show", "-C", cwd, "--json"], {
       cwd: process.cwd(),
       homeDir,
     })

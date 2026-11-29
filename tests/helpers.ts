@@ -34,6 +34,7 @@ import type { CommandResult } from "../src/shared/contracts.js"
 import type { ToolExecutionContext } from "../src/shared/contracts.js"
 import type { ModelRequest } from "../src/model/types.js"
 import type { HookDefinition } from "../src/tools/hooks.js"
+import type { McpServerStartupRequest } from "../src/mcp/trust.js"
 import { AppError } from "../src/shared/errors.js"
 
 /* ------------------------------------------------------------------ *
@@ -125,6 +126,8 @@ export async function createTestRuntime(options: {
   onRequest?: (request: ModelRequest, stepIndex: number) => void
   /** 注入工具钩子（观察 / 入参改写 / 安全拦截）。 */
   hooks?: readonly HookDefinition[]
+  /** 测试中显式批准 MCP 启动；未提供时覆盖生产环境的默认拒绝行为。 */
+  approveMcpServer?: (request: McpServerStartupRequest) => Promise<boolean>
 }): Promise<TestRuntime> {
   const provider = new ScriptedProvider(options.script, {
     ...(options.onRequest ? { onRequest: options.onRequest } : {}),
@@ -142,6 +145,7 @@ export async function createTestRuntime(options: {
     ...(options.hasTty !== undefined ? { hasTty: options.hasTty } : {}),
     ...(options.now ? { now: options.now } : {}),
     ...(options.hooks ? { hooks: options.hooks } : {}),
+    ...(options.approveMcpServer ? { approveMcpServer: options.approveMcpServer } : {}),
   })
   return Object.assign(runtime, {
     provider,
