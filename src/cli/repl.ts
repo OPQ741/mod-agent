@@ -102,15 +102,11 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         }
         const parsed = OutputStyleSchema.safeParse(argument.toLowerCase())
         if (!parsed.success) {
-          io.err(
-            `用法：/output-style ${OUTPUT_STYLES.map(formatOutputStyle).join(" | ")}\n`,
-          )
+          io.err(`用法：/output-style ${OUTPUT_STYLES.map(formatOutputStyle).join(" | ")}\n`)
           return "continue"
         }
         session.setOutputStyle(parsed.data)
-        io.out(
-          `输出风格已切换为 ${formatOutputStyle(parsed.data)}；从下一个任务开始生效。\n`,
-        )
+        io.out(`输出风格已切换为 ${formatOutputStyle(parsed.data)}；从下一个任务开始生效。\n`)
         return "continue"
       }
       case "diff": {

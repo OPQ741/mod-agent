@@ -99,9 +99,7 @@ describe("context/system-prompt: 动静分离（前缀缓存的前提）", () =>
     ).toBe(baseline)
     for (const style of ["proactive", "concise", "explanatory", "learning"] as const) {
       const prompt = buildStaticSystemPrompt({ ...STATIC_PROMPT_OPTIONS, outputStyle: style })
-      expect(prompt).toContain(
-        `Output style: ${style.charAt(0).toUpperCase()}${style.slice(1)}`,
-      )
+      expect(prompt).toContain(`Output style: ${style.charAt(0).toUpperCase()}${style.slice(1)}`)
       expect(prompt).toContain("It does not grant permissions")
       expect(prompt).toContain("Permissions are decided by the policy engine")
     }

@@ -21,13 +21,7 @@ export const TaskModeSchema = z.enum(["ask", "plan", "edit", "autopilot"])
 export type TaskMode = z.infer<typeof TaskModeSchema>
 
 /** Output style changes response presentation, never tool or permission access. */
-export const OUTPUT_STYLES = [
-  "default",
-  "proactive",
-  "concise",
-  "explanatory",
-  "learning",
-] as const
+export const OUTPUT_STYLES = ["default", "proactive", "concise", "explanatory", "learning"] as const
 export const OutputStyleSchema = z.enum(OUTPUT_STYLES)
 export type OutputStyle = z.infer<typeof OutputStyleSchema>
 
