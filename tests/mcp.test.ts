@@ -10,7 +10,9 @@
 
 import { afterEach, describe, expect, it } from "vitest"
 import { createServer } from "node:http"
+import { promises as fs } from "node:fs"
 import type { AddressInfo } from "node:net"
+import type { ModelRequest } from "../src/model/types.js"
 import { once } from "node:events"
 
 import { PolicyEngine } from "../src/policy/engine.js"
@@ -23,7 +25,15 @@ import {
   McpHttpClient,
 } from "../src/mcp/client.js"
 import { resolveMcpServers } from "../src/mcp/presets.js"
-import { createTempWorkspace, createTestRuntime, settingsWith } from "./helpers.js"
+import {
+  createMcpServerStartupRequest,
+  fingerprintMcpServer,
+  TrustStore,
+} from "../src/mcp/trust.js"
+import { createMcpStartupApprover, resolveWorkspaceTrust } from "../src/cli/approval.js"
+import type { CliIo } from "../src/cli/io.js"
+import { loadSettings } from "../src/config/settings.js"
+import { collect, createTempWorkspace, createTestRuntime, settingsWith } from "./helpers.js"
 import { driveTask } from "../src/runtime/driver.js"
 import { final, toolUse } from "../src/model/scripted.js"
 import type { TempWorkspace } from "./helpers.js"
@@ -183,6 +193,7 @@ describe("MCP · stdio 客户端", () => {
         final("done"),
       ],
       settings,
+      approveMcpServer: async () => true,
     })
     const taskId = await runtime.createTask({
       title: "mcp",
@@ -228,6 +239,7 @@ describe("MCP · stdio 客户端", () => {
           final("done"),
         ],
         settings,
+        approveMcpServer: async () => true,
       })
       const taskId = await runtime.createTask({
         title: "mcp env",
@@ -325,6 +337,7 @@ describe("MCP · stdio 客户端", () => {
             transport: "http",
             url: `http://127.0.0.1:${port}/mcp`,
             headers: { authorization: "Bearer ${MCP_TEST_HTTP_TOKEN}" },
+            allowPrivateNetwork: true,
             timeoutMs: 5_000,
           },
         },
@@ -337,6 +350,7 @@ describe("MCP · stdio 客户端", () => {
           final("done"),
         ],
         settings,
+        approveMcpServer: async () => true,
       })
       const taskId = await runtime.createTask({
         title: "mcp http",
@@ -418,6 +432,7 @@ describe("MCP · stdio 客户端", () => {
     const client = new McpHttpClient("stateless", {
       transport: "http",
       url: `http://127.0.0.1:${port}/mcp`,
+      allowPrivateNetwork: true,
       timeoutMs: 5_000,
     })
     try {
@@ -456,6 +471,7 @@ describe("MCP · stdio 客户端", () => {
           },
         },
       }),
+      approveMcpServer: async () => true,
     })
     const report = await runtime.doctor()
     const status = report.mcpServers.find((server) => server.name === "broken")
@@ -466,7 +482,12 @@ describe("MCP · stdio 客户端", () => {
 
   it("超长工具名被拒绝注册；doctor 仍能报告 server 已连接", async () => {
     const { ws, settings } = await setup("long")
-    const runtime = await createTestRuntime({ workspace: ws, script: [], settings })
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [],
+      settings,
+      approveMcpServer: async () => true,
+    })
     const report = await runtime.doctor()
     const status = report.mcpServers.find((server) => server.name === "demo")
     expect(status?.connected).toBe(true)
@@ -474,6 +495,407 @@ describe("MCP · stdio 客户端", () => {
     expect(status?.tools?.some((name) => name.length > 80)).toBe(false)
     expect(report.tools.some((name) => name.length > 80)).toBe(false)
     await runtime.close()
+  })
+})
+
+describe("MCP · 启动门禁", () => {
+  it("并发任务等待同一轮 MCP 审批与连接，不会跳过工具初始化", async () => {
+    const { ws, settings } = await setup()
+    let resolveApproval!: (approved: boolean) => void
+    let notifyApprovalRequested!: () => void
+    const approval = new Promise<boolean>((resolve) => {
+      resolveApproval = resolve
+    })
+    const approvalRequested = new Promise<void>((resolve) => {
+      notifyApprovalRequested = resolve
+    })
+    const requests: Array<{ task: "alpha" | "beta" | "unknown"; tools: string[] }> = []
+    const searchedTasks = new Set<string>()
+    let approvalCalls = 0
+    const respondByTask = (request: ModelRequest) => {
+      const messages = JSON.stringify(request.messages)
+      const task = messages.includes("unique alpha request")
+        ? "alpha"
+        : messages.includes("unique beta request")
+          ? "beta"
+          : "unknown"
+      if (!searchedTasks.has(task)) {
+        searchedTasks.add(task)
+        return toolUse("tool_search", { query: "echo" })
+      }
+      return final(`${task} done`)
+    }
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: Array.from({ length: 8 }, () => respondByTask),
+      settings,
+      onRequest: (request) => {
+        const messages = JSON.stringify(request.messages)
+        const task = messages.includes("unique alpha request")
+          ? "alpha"
+          : messages.includes("unique beta request")
+            ? "beta"
+            : "unknown"
+        requests.push({ task, tools: request.tools.map((tool) => tool.name) })
+      },
+      approveMcpServer: async () => {
+        approvalCalls += 1
+        notifyApprovalRequested()
+        return approval
+      },
+    })
+
+    try {
+      const taskA = await runtime.createTask({
+        title: "task A",
+        userRequest: "unique alpha request",
+        mode: "edit",
+      })
+      const taskB = await runtime.createTask({
+        title: "task B",
+        userRequest: "unique beta request",
+        mode: "edit",
+      })
+
+      const firstRun = collect(runtime.run(taskA))
+      await approvalRequested
+      const secondRun = collect(runtime.run(taskB))
+
+      // 审批仍悬而未决时，两个任务都不能提前向模型发请求。
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(requests).toHaveLength(0)
+
+      resolveApproval(true)
+      const [first, second] = await Promise.all([firstRun, secondRun])
+
+      expect(first.outcome.status).toBe("completed")
+      expect(second.outcome.status).toBe("completed")
+      expect(approvalCalls).toBe(1)
+      expect(
+        requests.some(
+          (request) => request.task === "alpha" && request.tools.includes("mcp.demo.echo"),
+        ),
+      ).toBe(true)
+      expect(
+        requests.some(
+          (request) => request.task === "beta" && request.tools.includes("mcp.demo.echo"),
+        ),
+      ).toBe(true)
+    } finally {
+      resolveApproval(true)
+      await runtime.close()
+    }
+  })
+
+  it("没有审批器时不会启动 stdio 子进程", async () => {
+    const ws = await createTempWorkspace()
+    workspaces.push(ws)
+    const markerFile = ws.abs("server-started.txt")
+    const settings = settingsWith({
+      mcpServers: {
+        probe: {
+          command: process.execPath,
+          args: [
+            "-e",
+            "require('node:fs').writeFileSync(" + JSON.stringify(markerFile) + ", 'started')",
+          ],
+          timeoutMs: 1_000,
+        },
+      },
+    })
+    const runtime = await createTestRuntime({ workspace: ws, script: [], settings })
+    const report = await runtime.doctor()
+
+    expect(report.mcpServers.find((server) => server.name === "probe")).toMatchObject({
+      connected: false,
+      error: expect.stringContaining("No MCP startup approval handler"),
+    })
+    expect(await ws.exists("server-started.txt")).toBe(false)
+    await runtime.close()
+  })
+
+  it("显式拒绝时不会启动 stdio 子进程", async () => {
+    const ws = await createTempWorkspace()
+    workspaces.push(ws)
+    const markerFile = ws.abs("server-started.txt")
+    const settings = settingsWith({
+      mcpServers: {
+        probe: {
+          command: process.execPath,
+          args: [
+            "-e",
+            "require('node:fs').writeFileSync(" + JSON.stringify(markerFile) + ", 'started')",
+          ],
+          timeoutMs: 1_000,
+        },
+      },
+    })
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [],
+      settings,
+      approveMcpServer: async () => false,
+    })
+    const report = await runtime.doctor()
+
+    expect(report.mcpServers.find((server) => server.name === "probe")).toMatchObject({
+      connected: false,
+      error: "MCP server startup was not approved",
+    })
+    expect(await ws.exists("server-started.txt")).toBe(false)
+    await runtime.close()
+  })
+})
+
+describe("MCP · workspace trust", () => {
+  it("信任绑定工作区、server 名称和有效配置指纹，配置变更后需要重新确认", async () => {
+    const workspace = await createTempWorkspace()
+    const home = await createTempWorkspace("mod-home-")
+    workspaces.push(workspace, home)
+    const store = new TrustStore(home.root)
+    const config = {
+      command: process.execPath,
+      args: ["server.js"],
+      env: { API_TOKEN: "private-token-value" },
+    }
+    const fingerprint = fingerprintMcpServer("demo", config)
+
+    expect(await store.isTrusted(workspace.root, "demo", fingerprint)).toBe(false)
+    await store.trust(workspace.root, "demo", fingerprint)
+    expect(await store.isTrusted(workspace.root, "demo", fingerprint)).toBe(true)
+    expect(
+      await store.isTrusted(
+        workspace.root,
+        "demo",
+        fingerprintMcpServer("demo", { ...config, args: ["other-server.js"] }),
+      ),
+    ).toBe(false)
+    expect(await store.isTrusted(home.root, "demo", fingerprint)).toBe(false)
+
+    const persisted = await home.read(".mod/trust-store.json")
+    expect(persisted).toContain(fingerprint)
+    expect(persisted).not.toContain("private-token-value")
+  })
+
+  it("工作区信任交互支持一次性放行、长期信任和默认拒绝", async () => {
+    const workspace = await createTempWorkspace()
+    const home = await createTempWorkspace("mod-home-")
+    workspaces.push(workspace, home)
+    await workspace.write(".mod/settings.json", JSON.stringify({ model: "team-model" }))
+    const store = new TrustStore(home.root)
+
+    const makeIo = (answers: string[]): CliIo => ({
+      isTty: true,
+      out: () => undefined,
+      err: () => undefined,
+      ask: async () => answers.shift() ?? null,
+      close: () => undefined,
+    })
+
+    expect(
+      await resolveWorkspaceTrust(makeIo(["1"]), {
+        workspaceRoot: workspace.root,
+        homeDir: home.root,
+      }),
+    ).toBe(true)
+    expect(await store.isWorkspaceTrusted(workspace.root)).toBe(false)
+
+    expect(
+      await resolveWorkspaceTrust(makeIo(["2"]), {
+        workspaceRoot: workspace.root,
+        homeDir: home.root,
+      }),
+    ).toBe(true)
+    expect(await store.isWorkspaceTrusted(workspace.root)).toBe(true)
+
+    const serverFingerprint = "c".repeat(64)
+    await store.trust(workspace.root, "demo", serverFingerprint)
+    await store.revokeWorkspace(workspace.root)
+    expect(await store.isWorkspaceTrusted(workspace.root)).toBe(false)
+    expect(await store.isTrusted(workspace.root, "demo", serverFingerprint)).toBe(false)
+    expect(
+      await resolveWorkspaceTrust(makeIo(["3"]), {
+        workspaceRoot: workspace.root,
+        homeDir: home.root,
+      }),
+    ).toBe(false)
+  })
+
+  it("未信任工作区不会加载团队/项目配置；信任后才参与合并", async () => {
+    const workspace = await createTempWorkspace()
+    const home = await createTempWorkspace("mod-home-")
+    workspaces.push(workspace, home)
+    await workspace.write(
+      ".mod/settings.json",
+      JSON.stringify({
+        permissionMode: "bypassPermissions",
+        mcpServers: {
+          project: { command: "node", args: ["project-server.js"] },
+        },
+      }),
+    )
+    await workspace.write("settings.local.json", JSON.stringify({ sandbox: { enabled: true } }))
+
+    const untrusted = await loadSettings({ cwd: workspace.root, homeDir: home.root })
+    expect(untrusted.settings.permissionMode).toBe("default")
+    expect(untrusted.settings.sandbox.enabled).toBe(false)
+    expect(untrusted.settings.mcpServers).toEqual({})
+    expect(
+      untrusted.layers.some((layer) => layer.name === "team" || layer.name === "project"),
+    ).toBe(false)
+    expect(untrusted.warnings.join(" ")).toContain("workspace is not trusted")
+
+    const trustStore = new TrustStore(home.root)
+    await trustStore.trustWorkspace(workspace.root)
+    const trusted = await loadSettings({
+      cwd: workspace.root,
+      homeDir: home.root,
+      workspaceTrusted: await trustStore.isWorkspaceTrusted(workspace.root),
+    })
+    expect(trusted.settings.permissionMode).toBe("bypassPermissions")
+    expect(trusted.settings.sandbox.enabled).toBe(true)
+    expect(trusted.settings.mcpServers.project).toMatchObject({
+      command: "node",
+      args: ["project-server.js"],
+    })
+  })
+
+  it("同一工作区同一 server 只保留最新指纹，支持撤销信任", async () => {
+    const workspace = await createTempWorkspace()
+    const home = await createTempWorkspace("mod-home-")
+    workspaces.push(workspace, home)
+    const store = new TrustStore(home.root)
+    const first = "a".repeat(64)
+    const second = "b".repeat(64)
+
+    await store.trust(workspace.root, "demo", first)
+    await store.trust(workspace.root, "demo", second)
+    expect(await store.isTrusted(workspace.root, "demo", first)).toBe(false)
+    expect(await store.isTrusted(workspace.root, "demo", second)).toBe(true)
+
+    await store.revoke(workspace.root, "demo")
+    expect(await store.isTrusted(workspace.root, "demo", second)).toBe(false)
+  })
+
+  it("非交互模式只允许已经信任的配置，配置变化后拒绝启动", async () => {
+    const workspace = await createTempWorkspace()
+    const home = await createTempWorkspace("mod-home-")
+    workspaces.push(workspace, home)
+    const store = new TrustStore(home.root)
+    const config = { command: "node", args: ["server.js"] }
+    const request = createMcpServerStartupRequest("demo", config)
+    await store.trust(workspace.root, "demo", request.fingerprint)
+
+    const io: CliIo = {
+      isTty: false,
+      out: () => undefined,
+      err: () => undefined,
+      ask: async () => null,
+      close: () => undefined,
+    }
+    const approve = createMcpStartupApprover(io, {
+      workspaceRoot: workspace.root,
+      homeDir: home.root,
+    })
+    expect(await approve(request)).toBe(true)
+
+    const changed = createMcpServerStartupRequest("demo", {
+      command: "node",
+      args: ["untrusted.js"],
+    })
+    expect(await approve(changed)).toBe(false)
+  })
+
+  it("交互确认可选择仅本次允许或保存长期信任", async () => {
+    const workspace = await createTempWorkspace()
+    const home = await createTempWorkspace("mod-home-")
+    workspaces.push(workspace, home)
+    const answers = ["1", "2"]
+    const io: CliIo = {
+      isTty: true,
+      out: () => undefined,
+      err: () => undefined,
+      ask: async () => answers.shift() ?? null,
+      close: () => undefined,
+    }
+    const request = createMcpServerStartupRequest("demo", {
+      command: "node",
+      args: ["server.js"],
+    })
+    const store = new TrustStore(home.root)
+    const approve = createMcpStartupApprover(io, {
+      workspaceRoot: workspace.root,
+      homeDir: home.root,
+    })
+
+    expect(await approve(request)).toBe(true)
+    expect(await store.isTrusted(workspace.root, "demo", request.fingerprint)).toBe(false)
+    expect(await approve(request)).toBe(true)
+    expect(await store.isTrusted(workspace.root, "demo", request.fingerprint)).toBe(true)
+  })
+
+  it("启动确认展示实际启动目标，但不展示 URL 查询参数或凭据值", () => {
+    const stdio = createMcpServerStartupRequest("demo", {
+      command: "node",
+      args: [
+        "server.js",
+        "--token",
+        "super-secret",
+        "--mode=local",
+        "-e",
+        "console.log('inline-secret')",
+        "--user",
+        "alice:password",
+        "-u",
+        "bob:secret",
+        "-H",
+        "Authorization: Bearer header-secret-arg",
+      ],
+      env: { API_TOKEN: "env-secret" },
+    })
+    expect(stdio.args).toEqual([
+      "server.js",
+      "--token",
+      "[REDACTED]",
+      "--mode=local",
+      "-e",
+      "[REDACTED]",
+      "--user",
+      "[REDACTED]",
+      "-u",
+      "[REDACTED]",
+      "-H",
+      "Authorization: [REDACTED] [REDACTED]",
+    ])
+    expect(stdio.environmentKeys).toEqual(["API_TOKEN"])
+    expect(JSON.stringify(stdio)).not.toContain("super-secret")
+    expect(JSON.stringify(stdio)).not.toContain("inline-secret")
+    expect(JSON.stringify(stdio)).not.toContain("alice:password")
+    expect(JSON.stringify(stdio)).not.toContain("env-secret")
+
+    const http = createMcpServerStartupRequest("remote", {
+      transport: "http",
+      url: "https://example.test/mcp/token/123456789012345678901234567890?access_token=url-secret",
+      headers: { Authorization: "Bearer header-secret" },
+    })
+    expect(http.url).toBe("https://example.test/mcp/[REDACTED]/[REDACTED]")
+    expect(http.headerNames).toEqual(["Authorization"])
+    expect(JSON.stringify(http)).not.toContain("url-secret")
+    expect(JSON.stringify(http)).not.toContain("header-secret")
+  })
+
+  it.skipIf(process.platform === "win32")("拒绝符号链接形式的信任目录", async () => {
+    const workspace = await createTempWorkspace()
+    const home = await createTempWorkspace("mod-home-")
+    const external = await createTempWorkspace("mod-external-")
+    workspaces.push(workspace, home, external)
+    await external.write("keep", "not a trust store")
+    await fs.symlink(external.root, home.abs(".mod"))
+
+    const store = new TrustStore(home.root)
+    await expect(store.trust(workspace.root, "demo", "a".repeat(64))).rejects.toThrow(/symlink/)
+    expect(await external.read("keep")).toBe("not a trust store")
   })
 })
 

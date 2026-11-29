@@ -15,6 +15,7 @@ import {
   type ArtifactRecord,
   type Checkpoint,
   type Store,
+  type TaskLease,
   type TaskState,
   type ToolCallRecord,
 } from "./types.js"
@@ -23,6 +24,7 @@ export class MemoryStore implements Store {
   readonly kind = "memory" as const
 
   private readonly tasks = new Map<string, TaskState>()
+  private readonly taskLeases = new Map<string, TaskLease>()
   private readonly events = new Map<string, TaskEvent[]>()
   private readonly seqs = new Map<string, number>()
   private readonly messages = new Map<string, ModelMessage[]>()
@@ -81,6 +83,64 @@ export class MemoryStore implements Store {
 
   async listTasks(): Promise<TaskState[]> {
     return [...this.tasks.values()].map((t) => structuredClone(t))
+  }
+
+  async acquireTaskLease(
+    taskId: string,
+    ownerId: string,
+    ttlMs: number,
+    now = new Date(),
+  ): Promise<boolean> {
+    if (!ownerId.trim()) throw new Error("Task lease ownerId must not be empty")
+    if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) {
+      throw new Error("Task lease ttlMs must be a positive safe integer")
+    }
+    if (!this.tasks.has(taskId)) throw new Error(`Task not found: ${taskId}`)
+
+    const nowMs = now.getTime()
+    const current = this.taskLeases.get(taskId)
+    if (current && current.ownerId !== ownerId && Date.parse(current.expiresAt) > nowMs) {
+      return false
+    }
+
+    const timestamp = now.toISOString()
+    this.taskLeases.set(taskId, {
+      taskId,
+      ownerId,
+      acquiredAt: current?.ownerId === ownerId ? current.acquiredAt : timestamp,
+      heartbeatAt: timestamp,
+      expiresAt: new Date(nowMs + ttlMs).toISOString(),
+    })
+    return true
+  }
+
+  async renewTaskLease(
+    taskId: string,
+    ownerId: string,
+    ttlMs: number,
+    now = new Date(),
+  ): Promise<boolean> {
+    if (!ownerId.trim()) throw new Error("Task lease ownerId must not be empty")
+    if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) {
+      throw new Error("Task lease ttlMs must be a positive safe integer")
+    }
+    const current = this.taskLeases.get(taskId)
+    if (!current || current.ownerId !== ownerId || Date.parse(current.expiresAt) <= now.getTime()) {
+      return false
+    }
+    const timestamp = now.toISOString()
+    this.taskLeases.set(taskId, {
+      ...current,
+      heartbeatAt: timestamp,
+      expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
+    })
+    return true
+  }
+
+  async releaseTaskLease(taskId: string, ownerId: string): Promise<boolean> {
+    const current = this.taskLeases.get(taskId)
+    if (!current || current.ownerId !== ownerId) return false
+    return this.taskLeases.delete(taskId)
   }
 
   async appendEvents(taskId: string, events: readonly TaskEvent[]): Promise<AppendResult> {

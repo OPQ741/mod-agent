@@ -293,14 +293,14 @@ npm test
 
 ## 7. PR 验收与合并建议
 
-以下是 2026-11-29 审查时的 PR 状态快照，不代表读者打开本文时仍未合并；执行合并前请以 GitHub 上的最新状态和检查结果为准。
+以下是 2026-11-29 审查时的 PR 状态快照；执行合并前请以 GitHub 上的最新状态和检查结果为准。本次序列中 #20、#21、#22 已先后合并入 master，#19 保持未合并。
 
 - **#19：旧版工作区信任实现。不要合并。** `mod trust / mod untrust` 命令体验和规则文件读取竞态防护已移植到 #21；旧 PR 使用另一套 TrustStore，重复合并会产生两套信任状态。
-- **#21：工作区与 MCP 启动信任。** 未信任时不加载 team/project 配置；`mod trust` 需确认，headless 使用 `mod trust --yes`；`mod untrust` 撤销工作区和 Server 指纹；配置指纹变化后重新审批；未批准前不启动 stdio 子进程、不发送 HTTP 请求。
-- **#20：MCP HTTP SSRF 防护。** 验证 loopback、私网、link-local、混合 DNS、重定向和响应体大小限制。
-- **#22：SQLite 跨进程任务租约。** 验证双连接互斥、续约失败中止、过期接管和 owner 隔离。
+- **#20：MCP HTTP SSRF 防护（已合并入 master）。** 验证 loopback、私网、link-local、混合 DNS、重定向和响应体大小限制。
+- **#21：工作区与 MCP 启动信任（已合并入 master）。** 未信任时不加载 team/project 配置；`mod trust` 需确认，headless 使用 `mod trust --yes`；`mod untrust` 撤销工作区和 Server 指纹；配置指纹变化后重新审批；未批准前不启动 stdio 子进程、不发送 HTTP 请求。
+- **#22：SQLite 跨进程任务租约（已合并入 master）。** 验证双连接互斥、续约失败中止、过期接管和 owner 隔离。
 
-建议合并顺序：先合并独立的 #20，再合并统一后的工作区信任方案 #21，最后将 #22 更新到包含 #21 的最新 master 后重跑 CI 再合并（两者都改 Runtime）。#24 测试手册应最后合并，确保其中的当前能力说明与 master 一致。
+实际合并顺序：#20 → #21 → #22（每个分支合并前都同步最新 master 并重跑完整 CI；#21 与 #22 都改 `src/runtime/runtime.ts`，最终保留 MCP 启动审批与任务租约两层逻辑）。本测试手册 #24 最后合并，以保证当前能力说明与 master 一致。
 
 ## 8. 测试记录模板
 

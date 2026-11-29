@@ -23,7 +23,7 @@ import {
   type TaskMode,
 } from "../shared/contracts.js"
 import { AppError } from "../shared/errors.js"
-import { EXIT_ERROR, EXIT_OK } from "../runtime/driver.js"
+import { EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from "../runtime/driver.js"
 import { createProcessIo, type CliIo } from "./io.js"
 import {
   CREDENTIAL_ENV,
@@ -34,11 +34,12 @@ import {
 import { parseOutputFormat } from "./render.js"
 import { CliSession } from "./session.js"
 import { runRepl } from "./repl.js"
-import { createInteractivePrompter } from "./approval.js"
+import { createInteractivePrompter, resolveWorkspaceTrust } from "./approval.js"
 import { createTuiIo, restoreTerminal, type TuiIo } from "./tui.js"
 import { formatDoctorReport } from "./doctor.js"
 import { runFirstRunSetup } from "./setup.js"
 import { SqliteStore } from "../store/sqlite.js"
+import { TrustStore } from "../mcp/trust.js"
 import { resolveContextWindowTokens, resolveModelProfile } from "../model/catalog.js"
 import {
   createWorktree,
@@ -76,6 +77,7 @@ interface GlobalOptions {
   resume?: string
   continue?: boolean
   worktree?: boolean
+  trustWorkspace?: boolean
   noValidation?: boolean
   maxRounds?: string
   maxCost?: string
@@ -121,6 +123,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     .option("--settings <file|json>", "额外一层配置（文件或内联 JSON）")
     .option("--script <file>", "离线回放：按文件里的决策序列跑，不联网")
     .option("--bare", "无人值守最小面：不加载项目规则、不自动发现验证命令")
+    .option("--trust-workspace", "信任当前工作区并加载团队/项目设置")
     .option("-C, --cwd <dir>", "工作区目录")
     .option("--resume <id>", "从检查点恢复指定任务")
     .option("--continue", "接着本工作区最近一个任务跑")
@@ -172,7 +175,37 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         // `--settings` 与 `-C` 一样会被子命令吞掉，得回 program 上取
         cliSettings: (program.opts() as { settings?: string }).settings,
         homeDir: context.homeDir,
+        trustWorkspace: Boolean((program.opts() as GlobalOptions).trustWorkspace),
         asJson: Boolean(options.json),
+      })
+    })
+
+  program
+    .command("trust")
+    .description("信任当前工作区，允许加载团队/项目配置")
+    .option("--yes", "跳过确认（仅适用于明确的自动化调用）")
+    .option("-C, --cwd <dir>", "工作区目录")
+    .action(async (options: { yes?: boolean; cwd?: string }) => {
+      exitCode = await executeWorkspaceTrust({
+        io,
+        cwd: resolveCwd(options, program, cwd),
+        homeDir: context.homeDir,
+        action: "trust",
+        yes: Boolean(options.yes),
+      })
+    })
+
+  program
+    .command("untrust")
+    .description("撤销工作区信任，并清除该工作区的 MCP Server 信任记录")
+    .option("-C, --cwd <dir>", "工作区目录")
+    .action(async (options: { cwd?: string }) => {
+      exitCode = await executeWorkspaceTrust({
+        io,
+        cwd: resolveCwd(options, program, cwd),
+        homeDir: context.homeDir,
+        action: "untrust",
+        yes: true,
       })
     })
 
@@ -188,6 +221,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         cwd: resolveCwd(options, program, cwd),
         cliSettings: (program.opts() as { settings?: string }).settings,
         homeDir: context.homeDir,
+        trustWorkspace: Boolean((program.opts() as GlobalOptions).trustWorkspace),
         asJson: Boolean(options.json),
       })
     })
@@ -269,9 +303,15 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
   /** 用户所在的主检出：配置、状态文件、worktree 的基准都以它为准。 */
   const baseWorkspaceRoot = path.resolve(options.cwd ?? input.cwd)
   const format = parseOutputFormat(options.outputFormat)
+  const workspaceTrusted = await resolveWorkspaceTrust(io, {
+    workspaceRoot: baseWorkspaceRoot,
+    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
+    explicitTrust: options.trustWorkspace === true,
+  })
 
   const loaded = await loadSettings({
     cwd: baseWorkspaceRoot,
+    workspaceTrusted,
     ...(options.settings ? { cliSettings: options.settings } : {}),
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
@@ -669,18 +709,75 @@ async function executeWorktreeClean(input: {
  * doctor / config
  * ------------------------------------------------------------------ */
 
+async function executeWorkspaceTrust(input: {
+  io: CliIo
+  cwd: string
+  homeDir?: string
+  action: "trust" | "untrust"
+  yes: boolean
+}): Promise<number> {
+  const { io } = input
+  const store = new TrustStore(input.homeDir)
+
+  try {
+    const canonical = await fs.realpath(path.resolve(input.cwd))
+    if (input.action === "trust" && !input.yes) {
+      if (!io.isTty) {
+        io.err("非交互环境下请显式运行 mod trust --yes。\n")
+        return EXIT_BLOCKED
+      }
+      const answer = await io.ask(
+        "信任工作区 " +
+          canonical +
+          "？这将允许加载其中的团队/项目设置；MCP Server 仍需单独确认。[y/N] ",
+      )
+      if (answer === null || !/^(y|yes)$/i.test(answer.trim())) {
+        io.err("未修改工作区信任状态。\n")
+        return EXIT_BLOCKED
+      }
+    }
+
+    if (input.action === "trust") {
+      const alreadyTrusted = await store.isWorkspaceTrusted(canonical)
+      if (!alreadyTrusted) await store.trustWorkspace(canonical)
+      io.out(
+        alreadyTrusted
+          ? "工作区已处于信任状态：" + canonical + "\n"
+          : "已信任工作区：" + canonical + "\n",
+      )
+      return EXIT_OK
+    }
+
+    await store.revokeWorkspace(canonical)
+    io.out("已撤销工作区信任，并清除该工作区的 MCP Server 信任记录：" + canonical + "\n")
+    return EXIT_OK
+  } catch (error) {
+    io.err(
+      "[工作区信任] 操作失败：" + (error instanceof Error ? error.message : String(error)) + "\n",
+    )
+    return EXIT_ERROR
+  }
+}
+
 async function executeDoctor(input: {
   io: CliIo
   env: NodeJS.ProcessEnv
   cwd: string
   cliSettings?: string
   homeDir?: string
+  trustWorkspace?: boolean
   asJson: boolean
 }): Promise<number> {
   const { io, env } = input
   const workspaceRoot = path.resolve(input.cwd)
+  const workspaceTrusted = await resolveWorkspaceTrust(io, {
+    workspaceRoot,
+    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
+    explicitTrust: input.trustWorkspace === true,
+  })
   const loaded = await loadSettings({
     cwd: workspaceRoot,
+    workspaceTrusted,
     ...(input.cliSettings ? { cliSettings: input.cliSettings } : {}),
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
@@ -752,11 +849,18 @@ async function executeConfig(input: {
   cwd: string
   cliSettings?: string
   homeDir?: string
+  trustWorkspace?: boolean
   asJson: boolean
 }): Promise<number> {
   const workspaceRoot = path.resolve(input.cwd)
+  const workspaceTrusted = await resolveWorkspaceTrust(input.io, {
+    workspaceRoot,
+    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
+    explicitTrust: input.trustWorkspace === true,
+  })
   const loaded = await loadSettings({
     cwd: workspaceRoot,
+    workspaceTrusted,
     ...(input.cliSettings ? { cliSettings: input.cliSettings } : {}),
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
