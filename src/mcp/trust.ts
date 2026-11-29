@@ -375,7 +375,9 @@ export class TrustStore {
     } catch (error) {
       if (isNotFound(error)) return emptyTrustFile()
       if (isSymlinkLoop(error)) {
-        throw new Error("MCP trust file must be a regular file, not a symlink", { cause: error })
+        throw new Error("MCP trust file must be a regular file, not a symlink", {
+          cause: error,
+        })
       }
       throw error
     } finally {
@@ -395,7 +397,9 @@ export class TrustStore {
     let committed = false
     try {
       openedStat = await handle.stat()
-      if (!openedStat.isFile()) throw new Error("Trust store temporary file is not a regular file")
+      if (!openedStat.isFile()) {
+        throw new Error("Trust store temporary file is not a regular file")
+      }
       await this.verifyOpenedFile(tempPath, openedStat, canonicalDirectory)
       await handle.writeFile(JSON.stringify(file, null, 2) + "\n", "utf8")
       await handle.sync()
