@@ -151,13 +151,14 @@ export async function collectRuleFiles(
 
 export async function bundleRules(workspaceRoot: string, targetDir?: string): Promise<RulesBundle> {
   const root = await fs.realpath(workspaceRoot)
-  const files = await collectRuleFiles(root, targetDir ?? root)
+  const target = targetDir ? await fs.realpath(targetDir) : root
+  const files = await collectRuleFiles(root, target)
   const budget = createImportBudget()
   const expanded: LoadedRuleFile[] = []
   for (const file of files) {
     expanded.push({
       ...file,
-      content: await expandImports(file.content, file.path, 0, new Set([file.path]), root, budget),
+      content: await expandImportsWithBudget(file.content, file.path, 0, new Set([file.path]), root, budget),
     })
   }
   const combined = expanded
@@ -180,7 +181,24 @@ export async function expandImports(
   depth = 0,
   visited: ReadonlySet<string> = new Set(),
   workspaceRoot: string = path.dirname(containingFile),
-  budget: ImportBudget = createImportBudget(),
+): Promise<string> {
+  return expandImportsWithBudget(
+    content,
+    containingFile,
+    depth,
+    visited,
+    workspaceRoot,
+    createImportBudget(),
+  )
+}
+
+async function expandImportsWithBudget(
+  content: string,
+  containingFile: string,
+  depth: number,
+  visited: ReadonlySet<string>,
+  workspaceRoot: string,
+  budget: ImportBudget,
 ): Promise<string> {
   if (depth >= MAX_IMPORT_DEPTH) {
     return content + "\n\n<!-- import depth limit (" + MAX_IMPORT_DEPTH + ") reached -->"
