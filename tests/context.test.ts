@@ -408,6 +408,27 @@ describe("context/rules: AGENTS.md 就近拼接（非覆盖）", () => {
     }
   })
 
+  it("@import 的文件数量受统一预算限制", async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const imports = Array.from({ length: 129 }, (_, index) => index)
+      await Promise.all(
+        imports.map((index) => ws.write("part-" + index + ".md", "RULE-" + index)),
+      )
+      await ws.write(
+        "AGENTS.md",
+        imports.map((index) => "@import ./part-" + index + ".md").join("\n"),
+      )
+
+      const bundle = await bundleRules(ws.root)
+      expect(bundle.combined).toContain("RULE-127")
+      expect(bundle.combined).not.toContain("RULE-128")
+      expect(bundle.combined).toContain("import file limit")
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
   it("缺失的 @import 不会让整条规则加载失败", async () => {
     const ws = await createTempWorkspace()
     try {
