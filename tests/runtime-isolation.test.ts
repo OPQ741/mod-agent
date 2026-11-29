@@ -184,6 +184,43 @@ describe("Runtime · 恢复必须在原工作区", () => {
   })
 })
 
+describe("Runtime · 跨 Runtime 任务租约", () => {
+  it("两个 Runtime 共享 Store 时，同一 taskId 只能由一个 Runtime 执行", async () => {
+    const ws = await workspace()
+    const store = new MemoryStore()
+    const settings = settingsWith({ permissionMode: "acceptEdits" })
+    const createRuntime = (summary: string) =>
+      AgentRuntime.create({
+        workspaceRoot: ws.root,
+        settings,
+        provider: new ScriptedProvider([final(summary)]),
+        store,
+        logger: noopLogger(),
+        metrics: new Metrics(),
+      })
+
+    const runtimeA = await createRuntime("first")
+    const runtimeB = await createRuntime("second")
+    const taskId = await runtimeA.createTask({ title: "t", userRequest: "x", mode: "edit" })
+
+    const first = runtimeA.run(taskId)
+    await first.next()
+
+    const second = runtimeB.run(taskId)
+    await expect(second.next()).rejects.toMatchObject({
+      code: "INVALID_INPUT",
+      message: expect.stringContaining("leased by another Runtime"),
+    })
+
+    const { outcome } = await collect(first)
+    expect(outcome.status).toBe("completed")
+
+    // 任务结束后租约会释放，另一个 Runtime 不再被租约拦截。
+    const retry = runtimeB.run(taskId)
+    await expect(retry.next()).resolves.toBeDefined()
+  })
+})
+
 describe("Runtime · 同一任务单飞锁", () => {
   it("同一 taskId 已有循环在跑时，第二个 run() 直接拒绝", async () => {
     const ws = await workspace()

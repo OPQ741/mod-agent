@@ -28,7 +28,6 @@ import {
   type ArtifactRecord,
   type Checkpoint,
   type Store,
-  type TaskLease,
   type TaskState,
   type ToolCallRecord,
 } from "./types.js"
