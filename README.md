@@ -9,9 +9,9 @@
 
 [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/OPQ741/mod-agent)
 
-一个用 **TypeScript + Node.js** 从零实现的 AI Coding Agent CLI，形态类似 Claude Code：读入自然语言编程需求，自主完成「读代码 → 改文件 → 跑测试 → 迭代修复」的闭环，最终产出人可审查的 diff。
+mod-agent 是一个基于 **TypeScript + Node.js** 的 AI Coding Agent CLI。它在本地仓库中读取代码、修改文件、执行检查，并把变更和验证结果交给开发者审阅。
 
-项目当前处于 **代码阶段**：`src/` 下已经是一个可运行的 Agent Runtime（主循环、工具执行、权限策略、SQLite 持久化、沙箱），VitePress 文档站（`docs/`）与实现并行维护 —— 文档描述目标架构，代码是它的落地。在线文档见 <https://opq741.github.io/mod-agent/>，仓库内入口见 [docs/index.md](./docs/index.md)。
+当前代码已包含 Agent Runtime、工具执行、权限策略、SQLite 持久化、命令执行后端和 CLI。`docs/` 同时记录已实现机制与后续设计；涉及当前行为时，以源码和测试为准。在线文档见 <https://opq741.github.io/mod-agent/>，仓库内入口见 [docs/index.md](./docs/index.md)。
 
 ## 从源码运行
 
@@ -29,7 +29,7 @@ node dist/cli/main.js doctor     # 只读自检：配置 / 存储 / 沙箱 / 工
 `npm run eval` 是端到端评测：每个用例在独立临时工作区里真实调用一次 CLI，断言退出码、工作区文件、审批拒绝与 Git 提交结果；`evals/cases.json` 是数据集，`evals/run.mjs` 是 runner，失败时退出码为 1。
 
 ```bash
-npm test          # vitest run，595 条用例，离线
+npm test          # vitest run，离线运行
 npm run eval      # 构建后回放 39 个端到端评测场景，离线（JSON 摘要进 stdout）
 npm run typecheck # tsc --noEmit（strict）
 npm run build     # 编译到 dist/
@@ -54,7 +54,7 @@ npm run docs:build  # 构建静态产物到 docs/.vitepress/dist
 
 ## 代码质量工具链
 
-仓库已配置 ESLint + Prettier + markdownlint + 自定义文档链接校验 + AGENTS.md 命令校验，全部通过 husky / lint-staged 在提交时自动执行。跨语言协作者可用 `make help` 查看统一入口。
+仓库使用 ESLint、Prettier、markdownlint 和自定义脚本检查代码与文档。提交时，Husky / lint-staged 会检查暂存文件；完整检查使用 `npm run lint`。跨语言协作者可用 `make help` 查看统一入口。
 
 | 命令                   | 作用                                                  |
 | ---------------------- | ----------------------------------------------------- |
@@ -77,7 +77,7 @@ npm run docs:build  # 构建静态产物到 docs/.vitepress/dist
   - SVG 不在格式化范围内：Prettier 没有 SVG parser，显式传路径会报 `No parser could be inferred`
 - **commit-msg**：commitlint 校验提交信息是否符合 [Conventional Commits](https://www.conventionalcommits.org/)。
 
-`--no-verify` 属于硬边界，禁止使用（见 `AGENTS.md` §5）。如果确实需要临时跳过（例如紧急回滚），在 PR 描述里显式说明原因。
+不要用 `--no-verify` 绕过检查。确有紧急情况需要跳过时，在 PR 描述中说明原因和补充验证方式。
 
 ### 提交信息规范
 

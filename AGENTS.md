@@ -1,41 +1,24 @@
 # AGENTS.md — mod-agent
 
-本文件是给 AI 编码代理（Coding Agent）看的项目操作手册。README.md 讲「这个项目是什么」，本文件讲「在这个仓库里怎样正确干活」。Codex、GitHub Copilot、Cursor、Windsurf、Amp、Devin 都会自动读取根目录的 `AGENTS.md`；Claude Code 可通过 `CLAUDE.md` 里一行 `@AGENTS.md` 引用本文件。跨工具共享约定只写这一份，工具专属配置另放原生文件。
+本文件列出 Coding Agent 在 mod-agent 仓库中需要遵守的操作约定。README.md 介绍项目；本文件说明如何定位代码、修改文件和验证结果。Codex、GitHub Copilot、Cursor 等工具可读取根目录的 `AGENTS.md`；Claude Code 可通过 `CLAUDE.md` 引用它。
 
-请先理解当前代码仓库，再完成后续开发任务。
+## 工作流程
 
-第一阶段：分析项目。
-
-阅读 README、项目配置、目录结构和相关源代码。
-
-分析项目使用的技术栈、运行方式、测试命令和现有代码规范。
-
-找出与当前任务相关的模块及依赖关系。
-
-暂时不要修改任何文件，先告诉我你的理解、实现方案、风险和验证方式。
-
-第二阶段：实施修改。
-在我确认方案后，再修改代码。尽量复用已有组件和工具，不要为了简单需求大规模重构，也不要擅自修改无关文件。
-
-第三阶段：验证。
-
-执行相关测试、类型检查和必要的构建命令。
-
-如果失败，分析原因并修复，再次验证。
-
-总结改动文件、关键实现、测试结果，以及仍然存在的问题。
-
-最后检查 git diff，确保没有无关改动或敏感信息。
+1. **确认范围**：检查 `git status` 和当前提交；阅读 README、相关设计文档及涉及的源码。保留已有改动，不覆盖无关文件。
+2. **分析影响**：定位调用方、依赖和测试。涉及安全、架构或跨模块改动时，先说明方案、风险和验收方式。
+3. **实施修改**：优先复用现有模块，控制改动范围；不要为了局部需求顺手重构无关代码。
+4. **验证结果**：运行对应测试、类型检查、构建或文档检查。失败时先查明原因，再决定是否修复。
+5. **提交前检查**：检查 `git diff`，确认没有无关文件、意外格式化或敏感信息，并如实汇报已运行和未运行的检查。
 
 ## 1. 项目当前阶段
 
-TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。**当前处于代码阶段**：`src/` 下已有可运行的 Agent Runtime（`runtime/loop.ts` 唯一主循环 → `tools/executor.ts` → `policy/` → `sandbox/` → `store/`），`tests/` 有 617 条离线用例（`npm test` 不联网、不烧 API 额度）；`docs/`（30 篇源文档）与实现并行维护，文档写目标架构，代码是它的落地。判断"某能力是否存在"一律以 `src/` 为准，不要只读文档下结论。
+TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。**当前处于代码阶段**：`src/` 下已有可运行的 Agent Runtime（`runtime/loop.ts` 唯一主循环 → `tools/executor.ts` → `policy/` → `sandbox/` → `store/`），`tests/` 包含离线单元测试和集成测试（`npm test` 不需要真实模型 API）；`docs/`（30 篇源文档）与实现并行维护，文档写目标架构，代码是它的落地。判断"某能力是否存在"一律以 `src/` 为准，不要只读文档下结论。
 
 ## 2. 开始任何任务前
 
 - 先读 `README.md`；涉及架构决策时先读 `docs/architecture.md`。
 - 先跑 `git status` 与 `git rev-parse HEAD` 建立基线，保留用户已有的未提交改动，不覆盖无关文件。
-- 修改文档站正文时，**标题文字必须逐字不动**：站内锚点由标题文本生成（形如 `./x.md#_1-1-接口即能力`），改一个标题会让其它文档指向它的链接全部断链。
+- 修改文档站标题前，先检查站内锚点和反向链接；调整标题时同步更新所有引用位置。
 - 技术并列或择一里的斜杠 `/` 必须原样保留，不得改成顿号 `、`，也不得擅自加空格。
 - 表格、mermaid、代码块、交叉链接、技术数字与出处默认保持原样，除非任务本身要求改动。
 
@@ -52,7 +35,7 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - `npm run format:check` — 仅检查格式，不写文件。
 - `npm run typecheck` — TypeScript strict 类型检查（`tsc --noEmit`）。
 - `npm run build` — 编译到 `dist/`（`tsc -p tsconfig.build.json`）。
-- `npm run test` — 全量离线测试（`vitest run`，572 用例，不联网、不需要 API Key）。
+- `npm test` — 运行 Vitest 测试；默认不调用真实模型 API。
 - `npm run test:watch` — 监听模式，改一处跑相关用例时用。
 - `npm run eval` — 构建后跑 `evals/` 端到端评测（39 个确定性场景，离线；JSON 摘要进 stdout，失败退出码 1）。
 - `npm run cli` — 跑编译产物 `node dist/cli/main.js`（需先 `npm run build`）。
@@ -91,7 +74,7 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 
 ## 5. 硬性边界
 
-这些是硬约束，不是建议。违反会被 CI 或 Git 钩子拦下。
+以下约定适用于所有贡献。能由脚本检查的项目会由 CI 或 Git 钩子拦截；其余项目由代码审查确认。
 
 - `docs/.vitepress/dist` 与 `docs/.vitepress/cache` 是构建产物，禁止手改。
 - 禁止用 `--no-verify` 跳过 Git 钩子、或注释掉失败的检查来「让 CI 变绿」。
