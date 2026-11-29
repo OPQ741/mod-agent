@@ -231,7 +231,7 @@ flowchart LR
 | `Read` PDF  | 超过 10 页必须传 `pages`；每次最多 **20 页**                                                               | 缺 `pages` 直接失败并回提示，不允许"隐式整本读"                                                                               |
 | `Glob`      | 结果按修改时间排序、截 **100 个文件**；**默认不遵循 `.gitignore`**（`globNoIgnore: false` 可改）           | 结果多于 100 时明确标"截断，请收窄 pattern"；不遵循 gitignore 是刻意设计（模型经常需要找到 `dist/` 之类），要写进 description |
 | `Grep`      | 基于 ripgrep 语法、**遵循 `.gitignore`**、默认 output mode `files_with_matches`                            | 与 Glob 保持"一个默认包含、一个默认排除"的互补，两个默认值本身要在提示词里说明                                                |
-| `Bash`      | 单次默认超时 **2 分钟**、硬顶 **10 分钟**；输出 inline 约 **30,000 字符**、失败约 10,000，硬顶 **150,000** | 超时的处理见下文"前台命令超时自动移入后台"；输出超 30K 落盘只留路径 + 预览（对齐 §2.2 第 6 步）                               |
+| `Bash`      | 单次默认超时 **2 分钟**、硬顶 **10 分钟**；输出 inline 约 **30,000 字符**、失败约 10,000，硬顶 **150,000** | 超时会终止整棵进程树；输出超 30K 落盘只留路径 + 预览（对齐 §2.2 第 6 步）                                          |
 | 命令总量    | Bash 会话内输出总量超 **5 GB** 直接被 kill                                                                 | 防"一条 `yes > /dev/null` 类命令把机器与磁盘同时打死"，kill 前把已产生结果 flush 到文件                                       |
 | `WebSearch` | 交互会话**每会话 200 次**（`maxWebSearchesPerSession`）                                                    | 撞顶时返回稳定错误码 `SEARCH_QUOTA_EXCEEDED`，让模型知道换方案而不是继续调                                                    |
 
@@ -239,7 +239,7 @@ flowchart LR
 
 - **数值必须可查、可改**。每一项都是 settings 键（kebab-case），文档里列一次、代码里读一处。避免 Claude Code 那种"改一个 `BASH_MAX_OUTPUT_LENGTH` 需要同步改三处默认值"的散落；
 - **撞顶错误要教模型下一步做什么**。`Read: file too large, pass allow_large:true or use offset+limit` 远比 `Read: 256KB limit` 有用，前者模型能立即自愈、后者只能瞎猜；这条与 [agent-loop.md §2.3](./agent-loop.md) "错误是数据"的自修复一脉相承；
-- **前台命令超时自动移入后台**（Claude Code `agent-view` 实证）。真实 Claude Code 的行为是：一条前台 Bash 命令跑到 `timeout` 前几秒，运行时给它一次机会——若它已经产出部分内容或看起来会跑很久，自动 `run_in_background: true` 化、把句柄回给模型，模型可选择继续等（用 `TaskOutput`）或走开做别的。这样"我以为是 30s 结果这条测试跑了 12 分钟"就不再阻塞整个 turn。mod-agent 落地时对应 [background-fleet.md §6](./background-fleet.md) 的会话内后台层：`CommandRequest.timeoutMs` 触发时不是简单 kill，而是按 `onTimeout: "kill" | "move-to-background"` 分派，默认对 `test.*` / `build.*` 这类前缀走 `move-to-background`，对一次性快速命令走 `kill`。
+- **后台进程管理尚未交付**。当前 `process-runner` 在 timeout 到达时会终止整棵进程树；命令接口没有“转后台”能力，也不会在超时后保留进程句柄。需要更长运行时间时，调用方只能在硬顶范围内显式提高 `timeoutMs`。后续若要支持真正的后台命令，需要独立实现持久化的进程管理器（start / status / output / terminate / attach），并补充进程重连、CLI 退出、崩溃恢复与孤儿进程测试。在该能力交付前，文档和工具 schema 不应宣称 timeout 会把命令移入后台。
 
 ## 3. 统一执行结果
 

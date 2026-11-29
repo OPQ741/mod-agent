@@ -985,7 +985,6 @@ describe("tools/builtin: command / test", () => {
         timeoutMs: 30_000,
         networkProfile: "none" as const,
         reason: "check status",
-        onTimeout: "kill" as const,
       }
       expect(tool.policyCommand?.(input)).toMatchObject({ executable: "git", args: ["status"] })
 
@@ -998,6 +997,18 @@ describe("tools/builtin: command / test", () => {
       }
       expect(out.exitCode).toBe(0)
       expect(out.output).toContain("done")
+    })
+  })
+
+  it("command.run 的工具 schema 不暴露尚未实现的后台超时选项", async () => {
+    await withWorkspace(async (ws) => {
+      const { registry } = makeToolRuntime({ workspace: ws })
+      registry.register(createCommandRunTool({ pathGuard: makePathGuard(ws) }))
+      const commandSpec = registry
+        .assemble({ taskMode: "edit", permissionMode: "default" })
+        .specs.find((spec) => spec.name === "command.run")
+
+      expect(commandSpec?.inputSchema.properties).not.toHaveProperty("onTimeout")
     })
   })
 
@@ -1027,7 +1038,6 @@ describe("tools/builtin: command / test", () => {
         cwd: ws.root,
         networkProfile: "none" as const,
         reason: "r",
-        onTimeout: "kill" as const,
       }
       // 未指定 → 配置的默认值
       expect(tool.policyCommand?.(base)?.timeoutMs).toBe(500)
@@ -1054,7 +1064,6 @@ describe("tools/builtin: command / test", () => {
           timeoutMs: 30_000,
           networkProfile: "none" as const,
           reason: "r",
-          onTimeout: "kill" as const,
         },
         makeToolContext({ workspace: ws, runCommand: runner }),
       )) as { exitCode: number; output: string }

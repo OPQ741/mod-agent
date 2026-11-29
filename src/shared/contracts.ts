@@ -113,15 +113,13 @@ export const CommandRequestSchema = z.object({
    */
   networkProfile: NetworkProfileSchema.optional(),
   reason: z.string().min(1),
-  /** 超时后的处置：kill 或转后台（tools-and-extensions.md §2.5）。 */
-  onTimeout: z.enum(["kill", "move-to-background"]).default("kill"),
 })
 /** 规范化后的请求：`normalizeCommandRequest` 保证 `networkProfile` 一定存在。 */
 export type CommandRequest = z.infer<typeof CommandRequestSchema> & {
   networkProfile: NetworkProfile
 }
 /**
- * 调用方视角的命令请求：`args` / `networkProfile` / `onTimeout` 可省略。
+ * 调用方视角的命令请求：`args` / `networkProfile` 可省略。
  * 执行前一律经 `normalizeCommandRequest()` 补默认值，避免"改一个默认值要同步改三处"。
  */
 export type CommandRequestInput = z.input<typeof CommandRequestSchema>
@@ -375,7 +373,7 @@ export interface AgentTool<I = unknown> {
    */
   /**
    * 返回 `CommandRequestInput`（可选字段由 `normalizeCommandRequest()` 补齐），
-   * 这样工具作者只需给出"这次要跑什么"，不必重复填写 onTimeout / networkProfile
+   * 这样工具作者只需给出"这次要跑什么"，不必重复填写 networkProfile
    * 这类默认值 —— 默认值只在一处定义，不会因为漏填而漂移。
    */
   policyCommand?: (input: I) => CommandRequestInput | undefined
