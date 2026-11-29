@@ -92,18 +92,20 @@ flowchart LR
 | [roadmap.md](./roadmap.md)                                         | 分阶段路线（Phase 0–6）、优先开发顺序、MVP 验收清单                                        |
 | [development-guide.md](./development-guide.md)                     | 开发者视角：模块依赖顺序、最小可跑循环、各模块自测口径、前人踩过的实现坑                   |
 | [references.md](./references.md)                                   | 参考来源汇总                                                                               |
+| [testing-guide.md](./testing-guide.md)                             | 自动化测试矩阵、真实模型验收、安全与稳定性测试步骤                                         |
 
 ### 从哪篇开始读
 
 不需要从头读到尾；按你的目标选择入口：
 
-| 你是谁                 | 建议先读                                                                                                           | 目的                               |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
-| 第一次来、只想快速了解 | [overview.md](./overview.md) → [research.md](./research.md) 前两节                                                 | 5 分钟知道它做什么、不做什么       |
-| 想知道将来怎么用       | [usage.md](./usage.md) → [overview.md](./overview.md)                                                              | 看命令、模式与审批交互长什么样     |
-| 要参与开发             | [architecture.md](./architecture.md) → [development-guide.md](./development-guide.md) → [roadmap.md](./roadmap.md) | 先看分层，再看怎么动手与开发顺序   |
-| 想判断设计靠不靠谱     | [research.md](./research.md) → [security.md](./security.md) → [coding-agents.md](./coding-agents.md)               | 看业界事实依据、安全边界与对标图鉴 |
-| 想吃透对标产品         | [claude-code-guide.md](./claude-code-guide.md) → 它每节末指回的机制专题                                            | 先看清它怎么做对的，再定我们怎么做 |
+| 你是谁                 | 建议先读                                                                                                           | 目的                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| 第一次来、只想快速了解 | [overview.md](./overview.md) → [research.md](./research.md) 前两节                                                 | 5 分钟知道它做什么、不做什么                    |
+| 想知道将来怎么用       | [usage.md](./usage.md) → [overview.md](./overview.md)                                                              | 看命令、模式与审批交互长什么样                  |
+| 要参与开发             | [architecture.md](./architecture.md) → [development-guide.md](./development-guide.md) → [roadmap.md](./roadmap.md) | 先看分层，再看怎么动手与开发顺序                |
+| 想判断设计靠不靠谱     | [research.md](./research.md) → [security.md](./security.md) → [coding-agents.md](./coding-agents.md)               | 看业界事实依据、安全边界与对标图鉴              |
+| 想吃透对标产品         | [claude-code-guide.md](./claude-code-guide.md) → 它每节末指回的机制专题                                            | 先看清它怎么做对的，再定我们怎么做              |
+| 想系统测试与验收       | [testing-guide.md](./testing-guide.md)                                                                             | 按自动化、离线 eval、真实模型和压力测试逐层验证 |
 
 下图是这份文档集的阅读主线（箭头表示"先读哪篇再读哪篇"）：
 
