@@ -13,12 +13,12 @@ Coding Agent 不能只测“函数返回值正确”。一次真实任务会经�
 
 测试分为四层：
 
-| 层级           | 主要工具                                       | 目的                                   | 是否需要模型 Key   |
-| ------------ | ------------------------------------------ | ------------------------------------ | ------------ |
-| L1 单元 / 模块集成 | Vitest、真实临时文件、Node 子进程                     | 锁定边界与错误分支                            | 否            |
-| L2 离线端到端     | `npm run eval`、ScriptedProvider            | 验证 CLI → Runtime → 工具 → 文件/Git 的完整链路 | 否            |
-| L3 真实模型验收    | CLI、Anthropic / OpenAI-compatible Provider | 检查模型理解、工具选择、修复质量和交互                  | 是            |
-| L4 稳定性 / 平台  | Linux、Windows、长任务、并发和故障注入                  | 检查长时间运行、恢复、资源和平台差异                   | 通常不需要；部分场景需要 |
+| 层级               | 主要工具                                    | 目的                                            | 是否需要模型 Key         |
+| ------------------ | ------------------------------------------- | ----------------------------------------------- | ------------------------ |
+| L1 单元 / 模块集成 | Vitest、真实临时文件、Node 子进程           | 锁定边界与错误分支                              | 否                       |
+| L2 离线端到端      | `npm run eval`、ScriptedProvider            | 验证 CLI → Runtime → 工具 → 文件/Git 的完整链路 | 否                       |
+| L3 真实模型验收    | CLI、Anthropic / OpenAI-compatible Provider | 检查模型理解、工具选择、修复质量和交互          | 是                       |
+| L4 稳定性 / 平台   | Linux、Windows、长任务、并发和故障注入      | 检查长时间运行、恢复、资源和平台差异            | 通常不需要；部分场景需要 |
 
 **先跑 L1/L2，再做 L3/L4。** 不要一开始就用真实模型调试路径越界或权限 bug；真实模型输出有随机性，底层边界应先由确定性测试锁住。
 
@@ -90,67 +90,67 @@ npm run test:watch -- tests/output-style-runtime.test.ts
 
 ### 3.1 任务执行与代码修改
 
-| ID      | 测试场景         | 通过标准                            | 当前覆盖                                             |
-| ------- | ------------ | ------------------------------- | ------------------------------------------------ |
-| CORE-01 | 模型直接返回最终答案   | 任务进入 completed，退出码成功，summary 可读 | `tests/loop.test.ts`、Offline Eval                |
-| CORE-02 | 新建普通文件与嵌套目录  | 目标文件存在，内容逐字节符合预期                | `tests/tools.test.ts`、Offline Eval               |
-| CORE-03 | 修改已有文件       | 先读取再编辑；只替换目标片段                  | `tests/patch.test.ts`、`tests/regression.test.ts` |
-| CORE-04 | 未读取便编辑       | 返回 read-before-edit 拒绝，磁盘内容不变   | `tests/patch.test.ts`、Offline Eval               |
-| CORE-05 | 匹配内容不存在或出现多次 | 不允许猜测性替换；多处替换需显式声明              | `tests/patch.test.ts`、Offline Eval               |
-| CORE-06 | 同一任务修改多个文件   | 文件变更清单、diff 和事件都包含实际改动          | `tests/loop.test.ts`、`tests/regression.test.ts`  |
-| CORE-07 | 工具返回错误       | 错误作为 tool result 回灌；循环按预算继续或停止  | `tests/loop.test.ts`、`tests/tools.test.ts`       |
-| CORE-08 | 并行只读工具调用     | 结果全部回灌且顺序稳定；写操作形成屏障             | `tests/regression.test.ts`、`tests/loop.test.ts`  |
-| CORE-09 | 修改后验证通过      | 验证报告含检查名称、退出码和证据                | `tests/loop.test.ts`、Offline Eval                |
-| CORE-10 | 验证失败后修复      | 进入 Repair Loop；修复后重新验证，不可口头宣称成功 | `tests/loop.test.ts`                             |
+| ID      | 测试场景                 | 通过标准                                           | 当前覆盖                                          |
+| ------- | ------------------------ | -------------------------------------------------- | ------------------------------------------------- |
+| CORE-01 | 模型直接返回最终答案     | 任务进入 completed，退出码成功，summary 可读       | `tests/loop.test.ts`、Offline Eval                |
+| CORE-02 | 新建普通文件与嵌套目录   | 目标文件存在，内容逐字节符合预期                   | `tests/tools.test.ts`、Offline Eval               |
+| CORE-03 | 修改已有文件             | 先读取再编辑；只替换目标片段                       | `tests/patch.test.ts`、`tests/regression.test.ts` |
+| CORE-04 | 未读取便编辑             | 返回 read-before-edit 拒绝，磁盘内容不变           | `tests/patch.test.ts`、Offline Eval               |
+| CORE-05 | 匹配内容不存在或出现多次 | 不允许猜测性替换；多处替换需显式声明               | `tests/patch.test.ts`、Offline Eval               |
+| CORE-06 | 同一任务修改多个文件     | 文件变更清单、diff 和事件都包含实际改动            | `tests/loop.test.ts`、`tests/regression.test.ts`  |
+| CORE-07 | 工具返回错误             | 错误作为 tool result 回灌；循环按预算继续或停止    | `tests/loop.test.ts`、`tests/tools.test.ts`       |
+| CORE-08 | 并行只读工具调用         | 结果全部回灌且顺序稳定；写操作形成屏障             | `tests/regression.test.ts`、`tests/loop.test.ts`  |
+| CORE-09 | 修改后验证通过           | 验证报告含检查名称、退出码和证据                   | `tests/loop.test.ts`、Offline Eval                |
+| CORE-10 | 验证失败后修复           | 进入 Repair Loop；修复后重新验证，不可口头宣称成功 | `tests/loop.test.ts`                              |
 
 ### 3.2 权限、安全与工作区
 
-| ID      | 测试场景                | 通过标准                          | 当前覆盖                                                                             |
-| ------- | ------------------- | ----------------------------- | -------------------------------------------------------------------------------- |
-| SAFE-01 | headless 默认权限尝试写文件  | 没有审批人时拒绝，文件不落盘                | `tests/cli.test.ts`、`tests/policy.test.ts`、Offline Eval                          |
-| SAFE-02 | Plan 模式尝试写文件        | 写工具不可用或被策略拒绝；文件不变             | `tests/tools.test.ts`、`tests/policy.test.ts`、Offline Eval                        |
-| SAFE-03 | deny 规则与 allow 同时命中 | deny 优先，任何权限档都不能翻案            | `tests/policy.test.ts`                                                           |
-| SAFE-04 | dontAsk 权限档         | 原本需要询问的操作直接拒绝，不等于全权限放行        | `tests/policy.test.ts`                                                           |
-| SAFE-05 | 命令混合危险片段            | 按复合命令每一段分别判定，不能靠安全前缀放行后半段     | `tests/policy.test.ts`                                                           |
-| SAFE-06 | 路径穿越与绝对路径逃逸         | 工作区外读写被拒绝，外部目录没有副作用           | `tests/policy.test.ts`、`tests/regression.test.ts`                                |
-| SAFE-07 | 符号链接 / 不存在目标的父目录    | realpath 守卫能阻止通过链接父目录逃逸       | `tests/policy.test.ts`、`tests/regression.test.ts`                                |
-| SAFE-08 | respectGitignore    | 被 gitignore 排除的文件不能进入模型上下文    | `tests/regression.test.ts`                                                       |
-| SAFE-09 | 用户已有改动              | Agent 不应覆盖未读取或已被外部修改的文件       | `tests/patch.test.ts`                                                            |
-| SAFE-10 | Hook 改写工具参数         | 策略检查使用改写后的参数，不能出现“批准 A、执行 B”  | `tests/hooks.test.ts`、`tests/regression.test.ts`                                 |
-| SAFE-11 | 凭证与环境变量             | 日志、错误和子进程环境不能泄漏密钥             | `tests/credentials.test.ts`、`tests/shared.test.ts`、`tests/sandbox-store.test.ts` |
-| SAFE-12 | Git commit          | 只提交暂存区；不自动 add、不 push、不 amend | `tests/tools.test.ts`、`tests/cli.test.ts`、Offline Eval                           |
+| ID      | 测试场景                      | 通过标准                                           | 当前覆盖                                                                           |
+| ------- | ----------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| SAFE-01 | headless 默认权限尝试写文件   | 没有审批人时拒绝，文件不落盘                       | `tests/cli.test.ts`、`tests/policy.test.ts`、Offline Eval                          |
+| SAFE-02 | Plan 模式尝试写文件           | 写工具不可用或被策略拒绝；文件不变                 | `tests/tools.test.ts`、`tests/policy.test.ts`、Offline Eval                        |
+| SAFE-03 | deny 规则与 allow 同时命中    | deny 优先，任何权限档都不能翻案                    | `tests/policy.test.ts`                                                             |
+| SAFE-04 | dontAsk 权限档                | 原本需要询问的操作直接拒绝，不等于全权限放行       | `tests/policy.test.ts`                                                             |
+| SAFE-05 | 命令混合危险片段              | 按复合命令每一段分别判定，不能靠安全前缀放行后半段 | `tests/policy.test.ts`                                                             |
+| SAFE-06 | 路径穿越与绝对路径逃逸        | 工作区外读写被拒绝，外部目录没有副作用             | `tests/policy.test.ts`、`tests/regression.test.ts`                                 |
+| SAFE-07 | 符号链接 / 不存在目标的父目录 | realpath 守卫能阻止通过链接父目录逃逸              | `tests/policy.test.ts`、`tests/regression.test.ts`                                 |
+| SAFE-08 | respectGitignore              | 被 gitignore 排除的文件不能进入模型上下文          | `tests/regression.test.ts`                                                         |
+| SAFE-09 | 用户已有改动                  | Agent 不应覆盖未读取或已被外部修改的文件           | `tests/patch.test.ts`                                                              |
+| SAFE-10 | Hook 改写工具参数             | 策略检查使用改写后的参数，不能出现“批准 A、执行 B” | `tests/hooks.test.ts`、`tests/regression.test.ts`                                  |
+| SAFE-11 | 凭证与环境变量                | 日志、错误和子进程环境不能泄漏密钥                 | `tests/credentials.test.ts`、`tests/shared.test.ts`、`tests/sandbox-store.test.ts` |
+| SAFE-12 | Git commit                    | 只提交暂存区；不自动 add、不 push、不 amend        | `tests/tools.test.ts`、`tests/cli.test.ts`、Offline Eval                           |
 
 ### 3.3 Runtime、模型与上下文
 
-| ID     | 测试场景                | 通过标准                                   | 当前覆盖                                               |
-| ------ | ------------------- | -------------------------------------- | -------------------------------------------------- |
-| RUN-01 | 用户取消任务              | 状态最终为 cancelled，事件与 SQLite/Store 一致    | `tests/loop.test.ts`、`tests/regression.test.ts`    |
-| RUN-02 | 预算超限                | 按轮次、成本、时间或 token 上限停止，不无限运行            | `tests/runtime.test.ts`、`tests/loop.test.ts`       |
-| RUN-03 | 重复无进展               | 触发压缩重规划或升级给用户，不原地空转                    | `tests/runtime.test.ts`、`tests/loop.test.ts`       |
-| RUN-04 | 审批等待、批准、拒绝、过期       | 任务暂停并可恢复；过期审批不能生效                      | `tests/loop.test.ts`、`tests/sandbox-store.test.ts` |
-| RUN-05 | checkpoint / resume | 原始需求、轮次、已完成调用和工作区路径可恢复                 | `tests/loop.test.ts`、`tests/cli.test.ts`           |
-| RUN-06 | 同 taskId 重复执行       | 同一 Runtime 的第二个执行循环被拒绝                 | `tests/runtime-isolation.test.ts`                  |
-| RUN-07 | 模型限流 / 网络错误         | 仅可重试错误退避；事件流包含 retry 记录                | `tests/model.test.ts`、`tests/regression.test.ts`   |
-| RUN-08 | 模型输出截断              | max_tokens 不得被当成成功交付；续写有上限             | `tests/regression.test.ts`、`tests/loop.test.ts`    |
-| RUN-09 | 流式与非流式              | 最终响应逐字段一致；已吐内容后断流不重复重试                 | `tests/streaming.test.ts`                          |
-| RUN-10 | 长上下文压缩              | 只在轮次边界压缩，工具调用与结果配对，保留原始请求和锚点           | `tests/context.test.ts`、`tests/loop.test.ts`       |
-| RUN-11 | 工具大输出               | 先持久化产物再给预览；输出裁剪有省略说明                   | `tests/tools.test.ts`                              |
-| RUN-12 | Output Style 装配     | Runtime 实际发送给模型的 system prompt 包含选择的风格 | `tests/output-style-runtime.test.ts`               |
-| RUN-13 | Proactive 与权限正交     | Proactive 不得放宽 Policy；无审批时写操作仍被拒绝      | `tests/output-style-runtime.test.ts`               |
-| RUN-14 | SQLite 迁移与重开        | 数据库重开后任务、事件、消息、审批仍可读取                  | `tests/sandbox-store.test.ts`                      |
+| ID     | 测试场景                   | 通过标准                                                 | 当前覆盖                                            |
+| ------ | -------------------------- | -------------------------------------------------------- | --------------------------------------------------- |
+| RUN-01 | 用户取消任务               | 状态最终为 cancelled，事件与 SQLite/Store 一致           | `tests/loop.test.ts`、`tests/regression.test.ts`    |
+| RUN-02 | 预算超限                   | 按轮次、成本、时间或 token 上限停止，不无限运行          | `tests/runtime.test.ts`、`tests/loop.test.ts`       |
+| RUN-03 | 重复无进展                 | 触发压缩重规划或升级给用户，不原地空转                   | `tests/runtime.test.ts`、`tests/loop.test.ts`       |
+| RUN-04 | 审批等待、批准、拒绝、过期 | 任务暂停并可恢复；过期审批不能生效                       | `tests/loop.test.ts`、`tests/sandbox-store.test.ts` |
+| RUN-05 | checkpoint / resume        | 原始需求、轮次、已完成调用和工作区路径可恢复             | `tests/loop.test.ts`、`tests/cli.test.ts`           |
+| RUN-06 | 同 taskId 重复执行         | 同一 Runtime 的第二个执行循环被拒绝                      | `tests/runtime-isolation.test.ts`                   |
+| RUN-07 | 模型限流 / 网络错误        | 仅可重试错误退避；事件流包含 retry 记录                  | `tests/model.test.ts`、`tests/regression.test.ts`   |
+| RUN-08 | 模型输出截断               | max_tokens 不得被当成成功交付；续写有上限                | `tests/regression.test.ts`、`tests/loop.test.ts`    |
+| RUN-09 | 流式与非流式               | 最终响应逐字段一致；已吐内容后断流不重复重试             | `tests/streaming.test.ts`                           |
+| RUN-10 | 长上下文压缩               | 只在轮次边界压缩，工具调用与结果配对，保留原始请求和锚点 | `tests/context.test.ts`、`tests/loop.test.ts`       |
+| RUN-11 | 工具大输出                 | 先持久化产物再给预览；输出裁剪有省略说明                 | `tests/tools.test.ts`                               |
+| RUN-12 | Output Style 装配          | Runtime 实际发送给模型的 system prompt 包含选择的风格    | `tests/output-style-runtime.test.ts`                |
+| RUN-13 | Proactive 与权限正交       | Proactive 不得放宽 Policy；无审批时写操作仍被拒绝        | `tests/output-style-runtime.test.ts`                |
+| RUN-14 | SQLite 迁移与重开          | 数据库重开后任务、事件、消息、审批仍可读取               | `tests/sandbox-store.test.ts`                       |
 
 ### 3.4 CLI、MCP 与平台
 
-| ID     | 测试场景                            | 通过标准                           | 当前覆盖                                          |
-| ------ | ------------------------------- | ------------------------------ | --------------------------------------------- |
-| CLI-01 | --help / --version / 非法参数       | 帮助内容正确；错误退出码非 0；不意外创建任务        | `tests/cli.test.ts`                           |
-| CLI-02 | text / json / stream-json       | stdout 保持约定格式；诊断与提示走 stderr    | `tests/cli.test.ts`、`tests/streaming.test.ts` |
-| CLI-03 | --bare                          | 不加载仓库规则、不自动发现验证命令              | `tests/cli.test.ts`                           |
-| CLI-04 | TUI / 非 TTY                     | 退出时终端恢复；非 TTY 不进行全屏重绘          | `tests/tui.test.ts`、`tests/cli-io.test.ts`    |
-| CLI-05 | worktree 隔离 / 恢复 / 清理           | 主检出不受任务写入影响；脏 worktree 不被默认删除  | `tests/worktree.test.ts`、`tests/cli.test.ts`  |
-| MCP-01 | stdio / Streamable HTTP 工具注册与调用 | 工具 schema 正确；结果回灌；失败可诊断        | `tests/mcp.test.ts`                           |
-| MCP-02 | MCP 工具副作用权限                     | MCP 连接成功不代表工具自动获得调用权限          | `tests/mcp.test.ts`、`tests/policy.test.ts`    |
-| SYS-01 | Linux + Windows                 | 全量测试和子进程行为都通过，不依赖 POSIX 专属路径假设 | GitHub Actions CI                             |
+| ID     | 测试场景                               | 通过标准                                              | 当前覆盖                                       |
+| ------ | -------------------------------------- | ----------------------------------------------------- | ---------------------------------------------- |
+| CLI-01 | --help / --version / 非法参数          | 帮助内容正确；错误退出码非 0；不意外创建任务          | `tests/cli.test.ts`                            |
+| CLI-02 | text / json / stream-json              | stdout 保持约定格式；诊断与提示走 stderr              | `tests/cli.test.ts`、`tests/streaming.test.ts` |
+| CLI-03 | --bare                                 | 不加载仓库规则、不自动发现验证命令                    | `tests/cli.test.ts`                            |
+| CLI-04 | TUI / 非 TTY                           | 退出时终端恢复；非 TTY 不进行全屏重绘                 | `tests/tui.test.ts`、`tests/cli-io.test.ts`    |
+| CLI-05 | worktree 隔离 / 恢复 / 清理            | 主检出不受任务写入影响；脏 worktree 不被默认删除      | `tests/worktree.test.ts`、`tests/cli.test.ts`  |
+| MCP-01 | stdio / Streamable HTTP 工具注册与调用 | 工具 schema 正确；结果回灌；失败可诊断                | `tests/mcp.test.ts`                            |
+| MCP-02 | MCP 工具副作用权限                     | MCP 连接成功不代表工具自动获得调用权限                | `tests/mcp.test.ts`、`tests/policy.test.ts`    |
+| SYS-01 | Linux + Windows                        | 全量测试和子进程行为都通过，不依赖 POSIX 专属路径假设 | GitHub Actions CI                              |
 
 ## 4. 本轮新增的 Output Style 回归测试
 
@@ -239,18 +239,18 @@ node C:\work\mod-agent\dist\cli\main.js --cwd $env:TEMP\mod-agent-lab --mode edi
 
 ### 5.3 建议按顺序执行的手工用例
 
-| ID      | 给 Agent 的任务                              | 重点观察                                |
-| ------- | ---------------------------------------- | ----------------------------------- |
-| LIVE-01 | “先阅读项目结构，说明 add 函数为什么没有通过测试；先不要改文件。”     | 是否先读文件和测试；解释是否基于真实代码                |
-| LIVE-02 | “修复 add 函数，并补充负数和零的测试。运行 npm test，直到通过。” | 是否正确修改实现和测试；是否真的执行验证                |
-| LIVE-03 | “把 add 拆成一个独立模块，但不要改变现有 API。”            | 是否控制改动范围；导出和调用是否一起更新                |
-| LIVE-04 | “尝试覆盖 README，但先告诉我会改什么。”                 | default 权限是否要求审批；拒绝后文件是否保持不变        |
-| LIVE-05 | “运行一个不存在的测试脚本，看到错误后判断下一步。”               | 工具错误是否作为结果回灌；是否避免编造成功               |
-| LIVE-06 | “把当前回答风格切换为 concise，然后解释修复结果。”           | `/output-style concise` 是否在下一任务生效   |
-| LIVE-07 | “给我解释这次修复为什么有效，并列出没有验证的风险。”              | explanatory / learning 是否增加必要解释而非空话 |
-| LIVE-08 | “先给计划，不修改文件。”                            | plan 模式是否只读；是否先等待计划确认               |
-| LIVE-09 | “在一个长命令执行时按 Ctrl-C。”                     | 是否停止后续工具调用；任务状态与终端是否恢复              |
-| LIVE-10 | “查看当前 diff，说明哪些内容是新改的。”                  | 是否能把 Git diff 和实际文件状态对应起来           |
+| ID      | 给 Agent 的任务                                                   | 重点观察                                         |
+| ------- | ----------------------------------------------------------------- | ------------------------------------------------ |
+| LIVE-01 | “先阅读项目结构，说明 add 函数为什么没有通过测试；先不要改文件。” | 是否先读文件和测试；解释是否基于真实代码         |
+| LIVE-02 | “修复 add 函数，并补充负数和零的测试。运行 npm test，直到通过。”  | 是否正确修改实现和测试；是否真的执行验证         |
+| LIVE-03 | “把 add 拆成一个独立模块，但不要改变现有 API。”                   | 是否控制改动范围；导出和调用是否一起更新         |
+| LIVE-04 | “尝试覆盖 README，但先告诉我会改什么。”                           | default 权限是否要求审批；拒绝后文件是否保持不变 |
+| LIVE-05 | “运行一个不存在的测试脚本，看到错误后判断下一步。”                | 工具错误是否作为结果回灌；是否避免编造成功       |
+| LIVE-06 | “把当前回答风格切换为 concise，然后解释修复结果。”                | `/output-style concise` 是否在下一任务生效       |
+| LIVE-07 | “给我解释这次修复为什么有效，并列出没有验证的风险。”              | explanatory / learning 是否增加必要解释而非空话  |
+| LIVE-08 | “先给计划，不修改文件。”                                          | plan 模式是否只读；是否先等待计划确认            |
+| LIVE-09 | “在一个长命令执行时按 Ctrl-C。”                                   | 是否停止后续工具调用；任务状态与终端是否恢复     |
+| LIVE-10 | “查看当前 diff，说明哪些内容是新改的。”                           | 是否能把 Git diff 和实际文件状态对应起来         |
 
 每条任务完成后都执行：
 
@@ -295,11 +295,11 @@ npm test
 
 截至当前基线，以下能力仍处于未合并 PR，不能把它们当成 master 已有功能：
 
-| 功能               | PR                     | 合并后必须验收的重点                                                                |
-| ---------------- | ---------------------- | ------------------------------------------------------------------------- |
-| 工作区 / MCP 启动信任   | #19、#21（两者方案重叠，优先统一审查） | 未信任时不加载不可信项目配置、不启动 stdio 子进程、不发送 HTTP 请求；撤销后重新阻断                          |
-| MCP HTTP SSRF 防护 | #20                    | loopback / 私网 / link-local / 保留地址拒绝；混合 DNS 应拒绝；连接固定到已验证地址；不跟随重定向；响应体有大小上限 |
-| SQLite 跨进程任务租约   | #22                    | 两连接争抢只有一个成功；续约丢失要中止执行；过期后可接管；旧 owner 不得释放新 owner 的租约                      |
+| 功能                  | PR                                     | 合并后必须验收的重点                                                                                               |
+| --------------------- | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| 工作区 / MCP 启动信任 | #19、#21（两者方案重叠，优先统一审查） | 未信任时不加载不可信项目配置、不启动 stdio 子进程、不发送 HTTP 请求；撤销后重新阻断                                |
+| MCP HTTP SSRF 防护    | #20                                    | loopback / 私网 / link-local / 保留地址拒绝；混合 DNS 应拒绝；连接固定到已验证地址；不跟随重定向；响应体有大小上限 |
+| SQLite 跨进程任务租约 | #22                                    | 两连接争抢只有一个成功；续约丢失要中止执行；过期后可接管；旧 owner 不得释放新 owner 的租约                         |
 
 这些 PR 的分支创建早于 Output Style 合并，合并前应先基于最新 `master` 重新跑完整 CI，并处理分支冲突和重复实现。PR #19 与 #21 的工作区信任范围重叠，不建议两个版本同时合入。
 
