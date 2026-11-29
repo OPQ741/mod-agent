@@ -133,7 +133,6 @@ npm run test:watch -- tests/output-style-runtime.test.ts
 
 本轮额外增加两项安全回归测试：**SAFE-13 Docker 参数注入**（`tests/sandbox-store.test.ts`，断言用户命令只能出现在镜像后的 `--` 分隔符之后）和 **SAFE-14 正则搜索 ReDoS**（`tests/repo-search-safety.test.ts`，断言病态正则在 Worker 超时后被终止，主线程仍可响应）。
 
-
 ### 3.3 Runtime、模型与上下文
 
 | ID     | 测试场景                   | 通过标准                                                 | 当前覆盖                                            |
