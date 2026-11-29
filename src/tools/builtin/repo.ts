@@ -390,7 +390,9 @@ function searchInWorker(
 
     worker.once("message", (message: unknown) => {
       if (typeof message !== "object" || message === null) {
-        finish(() => reject(new AppError("TOOL_FAILED", "Search worker returned an invalid result")))
+        finish(() =>
+          reject(new AppError("TOOL_FAILED", "Search worker returned an invalid result")),
+        )
         return
       }
       const response = message as SearchWorkerResponse
@@ -408,7 +410,9 @@ function searchInWorker(
     worker.once("exit", (code) => {
       if (!settled) {
         finish(() =>
-          reject(new AppError("TOOL_FAILED", `Search worker exited before returning a result (${code})`)),
+          reject(
+            new AppError("TOOL_FAILED", `Search worker exited before returning a result (${code})`),
+          ),
         )
       }
     })
