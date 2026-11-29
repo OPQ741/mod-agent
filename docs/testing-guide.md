@@ -307,17 +307,17 @@ npm test
 
 每次真实模型验收建议记录以下信息，便于对比模型、提示词和代码版本：
 
-| 字段                | 记录内容                                                   |
+| 字段              | 记录内容                                               |
 | ----------------- | ------------------------------------------------------ |
-| Commit / PR       | 测试时的 Git SHA                                           |
-| OS / Node         | Linux 或 Windows、Node 与 npm 版本                          |
-| Provider / Model  | Provider 名称与模型 ID（不要记录 API Key）                        |
-| Mode / Permission | ask / plan / edit / autopilot 与权限档位                    |
+| Commit / PR       | 测试时的 Git SHA                                       |
+| OS / Node         | Linux 或 Windows、Node 与 npm 版本                     |
+| Provider / Model  | Provider 名称与模型 ID（不要记录 API Key）             |
+| Mode / Permission | ask / plan / edit / autopilot 与权限档位               |
 | Output Style      | default / proactive / concise / explanatory / learning |
-| Scenario IDs      | 执行的 LIVE / SAFE / RUN 用例编号                             |
+| Scenario IDs      | 执行的 LIVE / SAFE / RUN 用例编号                      |
 | Result            | pass / fail / blocked / not run                        |
-| Evidence          | 任务 ID、退出码、脱敏后的事件 / 日志、diff 与测试报告                       |
-| Cost / Duration   | Token、估算成本、总耗时                                         |
-| Notes             | 偏差、模型误操作、人工介入和未验证风险                                    |
+| Evidence          | 任务 ID、退出码、脱敏后的事件 / 日志、diff 与测试报告  |
+| Cost / Duration   | Token、估算成本、总耗时                                |
+| Notes             | 偏差、模型误操作、人工介入和未验证风险                 |
 
 **验收底线：** 自动化测试和离线 eval 全绿；涉及权限、安全和恢复的专项测试无未解释失败；真实模型任务的最终 diff 由开发者审阅；所有未验证项在交付报告中明确列出。
