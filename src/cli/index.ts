@@ -108,7 +108,10 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     .option("-p, --print <prompt>", "headless：单次跑到底，结果打到 stdout")
     .option("-o, --output-format <fmt>", "text | json | stream-json（默认 text）", "text")
     .option("-m, --mode <mode>", "任务模式：ask | plan | edit | autopilot")
-    .option("--output-style <style>", "输出风格：default | proactive | concise | explanatory | learning")
+    .option(
+      "--output-style <style>",
+      "输出风格：default | proactive | concise | explanatory | learning",
+    )
     .option(
       "--permission-mode <mode>",
       "权限档位：default | acceptEdits | plan | auto | dontAsk | bypassPermissions",

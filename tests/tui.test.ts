@@ -113,7 +113,10 @@ describe("cli/tui", () => {
   })
 
   it("REPL 可切换输出风格，并能查询当前值", async () => {
-    const base = createMemoryIo({ isTty: true, answers: ["/output-style Concise", "/output-style", "/exit"] })
+    const base = createMemoryIo({
+      isTty: true,
+      answers: ["/output-style Concise", "/output-style", "/exit"],
+    })
     const tui = createTuiIo(base, {
       workspace: "C:\\\\work\\\\repo",
       mode: "edit",
@@ -124,7 +127,9 @@ describe("cli/tui", () => {
     const session = {
       runtime: { workspaceRoot: "C:\\\\work\\\\repo" },
       outputStyle: "default" as string,
-      setOutputStyle(style: string) { this.outputStyle = style },
+      setOutputStyle(style: string) {
+        this.outputStyle = style
+      },
     } as unknown as CliSession
     const code = await runRepl({ session, io: tui, mode: "edit", tui })
     tui.close()

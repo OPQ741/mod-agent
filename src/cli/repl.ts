@@ -93,7 +93,9 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         }
         const parsed = OutputStyleSchema.safeParse(argument.toLowerCase())
         if (!parsed.success) {
-          io.err(`用法：/output-style ${OUTPUT_STYLES.map(formatOutputStyle).join(" | ")}\n`)
+          io.err(
+            `用法：/output-style ${OUTPUT_STYLES.map(formatOutputStyle).join(" | ")}\n`,
+          )
           return "continue"
         }
         session.setOutputStyle(parsed.data)
