@@ -41,6 +41,7 @@ export function formatDoctorReport(
 
   const lines: string[] = [
     `工作区      ${report.workspaceRoot}`,
+    `信任状态    ${report.workspaceTrust.trusted ? "已信任" : "未信任"}${report.workspaceTrust.required ? "（项目配置要求确认；运行 mod trust）" : ""}`,
     `运行时      node ${report.node} · ${report.platform}`,
     `存储        ${report.storeKind}${report.storeDegradedReason ? `（降级：${report.storeDegradedReason}）` : ""}`,
     `沙箱        ${report.sandbox.backend}${report.sandbox.degraded ? "（降级）" : ""}`,
@@ -51,7 +52,9 @@ export function formatDoctorReport(
     lines.push(
       server.connected
         ? `MCP         ${server.name} 已连接 · ${server.tools?.length ?? 0} 个工具`
-        : `MCP         ${server.name} 连接失败：${server.error ?? "未知原因"}`,
+        : server.blocked
+          ? `MCP         ${server.name} 已阻止：${server.error ?? "工作区未信任"}`
+          : `MCP         ${server.name} 连接失败：${server.error ?? "未知原因"}`,
     )
   }
 

@@ -14,7 +14,7 @@ import os from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
-import { AgentRuntime } from "../src/runtime/runtime.js"
+import { AgentRuntime, type WorkspaceTrustState } from "../src/runtime/runtime.js"
 import { MemoryStore } from "../src/store/memory.js"
 import { ScriptedProvider, type ScriptStep } from "../src/model/scripted.js"
 import { Logger, Metrics, noopLogger } from "../src/observability/logger.js"
@@ -117,6 +117,7 @@ export async function createTestRuntime(options: {
   workspace: TempWorkspace
   script: readonly ScriptStep[]
   settings?: Settings
+  workspaceTrust?: WorkspaceTrustState
   hasTty?: boolean
   now?: () => Date
   /** 打开脚本回放的流式模式（默认关闭，既有用例走非流式路径）。 */
@@ -135,6 +136,7 @@ export async function createTestRuntime(options: {
   const runtime = await AgentRuntime.create({
     workspaceRoot: options.workspace.root,
     settings: options.settings ?? settingsWith({}),
+    ...(options.workspaceTrust ? { workspaceTrust: options.workspaceTrust } : {}),
     provider,
     store: new MemoryStore(),
     logger,

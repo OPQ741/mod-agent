@@ -9,7 +9,11 @@
  */
 
 import { Logger, Metrics, type LogLevel } from "../observability/logger.js"
-import { AgentRuntime, type DoctorReport } from "../runtime/runtime.js"
+import {
+  AgentRuntime,
+  type DoctorReport,
+  type WorkspaceTrustState,
+} from "../runtime/runtime.js"
 import { driveTask, type DriveResult, type ApprovalResolver } from "../runtime/driver.js"
 import type { Budget, TaskMode, TaskEvent } from "../shared/contracts.js"
 import type { ModelProvider } from "../model/types.js"
@@ -24,6 +28,7 @@ import { formatDoctorReport } from "./doctor.js"
 export interface SessionOptions {
   workspaceRoot: string
   settings: Settings
+  workspaceTrust?: WorkspaceTrustState
   provider: ModelProvider
   /** 模型后端的凭证状态；只用于预检与诊断，不参与除错。 */
   providerAuth?: ProviderAuth
@@ -109,6 +114,7 @@ export class CliSession {
     const runtime = await AgentRuntime.create({
       workspaceRoot: options.workspaceRoot,
       settings: options.settings,
+      ...(options.workspaceTrust ? { workspaceTrust: options.workspaceTrust } : {}),
       provider: options.provider,
       logger,
       metrics,
