@@ -9,7 +9,6 @@ import { lookup as dnsLookup } from "node:dns/promises"
 import { request as httpRequest, type IncomingMessage, type RequestOptions } from "node:http"
 import { request as httpsRequest } from "node:https"
 import { BlockList, isIP } from "node:net"
-import type { LookupFunction } from "node:dns"
 
 export interface McpDnsAddress {
   address: string
@@ -182,7 +181,9 @@ export async function resolveMcpHttpTarget(
   return { url, addresses }
 }
 
-function createPinnedLookup(addresses: readonly McpDnsAddress[]): LookupFunction {
+function createPinnedLookup(
+  addresses: readonly McpDnsAddress[],
+): NonNullable<RequestOptions["lookup"]> {
   return (hostname, options, callback) => {
     if (options.all) {
       callback(null, addresses.map((entry) => ({ ...entry })))
