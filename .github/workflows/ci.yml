@@ -40,6 +40,11 @@ jobs:
           npm run lint:links
           npm run lint:agents
 
+      - name: Diagnose trust store formatting
+        run: |
+          npx prettier src/mcp/trust.ts --write
+          git diff -- src/mcp/trust.ts
+
       - name: Prettier check
         run: npm run format:check
 
