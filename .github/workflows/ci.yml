@@ -40,12 +40,6 @@ jobs:
           npm run lint:links
           npm run lint:agents
 
-      - name: TEMP diagnostic Prettier output for tools docs
-        if: always()
-        run: |
-          npx prettier docs/tools-and-extensions.md --write
-          git --no-pager diff -- docs/tools-and-extensions.md
-
       - name: Prettier check
         run: npm run format:check
 
