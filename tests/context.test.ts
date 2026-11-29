@@ -412,9 +412,9 @@ describe("context/rules: AGENTS.md 就近拼接（非覆盖）", () => {
     const ws = await createTempWorkspace()
     try {
       const imports = Array.from({ length: 129 }, (_, index) => index)
-      await Promise.all(
-        imports.map((index) => ws.write("part-" + index + ".md", "RULE-" + index)),
-      )
+      for (const index of imports) {
+        await ws.write("part-" + index + ".md", "RULE-" + index)
+      }
       await ws.write(
         "AGENTS.md",
         imports.map((index) => "@import ./part-" + index + ".md").join("\n"),
