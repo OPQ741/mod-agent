@@ -158,26 +158,19 @@ export async function bundleRules(workspaceRoot: string, targetDir?: string): Pr
   const budget = createImportBudget()
   const expanded: LoadedRuleFile[] = []
   for (const file of files) {
-    expanded.push({
-      ...file,
-      content: await expandImportsWithBudget(
-        file.content,
-        file.path,
-        0,
-        new Set([file.path]),
-        root,
-        budget,
-      ),
-    })
+    const expandedContent = await expandImportsWithBudget(
+      file.content,
+      file.path,
+      0,
+      new Set([file.path]),
+      root,
+      budget,
+    )
+    expanded.push({ ...file, content: expandedContent })
   }
   const combined = expanded
     .map(
-      (file) =>
-        '<project-rules source="' +
-        file.path +
-        '">\n' +
-        file.content.trim() +
-        "\n</project-rules>",
+      (file) => `<project-rules source="${file.path}">\n${file.content.trim()}\n</project-rules>`,
     )
     .join("\n\n")
   return { files: expanded, combined }
@@ -288,9 +281,15 @@ async function expandImportsWithBudget(
     budget.bytesRead += imported.bytes
     budget.tokensRead += tokens
     seen.add(imported.path)
-    out.push(
-      await expandImportsWithBudget(cleaned, imported.path, depth + 1, seen, root, budget),
+    const expandedImport = await expandImportsWithBudget(
+      cleaned,
+      imported.path,
+      depth + 1,
+      seen,
+      root,
+      budget,
     )
+    out.push(expandedImport)
   }
   return out.join("\n")
 }
