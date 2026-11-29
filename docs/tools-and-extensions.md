@@ -1,10 +1,8 @@
 # Tools & Extensions · 工具系统、MCP 与 Skills
 
-> 工具是 Agent 接触真实世界的接口。本篇从内部工具讲起，再进入 MCP、Skills、Hooks、Plugins 与 Mods；无论扩展来自哪里，参数校验、权限判断和审计都不能绕开。
+本文介绍内部工具、MCP、Skills、Hooks、Plugins 和 Mods 的接口与安全边界。模型通过工具读取或修改仓库，也可以调用外部系统。无论工具来自哪里，执行前都要校验参数、判定权限，并记录可能产生的副作用。
 
-> 本篇从工具契约讲到 MCP 和 Skills：Agent 怎样安全调用内部能力，外部扩展怎样接入，以及失败、重试和审批该由谁负责。
-
-模型必须通过工具才能修改代码或运行命令。这里重点规定两件事：每轮可用的能力集合，以及一个调用从模型请求到实际执行前要经过哪些检查。工具分为内部核心工具和 MCP 外部能力；审批由动作风险决定。
+工具分为内部核心工具和 MCP 外部能力。每轮向模型开放哪些工具，由当前任务上下文和权限策略共同决定。
 
 ## 1. 工具分层
 
@@ -376,7 +374,7 @@ Phase 归属：MVP 只做本地产物 + `TaskArtifact` 表落盘，`visibility` 
 
 目录约定（可选）：`scripts/`（可执行代码）、`references/`（按需加载的文档）、`assets/`（模板与静态资源）。正文无任何格式限制，规范建议写清分步指令、输入输出示例、常见边界情况，并建议把过长的正文拆到被引用的文件里，因为正文一旦激活就整体进入上下文。
 
-真正让这套格式好用的是渐进披露三段，也是所有实现唯一的共同行为：
+Skills 通常按三个阶段加载：
 
 ```mermaid
 flowchart LR
@@ -387,7 +385,7 @@ flowchart LR
     style N fill:#f5f5f5
 ```
 
-一个团队可以装几十个技能，平时只付几十个名字 + 一句话的 token 成本。`description` 因此是整份文件里权重最高的字段，模型在做决定前唯一能看到的文字就是它：写得太模糊，技能永远不会触发；写得太宽泛，技能会在不该触发的时候乱触发。
+项目可以配置多个 Skill。启动时只向模型提供名称和简短说明，命中任务后再加载正文，因此 `description` 需要写清触发条件和适用范围：描述太窄会漏掉相关任务，描述太宽则容易误触发。
 
 规模与落地：规范的客户端展示页列出 46 个产品支持，包括 Claude Code、ChatGPT/Codex、Cursor、GitHub Copilot、VS Code、Gemini CLI、OpenHands、Goose、Amp 等。安装路径的通用位置是项目根的 `.agents/skills/`，Claude Code 另扫 `.claude/skills/`（个人 `~/.claude/skills/`、项目 `.claude/skills/`）。规范建议正文 <5000 token / <500 行。
 
@@ -548,9 +546,9 @@ my-plugin/
 
 **没有代码签名机制**是必须显式声明的现实，不是"我们还没做"：真实 Claude Code 唯一能提供的完整性只有 `archive` 源的 `sha256` 与 marketplace 名对应的源域校验（保留 marketplace 名要求来自 `github.com/anthropics/`）。mod-agent 侧的兜底四件套：
 
-1. **保留 marketplace 名 + 源域校验**（同 Claude Code 逻辑），其他 marketplace 明确标注"第三方"，UI 上装之前一眼可辨；
+1. **保留 marketplace 名 + 源域校验**（同 Claude Code 逻辑），其他 marketplace 明确标注为"第三方"，并在安装界面展示来源；
 2. **`archive` 与 `github` 类源要求 sha / ref 锁定**，防止"上游 force-push 之后我这边悄悄换代码"；
-3. **审计入口 `mod plugin details <name>`** 打出 Component inventory：这个 plugin 提供了几个 skill / hook / MCP server / agent、各自的权限范围，让装的人在装之前看一眼；
+3. **审计入口 `mod plugin details <name>`** 输出 Component inventory，列出该 plugin 提供的 Skill、Hook、MCP Server 和 Agent，以及各自的权限范围，供用户安装前审查；
 4. **企业 managed 层两把闸**：`blockedMarketplaces`（明确禁止的 marketplace）与 `strictKnownMarketplaces`（只允许列出的 marketplace），后者是"组织白名单"，与 `allowManagedMcpServersOnly`（[security.md §4.1](./security.md)）同级。
 
 ### 7.2 Mods：函数级扩展点，能改写别的扩展
