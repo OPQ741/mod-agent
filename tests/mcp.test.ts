@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { createServer } from "node:http"
 import { promises as fs } from "node:fs"
 import type { AddressInfo } from "node:net"
+import type { ModelRequest } from "../src/model/types.js"
 import { once } from "node:events"
 
 import { PolicyEngine } from "../src/policy/engine.js"
