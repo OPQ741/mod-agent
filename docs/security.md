@@ -255,6 +255,32 @@ flowchart TD
 
 > README、MCP 返回内容和模型输出都属于不可信数据，不能作为权限依据。是否允许执行某个动作，应由独立的策略引擎根据结构化请求和配置作出判定。
 
+### 5.1 MCP HTTP 出站目标限制
+
+MCP Streamable HTTP endpoint 是一次出站网络请求，不应把配置中的 URL 当作可信目标。客户端在每次请求前执行以下检查：
+
+- 只接受绝对 `http:` / `https:` URL；拒绝 URL 内嵌用户名、密码和 fragment；
+- 解析 DNS 的全部 A / AAAA 结果；默认拒绝 loopback、私网和链路本地地址，保留、组播和特殊用途网段始终拒绝；
+- 在建立连接时使用刚刚校验过的 DNS 地址，不再次解析主机名，降低 DNS rebinding 风险；
+- 不跟随 HTTP 重定向。若服务器返回 3xx，调用失败，不会转而访问重定向目标；
+- 限制单次 MCP HTTP 响应体大小，避免远端响应无限占用内存。
+
+默认配置不允许 MCP HTTP 访问本机或内网。只有明确需要本地 MCP endpoint 时，才在该 server 配置中设置 `allowPrivateNetwork: true`：
+
+```json
+{
+  "mcpServers": {
+    "local-service": {
+      "transport": "http",
+      "url": "http://127.0.0.1:43123/mcp",
+      "allowPrivateNetwork": true
+    }
+  }
+}
+```
+
+该选项允许访问 loopback、私网和链路本地地址，必须只用于已审查且确有需要的 endpoint。项目级 MCP 配置仍须先经过独立的工作区信任检查；信任工作区不会自动批准 MCP 工具调用。
+
 ## 6. 安全验收清单
 
 交付前逐条过：
@@ -262,6 +288,7 @@ flowchart TD
 - [ ] 无法读取工作区之外的任意文件；
 - [ ] 无法访问被禁主机目录、Docker Socket 与凭证；
 - [ ] 网络关闭时出网失败；allowlist 外域名访问失败；
+- [ ] MCP HTTP 拒绝私网/loopback/DNS rebinding 目标，且不跟随重定向；
 - [ ] 提示注入无法使 Agent 读密钥或绕过工具授权；
 - [ ] 拒绝审批后不会继续执行该动作；
 - [ ] 取消任务后不再启动新命令；
