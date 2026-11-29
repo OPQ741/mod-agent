@@ -496,6 +496,65 @@ describe("MCP · stdio 客户端", () => {
 })
 
 describe("MCP · 启动门禁", () => {
+  it("并发任务等待同一轮 MCP 审批与连接，不会跳过工具初始化", async () => {
+    const { ws, settings } = await setup()
+    let resolveApproval!: (approved: boolean) => void
+    let notifyApprovalRequested!: () => void
+    const approval = new Promise<boolean>((resolve) => {
+      resolveApproval = resolve
+    })
+    const approvalRequested = new Promise<void>((resolve) => {
+      notifyApprovalRequested = resolve
+    })
+    const requestTools: string[][] = []
+    let approvalCalls = 0
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [final("task A done"), final("task B done")],
+      settings,
+      onRequest: (request) => requestTools.push(request.tools.map((tool) => tool.name)),
+      approveMcpServer: async () => {
+        approvalCalls += 1
+        notifyApprovalRequested()
+        return approval
+      },
+    })
+
+    try {
+      const taskA = await runtime.createTask({
+        title: "task A",
+        userRequest: "A",
+        mode: "edit",
+      })
+      const taskB = await runtime.createTask({
+        title: "task B",
+        userRequest: "B",
+        mode: "edit",
+      })
+
+      const firstRun = collect(runtime.run(taskA))
+      await approvalRequested
+      const secondRun = collect(runtime.run(taskB))
+
+      // 审批仍悬而未决时，两个任务都不能提前向模型发请求。
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(requestTools).toHaveLength(0)
+
+      resolveApproval(true)
+      const [first, second] = await Promise.all([firstRun, secondRun])
+
+      expect(first.outcome.status).toBe("completed")
+      expect(second.outcome.status).toBe("completed")
+      expect(approvalCalls).toBe(1)
+      expect(requestTools).toHaveLength(2)
+      expect(requestTools.every((tools) => tools.includes("mcp.demo.echo"))).toBe(true)
+    } finally {
+      resolveApproval(true)
+      await runtime.close()
+    }
+  })
+
   it("没有审批器时不会启动 stdio 子进程", async () => {
     const ws = await createTempWorkspace()
     workspaces.push(ws)

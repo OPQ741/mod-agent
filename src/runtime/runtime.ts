@@ -187,6 +187,8 @@ export class AgentRuntime {
   private projectSkills: ProjectSkill[] = []
   /** MCP 连接与工具注册只做一次；连接失败的 server 不重试，避免阻塞每一轮。 */
   private mcpLoaded = false
+  /** 并发任务共享同一次 MCP 审批与连接初始化，避免后来的任务拿到不完整工具表。 */
+  private mcpLoading: Promise<void> | undefined
   private readonly mcpClients: McpConnection[] = []
   private readonly mcpServerStatus: McpServerStatus[] = []
   private readonly approveMcpServer?: (request: McpServerStartupRequest) => Promise<boolean>
@@ -470,7 +472,19 @@ export class AgentRuntime {
 
   private async loadMcpServers(): Promise<void> {
     if (this.mcpLoaded) return
-    this.mcpLoaded = true
+    if (this.mcpLoading) return this.mcpLoading
+
+    const loading = this.loadMcpServersOnce()
+    this.mcpLoading = loading
+    try {
+      await loading
+      this.mcpLoaded = true
+    } finally {
+      if (this.mcpLoading === loading) this.mcpLoading = undefined
+    }
+  }
+
+  private async loadMcpServersOnce(): Promise<void> {
     const { servers, warnings } = resolveMcpServers(
       this.settings.mcpServers ?? {},
       this.settings.mcpPresets ?? [],
