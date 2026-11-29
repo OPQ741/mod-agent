@@ -252,7 +252,7 @@ flowchart TD
 MCP Streamable HTTP endpoint 是一次出站网络请求，不应把配置中的 URL 当作可信目标。客户端在每次请求前执行以下检查：
 
 - 只接受绝对 `http:` / `https:` URL；拒绝 URL 内嵌用户名、密码和 fragment；
-- 解析 DNS 的全部 A / AAAA 结果；默认拒绝 loopback、私网、链路本地、保留、组播以及 IPv4-mapped IPv6 地址；
+- 解析 DNS 的全部 A / AAAA 结果；默认拒绝 loopback、私网和链路本地地址，保留、组播和特殊用途网段始终拒绝；
 - 在建立连接时使用刚刚校验过的 DNS 地址，不再次解析主机名，降低 DNS rebinding 风险；
 - 不跟随 HTTP 重定向。若服务器返回 3xx，调用失败，不会转而访问重定向目标；
 - 限制单次 MCP HTTP 响应体大小，避免远端响应无限占用内存。

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { describe, expect, it } from "vitest"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { once } from "node:events"
@@ -40,6 +40,15 @@ describe("MCP HTTP outbound target security", () => {
     const target = await resolveMcpHttpTarget("http://127.0.0.1:43123/mcp", true)
     expect(target.url.hostname).toBe("127.0.0.1")
     expect(target.addresses).toEqual([{ address: "127.0.0.1", family: 4 }])
+  })
+
+  it("does not allow private-network opt-in to reach multicast or reserved targets", async () => {
+    await expect(resolveMcpHttpTarget("http://224.0.0.1/mcp", true)).rejects.toThrow(
+      /private, link-local, or reserved/,
+    )
+    await expect(resolveMcpHttpTarget("https://192.0.2.10/mcp", true)).rejects.toThrow(
+      /private, link-local, or reserved/,
+    )
   })
 
   it("rejects a DNS answer set if any returned address is private", async () => {
