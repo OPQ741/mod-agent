@@ -15,7 +15,7 @@
  * 工具到底有没有执行、第二个循环有没有被拒绝。
  */
 
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   collect,
@@ -29,7 +29,7 @@ import {
   type TempWorkspace,
 } from "./helpers.js"
 import { final, toolUse } from "../src/model/scripted.js"
-import type { ModelRequest } from "../src/model/types.js"
+import type { ModelProvider, ModelRequest, ModelResponse } from "../src/model/types.js"
 import { AgentRuntime } from "../src/runtime/runtime.js"
 
 const workspaces: TempWorkspace[] = []
@@ -218,6 +218,75 @@ describe("Runtime · 跨 Runtime 任务租约", () => {
     // 任务结束后租约会释放，另一个 Runtime 不再被租约拦截。
     const retry = runtimeB.run(taskId)
     await expect(retry.next()).resolves.toBeDefined()
+  })
+
+  it("续约失败后中止当前模型请求，并释放租约供新 owner 接管", async () => {
+    const ws = await workspace()
+    const store = new MemoryStore()
+    let renewCalls = 0
+    store.renewTaskLease = async () => {
+      renewCalls += 1
+      return false
+    }
+
+    let notifyRequestStarted!: () => void
+    const requestStarted = new Promise<void>((resolve) => {
+      notifyRequestStarted = resolve
+    })
+    let providerSignal: AbortSignal | undefined
+    const provider: ModelProvider = {
+      id: "blocked-provider",
+      capabilities: {
+        toolCalling: true,
+        streaming: false,
+        structuredOutput: false,
+        vision: false,
+      },
+      generate: async (
+        _request: ModelRequest,
+        signal?: AbortSignal,
+      ): Promise<ModelResponse> => {
+        providerSignal = signal
+        notifyRequestStarted()
+        return new Promise<ModelResponse>((_resolve, reject) => {
+          const abort = () => reject(signal?.reason ?? new Error("aborted"))
+          if (signal?.aborted) abort()
+          else signal?.addEventListener("abort", abort, { once: true })
+        })
+      },
+    }
+    const runtime = await AgentRuntime.create({
+      workspaceRoot: ws.root,
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+      provider,
+      store,
+      logger: noopLogger(),
+      metrics: new Metrics(),
+    })
+    const taskId = await runtime.createTask({
+      title: "lease heartbeat",
+      userRequest: "wait for the model",
+      mode: "edit",
+    })
+
+    vi.useFakeTimers()
+    try {
+      const running = collect(runtime.run(taskId))
+      await requestStarted
+      await vi.advanceTimersByTimeAsync(10_000)
+
+      const { outcome } = await running
+      expect(renewCalls).toBe(1)
+      expect(providerSignal?.aborted).toBe(true)
+      expect(outcome.status).toBe("cancelled")
+      expect(outcome.subtype).toBe("cancelled")
+
+      // Runtime 收尾后，新的 owner 能获取这条任务租约。
+      expect(await store.acquireTaskLease(taskId, "successor", 1_000)).toBe(true)
+    } finally {
+      vi.useRealTimers()
+      await runtime.close()
+    }
   })
 })
 
