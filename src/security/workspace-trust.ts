@@ -106,7 +106,9 @@ export class WorkspaceTrustStore {
     } catch (error) {
       if (isNotFound(error)) return []
       if (isSymlinkLoop(error)) {
-        throw new Error("Workspace trust file must not be a symbolic link")
+        throw new Error("Workspace trust file must be a regular file; symbolic links are not allowed", {
+          cause: error,
+        })
       }
       throw error
     } finally {

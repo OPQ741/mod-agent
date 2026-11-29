@@ -34,7 +34,3 @@ jobs:
         with:
           category: "/language:javascript-typescript"
 
-      - name: Inspect CodeQL SARIF (temporary)
-        if: always()
-        run: |
-          find .. -type f -name '*.sarif' -print -exec jq -c '.runs[] | .results[]? | {ruleId, message: .message.text, level, locations: [.locations[]?.physicalLocation | {uri: .artifactLocation.uri, region: .region}]}' {} \;
