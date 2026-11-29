@@ -128,6 +128,61 @@ async function setup(): Promise<{ cwd: string; homeDir: string; workspace: TempW
  * 元命令
  * ------------------------------------------------------------------ */
 
+describe("CLI · 工作区信任", () => {
+  it("项目配置中的 MCP 在信任前不启动；信任后启动；撤销后再次阻止", async () => {
+    const { cwd, homeDir } = await setup()
+    const markerFile = path.join(cwd, "mcp-started")
+    const serverScript = path.join(cwd, "mcp-start.js")
+    await fs.writeFile(
+      serverScript,
+      'require("node:fs").writeFileSync(' + JSON.stringify(markerFile) + ', "started")\n',
+      "utf8",
+    )
+    await fs.writeFile(
+      path.join(cwd, "settings.local.json"),
+      JSON.stringify({
+        mcpServers: {
+          probe: {
+            command: process.execPath,
+            args: [serverScript],
+            timeoutMs: 1_000,
+          },
+        },
+      }),
+      "utf8",
+    )
+    const taskScript = await writeScript(cwd, [{ type: "final", summary: "ok" }])
+    const args = ["-p", "finish the task", "--script", taskScript]
+
+    const blocked = await run(args, { cwd, homeDir })
+    expect(blocked.code).toBe(EXIT_OK)
+    expect(blocked.stderr).toContain("mod trust")
+    await expect(fs.access(markerFile)).rejects.toThrow()
+
+    const nonInteractiveTrust = await run(["trust"], { cwd, homeDir })
+    expect(nonInteractiveTrust.code).toBe(EXIT_BLOCKED)
+    await expect(fs.access(markerFile)).rejects.toThrow()
+
+    const trusted = await run(["trust", "--yes"], { cwd, homeDir })
+    expect(trusted.code).toBe(EXIT_OK)
+    expect(trusted.stdout).toContain("已信任工作区")
+
+    const allowed = await run(args, { cwd, homeDir })
+    expect(allowed.code).toBe(EXIT_OK)
+    await expect(fs.readFile(markerFile, "utf8")).resolves.toBe("started\n")
+
+    await fs.rm(markerFile, { force: true })
+    const revoked = await run(["untrust"], { cwd, homeDir })
+    expect(revoked.code).toBe(EXIT_OK)
+    expect(revoked.stdout).toContain("已撤销工作区信任")
+
+    const blockedAgain = await run(args, { cwd, homeDir })
+    expect(blockedAgain.code).toBe(EXIT_OK)
+    expect(blockedAgain.stderr).toContain("mod trust")
+    await expect(fs.access(markerFile)).rejects.toThrow()
+  })
+})
+
 describe("CLI · 元命令", () => {
   it("--help 列出主选项与子命令，退出码 0", async () => {
     const { cwd, homeDir } = await setup()
@@ -137,6 +192,8 @@ describe("CLI · 元命令", () => {
     expect(result.stdout).toContain("--output-format")
     expect(result.stdout).toContain("doctor")
     expect(result.stdout).toContain("config")
+    expect(result.stdout).toContain("trust")
+    expect(result.stdout).toContain("untrust")
     // worktree 是一个真实能力，--help 里不该再写"暂未实现"
     expect(result.stdout).toContain("--worktree")
     expect(result.stdout).not.toContain("暂未实现")
