@@ -40,13 +40,6 @@ jobs:
           npm run lint:links
           npm run lint:agents
 
-      - name: Inspect Prettier output (temporary)
-        run: |
-          for f in src/context/rules.ts src/security/workspace-trust.ts tests/cli.test.ts; do
-            npx prettier "$f" > "/tmp/$(basename "$f").formatted"
-            diff -u "$f" "/tmp/$(basename "$f").formatted" || true
-          done
-
       - name: Prettier check
         run: npm run format:check
 

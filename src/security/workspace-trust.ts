@@ -71,8 +71,7 @@ export class WorkspaceTrustStore {
     let handle: Awaited<ReturnType<typeof fs.open>> | undefined
     try {
       const flags =
-        fsConstants.O_RDONLY |
-        (process.platform === "win32" ? 0 : fsConstants.O_NOFOLLOW)
+        fsConstants.O_RDONLY | (process.platform === "win32" ? 0 : fsConstants.O_NOFOLLOW)
       handle = await fs.open(this.file, flags)
       const openedStat = await handle.stat()
       if (!openedStat.isFile()) {
@@ -106,9 +105,12 @@ export class WorkspaceTrustStore {
     } catch (error) {
       if (isNotFound(error)) return []
       if (isSymlinkLoop(error)) {
-        throw new Error("Workspace trust file must be a regular file; symbolic links are not allowed", {
-          cause: error,
-        })
+        throw new Error(
+          "Workspace trust file must be a regular file; symbolic links are not allowed",
+          {
+            cause: error,
+          },
+        )
       }
       throw error
     } finally {

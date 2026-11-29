@@ -97,8 +97,7 @@ async function readRuleFile(
   let handle: Awaited<ReturnType<typeof fs.open>> | undefined
   try {
     const flags =
-      fsConstants.O_RDONLY |
-      (process.platform === "win32" ? 0 : fsConstants.O_NOFOLLOW)
+      fsConstants.O_RDONLY | (process.platform === "win32" ? 0 : fsConstants.O_NOFOLLOW)
     handle = await fs.open(realPath, flags)
     const openedStat = await handle.stat()
     if (!openedStat.isFile()) return { status: "not-file" }
