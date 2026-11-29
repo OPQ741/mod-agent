@@ -86,9 +86,20 @@ import { canTransition, isResumable } from "./state-machine.js"
 import { updateTaskWithRetry } from "./task-write.js"
 import { redactSecrets, stripInvisibleCharacters } from "../shared/sanitize.js"
 
+export interface WorkspaceTrustState {
+  /** 当前配置是否含有来自工作区文件的 MCP server / preset。 */
+  required: boolean
+  /** 用户是否已在仓库之外明确批准这个工作区。 */
+  trusted: boolean
+}
+
 export interface RuntimeOptions {
   workspaceRoot: string
   settings?: Settings
+  /**
+   * 外部 MCP 的工作区信任状态。未传入时，只要运行时配置了 MCP 就按未信任处理。
+   */
+  workspaceTrust?: WorkspaceTrustState
   provider: ModelProvider
   store?: Store
   logger?: Logger
@@ -163,6 +174,7 @@ export class AgentRuntime {
   readonly logger: Logger
   readonly metrics: Metrics
   readonly workspaceRoot: string
+  readonly workspaceTrust: WorkspaceTrustState
 
   private readonly sandboxSelection: SandboxSelection
   private readonly sandbox: SandboxBackend
@@ -202,12 +214,14 @@ export class AgentRuntime {
     assembled: {
       store: Store
       settings: Settings
+      workspaceTrust: WorkspaceTrustState
       sandboxSelection: SandboxSelection
       degradedReason?: string
     },
   ) {
     this.workspaceRoot = path.resolve(options.workspaceRoot)
     this.settings = assembled.settings
+    this.workspaceTrust = assembled.workspaceTrust
     this.store = assembled.store
     this.sandboxSelection = assembled.sandboxSelection
     this.sandbox = assembled.sandboxSelection.backend
@@ -271,6 +285,13 @@ export class AgentRuntime {
 
   static async create(options: RuntimeOptions): Promise<AgentRuntime> {
     const settings = options.settings ?? DEFAULT_SETTINGS
+    const configuredMcp =
+      Object.keys(settings.mcpServers ?? {}).length > 0 ||
+      (settings.mcpPresets ?? []).length > 0
+    const workspaceTrust = options.workspaceTrust ?? {
+      required: configuredMcp,
+      trusted: !configuredMcp,
+    }
     const storeResult = options.store
       ? { store: options.store, degradedReason: undefined as string | undefined }
       : await createStore({ sqliteFile: options.sqliteFile })
@@ -283,6 +304,7 @@ export class AgentRuntime {
     const runtime = new AgentRuntime(options, {
       store: storeResult.store,
       settings,
+      workspaceTrust,
       sandboxSelection,
       ...(storeResult.degradedReason ? { degradedReason: storeResult.degradedReason } : {}),
     })
@@ -468,6 +490,21 @@ export class AgentRuntime {
       this.settings.mcpPresets ?? [],
     )
     for (const warning of warnings) this.logger.warn("mcp.preset_skipped", { reason: warning })
+    if (this.workspaceTrust.required && !this.workspaceTrust.trusted) {
+      for (const serverName of Object.keys(servers)) {
+        this.mcpServerStatus.push({
+          name: serverName,
+          connected: false,
+          blocked: true,
+          error: "Workspace is not trusted. Run `mod trust` after reviewing its MCP configuration.",
+        })
+      }
+      this.logger.warn("mcp.workspace_untrusted", {
+        workspaceRoot: this.workspaceRoot,
+        servers: Object.keys(servers),
+      })
+      return
+    }
     for (const [serverName, config] of Object.entries(servers)) {
       const client = createMcpConnection(serverName, config, this.workspaceRoot)
       try {
@@ -1114,6 +1151,7 @@ export class AgentRuntime {
     await this.loadMcpServers()
     return {
       workspaceRoot: this.workspaceRoot,
+      workspaceTrust: { ...this.workspaceTrust },
       node: process.version,
       platform: process.platform,
       storeKind: this.store.kind,
@@ -1163,6 +1201,8 @@ export class AgentRuntime {
 export interface McpServerStatus {
   name: string
   connected: boolean
+  /** 为防止未信任仓库启动外部进程或网络服务而阻止连接。 */
+  blocked?: boolean
   /** 已注册的工具名；连接失败时为空。 */
   tools?: string[]
   error?: string
@@ -1170,6 +1210,7 @@ export interface McpServerStatus {
 
 export interface DoctorReport {
   workspaceRoot: string
+  workspaceTrust: WorkspaceTrustState
   node: string
   platform: NodeJS.Platform
   storeKind: "memory" | "sqlite"
