@@ -462,18 +462,18 @@ describe("sandbox/docker: 加固参数不依赖镜像默认值", () => {
     expect(args.slice(-2)).toEqual(["npm", "test"])
   })
 
-  it("用户提供的可执行文件和参数不能注入 docker run 选项", () => {
+  it("用户提供的镜像名不能注入 docker run 选项", () => {
     const args = buildDockerRunArgs({
       workspaceRoot: "workspace",
       cwd: "workspace",
-      image: "node:22-alpine",
+      image: "--volume",
       networkProfile: "none",
-      executable: "--volume",
-      args: ["/:/host"],
+      executable: "/bin/sh",
+      args: ["-c", "echo safe"],
     })
     const separatorAt = args.indexOf("--")
-    expect(separatorAt).toBe(args.indexOf("node:22-alpine") - 1)
-    expect(args.slice(separatorAt)).toEqual(["--", "node:22-alpine", "--volume", "/:/host"])
+    expect(separatorAt).toBe(args.indexOf("--volume") - 1)
+    expect(args.slice(separatorAt)).toEqual(["--", "--volume", "/bin/sh", "-c", "echo safe"])
   })
 
   it("非 none 档位显式映射为 bridge（不是把 --network 整个省掉）", () => {
