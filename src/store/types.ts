@@ -131,7 +131,6 @@ export interface TaskLease {
   expiresAt: string
 }
 
-
 export interface Store {
   readonly kind: "memory" | "sqlite"
 
@@ -145,12 +144,7 @@ export interface Store {
   listTasks(): Promise<TaskState[]>
 
   /* 任务租约（跨 Runtime / 跨进程单飞锁） */
-  acquireTaskLease(
-    taskId: string,
-    ownerId: string,
-    ttlMs: number,
-    now?: Date,
-  ): Promise<boolean>
+  acquireTaskLease(taskId: string, ownerId: string, ttlMs: number, now?: Date): Promise<boolean>
   renewTaskLease(taskId: string, ownerId: string, ttlMs: number, now?: Date): Promise<boolean>
   releaseTaskLease(taskId: string, ownerId: string): Promise<boolean>
 

@@ -523,26 +523,16 @@ function storeTests(
         const plus = (ms: number) => new Date(start.getTime() + ms)
 
         expect(await store.acquireTaskLease("task_lease", "owner-a", 1_000, start)).toBe(true)
-        expect(await store.acquireTaskLease("task_lease", "owner-b", 1_000, plus(500))).toBe(
-          false,
-        )
-        expect(await store.renewTaskLease("task_lease", "owner-b", 1_000, plus(600))).toBe(
-          false,
-        )
-        expect(await store.renewTaskLease("task_lease", "owner-a", 1_000, plus(800))).toBe(
-          true,
-        )
+        expect(await store.acquireTaskLease("task_lease", "owner-b", 1_000, plus(500))).toBe(false)
+        expect(await store.renewTaskLease("task_lease", "owner-b", 1_000, plus(600))).toBe(false)
+        expect(await store.renewTaskLease("task_lease", "owner-a", 1_000, plus(800))).toBe(true)
         // 续约将租约延长到 t=1800，t=1500 时其他 owner 仍不能接管。
         expect(await store.acquireTaskLease("task_lease", "owner-b", 1_000, plus(1_500))).toBe(
           false,
         )
-        expect(await store.acquireTaskLease("task_lease", "owner-b", 1_000, plus(1_800))).toBe(
-          true,
-        )
+        expect(await store.acquireTaskLease("task_lease", "owner-b", 1_000, plus(1_800))).toBe(true)
         // 旧 owner 不能续约，也不能释放新 owner 已接管的租约。
-        expect(await store.renewTaskLease("task_lease", "owner-a", 1_000, plus(1_900))).toBe(
-          false,
-        )
+        expect(await store.renewTaskLease("task_lease", "owner-a", 1_000, plus(1_900))).toBe(false)
         expect(await store.releaseTaskLease("task_lease", "owner-a")).toBe(false)
         expect(await store.releaseTaskLease("task_lease", "owner-b")).toBe(true)
         expect(await store.releaseTaskLease("task_lease", "owner-b")).toBe(false)
