@@ -112,6 +112,28 @@ describe("cli/tui", () => {
     expect(raw).toContain("do the thing")
   })
 
+  it("REPL 可切换输出风格，并能查询当前值", async () => {
+    const base = createMemoryIo({ isTty: true, answers: ["/output-style Concise", "/output-style", "/exit"] })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\\\work\\\\repo",
+      mode: "edit",
+      columns: 100,
+      rows: 16,
+      attachResize: false,
+    })
+    const session = {
+      runtime: { workspaceRoot: "C:\\\\work\\\\repo" },
+      outputStyle: "default" as string,
+      setOutputStyle(style: string) { this.outputStyle = style },
+    } as unknown as CliSession
+    const code = await runRepl({ session, io: tui, mode: "edit", tui })
+    tui.close()
+    expect(code).toBe(0)
+    expect(base.stdoutText()).toContain("输出风格已切换为 Concise")
+    expect(base.stdoutText()).toContain("当前输出风格：Concise")
+    expect(session.outputStyle).toBe("concise")
+  })
+
   it("/doctor 输出人读诊断，而不是原始 JSON", async () => {
     const base = createMemoryIo({ isTty: true, answers: ["/doctor", "/exit"] })
     const tui = createTuiIo(base, {

@@ -34,6 +34,7 @@ import {
 } from "../src/context/compaction.js"
 import { createTempWorkspace } from "./helpers.js"
 import type { ModelMessage } from "../src/model/types.js"
+import { DEFAULT_SETTINGS, SettingsSchema, mergeSettings } from "../src/config/settings.js"
 
 const STATIC_PROMPT_OPTIONS = {
   toolNames: ["repo.read_file", "repo.edit_file", "command.run"],
@@ -91,6 +92,27 @@ describe("context/system-prompt: 动静分离（前缀缓存的前提）", () =>
     )
   })
 })
+  it("Default 不增加提示词；其他内置风格只改变表达指引", () => {
+    const baseline = buildStaticSystemPrompt(STATIC_PROMPT_OPTIONS)
+    expect(buildStaticSystemPrompt({ ...STATIC_PROMPT_OPTIONS, outputStyle: "default" })).toBe(baseline)
+    for (const style of ["proactive", "concise", "explanatory", "learning"] as const) {
+      const prompt = buildStaticSystemPrompt({ ...STATIC_PROMPT_OPTIONS, outputStyle: style })
+      expect(prompt).toContain(`Output style: ${style.charAt(0).toUpperCase()}${style.slice(1)}`)
+      expect(prompt).toContain("It does not grant permissions")
+      expect(prompt).toContain("Permissions are decided by the policy engine")
+    }
+  })
+
+  it("输出风格默认值和分层合并遵循标量配置语义", () => {
+    expect(SettingsSchema.parse({}).outputStyle).toBe("default")
+    expect(DEFAULT_SETTINGS.outputStyle).toBe("default")
+    const merged = mergeSettings([
+      { name: "project", source: "project settings", values: { outputStyle: "learning" } },
+      { name: "user", source: "user settings", values: { outputStyle: "concise" } },
+    ])
+    expect(merged.outputStyle).toBe("concise")
+  })
+
 
 describe("context/system-prompt: 不可信输入包裹", () => {
   it("用户请求被包成 <user-request> 并注明不能授权", () => {

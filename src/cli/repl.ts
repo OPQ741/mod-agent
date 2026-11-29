@@ -7,7 +7,7 @@
  */
 
 import { EXIT_BLOCKED, EXIT_OK, type DriveResult } from "../runtime/driver.js"
-import { TaskModeSchema, type TaskMode } from "../shared/contracts.js"
+import { OUTPUT_STYLES, OutputStyleSchema, TaskModeSchema, type OutputStyle, type TaskMode } from "../shared/contracts.js"
 import { createInteractivePrompter } from "./approval.js"
 import { AppError } from "../shared/errors.js"
 import type { CliIo } from "./io.js"
@@ -26,6 +26,7 @@ export interface ReplOptions {
 export const SLASH_HELP = [
   "/help              本帮助",
   "/mode <模式>       切换 ask | plan | edit | autopilot",
+  "/output-style      查看当前风格；或切换 Default | Proactive | Concise | Explanatory | Learning",
   "/diff              看当前工作区 diff（--stat）",
   "/files             上一次任务改动的文件",
   "/cost              上一次任务的用量与花费",
@@ -36,6 +37,10 @@ export const SLASH_HELP = [
   "",
   "首次使用：交互式启动会引导写入 ~/.mod/credentials；也可用 ANTHROPIC_API_KEY。本地命令不需要凭证。",
 ].join("\n")
+
+function formatOutputStyle(style: OutputStyle): string {
+  return style.charAt(0).toUpperCase() + style.slice(1)
+}
 
 export async function runRepl(options: ReplOptions): Promise<number> {
   const { io, session } = options
@@ -79,6 +84,20 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         mode = parsed.data
         tui?.setMode(mode)
         io.out(`模式已切换为 ${mode}\n`)
+        return "continue"
+      }
+      case "output-style": {
+        if (!argument) {
+          io.out(`当前输出风格：${formatOutputStyle(session.outputStyle)}\n可选：${OUTPUT_STYLES.map(formatOutputStyle).join(" | ")}\n`)
+          return "continue"
+        }
+        const parsed = OutputStyleSchema.safeParse(argument.toLowerCase())
+        if (!parsed.success) {
+          io.err(`用法：/output-style ${OUTPUT_STYLES.map(formatOutputStyle).join(" | ")}\n`)
+          return "continue"
+        }
+        session.setOutputStyle(parsed.data)
+        io.out(`输出风格已切换为 ${formatOutputStyle(parsed.data)}；从下一个任务开始生效。\n`)
         return "continue"
       }
       case "diff": {

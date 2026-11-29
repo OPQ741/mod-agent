@@ -11,7 +11,7 @@
 import { Logger, Metrics, type LogLevel } from "../observability/logger.js"
 import { AgentRuntime, type DoctorReport } from "../runtime/runtime.js"
 import { driveTask, type DriveResult, type ApprovalResolver } from "../runtime/driver.js"
-import type { Budget, TaskMode, TaskEvent } from "../shared/contracts.js"
+import type { Budget, OutputStyle, TaskMode, TaskEvent } from "../shared/contracts.js"
 import type { ModelProvider } from "../model/types.js"
 import type { Settings } from "../config/settings.js"
 import type { CliIo } from "./io.js"
@@ -80,6 +80,15 @@ export class CliSession {
     this.format = format
     this.settings = settings
     this.providerAuth = providerAuth
+  }
+
+  /** 当前会话使用的输出风格。 */
+  get outputStyle(): OutputStyle {
+    return this.runtime.getOutputStyle()
+  }
+
+  setOutputStyle(style: OutputStyle): void {
+    this.runtime.setOutputStyle(style)
   }
 
   /** 当前后端是否具备发起模型请求的最低条件。 */

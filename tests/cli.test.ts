@@ -142,6 +142,13 @@ describe("CLI · 元命令", () => {
     expect(result.stdout).not.toContain("暂未实现")
   })
 
+  it("--output-style 拒绝未知值", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(["--output-style", "not-a-style", "--print", "hello"], { cwd, homeDir })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stderr).toContain("--output-style 非法：not-a-style")
+  })
+
   it("显式 --worktree：创建独立检出执行任务，并打印保存改动的位置", async () => {
     const { cwd, homeDir } = await setup()
     await initGitRepo(cwd)

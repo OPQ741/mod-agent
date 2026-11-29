@@ -15,6 +15,7 @@ import { Command } from "commander"
 
 import { loadSettings } from "../config/settings.js"
 import {
+  OutputStyleSchema,
   PermissionModeSchema,
   TaskModeSchema,
   type Budget,
@@ -64,6 +65,7 @@ interface GlobalOptions {
   print?: string
   outputFormat?: string
   mode?: string
+  outputStyle?: string
   permissionMode?: string
   model?: string
   settings?: string
@@ -106,6 +108,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     .option("-p, --print <prompt>", "headless：单次跑到底，结果打到 stdout")
     .option("-o, --output-format <fmt>", "text | json | stream-json（默认 text）", "text")
     .option("-m, --mode <mode>", "任务模式：ask | plan | edit | autopilot")
+    .option("--output-style <style>", "输出风格：default | proactive | concise | explanatory | learning")
     .option(
       "--permission-mode <mode>",
       "权限档位：default | acceptEdits | plan | auto | dontAsk | bypassPermissions",
@@ -279,6 +282,15 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
       return EXIT_ERROR
     }
     settings = { ...settings, permissionMode: parsed.data }
+  }
+
+  if (options.outputStyle) {
+    const parsed = OutputStyleSchema.safeParse(options.outputStyle.toLowerCase())
+    if (!parsed.success) {
+      io.err(`--output-style 非法：${options.outputStyle}（可选 ${["default", "proactive", "concise", "explanatory", "learning"].join(" | ")}）\n`)
+      return EXIT_ERROR
+    }
+    settings = { ...settings, outputStyle: parsed.data }
   }
 
   let mode: TaskMode | undefined

@@ -119,7 +119,7 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 | `/effort ultracode`                  | 会话级常驻开启工作流编排                                                                                        | [dynamic-workflows.md §8](./dynamic-workflows.md)                                      |
 | `/workflows`                         | 看每个工作流的实时 phase 与进度                                                                                 | [dynamic-workflows.md §8](./dynamic-workflows.md)                                      |
 | `/mode <ask\|plan\|edit\|autopilot>` | 切换任务模式                                                                                                    | 本文约定                                                                               |
-| `/output-style <name>`               | 切换输出风格（Default / Proactive / Concise / Explanatory / Learning / 自定义）；与 `/mode` 是两个正交轴        | [system-prompt.md §6.1](./system-prompt.md)                                            |
+| `/output-style <style>`              | 切换或查看输出风格（Default / Proactive / Concise / Explanatory / Learning）；只影响表达方式                  | [system-prompt.md §6.1](./system-prompt.md)                                            |
 | `/model <id>`                        | 切换当前会话用的模型                                                                                            | 本文约定                                                                               |
 | `/rename <name>`                     | 给当前会话命名，之后可用 `--resume <name>` 直接续跑                                                             | Claude Code `sessions.md` 实证：exact match 直启、ambiguous 打开 picker                |
 | `/branch [name]`                     | 从当前 turn 复制一份会话到新 ID（原 transcript 不动），适合"我想试另一种做法但不想丢掉现有进度"                 | Claude Code `sessions.md` 实证；见 [agent-loop.md §5.1](./agent-loop.md) 会话语义      |
@@ -141,6 +141,7 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 | `--output-format text\|json\|stream-json`       | headless 输出格式，`json` 带成本、`stream-json` 逐事件吐 | [agent-loop.md §6.3](./agent-loop.md)                     |
 | `--auto low\|medium\|high`                      | 静态放权档位，决定哪些动作预批为放行                     | [security.md §3.1](./security.md)                         |
 | `--mode <四档>`                                 | 启动即选定任务模式                                       | 本文约定                                                  |
+| `--output-style <style>`                       | 设置本次会话的输出风格                                   | [system-prompt.md §6.1](./system-prompt.md)               |
 | `--model <id>` `--provider <id>`                | 指定模型与供应商                                         | [model-gateway.md §1](./model-gateway.md)                 |
 | `--worktree` / `--no-worktree`                  | 是否为本次任务开独立 Git worktree（默认开）              | [code-editing.md §3](./code-editing.md)                   |
 | `--cwd <dir>`                                   | 指定工作区目录                                           | 本文约定                                                  |
@@ -155,7 +156,7 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 
 当前实现已走真流式：声明了 `streaming` 能力的模型后端边生成边输出，`text` 格式把正文直接写 stdout（正文就是结果，状态行仍走 stderr），`stream-json` 则每条 `agent.message_delta` 一行。收尾不会再把整段正文复读一遍；中途取消时已输出的半段保留在原处。
 
-`--no-stream` 关的是**这次运行**用不用流式，不是改 Provider 的能力声明：网关会把"协议能不能流"与"这次要不要流"取交集，主循环据此走非流式分支。三类场景会用到它——排查不认 SSE 的兼容端点、希望日志里只有一个完整响应的脚本、以及离线回放想对比两条路径的输出。
+`--output-style` 接受 `default`、`proactive`、`concise`、`explanatory`、`learning`，不区分大小写。交互会话中可用 `/output-style` 查看当前值，用 `/output-style concise` 临时切换；该命令只影响当前进程，写入 settings 才能跨会话保留。风格指令属于静态系统提示词，切换后从下一个任务开始生效，也可能改变模型前缀缓存的命中情况。它不会改变 `/mode` 或权限审批规则。\n\n`--no-stream` 关的是**这次运行**用不用流式，不是改 Provider 的能力声明：网关会把"协议能不能流"与"这次要不要流"取交集，主循环据此走非流式分支。三类场景会用到它——排查不认 SSE 的兼容端点、希望日志里只有一个完整响应的脚本、以及离线回放想对比两条路径的输出。
 
 ### 4.3 配置文件（settings.json）
 
@@ -166,6 +167,7 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
   "model": "your-model-id", // 默认模型
   "provider": "anthropic", // 供应商；API Key 只走 env 或 credentials 文件
   "mode": "plan", // 默认任务模式
+  "outputStyle": "default", // default | proactive | concise | explanatory | learning
   "auto": "medium", // 静态放权档位 low|medium|high
   "worktree": true, // 每任务独立 worktree
   "respectGitignore": true, // 禁止读写 gitignored 路径
