@@ -58,6 +58,7 @@
     "test:watch": "vitest",
     "eval": "npm run build && node evals/run.mjs",
     "verify": "npm run typecheck && npm run test",
+    "test:all": "npm run lint && npm run verify && npm run eval && node dist/cli/main.js --version && npm run docs:build",
     "lint": "npm run lint:eslint && npm run lint:md && npm run lint:links && npm run lint:agents && npm run format:check",
     "lint:eslint": "eslint .",
     "lint:md": "markdownlint-cli2 \"**/*.md\"",
