@@ -397,7 +397,7 @@ export class TrustStore {
       openedStat = await handle.stat()
       if (!openedStat.isFile()) throw new Error("Trust store temporary file is not a regular file")
       await this.verifyOpenedFile(tempPath, openedStat, canonicalDirectory)
-      await handle.writeFile(JSON.stringify(file, null, 2) + "\\n", "utf8")
+      await handle.writeFile(JSON.stringify(file, null, 2) + "\n", "utf8")
       await handle.sync()
       await this.verifyOpenedFile(tempPath, openedStat, canonicalDirectory)
 
@@ -420,4 +420,8 @@ export class TrustStore {
 
 function isNotFound(error: unknown): boolean {
   return isRecord(error) && error.code === "ENOENT"
+}
+
+function isSymlinkLoop(error: unknown): boolean {
+  return isRecord(error) && error.code === "ELOOP"
 }
