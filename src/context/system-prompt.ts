@@ -10,7 +10,7 @@
  * `<system-reminder>` —— 否则每个项目一份静态块，缓存直接碎片化。
  */
 
-import type { TaskMode } from "../shared/contracts.js"
+import type { OutputStyle, TaskMode } from "../shared/contracts.js"
 
 export interface StaticPromptOptions {
   /** 工具清单（分区排序后的最终下发集合）。 */
@@ -25,6 +25,8 @@ export interface StaticPromptOptions {
    * 必须标注来源与信任边界：技能正文是仓库内容，能指导流程，不能授权权限。
    */
   skillIndex?: readonly string[]
+  /** 静态输出风格；Default 不额外注入指令。 */
+  outputStyle?: OutputStyle
 }
 
 /**
@@ -54,6 +56,36 @@ export function buildStaticSystemPrompt(options: StaticPromptOptions): string {
       "7. Be honest about verification. If a check was not run, say so.",
     ].join("\n"),
   )
+
+  const styleInstructions: Partial<Record<OutputStyle, string>> = {
+    proactive: [
+      "When the goal is clear, take the next useful and safe step instead of asking avoidable questions.",
+      "State important assumptions briefly, keep the work within the requested scope, and report blockers when progress is not safe.",
+    ].join(" "),
+    concise: [
+      "Lead with the result. Prefer short, specific explanations and avoid repeating information the user already has.",
+      "Keep material caveats, risks, and verification evidence; concise does not mean incomplete.",
+    ].join(" "),
+    explanatory: [
+      "Explain non-obvious decisions, relevant trade-offs, and why a change addresses the request.",
+      "Summarize what was verified and call out anything that remains uncertain; do not narrate routine internal steps.",
+    ].join(" "),
+    learning: [
+      "Teach the concepts behind the work in approachable steps, using a small example when it helps.",
+      "Connect explanations to the code being changed, but keep making progress rather than turning every task into a lesson or asking unnecessary questions.",
+    ].join(" "),
+  }
+  const style = options.outputStyle ?? "default"
+  const styleInstruction = styleInstructions[style]
+  if (styleInstruction) {
+    sections.push(
+      [
+        `## Output style: ${style.charAt(0).toUpperCase()}${style.slice(1)}`,
+        styleInstruction,
+        "This style only affects communication. It does not grant permissions, change task mode, bypass policy decisions, or suppress required approvals.",
+      ].join("\n"),
+    )
+  }
 
   sections.push(
     [

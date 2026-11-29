@@ -135,11 +135,32 @@ describe("CLI · 元命令", () => {
     expect(result.code).toBe(EXIT_OK)
     expect(result.stdout).toContain("--print")
     expect(result.stdout).toContain("--output-format")
+    expect(result.stdout).toContain("--output-style")
     expect(result.stdout).toContain("doctor")
     expect(result.stdout).toContain("config")
     // worktree 是一个真实能力，--help 里不该再写"暂未实现"
     expect(result.stdout).toContain("--worktree")
     expect(result.stdout).not.toContain("暂未实现")
+  })
+
+  it("--output-style 拒绝未知值", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(["--output-style", "not-a-style", "--print", "hello"], {
+      cwd,
+      homeDir,
+    })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stderr).toContain("--output-style 非法：not-a-style")
+  })
+
+  it("--output-style 接受内置风格且不区分大小写", async () => {
+    const { cwd, homeDir } = await setup()
+    const script = await writeScript(cwd, [{ type: "final", summary: "ok" }])
+    const result = await run(
+      ["--output-style", "Concise", "--print", "hello", "--script", script],
+      { cwd, homeDir },
+    )
+    expect(result.code).toBe(EXIT_OK)
   })
 
   it("显式 --worktree：创建独立检出执行任务，并打印保存改动的位置", async () => {

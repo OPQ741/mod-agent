@@ -20,6 +20,11 @@ import type { JsonSchemaObject } from "./json-schema.js"
 export const TaskModeSchema = z.enum(["ask", "plan", "edit", "autopilot"])
 export type TaskMode = z.infer<typeof TaskModeSchema>
 
+/** Output style changes response presentation, never tool or permission access. */
+export const OUTPUT_STYLES = ["default", "proactive", "concise", "explanatory", "learning"] as const
+export const OutputStyleSchema = z.enum(OUTPUT_STYLES)
+export type OutputStyle = z.infer<typeof OutputStyleSchema>
+
 /**
  * security.md §4.2：权限档位。与 TaskMode 是两个正交轴 ——
  * 模式决定"做不做"，档位决定"做的时候要不要问人"。

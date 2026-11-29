@@ -81,7 +81,7 @@ import { loadRepoMap } from "../context/repo-map.js"
 import type { ValidationCheck } from "../validation/runner.js"
 import { discoverChecks } from "../tools/builtin/command.js"
 import { runTask, type LoopDeps, type LoopOptions, type LoopOutcome } from "./loop.js"
-import { createUsage, type ToolExecutionContext } from "../shared/contracts.js"
+import { createUsage, type OutputStyle, type ToolExecutionContext } from "../shared/contracts.js"
 import { canTransition, isResumable } from "./state-machine.js"
 import { updateTaskWithRetry } from "./task-write.js"
 import { redactSecrets, stripInvisibleCharacters } from "../shared/sanitize.js"
@@ -176,6 +176,8 @@ export class AgentRuntime {
    * 计划模式与延迟加载本来都只对"当前这个任务"有意义，作用域必须是 taskId。
    */
   private readonly taskStates = new Map<string, TaskScopedState>()
+  /** 会话级表达偏好；每个新任务装配静态提示词时读取。 */
+  private outputStyle: OutputStyle
   /** 项目技能只扫描 / 注册一次；`.mod/skills` 变更需要重启进程才生效。 */
   private skillsLoaded = false
   private projectSkills: ProjectSkill[] = []
@@ -208,6 +210,7 @@ export class AgentRuntime {
   ) {
     this.workspaceRoot = path.resolve(options.workspaceRoot)
     this.settings = assembled.settings
+    this.outputStyle = this.settings.outputStyle
     this.store = assembled.store
     this.sandboxSelection = assembled.sandboxSelection
     this.sandbox = assembled.sandboxSelection.backend
@@ -543,6 +546,17 @@ export class AgentRuntime {
     ).slice(0, 16)
   }
 
+  /** 当前 CLI / SDK 会话正在使用的输出风格。 */
+  getOutputStyle(): OutputStyle {
+    return this.outputStyle
+  }
+
+  /** 只改变后续任务的系统提示词，不修改权限或任务模式。 */
+  setOutputStyle(style: OutputStyle): void {
+    this.outputStyle = style
+    this.logger.info("output_style.changed", { style })
+  }
+
   /* ---------------- 任务生命周期 ---------------- */
 
   async createTask(input: CreateTaskInput): Promise<string> {
@@ -730,6 +744,7 @@ export class AgentRuntime {
     })
 
     const systemPrompt = buildStaticSystemPrompt({
+      outputStyle: this.outputStyle,
       toolNames: assembled.specs.map((spec) => spec.name),
       deferredToolNames: assembled.deferredNames,
       toolPrompts: assembled.executable

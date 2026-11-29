@@ -14,6 +14,7 @@
  */
 
 import { z } from "zod"
+import { OutputStyleSchema } from "../shared/contracts.js"
 import { readFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import path from "node:path"
@@ -31,6 +32,8 @@ export const SettingsSchema = z.object({
   baseUrl: z.string().url().optional(),
   /** overview.md §1.2 任务模式。 */
   mode: z.enum(["ask", "plan", "edit", "autopilot"]).optional(),
+  /** 表达风格；与任务模式、权限档位互不影响。 */
+  outputStyle: OutputStyleSchema.default("default"),
   /** security.md §4.2 权限档位。 */
   permissionMode: z
     .enum(["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"])
@@ -189,6 +192,7 @@ export type SettingsInput = z.input<typeof SettingsSchema>
 
 export const DEFAULT_SETTINGS: Settings = {
   mode: "plan",
+  outputStyle: "default",
   permissionMode: "default",
   // 隔离会改变"改动落在哪里"，所以默认关闭，必须由用户显式开启
   worktree: false,
