@@ -284,67 +284,136 @@ export class TrustStore {
     return path.join(this.directory, TRUST_FILE)
   }
 
-  private async ensureDirectory(): Promise<void> {
-    await fs.mkdir(this.homeDir, { recursive: true })
-    await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
-    const stat = await fs.lstat(this.directory)
-    if (!stat.isDirectory() || stat.isSymbolicLink()) {
+  private async canonicalDirectory(): Promise<string> {
+    const canonicalParent = await fs.realpath(path.dirname(this.directory))
+    const expectedDirectory = path.join(canonicalParent, path.basename(this.directory))
+    const canonicalDirectory = await fs.realpath(this.directory)
+    if (canonicalDirectory !== expectedDirectory) {
       throw new Error("Trust store directory must be a real directory, not a symlink")
     }
-    if (process.platform !== "win32") await fs.chmod(this.directory, 0o700)
+    const stat = await fs.stat(canonicalDirectory)
+    if (!stat.isDirectory()) {
+      throw new Error("Trust store directory must be a real directory")
+    }
+    return canonicalDirectory
+  }
+
+  /**
+   * Verify that a path still resolves to the same file that was opened.
+   * Reading/writing continues through the file handle; path checks only prove
+   * that the handle belongs to the canonical trust directory.
+   */
+  private async verifyOpenedFile(
+    filePath: string,
+    openedStat: Awaited<ReturnType<Awaited<ReturnType<typeof fs.open>>["stat"]>>,
+    expectedDirectory: string,
+  ): Promise<void> {
+    const currentDirectory = await this.canonicalDirectory()
+    if (currentDirectory !== expectedDirectory) {
+      throw new Error("Trust store directory changed while it was being accessed")
+    }
+    const canonicalFile = await fs.realpath(filePath)
+    if (path.dirname(canonicalFile) !== expectedDirectory) {
+      throw new Error("Trust store file must remain inside the trust directory")
+    }
+    const currentStat = await fs.stat(canonicalFile)
+    if (openedStat.dev !== currentStat.dev || openedStat.ino !== currentStat.ino) {
+      throw new Error("Trust store file changed while it was being opened")
+    }
+  }
+
+  private async ensureDirectory(): Promise<string> {
+    await fs.mkdir(this.homeDir, { recursive: true })
+    await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
+    const canonicalDirectory = await this.canonicalDirectory()
+
+    if (process.platform !== "win32") {
+      const noFollow = fsConstants.O_NOFOLLOW
+      const directoryFlag = fsConstants.O_DIRECTORY ?? 0
+      const handle = await fs.open(
+        canonicalDirectory,
+        fsConstants.O_RDONLY | directoryFlag | noFollow,
+      )
+      try {
+        const openedStat = await handle.stat()
+        const currentStat = await fs.stat(canonicalDirectory)
+        if (
+          !openedStat.isDirectory() ||
+          openedStat.dev !== currentStat.dev ||
+          openedStat.ino !== currentStat.ino
+        ) {
+          throw new Error("Trust store directory changed while it was being opened")
+        }
+        await handle.chmod(0o700)
+      } finally {
+        await handle.close()
+      }
+    }
+    return canonicalDirectory
   }
 
   private async read(): Promise<TrustFile> {
+    let handle: Awaited<ReturnType<typeof fs.open>> | undefined
     try {
-      const stat = await fs.lstat(this.directory)
-      if (!stat.isDirectory() || stat.isSymbolicLink()) {
-        throw new Error("Trust store directory must be a real directory, not a symlink")
+      const canonicalDirectory = await this.canonicalDirectory()
+      const noFollow = process.platform === "win32" ? 0 : fsConstants.O_NOFOLLOW
+      handle = await fs.open(this.filePath, fsConstants.O_RDONLY | noFollow)
+      const openedStat = await handle.stat()
+      if (!openedStat.isFile()) {
+        throw new Error("MCP trust file must be a regular file, not a symlink")
       }
-    } catch (error) {
-      if (isNotFound(error)) return emptyTrustFile()
-      throw error
-    }
+      if (openedStat.size > MAX_TRUST_FILE_BYTES) {
+        throw new Error("MCP trust file exceeds " + MAX_TRUST_FILE_BYTES + " bytes")
+      }
 
-    let stat
-    try {
-      stat = await fs.lstat(this.filePath)
-    } catch (error) {
-      if (isNotFound(error)) return emptyTrustFile()
-      throw error
-    }
-    if (!stat.isFile() || stat.isSymbolicLink()) {
-      throw new Error("MCP trust file must be a regular file, not a symlink")
-    }
-    if (stat.size > MAX_TRUST_FILE_BYTES) {
-      throw new Error("MCP trust file exceeds " + MAX_TRUST_FILE_BYTES + " bytes")
-    }
-
-    const noFollow = process.platform === "win32" ? 0 : fsConstants.O_NOFOLLOW
-    const handle = await fs.open(this.filePath, fsConstants.O_RDONLY | noFollow)
-    try {
+      await this.verifyOpenedFile(this.filePath, openedStat, canonicalDirectory)
       const raw = await handle.readFile({ encoding: "utf8" })
+      if (Buffer.byteLength(raw, "utf8") > MAX_TRUST_FILE_BYTES) {
+        throw new Error("MCP trust file exceeds " + MAX_TRUST_FILE_BYTES + " bytes")
+      }
       return parseTrustFile(raw)
+    } catch (error) {
+      if (isNotFound(error)) return emptyTrustFile()
+      if (isSymlinkLoop(error)) {
+        throw new Error("MCP trust file must be a regular file, not a symlink", { cause: error })
+      }
+      throw error
     } finally {
-      await handle.close()
+      await handle?.close()
     }
   }
 
   private async write(file: TrustFile): Promise<void> {
-    await this.ensureDirectory()
-    const tempPath = path.join(this.directory, "." + TRUST_FILE + "." + randomUUID() + ".tmp")
+    const canonicalDirectory = await this.ensureDirectory()
+    const tempPath = path.join(
+      canonicalDirectory,
+      "." + TRUST_FILE + "." + randomUUID() + ".tmp",
+    )
+    const targetPath = path.join(canonicalDirectory, TRUST_FILE)
     const handle = await fs.open(tempPath, "wx", 0o600)
+    let openedStat: Awaited<ReturnType<typeof handle.stat>> | undefined
+    let committed = false
     try {
-      await handle.writeFile(JSON.stringify(file, null, 2) + "\n", "utf8")
+      openedStat = await handle.stat()
+      if (!openedStat.isFile()) throw new Error("Trust store temporary file is not a regular file")
+      await this.verifyOpenedFile(tempPath, openedStat, canonicalDirectory)
+      await handle.writeFile(JSON.stringify(file, null, 2) + "\\n", "utf8")
       await handle.sync()
+      await this.verifyOpenedFile(tempPath, openedStat, canonicalDirectory)
+
+      await fs.rename(tempPath, targetPath)
+      await this.verifyOpenedFile(targetPath, openedStat, canonicalDirectory)
+      committed = true
     } finally {
       await handle.close()
-    }
-    try {
-      await fs.rename(tempPath, this.filePath)
-      if (process.platform !== "win32") await fs.chmod(this.filePath, 0o600)
-    } catch (error) {
-      await fs.rm(tempPath, { force: true })
-      throw error
+      if (!committed && openedStat) {
+        try {
+          await this.verifyOpenedFile(tempPath, openedStat, canonicalDirectory)
+          await fs.rm(tempPath, { force: true })
+        } catch {
+          // Do not follow a path that changed after the file handle was opened.
+        }
+      }
     }
   }
 }
