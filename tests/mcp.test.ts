@@ -507,15 +507,24 @@ describe("MCP · 启动门禁", () => {
       notifyApprovalRequested = resolve
     })
     const requests: Array<{ task: "alpha" | "beta" | "unknown"; tools: string[] }> = []
+    const searchedTasks = new Set<string>()
     let approvalCalls = 0
+    const respondByTask = (request: ModelRequest) => {
+      const messages = JSON.stringify(request.messages)
+      const task = messages.includes("unique alpha request")
+        ? "alpha"
+        : messages.includes("unique beta request")
+          ? "beta"
+          : "unknown"
+      if (!searchedTasks.has(task)) {
+        searchedTasks.add(task)
+        return toolUse("tool_search", { query: "echo" })
+      }
+      return final(`${task} done`)
+    }
     const runtime = await createTestRuntime({
       workspace: ws,
-      script: [
-        toolUse("tool_search", { query: "echo" }),
-        toolUse("tool_search", { query: "echo" }),
-        final("task A done"),
-        final("task B done"),
-      ],
+      script: Array.from({ length: 8 }, () => respondByTask),
       settings,
       onRequest: (request) => {
         const messages = JSON.stringify(request.messages)
