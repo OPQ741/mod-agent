@@ -194,10 +194,12 @@ interface CommandRequest {
 
 配置分层（高 → 低）：托管策略 > 命令行 `--settings` > 团队 `.mod/settings.json` > 用户 `~/.mod/settings.json` > 项目 `settings.local.json`。
 
+CLI 默认不加载未信任工作区中的团队与项目配置层（`.mod/settings.json`、`settings.local.json`），避免仓库内容在用户确认前改变权限规则或沙箱设置。交互模式会询问是否仅本次加载或长期信任；headless 场景需显式传入 `--trust-workspace`。工作区信任记录保存在用户目录 `~/.mod/trust-store.json`，不随仓库提交。用户级与托管配置不受这一开关影响。 撤销工作区信任时，从该文件的 `workspaces` 数组移除对应路径；撤销单个 MCP Server 信任时，从 `entries` 中移除匹配的工作区路径与 server 名称。修改前应先退出运行中的 mod-agent 进程。 也可以使用 `mod trust` 交互信任当前工作区，或在明确的自动化环境中使用 `mod trust --yes`；`mod untrust` 会撤销工作区信任并清除该工作区保存的 MCP Server 指纹。
+
 权限规则合并语义：
 
-- `allow` 列表跨层取并集；`deny` / `ask` 优先且立即生效（不需要信任文件夹）；
-- 团队提交的 `allow` 规则需用户信任文件夹后才生效；`deny` 不受此限，即"团队可以放权，但绝不能越权替你解禁"；
+- 未信任工作区的 team/project 配置层整体跳过，其中的 `allow`、`deny`、`ask`、沙箱和 MCP 配置都不会参与合并；
+- 工作区获信任后，`allow` 列表跨层取并集；`deny` / `ask` 优先于 `allow`，且运行时的硬拒绝规则仍不可绕过；
 - 个人例外写 `settings.local.json`，自动加进 git exclude，不污染团队；
 - **合并语义按键类型区分**（对应 [architecture.md ADR-9](./architecture.md)）：数组类键（`permissions.allow`、`permissions.deny`、`claudeMdExcludes`、`mcpServers`）跨层取并集；标量类键（`model`、`defaultMode`、`autoCompactWindow`）按"最 specific 层"替换、不做合并。两类混在同一次合并里，如果按直觉"整体覆盖 / 整体合并"实现，都会写错方向。
 
@@ -249,7 +251,9 @@ flowchart TD
 
 - 外网域名走 allowlist，拒绝云元数据地址、localhost / 私有网段；区分公司内网白名单与普通互联网；
 - 密钥只在需要的服务端工具中短暂使用；日志与模型上下文做脱敏；secret 不写工作区或命令行参数；
-- MCP Server 用最小 OAuth scope，校验来源，必要时独立网络出口；
+- MCP Server 用最小 OAuth scope，校验来源，必要时独立网络出口。
+- MCP 启动本身也需要审批：Runtime 在创建子进程或发送 HTTP 请求前调用启动审批器。CLI 首次遇到未信任的配置时提供“仅本次允许 / 始终信任 / 拒绝”选项；非交互模式默认拒绝未信任配置。长期信任记录保存在用户目录 `~/.mod/trust-store.json`，按规范化工作区路径、server 名称和有效配置指纹绑定。命令、参数、URL 或环境变量展开结果变化后，需要重新确认。SDK 未注入启动审批器时不会启动 MCP server。
+- MCP 启动信任不等于工具调用授权：连接成功后，MCP 工具仍按 `external_side_effect` 进入策略引擎，每次调用继续接受权限判定。
 - 文件内容、MCP 工具描述、模型输出都不等于可信策略；策略引擎独立判定权限；
 - 所有写入、命令、外部调用都写审计事件，含操作者、任务、工具、参数摘要、审批关联与结果。
 

@@ -23,6 +23,8 @@
 
 Key 不回显，只写入 `~/.mod/credentials`（POSIX 权限 `0600`），不会进入命令行参数、shell history、日志或 `doctor` 输出。也可以继续用环境变量，环境变量优先于本地文件：
 
+首次进入一个包含 `.mod/settings.json` 或 `settings.local.json` 的仓库时，CLI 会询问是否加载这些团队/项目设置。可以只对本次运行信任，也可以保存为长期信任；这些文件可能包含权限规则、沙箱设置或 MCP 配置。headless 场景可显式传入 `--trust-workspace`，或在运行任务前执行 `mod trust --yes`；交互环境也可执行 `mod trust` 并确认。工作区信任只允许加载配置，**不会自动启动 MCP Server**：每个 MCP Server 首次启动仍需单独确认。长期信任保存在 `~/.mod/trust-store.json`；使用 `mod untrust` 可撤销工作区信任并清除该工作区保存的 Server 指纹。
+
 ```powershell
 $env:ANTHROPIC_API_KEY = "sk-ant-..."
 mod
@@ -55,6 +57,7 @@ $ mod --help
   --worktree / --no-worktree 是否为任务开独立 worktree
   --resume <id> / --continue 恢复 / 续跑会话
   --bare                     无人值守最小面
+  --trust-workspace          信任当前工作区并加载团队/项目设置
   --no-stream                关闭流式（等完整响应再输出；默认流式）
   --no-tui                   交互模式退回行式 REPL（默认在真实终端用全屏 TUI）
   --version, -V              版本

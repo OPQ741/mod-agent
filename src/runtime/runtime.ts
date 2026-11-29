@@ -46,6 +46,7 @@ import {
 } from "../skills/loader.js"
 import { createMcpConnection, createMcpTool, type McpConnection } from "../mcp/client.js"
 import { resolveMcpServers } from "../mcp/presets.js"
+import { createMcpServerStartupRequest, type McpServerStartupRequest } from "../mcp/trust.js"
 import {
   createGitCommitTool,
   createGitStatusTool,
@@ -101,6 +102,11 @@ export interface RuntimeOptions {
    * 加载外部 Hook 需要单独的信任与审批设计，不在这一层偷偷做。
    */
   hooks?: readonly HookDefinition[]
+  /**
+   * MCP 启动审批。未注入审批器或审批未通过时，server 不会启动。
+   * CLI 负责提供交互审批与持久化信任；SDK 调用方必须显式提供自己的审批策略。
+   */
+  approveMcpServer?: (request: McpServerStartupRequest) => Promise<boolean>
   /** SQLite 文件路径；不传则用内存 store。 */
   sqliteFile?: string
   hasTty?: boolean
@@ -183,8 +189,11 @@ export class AgentRuntime {
   private projectSkills: ProjectSkill[] = []
   /** MCP 连接与工具注册只做一次；连接失败的 server 不重试，避免阻塞每一轮。 */
   private mcpLoaded = false
+  /** 并发任务共享同一次 MCP 审批与连接初始化，避免后来的任务拿到不完整工具表。 */
+  private mcpLoading: Promise<void> | undefined
   private readonly mcpClients: McpConnection[] = []
   private readonly mcpServerStatus: McpServerStatus[] = []
+  private readonly approveMcpServer?: (request: McpServerStartupRequest) => Promise<boolean>
   /**
    * 正在运行的任务集合（单飞锁）。
    *
@@ -215,6 +224,7 @@ export class AgentRuntime {
     this.sandboxSelection = assembled.sandboxSelection
     this.sandbox = assembled.sandboxSelection.backend
     this.storeDegradedReason = assembled.degradedReason
+    this.approveMcpServer = options.approveMcpServer
     this.logger = options.logger ?? new Logger({ level: "warn" })
     this.metrics = options.metrics ?? new Metrics()
     this.now = options.now ?? (() => new Date())
@@ -465,13 +475,50 @@ export class AgentRuntime {
 
   private async loadMcpServers(): Promise<void> {
     if (this.mcpLoaded) return
-    this.mcpLoaded = true
+    if (this.mcpLoading) return this.mcpLoading
+
+    const loading = this.loadMcpServersOnce()
+    this.mcpLoading = loading
+    try {
+      await loading
+      this.mcpLoaded = true
+    } finally {
+      if (this.mcpLoading === loading) this.mcpLoading = undefined
+    }
+  }
+
+  private async loadMcpServersOnce(): Promise<void> {
     const { servers, warnings } = resolveMcpServers(
       this.settings.mcpServers ?? {},
       this.settings.mcpPresets ?? [],
     )
     for (const warning of warnings) this.logger.warn("mcp.preset_skipped", { reason: warning })
     for (const [serverName, config] of Object.entries(servers)) {
+      const request = createMcpServerStartupRequest(serverName, config)
+      let approved: boolean
+      try {
+        approved = (await this.approveMcpServer?.(request)) === true
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err)
+        this.mcpServerStatus.push({
+          name: serverName,
+          connected: false,
+          error: `MCP startup approval failed: ${reason}`,
+        })
+        this.logger.warn("mcp.startup_approval_failed", { server: serverName, error: reason })
+        continue
+      }
+      if (!approved) {
+        const reason = this.approveMcpServer
+          ? "MCP server startup was not approved"
+          : "No MCP startup approval handler was provided; server was not started"
+        this.mcpServerStatus.push({ name: serverName, connected: false, error: reason })
+        this.logger.warn("mcp.startup_denied", { server: serverName, transport: request.transport })
+        continue
+      }
+
+      // Approval happens before creating the client: denied stdio servers are never spawned,
+      // and denied HTTP servers never receive a request.
       const client = createMcpConnection(serverName, config, this.workspaceRoot)
       try {
         const definitions = await client.connect()

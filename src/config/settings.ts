@@ -422,20 +422,22 @@ export interface LoadSettingsOptions {
   /** 命令行 --settings，可以是文件路径或内联 JSON。 */
   cliSettings?: string
   homeDir?: string
+  /** 只有用户信任当前工作区后，才加载仓库提交的 team/project 配置层。 */
+  workspaceTrusted?: boolean
 }
 
 export interface LoadedSettings {
   settings: Settings
   layers: SettingsLayer[]
-  /** 加载过程中被跳过或解析失败的文件（fail-closed 只针对 managed 层）。 */
+  /** 加载过程中被跳过或解析失败的文件；未信任工作区的 team/project 层会跳过。 */
   warnings: string[]
 }
 
 /**
  * 从磁盘加载分层配置。
  *
- * fail-closed 规则（security.md §6）：**managed 层解析失败时拒绝启动**，
- * 而不是"当作没有策略继续跑"。其余层解析失败只记警告。
+ * fail-closed 规则：**managed 层解析失败时拒绝启动**，而不是当作没有策略继续运行。
+ * team/project 层只有在工作区已获信任时才加载；其余解析失败只记录警告。
  */
 export async function loadSettings(options: LoadSettingsOptions): Promise<LoadedSettings> {
   const homeDir = options.homeDir ?? os.homedir()
@@ -468,6 +470,12 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
   ]
   for (const { name, file } of candidates) {
     if (!existsSync(file)) continue
+    if ((name === "team" || name === "project") && options.workspaceTrusted !== true) {
+      warnings.push(
+        `Skipped ${file}: workspace is not trusted; run interactively or pass --trust-workspace.`,
+      )
+      continue
+    }
     const parsed = await readSettingsFile(file)
     if (parsed.ok) layers.push({ name, source: file, values: parsed.value })
     else warnings.push(`Skipped ${file}: ${parsed.error}`)
