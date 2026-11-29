@@ -6,7 +6,7 @@
  */
 
 import { randomUUID } from "node:crypto"
-import { promises as fs } from "node:fs"
+import { constants as fsConstants, promises as fs } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
@@ -68,12 +68,36 @@ export class WorkspaceTrustStore {
       throw error
     }
 
+    let handle: Awaited<ReturnType<typeof fs.open>> | undefined
     try {
-      const fileStat = await fs.lstat(this.file)
-      if (fileStat.isSymbolicLink() || !fileStat.isFile()) {
+      const flags =
+        fsConstants.O_RDONLY |
+        (process.platform === "win32" ? 0 : fsConstants.O_NOFOLLOW)
+      handle = await fs.open(this.file, flags)
+      const openedStat = await handle.stat()
+      if (!openedStat.isFile()) {
         throw new Error("Workspace trust file must be a regular file")
       }
-      const raw = await fs.readFile(this.file, "utf8")
+
+      const canonicalDirectory = await fs.realpath(this.directory)
+      const expectedDirectory = path.join(
+        await fs.realpath(path.dirname(this.directory)),
+        path.basename(this.directory),
+      )
+      if (canonicalDirectory !== expectedDirectory) {
+        throw new Error("Workspace trust directory must be a real directory")
+      }
+
+      const canonicalFile = await fs.realpath(this.file)
+      if (path.dirname(canonicalFile) !== canonicalDirectory) {
+        throw new Error("Workspace trust file must remain inside the trust directory")
+      }
+      const currentStat = await fs.stat(canonicalFile)
+      if (openedStat.dev !== currentStat.dev || openedStat.ino !== currentStat.ino) {
+        throw new Error("Workspace trust file changed while it was being opened")
+      }
+
+      const raw = await handle.readFile("utf8")
       const parsed: unknown = JSON.parse(raw)
       if (!isTrustDocument(parsed)) {
         throw new Error("Workspace trust file has an unsupported or invalid format")
@@ -81,7 +105,12 @@ export class WorkspaceTrustStore {
       return [...new Set(parsed.trustedWorkspaces)]
     } catch (error) {
       if (isNotFound(error)) return []
+      if (isSymlinkLoop(error)) {
+        throw new Error("Workspace trust file must not be a symbolic link")
+      }
       throw error
+    } finally {
+      await handle?.close()
     }
   }
 
@@ -125,6 +154,15 @@ function isTrustDocument(value: unknown): value is TrustDocument {
     record.version === 1 &&
     Array.isArray(record.trustedWorkspaces) &&
     record.trustedWorkspaces.every((entry) => typeof entry === "string" && path.isAbsolute(entry))
+  )
+}
+
+function isSymlinkLoop(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as NodeJS.ErrnoException).code === "ELOOP"
   )
 }
 

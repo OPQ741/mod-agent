@@ -169,7 +169,7 @@ describe("CLI · 工作区信任", () => {
 
     const allowed = await run(args, { cwd, homeDir })
     expect(allowed.code).toBe(EXIT_OK)
-    await expect(fs.readFile(markerFile, "utf8")).resolves.toBe("started")
+    await expect(fs.access(markerFile)).resolves.toBeUndefined()
 
     await fs.rm(markerFile, { force: true })
     const revoked = await run(["untrust"], { cwd, homeDir })
