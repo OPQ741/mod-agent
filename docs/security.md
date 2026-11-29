@@ -1,14 +1,14 @@
 # Security · 沙箱、权限与安全架构
 
-> 本文给核心实现者和安全评审者一套可落地的边界：要防什么、沙箱能挡住什么、权限该在哪里判断，以及交付前如何验收。
+> 本文列出 mod-agent 的威胁模型、沙箱边界、权限判定位置和安全验收项。
 
-Agent 会读取仓库、网页和工具输出，也会运行命令；这些内容都可能夹带不可信指令。安全控制必须由运行时强制执行，不能指望模型“自己小心”。提示注入是首要防护对象。
+Agent 会读取仓库文件、网页和工具输出，也会执行命令。这些来源可能包含恶意指令或带来副作用，因此权限检查、路径限制和执行隔离必须由运行时代码实施，不能只依赖提示词。
 
 ## 1. 威胁模型
 
-先把攻击面列清楚。mod-agent 至少要处理这些入口：恶意或误导性的用户输入、藏在 README、issue 或 HTML 注释里的 prompt injection、恶意依赖脚本、工具参数注入、路径穿越、符号链接逃逸、网络访问 / SSRF、密钥泄漏、资源耗尽、被攻陷的 MCP Server、模型生成的危险命令，以及重试造成的重复副作用。
+需要考虑的攻击入口包括：恶意或误导性的用户输入、藏在 README、issue 或 HTML 注释里的 prompt injection、恶意依赖脚本、工具参数注入、路径穿越、符号链接逃逸、网络访问 / SSRF、密钥泄漏、资源耗尽、被攻陷的 MCP Server、模型生成的危险命令，以及重试造成的重复副作用。
 
-一条 2026 年才浮出水面、但代价极低的入口值得单列：**用户从网页、issue、聊天里复制粘贴的文本可能携带不可见字符**（零宽空格 U+200B / U+200D、双向控制符 U+202A–U+202E、Unicode Tag 字符 U+E0000 段），肉眼看不到但会改变模型对文本结构的解析，是 prompt injection 的一条"隐形"通道。真实 Claude Code 在输入框按 Enter 前会主动剥离这些字符并显示"Removed N invisible characters · review and press Enter to send"。mod-agent 的输入净化管线（详见 [context-engineering.md §6](./context-engineering.md#_6-输入注入与不可信内容)）从 Phase 1 就要接上这一条：不追求 100% 覆盖，只保证"复制粘贴携带"这一大类可预防攻击不再需要模型自觉。
+另一个容易忽略的入口是复制粘贴文本中的不可见字符。网页、issue 或聊天内容可能包含零宽字符（U+200B / U+200D）、双向控制符（U+202A–U+202E）或 Unicode Tag 字符（U+E0000 段）；这些字符会影响文本的显示顺序或模型对内容的解析。Claude Code 会在发送输入前移除部分此类字符，并提示用户检查。mod-agent 的输入净化流程见 [context-engineering.md §6](./context-engineering.md#_6-输入注入与不可信内容)。实现时应明确处理范围，并在剥离字符后告知用户；不要把它描述为能够阻止所有 prompt injection。
 
 ## 2. 关键实证（为什么防护必须落框架层）
 
@@ -19,7 +19,7 @@ Agent 会读取仓库、网页和工具输出，也会运行命令；这些内�
 - **真实事件**：Clinejection（恶意 issue 标题做 CI/CD 缓存投毒、外泄凭证）；RoguePilot（issue 隐藏 HTML 注释诱导仓库接管）；还有诱导 agent 写 `.vscode/settings.json` 开 `autoApprove` 持久化、诱导读私有仓库再经公开 PR 外送等。
 - **Claude Code 漏洞教训**：Bash 子进程做了 Bubblewrap 沙箱，但 Read 工具未受同等约束，可读 `/proc/self/environ` 窃取 `ANTHROPIC_API_KEY`。环境 scrub（脱敏）必须覆盖所有工具读取路径，不只是 Bash。
 - **Agents Rule of Two**（Microsoft）：读不可信输入 + 访问敏感密钥 + 对外变更/通信，三者同时满足是高危组合，不可同时成立。
-  > 通俗地说：让 agent 一边读陌生的东西、一边碰密钥、一边往外发，这三件事绝不能凑齐；最多同时占两样。
+  > 该原则限制高风险能力的组合：不要让同一 Agent 同时读取不可信输入、访问敏感凭证并执行对外写入或通信。
 
 ## 3. 沙箱基线
 
@@ -56,7 +56,7 @@ flowchart TB
 
 fail-closed（失败即关闭）原则（Devin 官方文档原文，出处：https://docs.devin.ai/cli/reference/configuration/config-file ）：当隔离执行环境无法建立时（例如沙箱工具在平台不可用），CLI 应拒绝启动任务，而不是降级为裸跑。原文："If `--sandbox` is passed but sandbox resolution fails… the CLI will refuse to start rather than running unsandboxed." 这是隔离意图永不被静默绕过的安全底线。
 
-> 比如，你本来要求必须在沙箱里跑，结果这台机器没装沙箱工具。错误做法是"算了，直接在本机跑吧"；正确做法是干脆报错退出，宁可任务不跑，也不能偷偷失去隔离。
+> 例如，用户要求在沙箱中运行命令，但当前平台无法创建沙箱时，应拒绝执行该命令，并返回明确错误；不能静默切换到宿主机执行。
 
 网络分级过滤（出处同上）：
 
@@ -132,12 +132,12 @@ flowchart TB
 
 对 mod-agent 的四条硬结论：
 
-1. 别用 denylist 做主防线。名单永远追不上操作系统。默认拒绝（allowlist）+ 策略引擎判定才是主轴。这正是 [§4.1](#_4-1-配置优先级与权限规则合并-claude-code-settings-实证-出处-https-code-claude-com-docs-en-settings)「黑名单永远优先」之外还必须补的另一半。
+1. 不要把 denylist 作为唯一防线。操作系统和命令参数持续变化，拒绝名单难以穷尽风险。应以默认拒绝、显式 allowlist 和策略引擎判定为主，并保留 deny 规则的最高优先级（见 [§4.1](#_4-1-配置优先级与权限规则合并-claude-code-settings-实证-出处-https-code-claude-com-docs-en-settings)）。
 2. 命令白名单必须连参数一起判。只匹配 `executable` 字段是不够的：`git show` 可以是读，`git show "..."` 带上特定参数就能写。`CommandRequest` 里 `args` 是数组而非字符串，就是为了能被逐项检查。
-3. 把 agent 能写和外部程序会读的交集当成真正的攻击面。工作区里的 hook 配置、IDE 任务配置、venv 解释器路径、`.git` 元数据，这些看着像数据、实则是代码的位置要单独列一份高危清单。
+3. 将 Agent 可写、而工作区外程序会读取的文件列入攻击面。重点检查 hook 配置、IDE 任务配置、venv 解释器路径和 `.git` 元数据等位置。
 4. 沙箱外的特权守护进程（Docker socket、SSH agent、云凭证目录）绝不能暴露，[§3](#_3-沙箱基线) 基线里那条「不挂载 Docker Socket」就是这么来的。
 
-> 一句话记住它："If an agent gets to write the future inputs of systems, it was never sandboxed in the first place."（如果一个 agent 能写系统未来的输入，那它从来就没被真正沙箱化过。Pillar Security）
+> 这项研究强调：即使 Agent 本身没有越过沙箱，写入工作区的文件仍可能被沙箱外的受信任程序读取或执行。因此，安全审查还要覆盖 Agent 修改的配置文件和元数据。
 
 厂商反应本身也是一条经验：Google 把两个 Antigravity 发现降级为"其他有效漏洞"、判定难以利用因而未修补；Pillar 的反驳是："难利用"之所以成立，是因为需要开发者信任一个被投毒的仓库，而信任陌生仓库恰恰是这类 agent 引入的日常风险。换句话说，别把需要受害者先上当当成不算漏洞的理由。
 
@@ -253,7 +253,7 @@ flowchart TD
 - 文件内容、MCP 工具描述、模型输出都不等于可信策略；策略引擎独立判定权限；
 - 所有写入、命令、外部调用都写审计事件，含操作者、任务、工具、参数摘要、审批关联与结果。
 
-> 一条要刻在脑子里的原则：agent 读到的任何文本（README、MCP 返回、模型自己的输出）都不能拿来当权限依据。能不能干这件事，只由独立的策略引擎说了算。
+> README、MCP 返回内容和模型输出都属于不可信数据，不能作为权限依据。是否允许执行某个动作，应由独立的策略引擎根据结构化请求和配置作出判定。
 
 ## 6. 安全验收清单
 
