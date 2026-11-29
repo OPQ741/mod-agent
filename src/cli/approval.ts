@@ -65,7 +65,9 @@ export function createMcpStartupApprover(
   return async (request) => {
     let trustStoreError: string | undefined
     try {
-      if (await trustStore.isTrusted(options.workspaceRoot, request.serverName, request.fingerprint)) {
+      if (
+        await trustStore.isTrusted(options.workspaceRoot, request.serverName, request.fingerprint)
+      ) {
         return true
       }
     } catch (error) {
