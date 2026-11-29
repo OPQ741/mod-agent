@@ -481,7 +481,7 @@ export class AgentRuntime {
     for (const warning of warnings) this.logger.warn("mcp.preset_skipped", { reason: warning })
     for (const [serverName, config] of Object.entries(servers)) {
       const request = createMcpServerStartupRequest(serverName, config)
-      let approved = false
+      let approved: boolean
       try {
         approved = (await this.approveMcpServer?.(request)) === true
       } catch (err) {

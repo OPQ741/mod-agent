@@ -163,6 +163,7 @@ function parseTrustFile(raw: string): TrustFile {
     throw new Error(
       "Trust store file is invalid JSON: " +
         (error instanceof Error ? error.message : String(error)),
+      { cause: error },
     )
   }
   if (

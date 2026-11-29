@@ -104,11 +104,14 @@ async function runCase(testCase, deps) {
     await fs.writeFile(scriptPath, JSON.stringify(steps), "utf8")
 
     const io = deps.createMemoryIo()
+    // Eval workspaces are freshly generated fixtures controlled by this test runner.
+    // Explicitly trust them so repository-owned settings remain part of each scenario.
     let exit = 1
     let thrown
     try {
       exit = await deps.runCli(
         [
+          "--trust-workspace",
           "-p",
           testCase.prompt,
           ...(testCase.bare === false ? [] : ["--bare"]),
