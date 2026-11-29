@@ -436,8 +436,7 @@ export function requiresWorkspaceTrustForMcp(layers: readonly SettingsLayer[]): 
   return layers.some((layer) => {
     if (layer.name !== "team" && layer.name !== "project") return false
     const values = layer.values as SettingsInput
-    const hasServers =
-      values.mcpServers !== undefined && Object.keys(values.mcpServers).length > 0
+    const hasServers = values.mcpServers !== undefined && Object.keys(values.mcpServers).length > 0
     const hasPresets = Array.isArray(values.mcpPresets) && values.mcpPresets.length > 0
     return hasServers || hasPresets
   })

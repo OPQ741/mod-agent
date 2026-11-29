@@ -9,11 +9,7 @@
  */
 
 import { Logger, Metrics, type LogLevel } from "../observability/logger.js"
-import {
-  AgentRuntime,
-  type DoctorReport,
-  type WorkspaceTrustState,
-} from "../runtime/runtime.js"
+import { AgentRuntime, type DoctorReport, type WorkspaceTrustState } from "../runtime/runtime.js"
 import { driveTask, type DriveResult, type ApprovalResolver } from "../runtime/driver.js"
 import type { Budget, TaskMode, TaskEvent } from "../shared/contracts.js"
 import type { ModelProvider } from "../model/types.js"

@@ -286,8 +286,7 @@ export class AgentRuntime {
   static async create(options: RuntimeOptions): Promise<AgentRuntime> {
     const settings = options.settings ?? DEFAULT_SETTINGS
     const configuredMcp =
-      Object.keys(settings.mcpServers ?? {}).length > 0 ||
-      (settings.mcpPresets ?? []).length > 0
+      Object.keys(settings.mcpServers ?? {}).length > 0 || (settings.mcpPresets ?? []).length > 0
     const workspaceTrust = options.workspaceTrust ?? {
       required: configuredMcp,
       trusted: !configuredMcp,

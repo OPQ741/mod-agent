@@ -166,7 +166,11 @@ describe("MCP · 模板与预设", () => {
   it("只有来自 team / project 配置的 MCP 才要求工作区信任", () => {
     expect(
       requiresWorkspaceTrustForMcp([
-        { name: "team", source: ".mod/settings.json", values: { mcpServers: { local: { command: "node" } } } },
+        {
+          name: "team",
+          source: ".mod/settings.json",
+          values: { mcpServers: { local: { command: "node" } } },
+        },
       ]),
     ).toBe(true)
     expect(
@@ -176,14 +180,26 @@ describe("MCP · 模板与预设", () => {
     ).toBe(true)
     expect(
       requiresWorkspaceTrustForMcp([
-        { name: "user", source: "~/.mod/settings.json", values: { mcpServers: { local: { command: "node" } } } },
+        {
+          name: "user",
+          source: "~/.mod/settings.json",
+          values: { mcpServers: { local: { command: "node" } } },
+        },
         { name: "cli", source: "--settings", values: { mcpPresets: ["github"] } },
-        { name: "managed", source: "managed.json", values: { mcpServers: { org: { command: "node" } } } },
+        {
+          name: "managed",
+          source: "managed.json",
+          values: { mcpServers: { org: { command: "node" } } },
+        },
       ]),
     ).toBe(false)
     expect(
       requiresWorkspaceTrustForMcp([
-        { name: "project", source: "settings.local.json", values: { permissions: { allow: ["Read(**)"] } } },
+        {
+          name: "project",
+          source: "settings.local.json",
+          values: { permissions: { allow: ["Read(**)"] } },
+        },
       ]),
     ).toBe(false)
   })

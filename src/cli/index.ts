@@ -13,10 +13,7 @@ import path from "node:path"
 import { promises as fs } from "node:fs"
 import { Command } from "commander"
 
-import {
-  loadSettings,
-  requiresWorkspaceTrustForMcp,
-} from "../config/settings.js"
+import { loadSettings, requiresWorkspaceTrustForMcp } from "../config/settings.js"
 import { WorkspaceTrustStore } from "../security/workspace-trust.js"
 import {
   PermissionModeSchema,
@@ -740,9 +737,7 @@ async function executeWorkspaceTrust(input: {
     const added = await store.trust(input.cwd)
     const canonical = await fs.realpath(input.cwd)
     io.out(
-      added
-        ? "已信任工作区：" + canonical + "\n"
-        : "工作区已处于信任状态：" + canonical + "\n",
+      added ? "已信任工作区：" + canonical + "\n" : "工作区已处于信任状态：" + canonical + "\n",
     )
     return EXIT_OK
   }
@@ -750,9 +745,7 @@ async function executeWorkspaceTrust(input: {
   const removed = await store.untrust(input.cwd)
   const canonical = await fs.realpath(input.cwd)
   io.out(
-    removed
-      ? "已撤销工作区信任：" + canonical + "\n"
-      : "工作区原本就未信任：" + canonical + "\n",
+    removed ? "已撤销工作区信任：" + canonical + "\n" : "工作区原本就未信任：" + canonical + "\n",
   )
   return EXIT_OK
 }

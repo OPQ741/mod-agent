@@ -124,9 +124,7 @@ function isTrustDocument(value: unknown): value is TrustDocument {
   return (
     record.version === 1 &&
     Array.isArray(record.trustedWorkspaces) &&
-    record.trustedWorkspaces.every(
-      (entry) => typeof entry === "string" && path.isAbsolute(entry),
-    )
+    record.trustedWorkspaces.every((entry) => typeof entry === "string" && path.isAbsolute(entry))
   )
 }
 
