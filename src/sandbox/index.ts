@@ -292,8 +292,8 @@ export function buildDockerRunArgs(spec: {
     `${spec.workspaceRoot}:/workspace:rw`,
     "-w",
     `/workspace/${toPosixRelative(spec.workspaceRoot, spec.cwd)}`,
-    spec.image,
     "--",
+    spec.image,
     spec.executable,
     ...spec.args,
   ]
