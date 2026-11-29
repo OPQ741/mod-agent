@@ -426,6 +426,24 @@ export interface LoadedSettings {
 }
 
 /**
+ * MCP 配置来自工作区文件时，启动前必须取得用户的工作区信任决定。
+ *
+ * managed、CLI 和 user 配置由用户 / 管理员在仓库之外显式提供，不因它们
+ * 自身存在而要求信任当前仓库。team / project 配置可能随仓库一起到达，
+ * 因而不能在未信任时启动其中声明的子进程或 HTTP endpoint。
+ */
+export function requiresWorkspaceTrustForMcp(layers: readonly SettingsLayer[]): boolean {
+  return layers.some((layer) => {
+    if (layer.name !== "team" && layer.name !== "project") return false
+    const values = layer.values as SettingsInput
+    const hasServers =
+      values.mcpServers !== undefined && Object.keys(values.mcpServers).length > 0
+    const hasPresets = Array.isArray(values.mcpPresets) && values.mcpPresets.length > 0
+    return hasServers || hasPresets
+  })
+}
+
+/**
  * 从磁盘加载分层配置。
  *
  * fail-closed 规则（security.md §6）：**managed 层解析失败时拒绝启动**，
