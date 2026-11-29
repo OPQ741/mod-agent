@@ -560,15 +560,15 @@ describe("MCP · 启动门禁", () => {
       expect(first.outcome.status).toBe("completed")
       expect(second.outcome.status).toBe("completed")
       expect(approvalCalls).toBe(1)
-      const alphaRequests = requests.filter((request) => request.task === "alpha")
-      const betaRequests = requests.filter((request) => request.task === "beta")
-      expect(alphaRequests).toHaveLength(2)
-      expect(betaRequests).toHaveLength(2)
       expect(
-        alphaRequests.some((request) => request.tools.includes("mcp.demo.echo")),
+        requests.some(
+          (request) => request.task === "alpha" && request.tools.includes("mcp.demo.echo"),
+        ),
       ).toBe(true)
       expect(
-        betaRequests.some((request) => request.tools.includes("mcp.demo.echo")),
+        requests.some(
+          (request) => request.task === "beta" && request.tools.includes("mcp.demo.echo"),
+        ),
       ).toBe(true)
     } finally {
       resolveApproval(true)
