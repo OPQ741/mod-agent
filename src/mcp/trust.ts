@@ -12,11 +12,7 @@ import os from "node:os"
 import path from "node:path"
 
 import { sha256 } from "../shared/hash.js"
-import {
-  resolveHttpConfig,
-  resolveStdioConfig,
-  type McpServerConfig,
-} from "./client.js"
+import { resolveHttpConfig, resolveStdioConfig, type McpServerConfig } from "./client.js"
 
 const TRUST_FILE = "trust-store.json"
 const TRUST_VERSION = 1
@@ -95,9 +91,7 @@ function redactArgs(args: readonly string[]): string[] {
         return "[REDACTED URL]"
       }
     }
-    return arg
-      .replace(/(Bearer\s+)\S+/gi, "$1[REDACTED]")
-      .replace(assignment, "$1[REDACTED]")
+    return arg.replace(/(Bearer\s+)\S+/gi, "$1[REDACTED]").replace(assignment, "$1[REDACTED]")
   })
 }
 
@@ -234,10 +228,7 @@ export class TrustStore {
     const file = await this.read()
     const workspaces = file.workspaces.filter((entry) => entry !== canonicalWorkspace)
     const entries = file.entries.filter((entry) => entry.workspaceRoot !== canonicalWorkspace)
-    if (
-      workspaces.length === file.workspaces.length &&
-      entries.length === file.entries.length
-    ) {
+    if (workspaces.length === file.workspaces.length && entries.length === file.entries.length) {
       return
     }
     // Revoking a workspace also revokes MCP trust granted from that workspace.
@@ -259,11 +250,7 @@ export class TrustStore {
     )
   }
 
-  async trust(
-    workspaceRoot: string,
-    serverName: string,
-    fingerprint: string,
-  ): Promise<void> {
+  async trust(workspaceRoot: string, serverName: string, fingerprint: string): Promise<void> {
     const canonicalWorkspace = await fs.realpath(workspaceRoot)
     if (!/^[a-f0-9]{64}$/i.test(fingerprint)) {
       throw new Error("Invalid MCP configuration fingerprint")
@@ -283,8 +270,7 @@ export class TrustStore {
     const canonicalWorkspace = await fs.realpath(workspaceRoot)
     const file = await this.read()
     const entries = file.entries.filter(
-      (entry) =>
-        !(entry.workspaceRoot === canonicalWorkspace && entry.serverName === serverName),
+      (entry) => !(entry.workspaceRoot === canonicalWorkspace && entry.serverName === serverName),
     )
     if (entries.length === file.entries.length) return
     await this.write({ ...file, entries })

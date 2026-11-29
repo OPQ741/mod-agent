@@ -46,10 +46,7 @@ import {
 } from "../skills/loader.js"
 import { createMcpConnection, createMcpTool, type McpConnection } from "../mcp/client.js"
 import { resolveMcpServers } from "../mcp/presets.js"
-import {
-  createMcpServerStartupRequest,
-  type McpServerStartupRequest,
-} from "../mcp/trust.js"
+import { createMcpServerStartupRequest, type McpServerStartupRequest } from "../mcp/trust.js"
 import {
   createGitCommitTool,
   createGitStatusTool,

@@ -57,7 +57,6 @@ function denyWithNotice(io: CliIo, request: PendingApproval, reason: string): Ap
   return { decision: "denied", by: "system:no-tty" }
 }
 
-
 export function createMcpStartupApprover(
   io: CliIo,
   options: { workspaceRoot: string; homeDir?: string },
@@ -66,13 +65,7 @@ export function createMcpStartupApprover(
   return async (request) => {
     let trustStoreError: string | undefined
     try {
-      if (
-        await trustStore.isTrusted(
-          options.workspaceRoot,
-          request.serverName,
-          request.fingerprint,
-        )
-      ) {
+      if (await trustStore.isTrusted(options.workspaceRoot, request.serverName, request.fingerprint)) {
         return true
       }
     } catch (error) {
@@ -82,7 +75,9 @@ export function createMcpStartupApprover(
 
     if (!io.isTty) {
       io.err(
-        "[MCP 信任] 非交互环境不会启动未信任的 server：" + request.serverName + "。\n" +
+        "[MCP 信任] 非交互环境不会启动未信任的 server：" +
+          request.serverName +
+          "。\n" +
           "       请在交互模式下确认，或先对这份配置选择“始终信任”。\n",
       )
       return false
@@ -113,11 +108,7 @@ export function createMcpStartupApprover(
         return false
       }
       try {
-        await trustStore.trust(
-          options.workspaceRoot,
-          request.serverName,
-          request.fingerprint,
-        )
+        await trustStore.trust(options.workspaceRoot, request.serverName, request.fingerprint)
         io.err("[MCP 信任] 已保存 " + request.serverName + " 的配置指纹。\n")
         return true
       } catch (error) {
@@ -130,12 +121,11 @@ export function createMcpStartupApprover(
       }
     }
     if (answer !== "" && answer !== "3") {
-      io.err("[MCP 信任] 无法识别 \"" + answer + "\"，按拒绝处理。\n")
+      io.err('[MCP 信任] 无法识别 "' + answer + '"，按拒绝处理。\n')
     }
     return false
   }
 }
-
 
 /**
  * Decide whether repository-owned settings files may participate in configuration merging.

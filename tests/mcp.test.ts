@@ -29,10 +29,7 @@ import {
   fingerprintMcpServer,
   TrustStore,
 } from "../src/mcp/trust.js"
-import {
-  createMcpStartupApprover,
-  resolveWorkspaceTrust,
-} from "../src/cli/approval.js"
+import { createMcpStartupApprover, resolveWorkspaceTrust } from "../src/cli/approval.js"
 import type { CliIo } from "../src/cli/io.js"
 import { loadSettings } from "../src/config/settings.js"
 import { createTempWorkspace, createTestRuntime, settingsWith } from "./helpers.js"
@@ -509,9 +506,7 @@ describe("MCP · 启动门禁", () => {
           command: process.execPath,
           args: [
             "-e",
-            "require('node:fs').writeFileSync(" +
-              JSON.stringify(markerFile) +
-              ", 'started')",
+            "require('node:fs').writeFileSync(" + JSON.stringify(markerFile) + ", 'started')",
           ],
           timeoutMs: 1_000,
         },
@@ -538,9 +533,7 @@ describe("MCP · 启动门禁", () => {
           command: process.execPath,
           args: [
             "-e",
-            "require('node:fs').writeFileSync(" +
-              JSON.stringify(markerFile) +
-              ", 'started')",
+            "require('node:fs').writeFileSync(" + JSON.stringify(markerFile) + ", 'started')",
           ],
           timeoutMs: 1_000,
         },
@@ -656,9 +649,9 @@ describe("MCP · workspace trust", () => {
     expect(untrusted.settings.permissionMode).toBe("default")
     expect(untrusted.settings.sandbox.enabled).toBe(false)
     expect(untrusted.settings.mcpServers).toEqual({})
-    expect(untrusted.layers.some((layer) => layer.name === "team" || layer.name === "project")).toBe(
-      false,
-    )
+    expect(
+      untrusted.layers.some((layer) => layer.name === "team" || layer.name === "project"),
+    ).toBe(false)
     expect(untrusted.warnings.join(" ")).toContain("workspace is not trusted")
 
     const trustStore = new TrustStore(home.root)
@@ -809,9 +802,7 @@ describe("MCP · workspace trust", () => {
     await fs.symlink(external.root, home.abs(".mod"))
 
     const store = new TrustStore(home.root)
-    await expect(store.trust(workspace.root, "demo", "a".repeat(64))).rejects.toThrow(
-      /symlink/,
-    )
+    await expect(store.trust(workspace.root, "demo", "a".repeat(64))).rejects.toThrow(/symlink/)
     expect(await external.read("keep")).toBe("not a trust store")
   })
 })
