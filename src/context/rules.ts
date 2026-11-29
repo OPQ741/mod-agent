@@ -33,7 +33,7 @@ export interface RulesBundle {
 }
 
 /**
- * 从工作区根到目标目录收集规则文件。
+ * 规则文件发现和导入使用统一的工作区边界。
  *
  * 返回顺序：**根在前、就近在后**。这条顺序是就近覆盖语义的实现方式，
  * 不是"近处覆盖远处"的覆盖逻辑 —— 全部内容都会进入上下文。
@@ -55,10 +55,12 @@ type RuleFileRead =
 
 function isPathInside(root: string, target: string): boolean {
   const relative = path.relative(root, target)
-  return relative === "" ||
+  return (
+    relative === "" ||
     (relative !== ".." &&
       !relative.startsWith(".." + path.sep) &&
       !path.isAbsolute(relative))
+  )
 }
 
 function createImportBudget(): ImportBudget {
@@ -158,13 +160,24 @@ export async function bundleRules(workspaceRoot: string, targetDir?: string): Pr
   for (const file of files) {
     expanded.push({
       ...file,
-      content: await expandImportsWithBudget(file.content, file.path, 0, new Set([file.path]), root, budget),
+      content: await expandImportsWithBudget(
+        file.content,
+        file.path,
+        0,
+        new Set([file.path]),
+        root,
+        budget,
+      ),
     })
   }
   const combined = expanded
     .map(
-      (file) => '<project-rules source="' + file.path + '">\n' +
-        file.content.trim() + "\n</project-rules>",
+      (file) =>
+        '<project-rules source="' +
+        file.path +
+        '">\n' +
+        file.content.trim() +
+        "\n</project-rules>",
     )
     .join("\n\n")
   return { files: expanded, combined }
@@ -239,7 +252,11 @@ async function expandImportsWithBudget(
       continue
     }
 
-    const imported = await readRuleFile(root, target, Math.min(MAX_IMPORT_FILE_BYTES, remainingBytes))
+    const imported = await readRuleFile(
+      root,
+      target,
+      Math.min(MAX_IMPORT_FILE_BYTES, remainingBytes),
+    )
     if (imported.status === "outside") {
       out.push("<!-- import outside workspace: " + rawTarget + " -->")
       continue
@@ -271,7 +288,9 @@ async function expandImportsWithBudget(
     budget.bytesRead += imported.bytes
     budget.tokensRead += tokens
     seen.add(imported.path)
-    out.push(await expandImportsWithBudget(cleaned, imported.path, depth + 1, seen, root, budget))
+    out.push(
+      await expandImportsWithBudget(cleaned, imported.path, depth + 1, seen, root, budget),
+    )
   }
   return out.join("\n")
 }
