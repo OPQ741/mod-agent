@@ -40,6 +40,13 @@ jobs:
           npm run lint:links
           npm run lint:agents
 
+      - name: Inspect Prettier output (temporary)
+        run: |
+          npx prettier src/context/rules.ts > /tmp/rules.formatted.ts
+          npx prettier tests/context.test.ts > /tmp/context.formatted.ts
+          diff -u src/context/rules.ts /tmp/rules.formatted.ts || true
+          diff -u tests/context.test.ts /tmp/context.formatted.ts || true
+
       - name: Prettier check
         run: npm run format:check
 
