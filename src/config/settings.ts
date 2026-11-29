@@ -67,6 +67,8 @@ export const SettingsSchema = z.object({
           /** Streamable HTTP endpoint（POST JSON-RPC）。 */
           url: z.string().url(),
           headers: z.record(z.string(), z.string()).default({}),
+          /** 明确允许连接 loopback / 私网 / 链路本地地址；默认拒绝。 */
+          allowPrivateNetwork: z.boolean().default(false),
           timeoutMs: z.number().int().positive().default(10_000),
         }),
       ]),

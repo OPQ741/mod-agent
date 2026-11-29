@@ -18,6 +18,7 @@ import { createInterface } from "node:readline"
 import { z } from "zod"
 
 import { resolveExecutable } from "../sandbox/executable-resolver.js"
+import { postMcpHttp, type McpHttpResponse } from "./http-security.js"
 import { stripInvisibleCharacters } from "../shared/sanitize.js"
 import type { AgentTool } from "../shared/contracts.js"
 import type { JsonSchemaObject } from "../shared/json-schema.js"
@@ -36,6 +37,11 @@ export interface McpHttpConfig {
   url: string
   /** 额外请求头（例如 Authorization）；只从用户显式配置读取，不继承父进程环境。 */
   headers?: Readonly<Record<string, string>>
+  /**
+   * Allow connections to loopback, private, and link-local addresses.
+   * Keep false unless a trusted MCP endpoint intentionally runs on a local network.
+   */
+  allowPrivateNetwork?: boolean
   timeoutMs?: number
 }
 
@@ -486,17 +492,17 @@ export class McpHttpClient implements McpConnection {
         if (this.sessionId) headers["mcp-session-id"] = this.sessionId
         if (!allowBeforeInit) headers["mcp-protocol-version"] = MCP_LEGACY_PROTOCOL_VERSION
       }
-      const response = await fetch(this.effectiveConfig.url, {
-        method: "POST",
+      const response = await postMcpHttp(
+        this.effectiveConfig.url,
         headers,
-        body: JSON.stringify(payload),
-        signal: controller.signal,
-      })
+        JSON.stringify(payload),
+        controller.signal,
+        this.effectiveConfig.allowPrivateNetwork ?? false,
+      )
       const sessionId = response.headers.get("mcp-session-id")
       if (sessionId && !this.stateless) this.sessionId = sessionId
-      const text = await response.text()
-      if (!response.ok) throw new Error(httpError(response, text))
-      return text.trim().length > 0 ? text : undefined
+      if (!response.ok) throw new Error(httpError(response, response.text))
+      return response.text.trim().length > 0 ? response.text : undefined
     } catch (err) {
       if (err instanceof Error && err.name === "AbortError") {
         throw new Error(`MCP HTTP request timed out after ${timeoutMs}ms`, { cause: err })
@@ -508,7 +514,7 @@ export class McpHttpClient implements McpConnection {
   }
 }
 
-function httpError(response: Response, text: string): string {
+function httpError(response: McpHttpResponse, text: string): string {
   const body = text.slice(0, 300)
   return `MCP HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}${body ? `: ${body}` : ""}`
 }
