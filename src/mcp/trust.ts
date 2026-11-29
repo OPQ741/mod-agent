@@ -387,10 +387,7 @@ export class TrustStore {
 
   private async write(file: TrustFile): Promise<void> {
     const canonicalDirectory = await this.ensureDirectory()
-    const tempPath = path.join(
-      canonicalDirectory,
-      "." + TRUST_FILE + "." + randomUUID() + ".tmp",
-    )
+    const tempPath = path.join(canonicalDirectory, "." + TRUST_FILE + "." + randomUUID() + ".tmp")
     const targetPath = path.join(canonicalDirectory, TRUST_FILE)
     const handle = await fs.open(tempPath, "wx", 0o600)
     let openedStat: Awaited<ReturnType<typeof handle.stat>> | undefined
