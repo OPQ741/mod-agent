@@ -231,7 +231,7 @@ flowchart LR
 | `Read` PDF  | 超过 10 页必须传 `pages`；每次最多 **20 页**                                                               | 缺 `pages` 直接失败并回提示，不允许"隐式整本读"                                                                               |
 | `Glob`      | 结果按修改时间排序、截 **100 个文件**；**默认不遵循 `.gitignore`**（`globNoIgnore: false` 可改）           | 结果多于 100 时明确标"截断，请收窄 pattern"；不遵循 gitignore 是刻意设计（模型经常需要找到 `dist/` 之类），要写进 description |
 | `Grep`      | 基于 ripgrep 语法、**遵循 `.gitignore`**、默认 output mode `files_with_matches`                            | 与 Glob 保持"一个默认包含、一个默认排除"的互补，两个默认值本身要在提示词里说明                                                |
-| `Bash`      | 单次默认超时 **2 分钟**、硬顶 **10 分钟**；输出 inline 约 **30,000 字符**、失败约 10,000，硬顶 **150,000** | 超时会终止整棵进程树；输出超 30K 落盘只留路径 + 预览（对齐 §2.2 第 6 步）                                          |
+|  `Bash` |  单次默认超时 **2 分钟**、硬顶 **10 分钟**；输出 inline 约 **30,000 字符**、失败约 10,000，硬顶 **150,000** |  超时会终止整棵进程树；输出超 30K 落盘只留路径 + 预览（对齐 §2.2 第 6 步）            |
 | 命令总量    | Bash 会话内输出总量超 **5 GB** 直接被 kill                                                                 | 防"一条 `yes > /dev/null` 类命令把机器与磁盘同时打死"，kill 前把已产生结果 flush 到文件                                       |
 | `WebSearch` | 交互会话**每会话 200 次**（`maxWebSearchesPerSession`）                                                    | 撞顶时返回稳定错误码 `SEARCH_QUOTA_EXCEEDED`，让模型知道换方案而不是继续调                                                    |
 
