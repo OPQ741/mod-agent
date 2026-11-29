@@ -737,9 +737,7 @@ async function executeWorkspaceTrust(input: {
     return EXIT_OK
   } catch (error) {
     io.err(
-      "[工作区信任] 操作失败：" +
-        (error instanceof Error ? error.message : String(error)) +
-        "\n",
+      "[工作区信任] 操作失败：" + (error instanceof Error ? error.message : String(error)) + "\n",
     )
     return EXIT_ERROR
   }
