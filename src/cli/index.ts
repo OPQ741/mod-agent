@@ -15,6 +15,7 @@ import { Command } from "commander"
 
 import { loadSettings } from "../config/settings.js"
 import {
+  OUTPUT_STYLES,
   OutputStyleSchema,
   PermissionModeSchema,
   TaskModeSchema,
@@ -290,7 +291,9 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
   if (options.outputStyle) {
     const parsed = OutputStyleSchema.safeParse(options.outputStyle.toLowerCase())
     if (!parsed.success) {
-      io.err(`--output-style 非法：${options.outputStyle}（可选 ${["default", "proactive", "concise", "explanatory", "learning"].join(" | ")}）\n`)
+      io.err(
+        `--output-style 非法：${options.outputStyle}（可选 ${OUTPUT_STYLES.join(" | ")}）\n`,
+      )
       return EXIT_ERROR
     }
     settings = { ...settings, outputStyle: parsed.data }

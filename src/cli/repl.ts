@@ -7,7 +7,13 @@
  */
 
 import { EXIT_BLOCKED, EXIT_OK, type DriveResult } from "../runtime/driver.js"
-import { OUTPUT_STYLES, OutputStyleSchema, TaskModeSchema, type OutputStyle, type TaskMode } from "../shared/contracts.js"
+import {
+  OUTPUT_STYLES,
+  OutputStyleSchema,
+  TaskModeSchema,
+  type OutputStyle,
+  type TaskMode,
+} from "../shared/contracts.js"
 import { createInteractivePrompter } from "./approval.js"
 import { AppError } from "../shared/errors.js"
 import type { CliIo } from "./io.js"
@@ -88,7 +94,10 @@ export async function runRepl(options: ReplOptions): Promise<number> {
       }
       case "output-style": {
         if (!argument) {
-          io.out(`当前输出风格：${formatOutputStyle(session.outputStyle)}\n可选：${OUTPUT_STYLES.map(formatOutputStyle).join(" | ")}\n`)
+          io.out(
+            `当前输出风格：${formatOutputStyle(session.outputStyle)}\n` +
+              `可选：${OUTPUT_STYLES.map(formatOutputStyle).join(" | ")}\n`,
+          )
           return "continue"
         }
         const parsed = OutputStyleSchema.safeParse(argument.toLowerCase())
@@ -99,7 +108,9 @@ export async function runRepl(options: ReplOptions): Promise<number> {
           return "continue"
         }
         session.setOutputStyle(parsed.data)
-        io.out(`输出风格已切换为 ${formatOutputStyle(parsed.data)}；从下一个任务开始生效。\n`)
+        io.out(
+          `输出风格已切换为 ${formatOutputStyle(parsed.data)}；从下一个任务开始生效。\n`,
+        )
         return "continue"
       }
       case "diff": {
