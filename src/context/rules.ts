@@ -271,7 +271,7 @@ async function expandImportsWithBudget(
     budget.bytesRead += imported.bytes
     budget.tokensRead += tokens
     seen.add(imported.path)
-    out.push(await expandImports(cleaned, imported.path, depth + 1, seen, root, budget))
+    out.push(await expandImportsWithBudget(cleaned, imported.path, depth + 1, seen, root, budget))
   }
   return out.join("\n")
 }
