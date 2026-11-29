@@ -41,7 +41,13 @@ export function formatDoctorReport(
 
   const lines: string[] = [
     `工作区      ${report.workspaceRoot}`,
-    `信任状态    ${report.workspaceTrust.trusted ? "已信任" : "未信任"}${report.workspaceTrust.required ? "（项目配置要求确认；运行 mod trust）" : ""}`,
+    `信任状态    ${
+      report.workspaceTrust.required
+        ? report.workspaceTrust.trusted
+          ? "已信任"
+          : "未信任（项目配置要求确认；运行 mod trust）"
+        : "无需确认"
+    }`,
     `运行时      node ${report.node} · ${report.platform}`,
     `存储        ${report.storeKind}${report.storeDegradedReason ? `（降级：${report.storeDegradedReason}）` : ""}`,
     `沙箱        ${report.sandbox.backend}${report.sandbox.degraded ? "（降级）" : ""}`,

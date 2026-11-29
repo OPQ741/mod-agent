@@ -490,7 +490,7 @@ export class AgentRuntime {
       this.settings.mcpPresets ?? [],
     )
     for (const warning of warnings) this.logger.warn("mcp.preset_skipped", { reason: warning })
-    if (this.workspaceTrust.required && !this.workspaceTrust.trusted) {
+    if (!this.workspaceTrust.trusted) {
       for (const serverName of Object.keys(servers)) {
         this.mcpServerStatus.push({
           name: serverName,

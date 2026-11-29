@@ -266,6 +266,25 @@ describe("MCP · stdio 客户端", () => {
     await runtime.close()
   })
 
+  it("trusted=false 时始终阻止 MCP，不受 required 标记影响", async () => {
+    const { ws, settings } = await setup()
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [],
+      settings,
+      workspaceTrust: { required: false, trusted: false },
+    })
+    try {
+      const report = await runtime.doctor()
+      expect(report.mcpServers.find((entry) => entry.name === "demo")).toMatchObject({
+        connected: false,
+        blocked: true,
+      })
+    } finally {
+      await runtime.close()
+    }
+  })
+
   it("工作区未信任时不会连接 HTTP MCP endpoint", async () => {
     let requestCount = 0
     const server = createServer((_req, res) => {
