@@ -323,7 +323,6 @@ export function createTestRunTool(deps: {
           ),
           networkProfile: "none",
           reason: "Run project verification",
-          onTimeout: "move-to-background",
         },
         ctx.onOutput ? { onOutput: ctx.onOutput } : undefined,
       )
