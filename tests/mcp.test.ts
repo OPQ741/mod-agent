@@ -325,6 +325,7 @@ describe("MCP · stdio 客户端", () => {
             transport: "http",
             url: `http://127.0.0.1:${port}/mcp`,
             headers: { authorization: "Bearer ${MCP_TEST_HTTP_TOKEN}" },
+            allowPrivateNetwork: true,
             timeoutMs: 5_000,
           },
         },
@@ -418,6 +419,7 @@ describe("MCP · stdio 客户端", () => {
     const client = new McpHttpClient("stateless", {
       transport: "http",
       url: `http://127.0.0.1:${port}/mcp`,
+      allowPrivateNetwork: true,
       timeoutMs: 5_000,
     })
     try {

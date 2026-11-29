@@ -18,10 +18,10 @@ import { createInterface } from "node:readline"
 import { z } from "zod"
 
 import { resolveExecutable } from "../sandbox/executable-resolver.js"
-import { postMcpHttp, type McpHttpResponse } from "./http-security.js"
 import { stripInvisibleCharacters } from "../shared/sanitize.js"
 import type { AgentTool } from "../shared/contracts.js"
 import type { JsonSchemaObject } from "../shared/json-schema.js"
+import { postMcpHttp, type McpHttpResponse } from "./http-security.js"
 
 export interface McpStdioConfig {
   /** 省略时按 stdio，兼容已有配置。 */
