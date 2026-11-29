@@ -308,24 +308,21 @@ describe("context/rules: AGENTS.md 就近拼接（非覆盖）", () => {
     },
   )
 
-  it.skipIf(process.platform === "win32")(
-    "规则文件自身的符号链接不能指向工作区外部",
-    async () => {
-      const ws = await createTempWorkspace()
-      const outside = await createTempWorkspace("mod-outside-")
-      try {
-        await outside.write("AGENTS.md", "OUTSIDE ROOT RULE")
-        await fs.symlink(outside.abs("AGENTS.md"), ws.abs("AGENTS.md"))
+  it.skipIf(process.platform === "win32")("规则文件自身的符号链接不能指向工作区外部", async () => {
+    const ws = await createTempWorkspace()
+    const outside = await createTempWorkspace("mod-outside-")
+    try {
+      await outside.write("AGENTS.md", "OUTSIDE ROOT RULE")
+      await fs.symlink(outside.abs("AGENTS.md"), ws.abs("AGENTS.md"))
 
-        const bundle = await bundleRules(ws.root)
-        expect(bundle.combined).not.toContain("OUTSIDE ROOT RULE")
-        expect(bundle.files).toEqual([])
-      } finally {
-        await ws.cleanup()
-        await outside.cleanup()
-      }
-    },
-  )
+      const bundle = await bundleRules(ws.root)
+      expect(bundle.combined).not.toContain("OUTSIDE ROOT RULE")
+      expect(bundle.files).toEqual([])
+    } finally {
+      await ws.cleanup()
+      await outside.cleanup()
+    }
+  })
 
   it("工作区内的父目录导入仍可正常解析", async () => {
     const ws = await createTempWorkspace()
