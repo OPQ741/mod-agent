@@ -77,6 +77,34 @@ describe("MCP HTTP outbound target security", () => {
     ])
   })
 
+  it("aborts a response after the 4 MiB body limit instead of buffering it all", async () => {
+    const server = createServer((_req, res) => {
+      const body = Buffer.alloc(4 * 1024 * 1024 + 1, 0x61)
+      res.writeHead(200, {
+        "content-type": "text/plain",
+        "content-length": String(body.byteLength),
+      })
+      res.end(body)
+    })
+    server.listen(0, "127.0.0.1")
+    await once(server, "listening")
+    const port = (server.address() as AddressInfo).port
+
+    try {
+      await expect(
+        postMcpHttp(
+          `http://127.0.0.1:${port}/mcp`,
+          { "content-type": "application/json" },
+          "{}",
+          new AbortController().signal,
+          true,
+        ),
+      ).rejects.toThrow(/response exceeded the 4194304-byte limit/)
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
+  })
+
   it("does not follow HTTP redirects to a second endpoint", async () => {
     let redirectedRequests = 0
     const destination = createServer((_req, res) => {
