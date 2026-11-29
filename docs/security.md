@@ -194,7 +194,7 @@ interface CommandRequest {
 
 配置分层（高 → 低）：托管策略 > 命令行 `--settings` > 团队 `.mod/settings.json` > 用户 `~/.mod/settings.json` > 项目 `settings.local.json`。
 
-CLI 默认不加载未信任工作区中的团队与项目配置层（`.mod/settings.json`、`settings.local.json`），避免仓库内容在用户确认前改变权限规则或沙箱设置。交互模式会询问是否仅本次加载或长期信任；headless 场景需显式传入 `--trust-workspace`。工作区信任记录保存在用户目录 `~/.mod/trust-store.json`，不随仓库提交。用户级与托管配置不受这一开关影响。 撤销工作区信任时，从该文件的 `workspaces` 数组移除对应路径；撤销单个 MCP Server 信任时，从 `entries` 中移除匹配的工作区路径与 server 名称。修改前应先退出运行中的 mod-agent 进程。
+CLI 默认不加载未信任工作区中的团队与项目配置层（`.mod/settings.json`、`settings.local.json`），避免仓库内容在用户确认前改变权限规则或沙箱设置。交互模式会询问是否仅本次加载或长期信任；headless 场景需显式传入 `--trust-workspace`。工作区信任记录保存在用户目录 `~/.mod/trust-store.json`，不随仓库提交。用户级与托管配置不受这一开关影响。 撤销工作区信任时，从该文件的 `workspaces` 数组移除对应路径；撤销单个 MCP Server 信任时，从 `entries` 中移除匹配的工作区路径与 server 名称。修改前应先退出运行中的 mod-agent 进程。 也可以使用 `mod trust` 交互信任当前工作区，或在明确的自动化环境中使用 `mod trust --yes`；`mod untrust` 会撤销工作区信任并清除该工作区保存的 MCP Server 指纹。
 
 权限规则合并语义：
 

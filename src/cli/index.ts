@@ -21,7 +21,7 @@ import {
   type TaskMode,
 } from "../shared/contracts.js"
 import { AppError } from "../shared/errors.js"
-import { EXIT_ERROR, EXIT_OK } from "../runtime/driver.js"
+import { EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from "../runtime/driver.js"
 import { createProcessIo, type CliIo } from "./io.js"
 import {
   CREDENTIAL_ENV,
@@ -37,6 +37,7 @@ import { createTuiIo, restoreTerminal, type TuiIo } from "./tui.js"
 import { formatDoctorReport } from "./doctor.js"
 import { runFirstRunSetup } from "./setup.js"
 import { SqliteStore } from "../store/sqlite.js"
+import { TrustStore } from "../mcp/trust.js"
 import { resolveContextWindowTokens, resolveModelProfile } from "../model/catalog.js"
 import {
   createWorktree,
@@ -169,6 +170,35 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         homeDir: context.homeDir,
         trustWorkspace: Boolean((program.opts() as GlobalOptions).trustWorkspace),
         asJson: Boolean(options.json),
+      })
+    })
+
+  program
+    .command("trust")
+    .description("信任当前工作区，允许加载团队/项目配置")
+    .option("--yes", "跳过确认（仅适用于明确的自动化调用）")
+    .option("-C, --cwd <dir>", "工作区目录")
+    .action(async (options: { yes?: boolean; cwd?: string }) => {
+      exitCode = await executeWorkspaceTrust({
+        io,
+        cwd: resolveCwd(options, program, cwd),
+        homeDir: context.homeDir,
+        action: "trust",
+        yes: Boolean(options.yes),
+      })
+    })
+
+  program
+    .command("untrust")
+    .description("撤销工作区信任，并清除该工作区的 MCP Server 信任记录")
+    .option("-C, --cwd <dir>", "工作区目录")
+    .action(async (options: { cwd?: string }) => {
+      exitCode = await executeWorkspaceTrust({
+        io,
+        cwd: resolveCwd(options, program, cwd),
+        homeDir: context.homeDir,
+        action: "untrust",
+        yes: true,
       })
     })
 
@@ -662,6 +692,58 @@ async function executeWorktreeClean(input: {
 /* ------------------------------------------------------------------ *
  * doctor / config
  * ------------------------------------------------------------------ */
+
+async function executeWorkspaceTrust(input: {
+  io: CliIo
+  cwd: string
+  homeDir?: string
+  action: "trust" | "untrust"
+  yes: boolean
+}): Promise<number> {
+  const { io } = input
+  const store = new TrustStore(input.homeDir)
+
+  try {
+    const canonical = await fs.realpath(path.resolve(input.cwd))
+    if (input.action === "trust" && !input.yes) {
+      if (!io.isTty) {
+        io.err("非交互环境下请显式运行 mod trust --yes。\n")
+        return EXIT_BLOCKED
+      }
+      const answer = await io.ask(
+        "信任工作区 " +
+          canonical +
+          "？这将允许加载其中的团队/项目设置；MCP Server 仍需单独确认。[y/N] ",
+      )
+      if (answer === null || !/^(y|yes)$/i.test(answer.trim())) {
+        io.err("未修改工作区信任状态。\n")
+        return EXIT_BLOCKED
+      }
+    }
+
+    if (input.action === "trust") {
+      const alreadyTrusted = await store.isWorkspaceTrusted(canonical)
+      if (!alreadyTrusted) await store.trustWorkspace(canonical)
+      io.out(
+        alreadyTrusted
+          ? "工作区已处于信任状态：" + canonical + "\n"
+          : "已信任工作区：" + canonical + "\n",
+      )
+      return EXIT_OK
+    }
+
+    await store.revokeWorkspace(canonical)
+    io.out("已撤销工作区信任，并清除该工作区的 MCP Server 信任记录：" + canonical + "\n")
+    return EXIT_OK
+  } catch (error) {
+    io.err(
+      "[工作区信任] 操作失败：" +
+        (error instanceof Error ? error.message : String(error)) +
+        "\n",
+    )
+    return EXIT_ERROR
+  }
+}
 
 async function executeDoctor(input: {
   io: CliIo
