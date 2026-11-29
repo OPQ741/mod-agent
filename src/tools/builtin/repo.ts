@@ -331,7 +331,7 @@ try {
   const hits = [];
   let capped = false;
   for (const file of workerData.files) {
-    const lines = file.content.split("\\n");
+    const lines = file.content.split("\n");
     const matchedLines = [];
     let count = 0;
     for (let index = 0; index < lines.length; index += 1) {
