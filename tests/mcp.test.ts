@@ -510,7 +510,12 @@ describe("MCP · 启动门禁", () => {
     let approvalCalls = 0
     const runtime = await createTestRuntime({
       workspace: ws,
-      script: [final("task A done"), final("task B done")],
+      script: [
+        toolUse("tool_search", { query: "echo" }),
+        toolUse("tool_search", { query: "echo" }),
+        final("task A done"),
+        final("task B done"),
+      ],
       settings,
       onRequest: (request) => requestTools.push(request.tools.map((tool) => tool.name)),
       approveMcpServer: async () => {
@@ -547,8 +552,9 @@ describe("MCP · 启动门禁", () => {
       expect(first.outcome.status).toBe("completed")
       expect(second.outcome.status).toBe("completed")
       expect(approvalCalls).toBe(1)
-      expect(requestTools).toHaveLength(2)
-      expect(requestTools.every((tools) => tools.includes("mcp.demo.echo"))).toBe(true)
+      expect(requestTools).toHaveLength(4)
+      expect(requestTools.slice(0, 2).every((tools) => !tools.includes("mcp.demo.echo"))).toBe(true)
+      expect(requestTools.slice(2).every((tools) => tools.includes("mcp.demo.echo"))).toBe(true)
     } finally {
       resolveApproval(true)
       await runtime.close()
