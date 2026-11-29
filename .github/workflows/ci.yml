@@ -40,6 +40,11 @@ jobs:
           npm run lint:links
           npm run lint:agents
 
+      - name: Inspect approval Prettier output (temporary)
+        run: |
+          npx prettier src/cli/approval.ts > /tmp/approval.formatted.ts
+          diff -u src/cli/approval.ts /tmp/approval.formatted.ts || true
+
       - name: Prettier check
         run: npm run format:check
 
