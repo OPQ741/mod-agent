@@ -580,7 +580,7 @@ describe("CLI · doctor 与 config", () => {
       JSON.stringify({ mode: "ask" }),
       "utf8",
     )
-    const result = await run(["config", "show", "-C", cwd, "--json"], {
+    const result = await run(["--trust-workspace", "config", "show", "-C", cwd, "--json"], {
       cwd: process.cwd(),
       homeDir,
     })
