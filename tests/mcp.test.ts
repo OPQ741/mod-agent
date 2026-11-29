@@ -14,7 +14,7 @@ import type { AddressInfo } from "node:net"
 import { once } from "node:events"
 
 import { PolicyEngine } from "../src/policy/engine.js"
-import { mergeSettings } from "../src/config/settings.js"
+import { mergeSettings, requiresWorkspaceTrustForMcp } from "../src/config/settings.js"
 import {
   expandMcpTemplate,
   resolveHttpConfig,
@@ -163,6 +163,31 @@ describe("MCP · 模板与预设", () => {
     })
   })
 
+  it("只有来自 team / project 配置的 MCP 才要求工作区信任", () => {
+    expect(
+      requiresWorkspaceTrustForMcp([
+        { name: "team", source: ".mod/settings.json", values: { mcpServers: { local: { command: "node" } } } },
+      ]),
+    ).toBe(true)
+    expect(
+      requiresWorkspaceTrustForMcp([
+        { name: "project", source: "settings.local.json", values: { mcpPresets: ["browser"] } },
+      ]),
+    ).toBe(true)
+    expect(
+      requiresWorkspaceTrustForMcp([
+        { name: "user", source: "~/.mod/settings.json", values: { mcpServers: { local: { command: "node" } } } },
+        { name: "cli", source: "--settings", values: { mcpPresets: ["github"] } },
+        { name: "managed", source: "managed.json", values: { mcpServers: { org: { command: "node" } } } },
+      ]),
+    ).toBe(false)
+    expect(
+      requiresWorkspaceTrustForMcp([
+        { name: "project", source: "settings.local.json", values: { permissions: { allow: ["Read(**)"] } } },
+      ]),
+    ).toBe(false)
+  })
+
   it("mcpPresets 跨层取并集", () => {
     const merged = mergeSettings([
       { name: "user", source: "user", values: { mcpPresets: ["browser"] } },
@@ -183,6 +208,7 @@ describe("MCP · stdio 客户端", () => {
         final("done"),
       ],
       settings,
+      workspaceTrust: { required: false, trusted: true },
     })
     const taskId = await runtime.createTask({
       title: "mcp",
@@ -216,6 +242,31 @@ describe("MCP · stdio 客户端", () => {
     expect(decision.effect).toBe("ask")
   })
 
+  it("工作区未信任时不启动 stdio MCP 子进程", async () => {
+    const { ws, settings } = await setup()
+    const marker = ws.abs("server-started")
+    await ws.write(
+      "mcp-server.js",
+      'require("node:fs").writeFileSync(' +
+        JSON.stringify(marker) +
+        ', "started")\n' +
+        SERVER_SCRIPT,
+    )
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [final("done")],
+      settings,
+      workspaceTrust: { required: true, trusted: false },
+    })
+
+    const report = await runtime.doctor()
+    const status = report.mcpServers.find((server) => server.name === "demo")
+    expect(report.workspaceTrust).toEqual({ required: true, trusted: false })
+    expect(status).toMatchObject({ connected: false, blocked: true })
+    expect(await ws.exists("server-started")).toBe(false)
+    await runtime.close()
+  })
+
   it("server 拿不到父进程的密钥，只有 mcpServers.env 里显式给的变量", async () => {
     const { ws, settings } = await setup()
     process.env.MCP_TEST_SECRET = "super-secret"
@@ -228,6 +279,7 @@ describe("MCP · stdio 客户端", () => {
           final("done"),
         ],
         settings,
+        workspaceTrust: { required: false, trusted: true },
       })
       const taskId = await runtime.createTask({
         title: "mcp env",
@@ -337,6 +389,7 @@ describe("MCP · stdio 客户端", () => {
           final("done"),
         ],
         settings,
+        workspaceTrust: { required: false, trusted: true },
       })
       const taskId = await runtime.createTask({
         title: "mcp http",
@@ -447,6 +500,7 @@ describe("MCP · stdio 客户端", () => {
     const runtime = await createTestRuntime({
       workspace: ws,
       script: [],
+      workspaceTrust: { required: false, trusted: true },
       settings: settingsWith({
         mcpServers: {
           broken: {
@@ -466,7 +520,12 @@ describe("MCP · stdio 客户端", () => {
 
   it("超长工具名被拒绝注册；doctor 仍能报告 server 已连接", async () => {
     const { ws, settings } = await setup("long")
-    const runtime = await createTestRuntime({ workspace: ws, script: [], settings })
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [],
+      settings,
+      workspaceTrust: { required: false, trusted: true },
+    })
     const report = await runtime.doctor()
     const status = report.mcpServers.find((server) => server.name === "demo")
     expect(status?.connected).toBe(true)
