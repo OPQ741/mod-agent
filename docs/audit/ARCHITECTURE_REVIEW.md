@@ -1,5 +1,7 @@
 # ARCHITECTURE_REVIEW · 架构评审
 
+> 历史评审快照：2026-09-05（commit [`819b079`](https://github.com/OPQ741/mod-agent/commit/819b07952c93d42427ead9c7c234b2ef3f835f61)）。本文反映当时的架构和实现，不代表当前代码状态；当前问题请参阅 [CURRENT_REVIEW_2026-11-29.md](./CURRENT_REVIEW_2026-11-29.md)。
+>
 > 对照物：`docs/architecture.md` 的 ADR 集合、`docs/agent-loop.md` 的循环形状、`docs/security.md` 的判定序
 > 评审立场：先确认设计是否成立，再判断实现是否忠于设计
 
