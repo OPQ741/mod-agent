@@ -8,6 +8,7 @@ export interface ModelCommandContext {
   io: CliIo
   env: NodeJS.ProcessEnv
   homeDir?: string
+  setExitCode: (code: number) => void
 }
 
 function profileSummary(profile: ModelProfile): string {
@@ -91,7 +92,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         for (const profile of file.profiles) context.io.out(profileSummary(profile) + "\\n")
       } catch (error) {
         context.io.err(`${error instanceof Error ? error.message : String(error)}\\n`)
-        process.exitCode = EXIT_ERROR
+        context.setExitCode(EXIT_ERROR)
       }
     })
 
@@ -129,7 +130,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         const existing = file.profiles.findIndex((profile) => profile.id === candidate.id)
         if (existing >= 0 && !options.force) {
           context.io.err(`档案 ${candidate.id} 已存在；更新请加 --force\\n`)
-          process.exitCode = EXIT_ERROR
+          context.setExitCode(EXIT_ERROR)
           return
         }
         const next = [...file.profiles]
@@ -139,7 +140,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         context.io.out(`已保存模型档案 ${candidate.id}。API Key 不在档案文件中；请用 mod config set-key 写入对应 Provider 的凭证。\\n`)
       } catch (error) {
         context.io.err(`模型档案无效或保存失败：${error instanceof Error ? error.message : String(error)}\\n`)
-        process.exitCode = EXIT_ERROR
+        context.setExitCode(EXIT_ERROR)
       }
     })
 
@@ -150,14 +151,14 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         const next = file.profiles.filter((profile) => profile.id !== id)
         if (next.length === file.profiles.length) {
           context.io.err(`找不到模型档案：${id}\\n`)
-          process.exitCode = EXIT_ERROR
+          context.setExitCode(EXIT_ERROR)
           return
         }
         await saveModelProfiles({ version: 1, profiles: next }, context.homeDir)
         context.io.out(`已删除模型档案 ${id}。不会删除 API Key。\\n`)
       } catch (error) {
         context.io.err(`${error instanceof Error ? error.message : String(error)}\\n`)
-        process.exitCode = EXIT_ERROR
+        context.setExitCode(EXIT_ERROR)
       }
     })
 
@@ -168,14 +169,14 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         const profile = file.profiles.find((item) => item.id === id)
         if (!profile) {
           context.io.err(`找不到模型档案：${id}\\n`)
-          process.exitCode = EXIT_ERROR
+          context.setExitCode(EXIT_ERROR)
           return
         }
         const filePath = await useModelProfile(profile, context.homeDir)
         context.io.out(`已启用 ${id}：${profile.provider} / ${profile.model}\\n用户配置已更新：${filePath}\\n`)
       } catch (error) {
         context.io.err(`启用模型失败：${error instanceof Error ? error.message : String(error)}\\n`)
-        process.exitCode = EXIT_ERROR
+        context.setExitCode(EXIT_ERROR)
       }
     })
 
@@ -186,16 +187,16 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         const profile = file.profiles.find((item) => item.id === id)
         if (!profile) {
           context.io.err(`找不到模型档案：${id}\\n`)
-          process.exitCode = EXIT_ERROR
+          context.setExitCode(EXIT_ERROR)
           return
         }
         const result = await testProfile(profile, context)
         context.io.out(`档案：${id}\\n端点：${modelListEndpoint(profile)}\\n结果：${result.message}\\n`)
         if (result.models) context.io.out(`模型列表：\\n${result.models.map((model) => `  - ${model}`).join("\\n")}\\n`)
-        if (!result.ok) process.exitCode = EXIT_ERROR
+        if (!result.ok) context.setExitCode(EXIT_ERROR)
       } catch (error) {
         context.io.err(`连接测试失败：${error instanceof Error ? error.message : String(error)}\\n`)
-        process.exitCode = EXIT_ERROR
+        context.setExitCode(EXIT_ERROR)
       }
     })
 }
