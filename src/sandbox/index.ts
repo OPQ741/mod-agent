@@ -27,6 +27,29 @@ import type { SandboxBackend, SandboxProbeResult } from "./types.js"
 export type { SandboxBackend, SandboxProbeResult }
 
 /**
+ * Apply the user-level trust policy before constructing a runtime. An explicit
+ * workspace trust decision is the only bypass; otherwise required isolation
+ * becomes mandatory and Docker unavailability must fail closed.
+ */
+export function applyWorkspaceSandboxPolicy(
+  settings: Settings,
+  workspaceTrusted: boolean,
+): Settings {
+  if (workspaceTrusted || !settings.sandbox.requireIsolationForUntrustedWorkspace) {
+    return settings
+  }
+  return {
+    ...settings,
+    sandbox: {
+      ...settings.sandbox,
+      enabled: true,
+      requireIsolation: true,
+      failIfUnavailable: true,
+    },
+  }
+}
+
+/**
  * 受限子进程后端（默认档）。
  *
  * 它提供的是"生命周期与资源约束"，不是"内核级隔离"：
