@@ -1,0 +1,76 @@
+import { performance } from "node:perf_hooks"
+import { createMemoryIo } from "../dist/cli/io.js"
+import { createTuiIo } from "../dist/cli/tui.js"
+
+const eventCount = Math.max(1, Math.min(100_000, Number(process.env.TUI_BENCH_EVENTS) || 10_000))
+const base = createMemoryIo({ isTty: true })
+const tui = createTuiIo(base, {
+  workspace: "/tmp/mod-agent-tui-benchmark",
+  mode: "edit",
+  columns: 120,
+  rows: 32,
+  attachResize: false,
+})
+
+const startedAt = performance.now()
+for (let index = 0; index < eventCount; index += 1) {
+  const cycle = Math.floor(index / 4)
+  const callId = `call-${cycle}`
+  const common = {
+    eventId: `bench:${index + 1}`,
+    taskId: "tui-benchmark",
+    seq: index + 1,
+    timestamp: new Date(startedAt + index).toISOString(),
+  }
+
+  switch (index % 4) {
+    case 0:
+      tui.event({
+        ...common,
+        type: "agent.message_delta",
+        payload: { turn: cycle + 1, text: `assistant delta ${cycle} ` },
+      })
+      break
+    case 1:
+      tui.event({
+        ...common,
+        type: "tool.started",
+        payload: { callId, tool: "command.run", risk: "execute" },
+      })
+      break
+    case 2:
+      tui.event({
+        ...common,
+        type: "tool.progress",
+        payload: { callId, tool: "command.run", stream: "stdout", text: `progress ${cycle}\n` },
+      })
+      break
+    case 3:
+      tui.event({
+        ...common,
+        type: "tool.completed",
+        payload: { callId, tool: "command.run", status: "succeeded", durationMs: 8 },
+      })
+      break
+  }
+}
+const dispatchMs = performance.now() - startedAt
+await new Promise((resolve) => setTimeout(resolve, 60))
+const totalMs = performance.now() - startedAt
+tui.close()
+
+process.stdout.write(
+  JSON.stringify(
+    {
+      eventCount,
+      dispatchMs: Number(dispatchMs.toFixed(2)),
+      totalMs: Number(totalMs.toFixed(2)),
+      eventsPerSecond: Math.round(eventCount / (dispatchMs / 1_000)),
+      capturedBytes: Buffer.byteLength(base.stdoutText()),
+      maxEntries: 1_000,
+      maxMessageChars: 16_000,
+    },
+    null,
+    2,
+  ) + "\n",
+)
