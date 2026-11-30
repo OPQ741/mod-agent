@@ -19,9 +19,13 @@ export interface ModelCommandContext {
 }
 
 function profileSummary(profile: ModelProfile): string {
-  return [profile.id.padEnd(18), profile.provider.padEnd(15), profile.model, (profile.credentialRef ?? profile.id).padEnd(18), profile.baseUrl].join(
-    "  ",
-  )
+  return [
+    profile.id.padEnd(18),
+    profile.provider.padEnd(15),
+    profile.model,
+    (profile.credentialRef ?? profile.id).padEnd(18),
+    profile.baseUrl,
+  ].join("  ")
 }
 
 function modelListEndpoint(profile: ModelProfile): string {
@@ -240,32 +244,32 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         const file = await loadModelProfiles(context.homeDir)
         const profile = file.profiles.find((item) => item.id === id)
         if (!profile) {
-          context.io.err(`找不到模型档案：${id}\\n`)
+          context.io.err(`找不到模型档案：${id}\n`)
           context.setExitCode(EXIT_ERROR)
           return
         }
         if (!context.io.isTty || !context.io.askSecret) {
-          context.io.err("当前终端不支持隐藏输入；请在交互式终端运行 mod models set-key。\\n")
+          context.io.err("当前终端不支持隐藏输入；请在交互式终端运行 mod models set-key。\n")
           context.setExitCode(EXIT_ERROR)
           return
         }
         const credentialRef = profile.credentialRef ?? profile.id
         const secret = await context.io.askSecret(`? 输入 ${id} 的 API Key（隐藏输入） `)
-        context.io.out("\\n")
+        context.io.out("\n")
         if (secret === null) {
-          context.io.out("已取消，未修改凭证。\\n")
+          context.io.out("已取消，未修改凭证。\n")
           return
         }
         const apiKey = secret.trim()
         if (!apiKey) {
-          context.io.err("Key 不能为空，未修改凭证。\\n")
+          context.io.err("Key 不能为空，未修改凭证。\n")
           context.setExitCode(EXIT_ERROR)
           return
         }
         await saveProfileCredential({ credentialRef, apiKey }, context.homeDir)
-        context.io.out(`✓ 已为模型档案 ${id} 保存独立凭证（槽位 ${credentialRef}）。\\n`)
+        context.io.out(`✓ 已为模型档案 ${id} 保存独立凭证（槽位 ${credentialRef}）。\n`)
       } catch (error) {
-        context.io.err(`写入模型凭证失败：${error instanceof Error ? error.message : String(error)}\\n`)
+        context.io.err(`写入模型凭证失败：${error instanceof Error ? error.message : String(error)}\n`)
         context.setExitCode(EXIT_ERROR)
       }
     })
