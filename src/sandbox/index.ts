@@ -9,6 +9,7 @@
  */
 
 import path from "node:path"
+import { stat } from "node:fs/promises"
 import {
   normalizeCommandRequest,
   type CommandOutputChunk,
@@ -212,6 +213,7 @@ export class DockerBackend implements SandboxBackend {
     const image = this.image
     // 与受限子进程后端同理：默认网络档位在这里补齐（Docker 的默认是 `none`）。
     const req = normalizeCommandRequest(request, { networkProfile: this.defaultNetworkProfile })
+    const workspaceOwner = await resolveWorkspaceOwner(this.options.workspaceRoot)
     const args = buildDockerRunArgs({
       workspaceRoot: this.options.workspaceRoot,
       cwd: req.cwd,
@@ -219,6 +221,7 @@ export class DockerBackend implements SandboxBackend {
       networkProfile: req.networkProfile,
       executable: req.executable,
       args: req.args,
+      ...(workspaceOwner ? { user: workspaceOwner } : {}),
     })
     const result = await runProcess(
       normalizeCommandRequest({
@@ -262,9 +265,10 @@ export class DockerBackend implements SandboxBackend {
  * - 网络按档位映射：`none` 真的断出口，其他档位给 `bridge`。
  *
  * 仍有两项**刻意不做**，因为会改变用户命令的可行性、且无法在本仓库离线验证：
- * - 不写 `--user`：uid/gid 必须与挂载目录属主一致，写死会让 `<workspace>` 变成只读；
- * - 不写 `--read-only`：`npm` / `pip` 等会在 `$HOME` 落缓存，只读根文件系统需要
- *   额外规划 tmpfs 与 HOME。这两项应在真实 Docker 环境验证后再加，而不是先猜。
+ * - Linux 上按工作区目录的实际 uid/gid 设置 `--user`，避免容器 root 在 drop ALL capabilities 后
+ *   无权访问宿主机权限为 0700 的工作区；Windows / 无法读取 owner 时不设置该参数；
+ * - 不写 `--read-only`：`npm` / `pip` 等会在根文件系统或 `$HOME` 落缓存，只读根文件系统需要
+ *   额外规划 tmpfs 与 HOME。这项仍需在真实 Docker 环境验证后再加，而不是先猜。
  */
 export function buildDockerRunArgs(spec: {
   workspaceRoot: string
@@ -273,6 +277,7 @@ export function buildDockerRunArgs(spec: {
   networkProfile: NetworkProfile
   executable: string
   args: readonly string[]
+  user?: { uid: number; gid: number }
 }): string[] {
   return [
     "run",
@@ -288,6 +293,7 @@ export function buildDockerRunArgs(spec: {
     "2g",
     "--cpus",
     "1",
+    ...(spec.user ? ["--user", `${spec.user.uid}:${spec.user.gid}`, "-e", "HOME=/tmp"] : []),
     "-v",
     `${spec.workspaceRoot}:/workspace:rw`,
     "-w",
@@ -298,6 +304,21 @@ export function buildDockerRunArgs(spec: {
     spec.executable,
     ...spec.args,
   ]
+}
+
+async function resolveWorkspaceOwner(
+  workspaceRoot: string,
+): Promise<{ uid: number; gid: number } | undefined> {
+  if (process.platform === "win32") return undefined
+  try {
+    const owner = await stat(workspaceRoot)
+    return { uid: owner.uid, gid: owner.gid }
+  } catch {
+    // If ownership cannot be determined, do not guess a uid that could make the
+    // authorized workspace inaccessible. The caller still has capability drops
+    // and no-new-privileges; integration tests cover the Linux owner-aware path.
+    return undefined
+  }
 }
 
 function toPosixRelative(root: string, target: string): string {
