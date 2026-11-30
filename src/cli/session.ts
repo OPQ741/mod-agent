@@ -25,6 +25,7 @@ import {
 } from "./provider.js"
 import { AppError } from "../shared/errors.js"
 import { formatDoctorReport } from "./doctor.js"
+import { loadModelProfiles, useModelProfile, type ModelProfile } from "../model/profiles.js"
 
 export interface SessionOptions {
   workspaceRoot: string
@@ -115,6 +116,56 @@ export class CliSession {
   /** 当前解析出的后端（/model 展示用；不含凭证内容）。 */
   get providerInfo(): ProviderAuth | undefined {
     return this.providerAuth
+  }
+
+  /** 当前启用的模型 Profile 凭证引用（不包含 Key）。 */
+  get activeCredentialRef(): string | undefined {
+    return this.settings.credentialRef
+  }
+
+  /** 列出用户级模型档案，供 REPL 的 /models 使用。 */
+  async listModelProfiles(): Promise<ModelProfile[]> {
+    const file = await loadModelProfiles(this.homeDir)
+    return file.profiles
+  }
+
+  /** 在当前 REPL 会话中切换完整 Profile，包括 Provider、端点与独立凭证。 */
+  async switchProfile(id: string): Promise<ProviderAuth> {
+    const file = await loadModelProfiles(this.homeDir)
+    const profile = file.profiles.find((item) => item.id === id)
+    if (!profile) {
+      throw new AppError("INVALID_INPUT", `找不到模型档案：${id}（运行 /models 查看可用档案）`)
+    }
+
+    const nextSettings: Settings = {
+      ...this.settings,
+      model: profile.model,
+      provider: profile.provider,
+      baseUrl: profile.baseUrl,
+      authRequired: profile.authRequired,
+      credentialRef: profile.credentialRef ?? profile.id,
+      ...(profile.contextWindowTokens
+        ? {
+            limits: {
+              ...this.settings.limits,
+              contextWindowTokens: profile.contextWindowTokens,
+            },
+          }
+        : {}),
+      ...(profile.pricing ? { pricing: profile.pricing } : {}),
+    }
+    const resolution = await resolveProvider({
+      settings: nextSettings,
+      env: this.env,
+      ...(this.homeDir ? { homeDir: this.homeDir } : {}),
+    })
+
+    // Persist first: if the settings file cannot be written, leave the live session unchanged.
+    await useModelProfile(profile, this.homeDir)
+    Object.assign(this.settings, nextSettings)
+    this.runtime.setProvider(resolution.provider, profile.model, nextSettings)
+    this.providerAuth = resolution
+    return resolution
   }
 
   /**
