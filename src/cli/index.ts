@@ -41,6 +41,7 @@ import { createTuiIo, restoreTerminal, type TuiIo } from "./tui.js"
 import { formatDoctorReport } from "./doctor.js"
 import { runFirstRunSetup } from "./setup.js"
 import { executeConfigSetKey } from "./set-key.js"
+import { registerModelCommands } from "./models-command.js"
 import { SqliteStore } from "../store/sqlite.js"
 import { TrustStore } from "../mcp/trust.js"
 import { resolveContextWindowTokens, resolveModelProfile } from "../model/catalog.js"
@@ -267,6 +268,43 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         trustWorkspace: Boolean(global.trustWorkspace),
       })
     })
+
+  config
+    .command("validate")
+    .description("校验当前可见配置层并报告字段错误")
+    .action(async () => {
+      const global = program.opts() as GlobalOptions
+      const workspaceRoot = path.resolve(resolveCwd({}, program, cwd))
+      const trusted = await resolveWorkspaceTrust(io, {
+        workspaceRoot,
+        ...(context.homeDir ? { homeDir: context.homeDir } : {}),
+        explicitTrust: Boolean(global.trustWorkspace),
+      })
+      try {
+        const loaded = await loadSettings({
+          cwd: workspaceRoot,
+          workspaceTrusted: trusted,
+          ...(global.settings ? { cliSettings: global.settings } : {}),
+          ...(context.homeDir ? { homeDir: context.homeDir } : {}),
+        })
+        for (const warning of loaded.warnings) io.err(`[配置] ${warning}\\n`)
+        if (loaded.warnings.length > 0) {
+          io.out(`配置解析完成，但有 ${loaded.warnings.length} 条警告；请按提示修复后重新验证。\\n`)
+        } else {
+          io.out(`配置校验通过：已加载 ${loaded.layers.length} 个配置层。\\n`)
+        }
+      } catch (error) {
+        io.err(`配置校验失败：${error instanceof Error ? error.message : String(error)}\\n`)
+        exitCode = EXIT_ERROR
+      }
+    })
+
+  registerModelCommands(program, {
+    io,
+    env,
+    ...(context.homeDir ? { homeDir: context.homeDir } : {}),
+    setExitCode: (code) => { exitCode = code },
+  })
 
   const worktree = program
     .command("worktree")
