@@ -9,12 +9,13 @@
 import { z } from "zod"
 
 export interface JsonSchemaObject {
-  [key: string]: unknown
+  $ref?: string
+  $defs?: Record<string, JsonSchemaObject | boolean>
   type?: string | string[]
   description?: string
   title?: string
   format?: string
-  properties?: Record<string, JsonSchemaObject>
+  properties?: Record<string, JsonSchemaObject | boolean>
   required?: string[]
   additionalProperties?: boolean | JsonSchemaObject
   items?: JsonSchemaObject | boolean
@@ -33,10 +34,10 @@ export interface JsonSchemaObject {
   minItems?: number
   maxItems?: number
   pattern?: string
-  anyOf?: JsonSchemaObject[]
-  allOf?: JsonSchemaObject[]
-  oneOf?: JsonSchemaObject[]
-  not?: JsonSchemaObject
+  anyOf?: Array<JsonSchemaObject | boolean>
+  allOf?: Array<JsonSchemaObject | boolean>
+  oneOf?: Array<JsonSchemaObject | boolean>
+  not?: JsonSchemaObject | boolean
 }
 
 /**
