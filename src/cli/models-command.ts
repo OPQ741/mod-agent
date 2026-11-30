@@ -54,7 +54,9 @@ async function testProfile(
     const credentialPath = profile.provider === "anthropic" ? "anthropic.apiKey" : "openai.apiKey"
     return {
       ok: false,
-      message: `该 Profile 要求认证，但未找到 ${envName}、Profile 凭证（mod models set-key ${profile.id}）或 ~/.mod/credentials 中的 ${credentialPath}`,
+      message:
+        `该 Profile 要求认证，但未找到 ${envName}、Profile 凭证（mod models set-key ${profile.id}）` +
+        `或 ~/.mod/credentials 中的 ${credentialPath}`,
     }
   }
   const headers: Record<string, string> = { accept: "application/json" }
@@ -343,7 +345,9 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
             ...(provider !== undefined ? { provider } : {}),
             ...(model !== undefined ? { model } : {}),
             ...(baseUrl !== undefined ? { baseUrl } : {}),
-            ...(options.credentialRef !== undefined ? { credentialRef: options.credentialRef } : {}),
+            ...(options.credentialRef !== undefined
+              ? { credentialRef: options.credentialRef }
+              : {}),
             authRequired:
               (provider ?? current.provider) === "anthropic" ||
               (options.auth !== undefined ? options.auth === "required" : current.authRequired),
