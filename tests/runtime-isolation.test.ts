@@ -250,7 +250,6 @@ describe("Runtime · 动态项目规则刷新", () => {
     expect(seen).toHaveLength(1)
     expect(seen[0]).toContain("DOCS_RESUMED_RULE")
   })
-
 })
 
 describe("Runtime · 启动清理过期审批", () => {
