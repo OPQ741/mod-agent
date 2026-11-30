@@ -61,10 +61,18 @@ export function formatDoctorReport(
     `凭证来源    ${credentialSource}`,
     ...auth.notes.map((note) => `            ${note}`),
     `模型窗口    ${settings.model ?? "(provider default)"} · ${contextWindowTokens} tokens（${
-      settings.limits.contextWindowTokens ? "配置覆盖" : profile.id === "default" ? "未知模型默认回退，需核实" : `画像 ${profile.id}`
+      settings.limits.contextWindowTokens
+        ? "配置覆盖"
+        : profile.id === "default"
+          ? "未知模型默认回退，需核实"
+          : `画像 ${profile.id}`
     }）`,
     `计费单价    $${pricing.inputUsdPerMTok}/M 输入 · $${pricing.outputUsdPerMTok}/M 输出（${
-      settings.pricing ? "配置覆盖" : profile.id === "default" ? "未知模型默认估算，不代表真实价格" : "参考价"
+      settings.pricing
+        ? "配置覆盖"
+        : profile.id === "default"
+          ? "未知模型默认估算，不代表真实价格"
+          : "参考价"
     }）`,
     `工具        ${report.tools.join(", ")}`,
     `验证命令    ${

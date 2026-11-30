@@ -922,7 +922,6 @@ describe("MCP · 工具说明进入 schema 前净化", () => {
   })
 })
 
-
 describe("MCP JSON Schema validation", () => {
   it("enforces required/properties, numeric bounds, array bounds and additionalProperties", () => {
     const schema = {
@@ -935,31 +934,49 @@ describe("MCP JSON Schema validation", () => {
       },
       additionalProperties: false,
     }
-    expect(validateAgainstSchema({ name: "mod", count: 3, tags: ["agent"] }, schema)).toBeUndefined()
-    expect(validateAgainstSchema({ name: "x", count: 3, tags: ["agent"] }, schema)).toContain("at least 2")
-    expect(validateAgainstSchema({ name: "mod", count: 8, tags: ["agent"] }, schema)).toContain("<= 5")
-    expect(validateAgainstSchema({ name: "mod", count: 3, tags: [], extra: true }, schema)).toContain("at least 1")
-    expect(validateAgainstSchema({ name: "mod", count: 3, tags: ["agent"], extra: true }, schema)).toContain("unexpected property")
+    expect(
+      validateAgainstSchema({ name: "mod", count: 3, tags: ["agent"] }, schema),
+    ).toBeUndefined()
+    expect(validateAgainstSchema({ name: "x", count: 3, tags: ["agent"] }, schema)).toContain(
+      "at least 2",
+    )
+    expect(validateAgainstSchema({ name: "mod", count: 8, tags: ["agent"] }, schema)).toContain(
+      "<= 5",
+    )
+    expect(
+      validateAgainstSchema({ name: "mod", count: 3, tags: [], extra: true }, schema),
+    ).toContain("at least 1")
+    expect(
+      validateAgainstSchema({ name: "mod", count: 3, tags: ["agent"], extra: true }, schema),
+    ).toContain("unexpected property")
   })
 
   it("compares object enum/const values structurally and counts Unicode code points", () => {
     expect(validateAgainstSchema({ a: 1, b: 2 }, { const: { b: 2, a: 1 } })).toBeUndefined()
     expect(validateAgainstSchema({ a: 1 }, { enum: [{ a: 1 }, { a: 2 }] })).toBeUndefined()
     expect(validateAgainstSchema("😀", { type: "string", minLength: 2 })).toContain("at least 2")
-    expect(validateAgainstSchema({}, { type: "object", required: ["toString"] })).toContain('missing required property "toString"')
+    expect(validateAgainstSchema({}, { type: "object", required: ["toString"] })).toContain(
+      'missing required property "toString"',
+    )
   })
 
   it("validates anyOf and refuses unsupported keywords instead of silently skipping them", () => {
-    expect(validateAgainstSchema("ready", {
-      anyOf: [{ type: "string", enum: ["ready"] }, { type: "number" }],
-    })).toBeUndefined()
-    expect(validateAgainstSchema("ready", {
-      type: "string",
-      format: "email",
-    } as never)).toContain('unsupported JSON Schema keyword "format"')
-    expect(validateAgainstSchema("x", {
-      type: "string",
-      pattern: "^x$",
-    })).toContain('unsupported JSON Schema keyword "pattern"')
+    expect(
+      validateAgainstSchema("ready", {
+        anyOf: [{ type: "string", enum: ["ready"] }, { type: "number" }],
+      }),
+    ).toBeUndefined()
+    expect(
+      validateAgainstSchema("ready", {
+        type: "string",
+        format: "email",
+      } as never),
+    ).toContain('unsupported JSON Schema keyword "format"')
+    expect(
+      validateAgainstSchema("x", {
+        type: "string",
+        pattern: "^x$",
+      }),
+    ).toContain('unsupported JSON Schema keyword "pattern"')
   })
 })

@@ -34,14 +34,28 @@ const validProfile = {
 describe("model profiles", () => {
   it("校验协议、模型 ID、HTTP(S) 端点并拒绝未知字段", () => {
     expect(ModelProfileSchema.safeParse(validProfile).success).toBe(true)
-    expect(ModelProfileSchema.safeParse({ ...validProfile, apiKey: "must-not-be-here" }).success).toBe(false)
-    expect(ModelProfileSchema.safeParse({ ...validProfile, baseUrl: "ftp://example.com" }).success).toBe(false)
-    expect(ModelProfileSchema.safeParse({ ...validProfile, baseUrl: "https://api.example.com/v1?token=secret" }).success).toBe(false)
-    expect(ModelProfileSchema.safeParse({ ...validProfile, provider: "custom-brand" }).success).toBe(false)
+    expect(
+      ModelProfileSchema.safeParse({ ...validProfile, apiKey: "must-not-be-here" }).success,
+    ).toBe(false)
+    expect(
+      ModelProfileSchema.safeParse({ ...validProfile, baseUrl: "ftp://example.com" }).success,
+    ).toBe(false)
+    expect(
+      ModelProfileSchema.safeParse({
+        ...validProfile,
+        baseUrl: "https://api.example.com/v1?token=secret",
+      }).success,
+    ).toBe(false)
+    expect(
+      ModelProfileSchema.safeParse({ ...validProfile, provider: "custom-brand" }).success,
+    ).toBe(false)
   })
 
   it("拒绝重复 ID 和错误的版本号", () => {
-    expect(ModelProfilesFileSchema.safeParse({ version: 1, profiles: [validProfile, validProfile] }).success).toBe(false)
+    expect(
+      ModelProfilesFileSchema.safeParse({ version: 1, profiles: [validProfile, validProfile] })
+        .success,
+    ).toBe(false)
     expect(ModelProfilesFileSchema.safeParse({ version: 2, profiles: [] }).success).toBe(false)
   })
 
@@ -57,17 +71,29 @@ describe("model profiles", () => {
 
   it("启用 Profile 只更新用户 settings，不把凭证写进去", async () => {
     const home = await tempHome()
-    await saveModelProfiles({
-      version: 1,
-      profiles: [ModelProfileSchema.parse({ ...validProfile, authRequired: true, allowPrivateNetwork: true })],
-    }, home)
-    await useModelProfile(ModelProfileSchema.parse({
-      ...validProfile,
-      authRequired: true,
-      allowPrivateNetwork: true,
-      contextWindowTokens: 64_000,
-      pricing: { inputUsdPerMTok: 0.2, outputUsdPerMTok: 0.8 },
-    }), home)
+    await saveModelProfiles(
+      {
+        version: 1,
+        profiles: [
+          ModelProfileSchema.parse({
+            ...validProfile,
+            authRequired: true,
+            allowPrivateNetwork: true,
+          }),
+        ],
+      },
+      home,
+    )
+    await useModelProfile(
+      ModelProfileSchema.parse({
+        ...validProfile,
+        authRequired: true,
+        allowPrivateNetwork: true,
+        contextWindowTokens: 64_000,
+        pricing: { inputUsdPerMTok: 0.2, outputUsdPerMTok: 0.8 },
+      }),
+      home,
+    )
     const raw = await fs.readFile(path.join(home, ".mod", "settings.json"), "utf8")
     const settings = JSON.parse(raw) as Record<string, unknown>
     expect(settings.provider).toBe("openai-compat")

@@ -322,7 +322,9 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     io,
     env,
     ...(context.homeDir ? { homeDir: context.homeDir } : {}),
-    setExitCode: (code) => { exitCode = code },
+    setExitCode: (code) => {
+      exitCode = code
+    },
   })
 
   const worktree = program

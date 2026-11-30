@@ -10,17 +10,17 @@
 
 ## 2026-11-30 · 历史问题复核状态
 
-| 历史问题 | 当前复核结果 | 依据 |
-| --- | --- | --- |
-| `@import` 可越出工作区 | 已修复 | `rules.ts` 对词法路径和 realpath 做边界检查，并限制深度、文件数、字节数和 token 数 |
-| 项目设置 / MCP 自动执行缺少信任边界 | 已修复 | `resolveWorkspaceTrust`；未信任项目设置不加载；MCP Server 另有逐配置指纹审批 |
-| MCP HTTP SSRF / DNS rebinding | 已有防护 | `http-security.ts` 校验所有 DNS 结果、连接时 pin IP、不跟随重定向，并默认拒绝本地/私网/保留地址 |
-| 搜索正则 ReDoS | 已有缓解 | `repo.search_text` 在独立 Worker 执行，设置 1.5 秒 CPU 时间上限并限制扫描规模 |
-| 多 Runtime 同一任务重复执行 | 已有租约 | Store 提供 task lease；Runtime 获取、心跳续租、丢失租约时取消并在结束释放 |
-| 后台任务 timeout 行为不一致 | 未复现旧接口 | 当前 `CommandRequestInput` 没有历史报告所述的 `onTimeout` / `move-to-background` 字段；需按当前后台任务调度实现另行验收 |
-| 默认不启用 OS 级沙箱 | 仍然存在，是明确风险 | `sandbox.enabled` 默认关闭；受限子进程不隔离宿主文件系统，也不阻断网络。doctor 会列出未覆盖能力 |
-| 规则文件按真实编辑目标动态刷新 | 仍有改进空间 | 首轮根据用户请求推断一个规则目标并构建 rules bundle；任务中途实际编辑目标变化时不会按文件重新装配 |
-| MCP JSON Schema 完整兼容 | 当前是受限子集 | 不应静默忽略未知约束；本分支增加对已支持约束的校验，并对未支持 keyword fail-closed |
+| 历史问题                            | 当前复核结果         | 依据                                                                                                                    |
+| ----------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `@import` 可越出工作区              | 已修复               | `rules.ts` 对词法路径和 realpath 做边界检查，并限制深度、文件数、字节数和 token 数                                      |
+| 项目设置 / MCP 自动执行缺少信任边界 | 已修复               | `resolveWorkspaceTrust`；未信任项目设置不加载；MCP Server 另有逐配置指纹审批                                            |
+| MCP HTTP SSRF / DNS rebinding       | 已有防护             | `http-security.ts` 校验所有 DNS 结果、连接时 pin IP、不跟随重定向，并默认拒绝本地/私网/保留地址                         |
+| 搜索正则 ReDoS                      | 已有缓解             | `repo.search_text` 在独立 Worker 执行，设置 1.5 秒 CPU 时间上限并限制扫描规模                                           |
+| 多 Runtime 同一任务重复执行         | 已有租约             | Store 提供 task lease；Runtime 获取、心跳续租、丢失租约时取消并在结束释放                                               |
+| 后台任务 timeout 行为不一致         | 未复现旧接口         | 当前 `CommandRequestInput` 没有历史报告所述的 `onTimeout` / `move-to-background` 字段；需按当前后台任务调度实现另行验收 |
+| 默认不启用 OS 级沙箱                | 仍然存在，是明确风险 | `sandbox.enabled` 默认关闭；受限子进程不隔离宿主文件系统，也不阻断网络。doctor 会列出未覆盖能力                         |
+| 规则文件按真实编辑目标动态刷新      | 仍有改进空间         | 首轮根据用户请求推断一个规则目标并构建 rules bundle；任务中途实际编辑目标变化时不会按文件重新装配                       |
+| MCP JSON Schema 完整兼容            | 当前是受限子集       | 不应静默忽略未知约束；本分支增加对已支持约束的校验，并对未支持 keyword fail-closed                                      |
 
 本次功能分支还增加了模型 Profile、协议 Adapter Registry、配置验证命令和启动耗时诊断。它们属于本轮改进，不是历史 master 已有能力。
 

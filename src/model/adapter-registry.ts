@@ -42,29 +42,28 @@ export function listModelAdapters(): readonly ModelAdapter[] {
   return [...adapters.values()]
 }
 
-export function createModelAdapter(
-  id: ModelAdapterId,
-  config: ModelAdapterConfig,
-): ModelProvider {
+export function createModelAdapter(id: ModelAdapterId, config: ModelAdapterConfig): ModelProvider {
   return getModelAdapter(id).create(config)
 }
 
 registerModelAdapter({
   id: "anthropic",
   protocol: "anthropic-messages",
-  create: (config) => new AnthropicProvider({
-    apiKey: config.apiKey,
-    pricing: config.pricing,
-    ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}),
-  }),
+  create: (config) =>
+    new AnthropicProvider({
+      apiKey: config.apiKey,
+      pricing: config.pricing,
+      ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}),
+    }),
 })
 
 registerModelAdapter({
   id: "openai-compat",
   protocol: "openai-chat-completions",
-  create: (config) => new OpenAICompatProvider({
-    baseUrl: config.baseUrl ?? "https://api.openai.com/v1",
-    pricing: config.pricing,
-    ...(config.apiKey ? { apiKey: config.apiKey } : {}),
-  }),
+  create: (config) =>
+    new OpenAICompatProvider({
+      baseUrl: config.baseUrl ?? "https://api.openai.com/v1",
+      pricing: config.pricing,
+      ...(config.apiKey ? { apiKey: config.apiKey } : {}),
+    }),
 })

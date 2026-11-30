@@ -137,7 +137,11 @@ export async function resolveProvider(
       )
     }
     return {
-      provider: createModelAdapter("anthropic", { apiKey, pricing, ...(baseUrl ? { baseUrl } : {}) }),
+      provider: createModelAdapter("anthropic", {
+        apiKey,
+        pricing,
+        ...(baseUrl ? { baseUrl } : {}),
+      }),
       id,
       credentialsPresent: Boolean(apiKey),
       authRequired: true,
@@ -164,12 +168,18 @@ export async function resolveProvider(
   }
   const credentialSource: CredentialSource = envKey ? "env" : fileKey ? "file" : "none"
   if (!apiKey) {
-    notes.push(settings.authRequired
-      ? `缺少模型凭证：该端点要求设置 ${CREDENTIAL_ENV.openaiKey} 或 ~/.mod/credentials`
-      : `未设置 ${CREDENTIAL_ENV.openaiKey}（当前兼容端点配置为允许匿名）`)
+    notes.push(
+      settings.authRequired
+        ? `缺少模型凭证：该端点要求设置 ${CREDENTIAL_ENV.openaiKey} 或 ~/.mod/credentials`
+        : `未设置 ${CREDENTIAL_ENV.openaiKey}（当前兼容端点配置为允许匿名）`,
+    )
   }
   return {
-    provider: createModelAdapter("openai-compat", { baseUrl, pricing, ...(apiKey ? { apiKey } : {}) }),
+    provider: createModelAdapter("openai-compat", {
+      baseUrl,
+      pricing,
+      ...(apiKey ? { apiKey } : {}),
+    }),
     id,
     credentialsPresent: Boolean(apiKey),
     // 兼容端点默认允许匿名（Ollama/vLLM）；托管服务可在 Profile/settings 显式要求 Key。

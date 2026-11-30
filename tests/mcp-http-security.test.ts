@@ -90,7 +90,9 @@ describe("MCP HTTP outbound target security", () => {
     const port = (server.address() as AddressInfo).port
     const endpoint = `http://127.0.0.1:${port}/v1/models`
     try {
-      await expect(getMcpHttp(endpoint, {}, AbortSignal.timeout(2_000))).rejects.toThrow(/private, link-local, or reserved/)
+      await expect(getMcpHttp(endpoint, {}, AbortSignal.timeout(2_000))).rejects.toThrow(
+        /private, link-local, or reserved/,
+      )
       expect(requests).toBe(0)
       const response = await getMcpHttp(endpoint, {}, AbortSignal.timeout(2_000), true)
       expect(response.ok).toBe(true)

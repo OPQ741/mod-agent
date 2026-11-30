@@ -343,7 +343,6 @@ export async function requestMcpHttp(
   })
 }
 
-
 /** GET a bounded response from a DNS-validated, IP-pinned HTTP endpoint. */
 export function getMcpHttp(
   rawUrl: string,

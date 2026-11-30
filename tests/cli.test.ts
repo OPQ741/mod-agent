@@ -974,11 +974,23 @@ describe("CLI · 启动诊断", () => {
 describe("CLI · models Profile 管理", () => {
   it("models add/list/use/remove 完整管理用户级模型档案", async () => {
     const { cwd, homeDir } = await setup()
-    const add = await run([
-      "models", "add", "--id", "deepseek", "--provider", "openai-compat",
-      "--model", "deepseek-chat", "--base-url", "https://api.deepseek.com/v1",
-      "--context-window", "64000",
-    ], { cwd, homeDir })
+    const add = await run(
+      [
+        "models",
+        "add",
+        "--id",
+        "deepseek",
+        "--provider",
+        "openai-compat",
+        "--model",
+        "deepseek-chat",
+        "--base-url",
+        "https://api.deepseek.com/v1",
+        "--context-window",
+        "64000",
+      ],
+      { cwd, homeDir },
+    )
     expect(add.code, add.stderr).toBe(EXIT_OK)
     expect(add.stdout).toContain("已保存模型档案 deepseek")
 
@@ -988,7 +1000,9 @@ describe("CLI · models Profile 管理", () => {
 
     const use = await run(["models", "use", "deepseek"], { cwd, homeDir })
     expect(use.code).toBe(EXIT_OK)
-    const settings = JSON.parse(await fs.readFile(path.join(homeDir, ".mod", "settings.json"), "utf8")) as Record<string, unknown>
+    const settings = JSON.parse(
+      await fs.readFile(path.join(homeDir, ".mod", "settings.json"), "utf8"),
+    ) as Record<string, unknown>
     expect(settings.model).toBe("deepseek-chat")
     expect(settings.provider).toBe("openai-compat")
 
@@ -1000,13 +1014,28 @@ describe("CLI · models Profile 管理", () => {
 
   it("models edit 更新已有档案且保留未指定字段", async () => {
     const { cwd, homeDir } = await setup()
-    const add = await run([
-      "models", "add", "--id", "local", "--provider", "openai-compat",
-      "--model", "qwen2.5-coder", "--base-url", "http://127.0.0.1:11434/v1",
-      "--name", "Local Qwen",
-    ], { cwd, homeDir })
+    const add = await run(
+      [
+        "models",
+        "add",
+        "--id",
+        "local",
+        "--provider",
+        "openai-compat",
+        "--model",
+        "qwen2.5-coder",
+        "--base-url",
+        "http://127.0.0.1:11434/v1",
+        "--name",
+        "Local Qwen",
+      ],
+      { cwd, homeDir },
+    )
     expect(add.code, add.stderr).toBe(EXIT_OK)
-    const edit = await run(["models", "edit", "local", "--model", "qwen3-coder", "--auth", "required"], { cwd, homeDir })
+    const edit = await run(
+      ["models", "edit", "local", "--model", "qwen3-coder", "--auth", "required"],
+      { cwd, homeDir },
+    )
     expect(edit.code).toBe(EXIT_OK)
     const list = await run(["models", "list"], { cwd, homeDir })
     expect(list.stdout).toContain("qwen3-coder")
@@ -1015,11 +1044,23 @@ describe("CLI · models Profile 管理", () => {
 
   it("models test 对 required 的 OpenAI-compatible Profile 在联网前检查凭证", async () => {
     const { cwd, homeDir } = await setup()
-    const add = await run([
-      "models", "add", "--id", "hosted-test", "--provider", "openai-compat",
-      "--model", "deepseek-chat", "--base-url", "https://127.0.0.1:1/v1",
-      "--auth", "required",
-    ], { cwd, homeDir })
+    const add = await run(
+      [
+        "models",
+        "add",
+        "--id",
+        "hosted-test",
+        "--provider",
+        "openai-compat",
+        "--model",
+        "deepseek-chat",
+        "--base-url",
+        "https://127.0.0.1:1/v1",
+        "--auth",
+        "required",
+      ],
+      { cwd, homeDir },
+    )
     expect(add.code, add.stderr).toBe(EXIT_OK)
 
     const result = await run(["models", "test", "hosted-test"], { cwd, homeDir, env: {} })
@@ -1031,11 +1072,23 @@ describe("CLI · models Profile 管理", () => {
 
   it("Anthropic Profile 始终要求认证，即使用户传入 --auth optional", async () => {
     const { cwd, homeDir } = await setup()
-    const add = await run([
-      "models", "add", "--id", "anthropic-test", "--provider", "anthropic",
-      "--model", "claude-sonnet", "--base-url", "https://127.0.0.1:1",
-      "--auth", "optional",
-    ], { cwd, homeDir })
+    const add = await run(
+      [
+        "models",
+        "add",
+        "--id",
+        "anthropic-test",
+        "--provider",
+        "anthropic",
+        "--model",
+        "claude-sonnet",
+        "--base-url",
+        "https://127.0.0.1:1",
+        "--auth",
+        "optional",
+      ],
+      { cwd, homeDir },
+    )
     expect(add.code, add.stderr).toBe(EXIT_OK)
 
     const result = await run(["models", "test", "anthropic-test"], { cwd, homeDir, env: {} })
@@ -1046,11 +1099,23 @@ describe("CLI · models Profile 管理", () => {
 
   it("托管兼容端点可声明必须认证，缺 Key 时在创建任务前失败", async () => {
     const { cwd, homeDir } = await setup()
-    const add = await run([
-      "models", "add", "--id", "hosted", "--provider", "openai-compat",
-      "--model", "deepseek-chat", "--base-url", "https://api.deepseek.com/v1",
-      "--auth", "required",
-    ], { cwd, homeDir })
+    const add = await run(
+      [
+        "models",
+        "add",
+        "--id",
+        "hosted",
+        "--provider",
+        "openai-compat",
+        "--model",
+        "deepseek-chat",
+        "--base-url",
+        "https://api.deepseek.com/v1",
+        "--auth",
+        "required",
+      ],
+      { cwd, homeDir },
+    )
     expect(add.code, add.stderr).toBe(EXIT_OK)
     expect((await run(["models", "use", "hosted"], { cwd, homeDir })).code).toBe(EXIT_OK)
     const request = await run(["--print", "hello"], { cwd, homeDir })
@@ -1061,7 +1126,18 @@ describe("CLI · models Profile 管理", () => {
 
   it("models add 重复 ID 需要 --force，非法端点拒绝保存", async () => {
     const { cwd, homeDir } = await setup()
-    const args = ["models", "add", "--id", "local", "--provider", "openai-compat", "--model", "qwen", "--base-url", "http://127.0.0.1:11434/v1"]
+    const args = [
+      "models",
+      "add",
+      "--id",
+      "local",
+      "--provider",
+      "openai-compat",
+      "--model",
+      "qwen",
+      "--base-url",
+      "http://127.0.0.1:11434/v1",
+    ]
     expect((await run(args, { cwd, homeDir })).code).toBe(EXIT_OK)
     const duplicate = await run(args, { cwd, homeDir })
     expect(duplicate.code).toBe(EXIT_ERROR)
