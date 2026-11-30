@@ -9,6 +9,10 @@ import { z } from "zod"
 import { HttpUrlSchema, saveUserSettings } from "../config/settings.js"
 
 export const ModelProtocolSchema = z.enum(["anthropic", "openai-compat"])
+const ModelBaseUrlSchema = HttpUrlSchema.refine((value) => {
+  const url = new URL(value)
+  return url.search === "" && url.hash === ""
+}, { message: "Base URL 不允许包含 query/fragment；凭证请使用 API Key" })
 const PricingSchema = z.object({
   inputUsdPerMTok: z.number().nonnegative(),
   outputUsdPerMTok: z.number().nonnegative(),
@@ -21,7 +25,7 @@ export const ModelProfileSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   provider: ModelProtocolSchema,
   model: z.string().trim().min(1).max(200),
-  baseUrl: HttpUrlSchema,
+  baseUrl: ModelBaseUrlSchema,
   authRequired: z.boolean().default(false),
   /** Explicit opt-in for model discovery against loopback/private network endpoints. */
   allowPrivateNetwork: z.boolean().default(false),
