@@ -47,4 +47,6 @@ jobs:
             exit 0
           fi
           git commit -m "build(deps): regenerate lockfile"
+          git fetch origin "${GITHUB_HEAD_REF}"
+          git rebase FETCH_HEAD
           git push origin "HEAD:${GITHUB_HEAD_REF}"
