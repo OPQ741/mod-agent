@@ -15,6 +15,7 @@
  * 工具到底有没有执行、第二个循环有没有被拒绝。
  */
 
+import { unlinkSync, writeFileSync } from "node:fs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
@@ -106,6 +107,96 @@ describe("Runtime · 任务级状态隔离", () => {
     const messages = await runtime.store.getMessages(taskId)
     expect(JSON.stringify(messages)).toContain("has not been activated")
     expect(JSON.stringify(messages)).toContain("tool_search")
+  })
+})
+
+describe("Runtime · 动态项目规则刷新", () => {
+  it("任务运行期间规则文件内容变化时，下一轮注入新版本", async () => {
+    const ws = await workspace()
+    await ws.write("src/a.ts", "export const source = true")
+    await ws.write("src/AGENTS.md", "SRC_RULE_V1")
+
+    const seen: string[] = []
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [toolUse("repo.read_file", { path: ws.abs("src/a.ts") }), final("done")],
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+      onRequest: (request: ModelRequest, stepIndex: number) => {
+        seen.push(JSON.stringify(request.messages))
+        if (stepIndex === 0) writeFileSync(ws.abs("src/AGENTS.md"), "SRC_RULE_V2")
+      },
+    })
+    const taskId = await runtime.createTask({
+      title: "refresh changed rules",
+      userRequest: "Update src/a.ts",
+      mode: "edit",
+    })
+    const { outcome } = await collect(runtime.run(taskId))
+
+    expect(outcome.status).toBe("completed")
+    expect(seen[0]).toContain("SRC_RULE_V1")
+    expect(seen[1]).toContain("SRC_RULE_V2")
+  })
+
+  it("任务运行期间规则文件被删除时，下一轮标记旧规则不再适用", async () => {
+    const ws = await workspace()
+    await ws.write("src/a.ts", "export const source = true")
+    await ws.write("src/AGENTS.md", "SRC_RULE_TO_REMOVE")
+
+    const seen: string[] = []
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [toolUse("repo.read_file", { path: ws.abs("src/a.ts") }), final("done")],
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+      onRequest: (request: ModelRequest, stepIndex: number) => {
+        seen.push(JSON.stringify(request.messages))
+        if (stepIndex === 0) unlinkSync(ws.abs("src/AGENTS.md"))
+      },
+    })
+    const taskId = await runtime.createTask({
+      title: "remove stale rules",
+      userRequest: "Update src/a.ts",
+      mode: "edit",
+    })
+    const { outcome } = await collect(runtime.run(taskId))
+
+    expect(outcome.status).toBe("completed")
+    expect(seen[0]).toContain("SRC_RULE_TO_REMOVE")
+    expect(seen[1]).toContain("project rule no longer applies or is unavailable")
+  })
+
+  it("跨目录读取文件后，在下一轮请求中补充目标目录的 AGENTS.md", async () => {
+    const ws = await workspace()
+    await ws.write("src/a.ts", "export const source = true")
+    await ws.write("docs/b.ts", "export const docs = true")
+    await ws.write("AGENTS.md", "ROOT_RULE_MARKER")
+    await ws.write("src/AGENTS.md", "SRC_RULE_MARKER")
+    await ws.write("docs/AGENTS.md", "DOCS_RULE_MARKER")
+
+    const seen: string[] = []
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [
+        toolUse("repo.read_file", { path: ws.abs("src/a.ts") }),
+        toolUse("repo.read_file", { path: ws.abs("docs/b.ts") }),
+        final("done"),
+      ],
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+      onRequest: (request: ModelRequest) => seen.push(JSON.stringify(request.messages)),
+    })
+    const taskId = await runtime.createTask({
+      title: "cross-directory rules",
+      userRequest: "Update src/a.ts",
+      mode: "edit",
+    })
+    const { outcome } = await collect(runtime.run(taskId))
+
+    expect(outcome.status).toBe("completed")
+    expect(seen).toHaveLength(3)
+    expect(seen[0]).toContain("SRC_RULE_MARKER")
+    expect(seen[0]).not.toContain("DOCS_RULE_MARKER")
+    expect(seen[1]).not.toContain("DOCS_RULE_MARKER")
+    expect(seen[2]).toContain("DOCS_RULE_MARKER")
   })
 })
 

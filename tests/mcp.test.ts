@@ -973,6 +973,49 @@ describe("MCP JSON Schema validation", () => {
     ).toBeUndefined()
   })
 
+  it("validates composition, exclusive numeric bounds, multiples and object bounds", () => {
+    expect(
+      validateAgainstSchema(
+        { count: 4, label: "ok" },
+        {
+          allOf: [
+            { type: "object", minProperties: 2, maxProperties: 3 },
+            {
+              properties: {
+                count: {
+                  type: "integer",
+                  exclusiveMinimum: 0,
+                  exclusiveMaximum: 10,
+                  multipleOf: 2,
+                },
+              },
+            },
+          ],
+          oneOf: [{ required: ["count"] }, { required: ["missing"] }],
+          not: { required: ["forbidden"] },
+        },
+      ),
+    ).toBeUndefined()
+    expect(validateAgainstSchema(3, { multipleOf: 2 })).toContain("multiple of 2")
+    expect(validateAgainstSchema(0, { exclusiveMinimum: 0 })).toContain("must be > 0")
+    expect(validateAgainstSchema({}, { minProperties: 1 })).toContain("at least 1 properties")
+    expect(validateAgainstSchema([1], { items: false })).toContain("items are not allowed")
+  })
+
+  it("preflights nested schemas and rejects unsupported constraints even when a property is absent", () => {
+    expect(
+      validateAgainstSchema({}, {
+        type: "object",
+        properties: { optional: { type: "string", format: "email" } },
+      } as never),
+    ).toContain('unsupported JSON Schema keyword "format"')
+    expect(
+      validateAgainstSchema("x", {
+        oneOf: [{ type: "string" }, { type: "string", minLength: 1 }],
+      }),
+    ).toContain("exactly one oneOf branch")
+  })
+
   it("validates anyOf and refuses unsupported keywords instead of silently skipping them", () => {
     expect(
       validateAgainstSchema("ready", {

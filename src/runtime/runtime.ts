@@ -915,7 +915,9 @@ export class AgentRuntime {
     const ruleTarget = wantRules
       ? await inferRuleTarget(state.userRequest, this.workspaceRoot)
       : undefined
-    const rules = wantRules ? await bundleRules(this.workspaceRoot, ruleTarget) : { combined: "" }
+    const rules = wantRules
+      ? await bundleRules(this.workspaceRoot, ruleTarget)
+      : { combined: "", files: [] }
     if (wantRules) await this.loadProjectSkills()
     if (options.skipMcp !== true) await this.loadMcpServers()
     const assembled = this.registry.assemble({
@@ -1005,6 +1007,9 @@ export class AgentRuntime {
       activatedDeferred: () => scoped.activatedDeferred,
     }
 
+    // 记录开局已注入的规则版本。后续读取到更深目录的文件时，动态补充新增或变化的规则。
+    const knownRuleHashes = new Map(rules.files.map((file) => [file.path, file.sha256]))
+
     const loopOptions: LoopOptions = {
       taskId,
       mode: state.mode,
@@ -1031,6 +1036,43 @@ export class AgentRuntime {
       ...(options.signal ? { signal: options.signal } : {}),
       ...(validationChecks.length > 0 ? { validationChecks } : {}),
       ...(rules.combined.length > 0 ? { projectRules: rules.combined } : {}),
+      dynamicProjectRules: async () => {
+        const targetDirs = new Set(
+          editEngine.trackedFiles.map((file) => path.dirname(path.resolve(file))),
+        )
+        if (targetDirs.size === 0) return ""
+        const current = new Map<string, (typeof rules.files)[number]>()
+        let refreshComplete = true
+        for (const targetDir of targetDirs) {
+          try {
+            const bundle = await bundleRules(this.workspaceRoot, targetDir)
+            for (const file of bundle.files) current.set(file.path, file)
+          } catch (error) {
+            refreshComplete = false
+            this.logger.warn("rules.refresh_failed", {
+              targetDir,
+              error: error instanceof Error ? error.message : String(error),
+            })
+          }
+        }
+
+        const updates: string[] = []
+        for (const [filePath, file] of current) {
+          if (knownRuleHashes.get(filePath) === file.sha256) continue
+          updates.push(
+            `<project-rules-update source="${file.path}">\n${file.content.trim()}\n</project-rules-update>`,
+          )
+          knownRuleHashes.set(filePath, file.sha256)
+        }
+        if (refreshComplete) {
+          for (const filePath of [...knownRuleHashes.keys()]) {
+            if (current.has(filePath)) continue
+            updates.push(`<!-- project rule no longer applies or is unavailable: ${filePath} -->`)
+            knownRuleHashes.delete(filePath)
+          }
+        }
+        return updates.join("\n\n")
+      },
       ...(options.compactionEnabled !== undefined
         ? { compactionEnabled: options.compactionEnabled }
         : {}),

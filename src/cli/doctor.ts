@@ -47,6 +47,20 @@ export function formatDoctorReport(
     ...report.sandbox.coverage.map((line) => `            ${line}`),
   ]
 
+  if (report.sandbox.backend === "restricted-subprocess") {
+    lines.push(
+      "安全警告  当前不是 OS 级沙箱：命令仍可访问当前用户有权访问的文件和网络；仅有超时、进程树与输出限制。",
+      "建议      处理不可信仓库时，在 settings.json 中启用 sandbox.enabled，并保持 failIfUnavailable=true。",
+    )
+  } else if (report.sandbox.backend === "tiered-light-isolated") {
+    lines.push(
+      "安全提示  容器命令具备文件系统/网络隔离；只读 Git 检查仍在宿主机运行，不具备这两项隔离。",
+    )
+  }
+  if (report.sandbox.degraded) {
+    lines.push("安全警告  沙箱已降级到非 OS 隔离后端；不要将本次执行视为受隔离环境保护。")
+  }
+
   for (const server of report.mcpServers) {
     lines.push(
       server.connected

@@ -15,18 +15,26 @@ export interface JsonSchemaObject {
   properties?: Record<string, JsonSchemaObject>
   required?: string[]
   additionalProperties?: boolean | JsonSchemaObject
-  items?: JsonSchemaObject
+  items?: JsonSchemaObject | boolean
   enum?: unknown[]
   const?: unknown
   default?: unknown
   minimum?: number
   maximum?: number
+  exclusiveMinimum?: number
+  exclusiveMaximum?: number
+  multipleOf?: number
+  minProperties?: number
+  maxProperties?: number
   minLength?: number
   maxLength?: number
   minItems?: number
   maxItems?: number
   pattern?: string
   anyOf?: JsonSchemaObject[]
+  allOf?: JsonSchemaObject[]
+  oneOf?: JsonSchemaObject[]
+  not?: JsonSchemaObject
 }
 
 const UNSUPPORTED = "__unsupported__"
