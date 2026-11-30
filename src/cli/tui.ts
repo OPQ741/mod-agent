@@ -524,7 +524,11 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 
       if (item.type === "tool.started") {
         for (const message of messages.values()) {
-          if (message.role === "assistant" && message.status === "streaming") {
+          if (
+            message.id.startsWith(`assistant:${taskPrefix}:`) &&
+            message.role === "assistant" &&
+            message.status === "streaming"
+          ) {
             message.status = "completed"
           }
         }
