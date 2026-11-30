@@ -1053,6 +1053,13 @@ describe("MCP JSON Schema validation", () => {
     expect(validateAgainstSchema("mod", escaped)).toBeUndefined()
     expect(validateAgainstSchema("other", escaped)).toContain("required constant")
 
+    const arrayPointer = {
+      allOf: [{ type: "string", minLength: 2 }],
+      $ref: "#/allOf/0",
+    }
+    expect(validateAgainstSchema("ok", arrayPointer)).toBeUndefined()
+    expect(validateAgainstSchema("x", arrayPointer)).toContain("at least 2")
+
     const denied = { $defs: { never: false }, $ref: "#/$defs/never" }
     expect(validateAgainstSchema("anything", denied)).toContain("not allowed")
   })
