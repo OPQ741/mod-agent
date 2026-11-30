@@ -164,13 +164,17 @@ export async function resolveProvider(
     notes.push("端点是凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json")
   }
   const credentialSource: CredentialSource = envKey ? "env" : fileKey ? "file" : "none"
-  if (!apiKey) notes.push(`未设置 ${CREDENTIAL_ENV.openaiKey}（部分兼容端点允许为空）`)
+  if (!apiKey) {
+    notes.push(settings.authRequired
+      ? `缺少模型凭证：该端点要求设置 ${CREDENTIAL_ENV.openaiKey} 或 ~/.mod/credentials`
+      : `未设置 ${CREDENTIAL_ENV.openaiKey}（当前兼容端点配置为允许匿名）`)
+  }
   return {
     provider: new OpenAICompatProvider({ baseUrl, pricing, ...(apiKey ? { apiKey } : {}) }),
     id,
     credentialsPresent: Boolean(apiKey),
-    // 兼容端点（本地 Ollama / vLLM 等）可以无鉴权；不能在这里硬拦
-    authRequired: false,
+    // 兼容端点默认允许匿名（Ollama/vLLM）；托管服务可在 Profile/settings 显式要求 Key。
+    authRequired: settings.authRequired ?? false,
     credentialSource,
     credentialsPath: credentialsFilePath(homeDir),
     credentialEnv: CREDENTIAL_ENV.openaiKey,
