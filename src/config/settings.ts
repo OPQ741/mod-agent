@@ -633,6 +633,7 @@ export function applyScalarSettingsPatch(base: Settings, patch: SettingsInput): 
   if (patch.model !== undefined) next.model = patch.model
   if (patch.provider !== undefined) next.provider = patch.provider
   if (patch.baseUrl !== undefined) next.baseUrl = patch.baseUrl
+  if (patch.authRequired !== undefined) next.authRequired = patch.authRequired
   return next
 }
 
