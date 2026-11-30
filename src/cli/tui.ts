@@ -193,19 +193,19 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         }
         case "tool.started": {
           closeAssistant()
-          const callId = stringValue("callId", item.eventId)
+          const callId = `${item.taskId}:${stringValue("callId", item.eventId)}`
           progressByCall.delete(callId)
           line(`▶ ${stringValue("tool", "tool")} · 执行中`)
           return
         }
         case "tool.progress": {
-          const callId = stringValue("callId", item.eventId)
+          const callId = `${item.taskId}:${stringValue("callId", item.eventId)}`
           const stream = stringValue("stream") === "stderr" ? "stderr" : "stdout"
           consumeProgress(callId, stream, stringValue("text"))
           return
         }
         case "tool.completed": {
-          const callId = stringValue("callId", item.eventId)
+          const callId = `${item.taskId}:${stringValue("callId", item.eventId)}`
           flushProgress(callId)
           const duration = numberValue("durationMs")
           const failed = stringValue("status") !== "succeeded"
