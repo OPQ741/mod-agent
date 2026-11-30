@@ -1078,18 +1078,6 @@ export class AgentRuntime {
       ...(repoMap?.text ? { repoMap: repoMap.text } : {}),
     }
 
-    // `return yield*`
-          updates.push(`<!-- project rule no longer applies or is unavailable: ${filePath} -->`)
-          knownRuleHashes.delete(filePath)
-        }
-        return updates.join("\n\n")
-      },
-      ...(options.compactionEnabled !== undefined
-        ? { compactionEnabled: options.compactionEnabled }
-        : {}),
-      ...(repoMap?.text ? { repoMap: repoMap.text } : {}),
-    }
-
     // `return yield*`：把内层生成器的返回值透传为本生成器的返回值，
     // 这样消费端 `await gen.next()` 拿到的 done.value 就是 LoopOutcome。
     return yield* runTask(deps, loopOptions)
