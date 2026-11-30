@@ -291,7 +291,10 @@ describe("shared/json-schema", () => {
       z.object({
         limit: z.number().int().default(10),
         email: z.string().email(),
-        label: z.string().regex(/^[a-z]+$/).nullable(),
+        label: z
+          .string()
+          .regex(/^[a-z]+$/)
+          .nullable(),
       }),
     )
     expect(schema.required).not.toContain("limit")
