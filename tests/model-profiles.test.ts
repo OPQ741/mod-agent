@@ -59,6 +59,7 @@ describe("model profiles", () => {
     await useModelProfile(ModelProfileSchema.parse({
       ...validProfile,
       authRequired: true,
+      allowPrivateNetwork: true,
       contextWindowTokens: 64_000,
       pricing: { inputUsdPerMTok: 0.2, outputUsdPerMTok: 0.8 },
     }), home)
@@ -68,6 +69,8 @@ describe("model profiles", () => {
     expect(settings.model).toBe("deepseek-chat")
     expect(settings.baseUrl).toBe("https://api.deepseek.com/v1")
     expect(settings.authRequired).toBe(true)
+    const profiles = await loadModelProfiles(home)
+    expect(profiles.profiles[0]?.allowPrivateNetwork).toBe(true)
     expect(raw).not.toContain("apiKey")
   })
 
