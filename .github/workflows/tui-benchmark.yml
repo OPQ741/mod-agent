@@ -1,0 +1,46 @@
+name: TUI Performance Benchmark
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "src/cli/tui.ts"
+      - "tests/tui.test.ts"
+      - "scripts/bench-tui.mjs"
+      - "package.json"
+      - ".github/workflows/tui-benchmark.yml"
+  schedule:
+    - cron: "41 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: 100k event benchmark
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Build
+        run: npm run build
+      - name: Run benchmark
+        env:
+          TUI_BENCH_EVENTS: "100000"
+        run: |
+          npm run bench:tui > tui-benchmark.json
+          cat tui-benchmark.json
+      - name: Preserve benchmark result
+        uses: actions/upload-artifact@v4
+        with:
+          name: tui-performance-benchmark
+          path: tui-benchmark.json
+          retention-days: 30
