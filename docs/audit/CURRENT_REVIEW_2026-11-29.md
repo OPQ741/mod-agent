@@ -19,18 +19,18 @@
 | 多 Runtime 同一任务重复执行         | 已有租约             | Store 提供 task lease；Runtime 获取、心跳续租、丢失租约时取消并在结束释放                                               |
 | 后台任务 timeout 行为不一致         | 未复现旧接口         | 当前 `CommandRequestInput` 没有历史报告所述的 `onTimeout` / `move-to-background` 字段；需按当前后台任务调度实现另行验收 |
 | 默认不启用 OS 级沙箱                | 仍然存在，是明确风险 | `sandbox.enabled` 默认关闭；受限子进程不隔离宿主文件系统，也不阻断网络。doctor 会列出未覆盖能力                         |
-| 规则文件按真实编辑目标动态刷新      | 仍有改进空间         | 首轮根据用户请求推断一个规则目标并构建 rules bundle；任务中途实际编辑目标变化时不会按文件重新装配                       |
-| MCP JSON Schema 完整兼容            | 当前是受限子集       | 不应静默忽略未知约束；本分支增加对已支持约束的校验，并对未支持 keyword fail-closed                                      |
+| 规则文件按真实编辑目标动态刷新      | 已实现首版           | 每轮按本任务已读取文件的目录重新收集规则；只注入新增/变化内容，扫描失败时保留旧缓存，避免误判规则已删除                 |
+| MCP JSON Schema 完整兼容            | 仍是受限子集         | 已增加 allOf/oneOf/not、exclusive bounds、multipleOf、对象属性数量约束、boolean items 和嵌套 schema 预检；未知 keyword fail-closed |
 
 本次功能分支还增加了模型 Profile、协议 Adapter Registry、配置验证命令和启动耗时诊断。它们属于本轮改进，不是历史 master 已有能力。
 
 ### 仍需单独决策的安全事项
 
 1. **OS 沙箱默认策略**：不能简单把 Docker 沙箱默认打开，因为没有 Docker 的用户会被直接阻断。建议在安装/首次启动时明确展示当前是“受限子进程（非 OS 隔离）”，并提供显式启用 Docker fail-closed 的引导；生产/不可信仓库场景不应把当前默认模式误认为安全沙箱。
-2. **动态规则刷新**：需要设计按工具访问文件的目标目录刷新规则、缓存与去重策略，避免每次读文件都重复注入规则或造成上下文膨胀。
-3. **MCP Schema 子集**：当前策略是“支持的约束严格执行，不支持的 keyword 明确拒绝”，不是完整 JSON Schema Draft 2020-12 实现。需要逐步扩展并用兼容性测试约束。
-4. **TUI 消息模型**：当前先修复 delta 碎片化；更完整的 message-id / role / tool-call 生命周期模型仍需要独立重构和终端性能基准。
-5. **依赖漏洞基线**：最新 CI 的 `npm ci` 报告 25 个漏洞（4 low、16 moderate、3 high、2 critical）。Dependency Review 通过表示本分支未引入新的依赖差异，不代表主分支依赖没有已知漏洞。需要单独执行 `npm audit --json`，逐项评估可升级版本和 breaking change；不要直接运行 `npm audit fix --force`。
+2. **动态规则刷新**：首版已实现按已读取文件目录增量刷新；仍需补充 runtime 集成测试，验证跨目录读取、规则修改/删除、恢复任务等场景。
+3. **MCP Schema 子集**：当前策略是“支持的约束严格执行，不支持的 keyword 明确拒绝”，不是完整 JSON Schema Draft 2020-12 实现。尚未支持的关键字（如 `$ref` / `$defs`、`patternProperties`、`dependentSchemas`、`contains`、`unevaluatedProperties` 等）仍会被拒绝。
+4. **TUI 消息模型**：除 delta 合并外，已增加单行长度上限和日志行数上限，避免单条超长输出导致日志内存无界增长；完整 message-id / role / tool-call 生命周期模型及终端性能基准仍需独立重构。
+5. **依赖漏洞基线**：初始审计为 25 个漏洞（4 low、16 moderate、3 high、2 critical）。在不跨主版本的 `npm audit fix` 后，锁文件更新减少到 15 个（4 low、6 moderate、3 high、2 critical）；typecheck、build 和 717 项测试（2 skipped）通过。剩余漏洞主要涉及 Vitest 5、Zod 4、markdownlint-cli2 0.24 等主版本迁移，以及 VitePress / Mermaid / esbuild 链路暂无安全修复。不能将剩余漏洞视为已解决；后续需要分别迁移并验证，不要直接运行 `npm audit fix --force`。
 
 ---
 
