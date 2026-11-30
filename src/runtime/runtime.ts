@@ -111,11 +111,7 @@ function collectPreviouslyReadPaths(
       if (typeof requestedPath !== "string" || !path.isAbsolute(requestedPath)) continue
       const resolved = path.resolve(requestedPath)
       const relative = path.relative(root, resolved)
-      if (
-        relative === ".." ||
-        relative.startsWith(`..${path.sep}`) ||
-        path.isAbsolute(relative)
-      ) {
+      if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
         continue
       }
       paths.add(resolved)
