@@ -149,6 +149,58 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
       }
     })
 
+  models.command("edit <id>")
+    .description("编辑已有模型档案；未提供的字段保持不变")
+    .option("--name <name>", "显示名称")
+    .option("--provider <provider>", "anthropic | openai-compat")
+    .option("--model <model>", "上游模型 ID")
+    .option("--base-url <url>", "API Base URL")
+    .option("--auth <mode>", "required | optional")
+    .option("--context-window <tokens>", "上下文窗口 token 数")
+    .option("--input-price <usd>", "每百万输入 token 价格")
+    .option("--output-price <usd>", "每百万输出 token 价格")
+    .action(async (id: string, options: {
+      name?: string; provider?: string; model?: string; baseUrl?: string; auth?: string
+      contextWindow?: string; inputPrice?: string; outputPrice?: string
+    }) => {
+      try {
+        const file = await loadModelProfiles(context.homeDir)
+        const index = file.profiles.findIndex((profile) => profile.id === id)
+        if (index < 0) {
+          context.io.err("找不到模型档案：" + id + "\\n")
+          context.setExitCode(EXIT_ERROR)
+          return
+        }
+        const current = file.profiles[index]
+        if (!current) return
+        if (options.auth !== undefined && options.auth !== "required" && options.auth !== "optional") {
+          throw new Error("--auth 只能是 required 或 optional")
+        }
+        const updated = ModelProfileSchema.parse({
+          ...current,
+          ...(options.name !== undefined ? { name: options.name } : {}),
+          ...(options.provider !== undefined ? { provider: options.provider } : {}),
+          ...(options.model !== undefined ? { model: options.model } : {}),
+          ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}),
+          ...(options.auth !== undefined ? { authRequired: options.auth === "required" } : {}),
+          ...(options.contextWindow !== undefined ? { contextWindowTokens: Number(options.contextWindow) } : {}),
+          ...(options.inputPrice !== undefined || options.outputPrice !== undefined
+            ? { pricing: {
+                inputUsdPerMTok: Number(options.inputPrice ?? current.pricing?.inputUsdPerMTok ?? 0),
+                outputUsdPerMTok: Number(options.outputPrice ?? current.pricing?.outputUsdPerMTok ?? 0),
+              } }
+            : {}),
+        })
+        const next = [...file.profiles]
+        next[index] = updated
+        await saveModelProfiles({ version: 1, profiles: next }, context.homeDir)
+        context.io.out("已更新模型档案 " + id + "\\n")
+      } catch (error) {
+        context.io.err("编辑模型档案失败：" + (error instanceof Error ? error.message : String(error)) + "\\n")
+        context.setExitCode(EXIT_ERROR)
+      }
+    })
+
   models.command("remove <id>").description("删除模型档案")
     .action(async (id: string) => {
       try {
@@ -185,7 +237,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
       }
     })
 
-  models.command("test <id>").description("测试模型服务的标准 /models 连通性（不产生推理费用）")
+  models.command("test <id>").alias("discover").description("测试模型服务的标准 /models 连通性并发现可用模型（不产生推理费用）")
     .action(async (id: string) => {
       try {
         const file = await loadModelProfiles(context.homeDir)
