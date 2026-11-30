@@ -94,11 +94,11 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     else base.out(safe)
   }
   const line = (text: string, error = false): void => {
-    write(`\\n${text}\\n`, error)
+    write(`\n${text}\n`, error)
   }
   const closeAssistant = (): void => {
     if (!assistantOpen) return
-    write("\\n")
+    write("\n")
     assistantOpen = false
   }
 
@@ -206,14 +206,14 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 function sanitizeTerminalText(text: string): string {
   /* eslint-disable no-control-regex */
   return text
-    .replace(/\\x1b\\][\\s\\S]*?(?:\\x07|\\x1b\\\\)/g, "")
-    .replace(/\\u009d[\\s\\S]*?(?:\\x07|\\u009c)/g, "")
-    .replace(/\\x1b[P^_X][\\s\\S]*?\\x1b\\\\/g, "")
-    .replace(/[\\u0090\\u0098\\u009e\\u009f][\\s\\S]*?\\u009c/g, "")
-    .replace(/(?:\\x1b\\[|\\u009b)[0-?]*[ -/]*[@-~]/g, "")
-    .replace(/\\x1b[@-_]/g, "")
-    .replace(/\\t/g, " ")
-    .replace(/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]/g, "")
+    .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, "")
+    .replace(/\u009d[\s\S]*?(?:\x07|\u009c)/g, "")
+    .replace(/\x1b[P^_X][\s\S]*?\x1b\\/g, "")
+    .replace(/[\u0090\u0098\u009e\u009f][\s\S]*?\u009c/g, "")
+    .replace(/(?:\x1b\[|\u009b)[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/\x1b[@-_]/g, "")
+    .replace(/\t/g, " ")
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "")
   /* eslint-enable no-control-regex */
 }
 
