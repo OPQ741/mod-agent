@@ -202,7 +202,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           ...(options.provider !== undefined ? { provider: options.provider } : {}),
           ...(options.model !== undefined ? { model: options.model } : {}),
           ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}),
-          authRequired: options.provider === "anthropic"
+          authRequired: (options.provider ?? current.provider) === "anthropic"
             || (options.auth !== undefined ? options.auth === "required" : current.authRequired),
           ...(options.allowPrivateNetwork ? { allowPrivateNetwork: true } : {}),
           ...(options.publicOnly ? { allowPrivateNetwork: false } : {}),
