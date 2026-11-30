@@ -419,7 +419,6 @@ describe("sandbox/index: fail-closed 选择与能力声明", () => {
     }
   })
 
-
   it("detects rootless Docker only from an explicit SecurityOptions entry", () => {
     expect(isRootlessDockerInfo('["name=seccomp","name=rootless"]')).toBe(true)
     expect(isRootlessDockerInfo('["name=seccomp"]')).toBe(false)
