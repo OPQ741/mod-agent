@@ -19,7 +19,7 @@ export interface ModelCommandContext {
 }
 
 function profileSummary(profile: ModelProfile): string {
-  return [profile.id.padEnd(18), profile.provider.padEnd(15), profile.model, profile.baseUrl].join(
+  return [profile.id.padEnd(18), profile.provider.padEnd(15), profile.model, (profile.credentialRef ?? profile.id).padEnd(18), profile.baseUrl].join(
     "  ",
   )
 }
