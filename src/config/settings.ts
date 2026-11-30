@@ -278,6 +278,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   sandbox: {
     enabled: false,
+    requireIsolation: false,
     failIfUnavailable: true,
     allowedDomains: [],
     deniedDomains: [],
