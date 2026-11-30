@@ -1,14 +1,26 @@
 import { performance } from "node:perf_hooks"
-import { createMemoryIo } from "../dist/cli/io.js"
-import { createTuiIo } from "../dist/cli/tui.js"
+import { createScrollbackTuiIo } from "../dist/cli/tui.js"
 
 const requestedCount = Number(process.env.TUI_BENCH_EVENTS)
 const eventCount =
   Number.isFinite(requestedCount) && requestedCount > 0
     ? Math.min(100_000, Math.floor(requestedCount))
     : 10_000
-const base = createMemoryIo({ isTty: true })
-const tui = createTuiIo(base, {
+let capturedBytes = 0
+const base = {
+  isTty: true,
+  out(text) {
+    capturedBytes += Buffer.byteLength(text)
+  },
+  err(text) {
+    capturedBytes += Buffer.byteLength(text)
+  },
+  async ask() {
+    return null
+  },
+  close() {},
+}
+const tui = createScrollbackTuiIo(base, {
   workspace: "/tmp/mod-agent-tui-benchmark",
   mode: "edit",
   columns: 120,
@@ -16,6 +28,7 @@ const tui = createTuiIo(base, {
   attachResize: false,
 })
 
+const memoryBefore = process.memoryUsage()
 const startedAt = performance.now()
 for (let index = 0; index < eventCount; index += 1) {
   const cycle = Math.floor(index / 4)
@@ -62,6 +75,7 @@ const dispatchMs = performance.now() - startedAt
 await new Promise((resolve) => setTimeout(resolve, 60))
 const totalMs = performance.now() - startedAt
 tui.close()
+const memoryAfter = process.memoryUsage()
 
 process.stdout.write(
   JSON.stringify(
@@ -70,9 +84,13 @@ process.stdout.write(
       dispatchMs: Number(dispatchMs.toFixed(2)),
       totalMs: Number(totalMs.toFixed(2)),
       eventsPerSecond: Math.round(eventCount / (dispatchMs / 1_000)),
-      capturedBytes: Buffer.byteLength(base.stdoutText()),
-      maxEntries: 1_000,
-      maxMessageChars: 16_000,
+      capturedBytes,
+      heapUsedBeforeBytes: memoryBefore.heapUsed,
+      heapUsedAfterBytes: memoryAfter.heapUsed,
+      heapUsedDeltaBytes: memoryAfter.heapUsed - memoryBefore.heapUsed,
+      rssBeforeBytes: memoryBefore.rss,
+      rssAfterBytes: memoryAfter.rss,
+      rssDeltaBytes: memoryAfter.rss - memoryBefore.rss,
     },
     null,
     2,
