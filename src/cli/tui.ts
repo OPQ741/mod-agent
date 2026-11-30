@@ -222,6 +222,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 }
 
 function stripAnsi(text: string): string {
+  /* eslint-disable no-control-regex */
   return (
     text
       // OSC: title changes, hyperlinks, clipboard (OSC 52), and other operating-system commands.
@@ -237,9 +238,9 @@ function stripAnsi(text: string): string {
       .replace(/\x1b[@-_]/g, "")
       // Tabs are rendered as a single space; strip remaining C0 / DEL / C1 controls.
       .replace(/\t/g, " ")
-      // eslint-disable-next-line no-control-regex
       .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "")
   )
+  /* eslint-enable no-control-regex */
 }
 
 function charWidth(char: string): number {
