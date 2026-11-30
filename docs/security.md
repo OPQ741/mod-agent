@@ -62,6 +62,7 @@ flowchart TB
     "enabled": true,
     "requireIsolation": true,
     "requireRootless": true,
+    "requireIsolationForUntrustedWorkspace": true,
     "failIfUnavailable": true
   }
 }
@@ -73,7 +74,8 @@ flowchart TB
 - Docker 可用：所有命令都进入 Docker 后端，包括只读 Git 检查；不会使用宿主机轻档；
 - Docker 不可用：无论 `failIfUnavailable` 是否被设为 false，都拒绝执行，不允许降级到宿主机；
 - `requireIsolation: false`：保留旧行为，允许按 `failIfUnavailable` 决定降级，并由 doctor 明确显示隔离覆盖范围；
-- `requireRootless: true`：额外要求 Docker daemon 的 `SecurityOptions` 明确报告 `name=rootless`；它必须与 `requireIsolation: true` 同时启用，否则启动时拒绝。
+- `requireRootless: true`：额外要求 Docker daemon 的 `SecurityOptions` 明确报告 `name=rootless`；它必须与 `requireIsolation: true` 同时启用，否则启动时拒绝；
+- `requireIsolationForUntrustedWorkspace: true`：对未显式信任的工作区自动覆盖为 `enabled=true`、`requireIsolation=true`、`failIfUnavailable=true`；用户显式使用 `--trust-workspace` 后才不触发该策略。
 
 将该配置放在用户级或 managed 层，可以避免项目配置降低用户设置的隔离要求。默认不强制开启，是为了不让没有 Docker 的现有用户突然无法启动；对于不可信仓库、自动化批量处理和 CI runner，建议由组织策略统一开启。
 
