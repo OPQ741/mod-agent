@@ -72,6 +72,23 @@ describe("cli/tui", () => {
     expect(base.stdoutText()).toContain("Hello world")
   })
 
+  it("超长单行流式输出会被截断，避免 TUI 日志无限增长", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "edit",
+      columns: 80,
+      rows: 16,
+      attachResize: false,
+    })
+
+    tui.out("x".repeat(20_000))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+
+    expect(base.stdoutText()).toContain("[line truncated]")
+  })
+
   it("非 TTY 不做全屏重绘，只把输出原样交回上层", () => {
     const base = createMemoryIo({ isTty: false })
     const tui = createTuiIo(base, {
