@@ -63,7 +63,11 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       expect(workspaceRead.exitCode).toBe(0)
       expect(workspaceRead.stdout).toBe("workspace-visible")
 
-      const hostPathCheck = `process.stdout.write(String(require("node:fs").existsSync(${JSON.stringify(hostMarker)})))`
+      const hostPathCheck = [
+        'process.stdout.write(String(require("node:fs").existsSync(',
+        JSON.stringify(hostMarker),
+        ')))',
+      ].join("")
       const hostRead = await execute(hostPathCheck)
       expect(hostRead.exitCode).toBe(0)
       expect(hostRead.stdout).toBe("false")
@@ -76,9 +80,13 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       const networkProbe = await execute(networkProbeScript)
       expect(networkProbe.exitCode).toBe(42)
 
-      const hardening = await execute(
-        'const s=require("node:fs").readFileSync("/proc/self/status","utf8"); const cap=s.match(/^CapEff:\s*(\S+)/m)?.[1]; const nnp=s.match(/^NoNewPrivs:\s*(\d+)/m)?.[1]; process.stdout.write(JSON.stringify({cap,nnp}))',
-      )
+      const hardeningScript = [
+        'const s=require("node:fs").readFileSync("/proc/self/status","utf8")',
+        'const cap=s.match(/^CapEff:\\s*(\\S+)/m)?.[1]',
+        'const nnp=s.match(/^NoNewPrivs:\\s*(\\d+)/m)?.[1]',
+        "process.stdout.write(JSON.stringify({cap,nnp}))",
+      ].join("; ")
+      const hardening = await execute(hardeningScript)
       expect(hardening.exitCode).toBe(0)
       expect(JSON.parse(hardening.stdout)).toMatchObject({
         cap: "0000000000000000",
