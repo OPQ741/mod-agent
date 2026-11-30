@@ -63,6 +63,47 @@ describe("cli/tui", () => {
     expect(output).not.toContain("\x1b[?1049l")
   })
 
+  it("滚动历史界面显示有界工具进度，并对超量输出做截断和汇总", () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
+    const emit = (eventId: string, type: string, payload: Record<string, unknown>) =>
+      tui.event({
+        eventId,
+        taskId: "task_progress",
+        type,
+        timestamp: "2026-11-30T00:00:00.000Z",
+        payload,
+      } as never)
+
+    emit("started", "tool.started", { callId: "call_progress", tool: "command.run" })
+    emit("progress-1", "tool.progress", {
+      callId: "call_progress",
+      tool: "command.run",
+      stream: "stdout",
+      text: "first\\nsecond\\nthird\\nfourth\\nfifth\\nsixth\\n",
+    })
+    emit("progress-2", "tool.progress", {
+      callId: "call_progress",
+      tool: "command.run",
+      stream: "stdout",
+      text: "seventh\\npartial",
+    })
+    emit("completed", "tool.completed", {
+      callId: "call_progress",
+      tool: "command.run",
+      status: "succeeded",
+    })
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain("stdout │ first")
+    expect(output).toContain("stdout │ fifth")
+    expect(output).toContain("stdout │ partial")
+    expect(output).toContain("3 additional output lines omitted")
+    expect(output).not.toContain("stdout │ sixth")
+    expect(output).not.toContain("stdout │ seventh")
+  })
+
   it("滚动历史界面会清除模型输出中的终端控制序列", () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
