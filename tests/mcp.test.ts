@@ -1022,7 +1022,7 @@ describe("MCP JSON Schema validation", () => {
       properties: {
         profile: {
           $ref: "#/$defs/profile",
-          minProperties: 2,
+          maxProperties: 1,
         },
       },
       required: ["profile"],
@@ -1031,6 +1031,7 @@ describe("MCP JSON Schema validation", () => {
           type: "object",
           properties: {
             name: { type: "string", minLength: 2 },
+            role: { type: "string" },
           },
           required: ["name"],
           additionalProperties: false,
@@ -1038,7 +1039,9 @@ describe("MCP JSON Schema validation", () => {
       },
     }
     expect(validateAgainstSchema({ profile: { name: "mod" } }, schema)).toBeUndefined()
-    expect(validateAgainstSchema({ profile: { name: "x" } }, schema)).toContain("at least 2")
+    expect(validateAgainstSchema({ profile: { name: "mod", role: "dev" } }, schema)).toContain(
+      "at most 1 properties",
+    )
     expect(validateAgainstSchema({ profile: {} }, schema)).toContain('missing required property "name"')
   })
 
