@@ -961,14 +961,16 @@ describe("MCP JSON Schema validation", () => {
   })
 
   it("accepts standard annotation keywords without treating them as constraints", () => {
-    expect(validateAgainstSchema("ready", {
-      type: "string",
-      title: "Readiness",
-      description: "A short state",
-      $schema: "https://json-schema.org/draft/2020-12/schema",
-      examples: ["ready"],
-      deprecated: false,
-    } as never)).toBeUndefined()
+    expect(
+      validateAgainstSchema("ready", {
+        type: "string",
+        title: "Readiness",
+        description: "A short state",
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        examples: ["ready"],
+        deprecated: false,
+      } as never),
+    ).toBeUndefined()
   })
 
   it("validates anyOf and refuses unsupported keywords instead of silently skipping them", () => {
