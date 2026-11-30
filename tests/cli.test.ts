@@ -24,6 +24,8 @@ import { createInteractivePrompter, createDenyResolver } from "../src/cli/approv
 import { EXIT_ERROR, EXIT_OK, EXIT_BLOCKED } from "../src/runtime/driver.js"
 import { SqliteStore } from "../src/store/sqlite.js"
 import { TrustStore } from "../src/mcp/trust.js"
+import { ModelProfileSchema, saveModelProfiles } from "../src/model/profiles.js"
+import { saveProfileCredential } from "../src/cli/credentials.js"
 import { type TempWorkspace } from "./helpers.js"
 
 const temps: string[] = []
@@ -846,6 +848,36 @@ describe("CLI · 自定义模型与端点", () => {
     )
     expect(result.code).toBe(EXIT_OK)
     expect(result.stdout).toContain("模型端点    https://llm.internal.example/v1")
+  })
+
+  it("交互式 /models：列出并在当前会话切换到独立凭证的跨 Provider Profile", async () => {
+    const { cwd, homeDir } = await setup()
+    const profile = ModelProfileSchema.parse({
+      id: "deepseek",
+      credentialRef: "deepseek",
+      provider: "openai-compat",
+      model: "deepseek-chat",
+      baseUrl: "https://api.deepseek.com/v1",
+      authRequired: true,
+    })
+    await saveModelProfiles({ version: 1, profiles: [profile] }, homeDir)
+    await saveProfileCredential({ credentialRef: "deepseek", apiKey: "deepseek-test-key" }, homeDir)
+
+    const result = await run(["--model", "claude-sonnet-4"], {
+      cwd,
+      homeDir,
+      isTty: true,
+      answers: ["0", "/models", "/models use deepseek", "/model", "/doctor", "/exit"],
+    })
+
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain("deepseek · openai-compat · deepseek-chat")
+    expect(result.stdout).toContain("已切换模型档案 deepseek")
+    expect(result.stdout).toContain("当前模型 deepseek-chat")
+    expect(result.stdout).toContain("后端 openai-compat")
+    expect(result.stdout).toContain("Model Profile 凭证")
+    const saved = JSON.parse(await fs.readFile(path.join(homeDir, ".mod", "settings.json"), "utf8"))
+    expect(saved.credentialRef).toBe("deepseek")
   })
 
   it("交互式 /model：查看当前模型，跨后端切换被拒并给出重启命令", async () => {
