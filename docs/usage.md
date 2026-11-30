@@ -179,9 +179,9 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 
 ```jsonc
 {
-  "model": "your-model-id", // 默认模型
+  "model": "your-model-id", // 默认模型；必填项（见下方说明）
   "provider": "anthropic", // 供应商；API Key 只走 env 或 credentials 文件
-  "baseUrl": "https://api.deepseek.com/v1", // 兼容端点 / 代理地址；anthropic 填 API 根地址
+  "baseUrl": "https://your-proxy.example.com", // 可选：代理 / 兼容端点；只接受 http(s)，OpenAI 兼容地址通常要带 /v1
   "mode": "plan", // 默认任务模式
   "outputStyle": "default", // default | proactive | concise | explanatory | learning
   "auto": "medium", // 静态放权档位 low|medium|high
@@ -208,6 +208,8 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 三个字段值得单独点一下：`permissions` 的合并语义是 `allow` 跨层取并集、`deny`/`ask` 优先且立即生效，团队能给你放权、绝不能越权替你解禁；`budget` 两项在 §8 讲成本时展开；`checkpoint` 默认关闭，因为快照占磁盘、会拖慢每次提交，它与自动批准是捆绑设计，开了才敢让 agent 连续自主干活（[code-editing.md §3.1](./code-editing.md)）。
 
 `model` 没有内置默认值：不配 `model`、也没给 `--model` 时，任务是会在创建前被拦下的，并提示用哪种方式指定模型 id。不要指望"省略就由后端挑一个"——多数 OpenAI 兼容网关收到 `default` 只会回 404 `model_not_found`，看起来像 Key 或 Base URL 配错。
+
+`apiKey` 不属于这一层：写进 settings 会被 schema 忽略，并打印一条警告把你导向环境变量或 `~/.mod/credentials`。`baseUrl` 只接受 http(s)，写 `ftp://` 这类协议会让**整个配置文件**被跳过（原因写进警告），而不是半截生效；`https://user:pass@host` 这种内嵌凭证的写法同样被拒。
 
 MCP 预设解决“接什么”而不改变信任边界：`mcpPresets: ["browser", "github"]` 会补上两个 server，其中 `browser` 用 `npx @playwright/mcp` 起本机浏览器，`github` 走 GitHub 远程 MCP 并读取 `GITHUB_TOKEN`。显式写在 `mcpServers` 里的同名配置优先，所以想换 endpoint、加 header 或改成本地 server 时不用关预设。外部工具仍然按 `external_side_effect` 处理，调用前要显式放行；缺 `GITHUB_TOKEN` 时 `github` 预设会被跳过并给出 warning，不会带着空凭据反复重连。
 

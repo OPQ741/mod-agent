@@ -666,6 +666,24 @@ describe("CLI · doctor 与 config", () => {
     expect(parsed.settings.permissionMode).toBe("acceptEdits")
   })
 
+  it("config show --json 不回显配置层原文（误放进去的 Key 不能被打印）", async () => {
+    const { cwd, homeDir } = await setup()
+    await fs.writeFile(
+      path.join(cwd, "settings.local.json"),
+      JSON.stringify({ mode: "ask", apiKey: "sk-ant-MUST-NOT-PRINT" }),
+      "utf8",
+    )
+    const result = await run(["--trust-workspace", "config", "show", "-C", cwd, "--json"], {
+      cwd: process.cwd(),
+      homeDir,
+    })
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).not.toContain("MUST-NOT-PRINT")
+    const parsed = JSON.parse(result.stdout) as { layers: Array<Record<string, unknown>> }
+    expect(parsed.layers.length).toBeGreaterThan(0)
+    expect(parsed.layers.every((layer) => !("values" in layer))).toBe(true)
+  })
+
   it("config show --json：给出生效配置与分层来源", async () => {
     const { cwd, homeDir } = await setup()
     const result = await run(["config", "show", "--json"], { cwd, homeDir })
@@ -731,6 +749,17 @@ describe("CLI · 自定义模型与端点", () => {
     expect(result.code).toBe(EXIT_ERROR)
     expect(result.stderr).toContain("--base-url 必须是 http(s) 地址")
     expect(result.stderr).not.toContain("queued")
+  })
+
+  it("--base-url 内嵌用户名密码 → 拒绝，避免凭证进 shell history", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(
+      ["--print", "hi", "--base-url", "https://user:secret@llm.example/v1"],
+      { cwd, homeDir },
+    )
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stderr).toContain("不要内嵌用户名/密码")
+    expect(result.stderr).not.toContain("secret")
   })
 
   it("doctor 报告实际使用的模型端点（全局参数在诊断命令上也生效）", async () => {

@@ -628,6 +628,25 @@ export class AgentRuntime {
   }
 
   /**
+   * 真实后端不能没有模型名（缺省时主循环会发 "default"，网关只会回 404）。
+   *
+   * CLI 在开会话时已经拦过一次、并给出完整设置指引；这里兜住不走 CLI 预检的入口
+   * （SDK 的 `query()`、直接调用 `resume`），否则同一个错误会以"认证失败"的样子
+   * 出现在最难排查的位置。回放 provider 不读模型字段，不能一起拦。
+   */
+  private assertModelConfigured(): void {
+    const providerId = this.gateway.providerId
+    if (providerId !== "anthropic" && providerId !== "openai-compat") return
+    if (this.settings.model?.trim()) return
+    throw new AppError(
+      "INVALID_INPUT",
+      "[missing model] settings.model is not set; the real provider needs an explicit model id " +
+        '(CLI: --model <id>, or settings.model). Without it the request falls back to "default".',
+      { details: { provider: providerId, reason: "missing_model" } },
+    )
+  }
+
+  /**
    * 会话内切换模型 / 后端（交互式 `/model`）。
    *
    * **必须连 provider 一起换、并重建网关**：网关持有 provider 实例（地址、凭证、
@@ -652,6 +671,7 @@ export class AgentRuntime {
   /* ---------------- 任务生命周期 ---------------- */
 
   async createTask(input: CreateTaskInput): Promise<string> {
+    this.assertModelConfigured()
     const sanitized = stripInvisibleCharacters(input.userRequest)
     const taskId = newTaskId()
     await this.store.createTask({
@@ -1090,6 +1110,7 @@ export class AgentRuntime {
   async resume(
     taskId: string,
   ): Promise<{ resumed: boolean; openCalls: number; unknownOutcomes: string[] }> {
+    this.assertModelConfigured()
     const state = await this.store.getTask(taskId)
     if (!state) throw new AppError("INVALID_INPUT", `Task not found: ${taskId}`)
     /**

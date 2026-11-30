@@ -71,7 +71,7 @@ import {
   summarizeReport,
 } from "../validation/runner.js"
 import { diffText, summarize } from "../patch/diff.js"
-import { hardenUntrustedOutput, stripAnsi } from "../shared/sanitize.js"
+import { hardenUntrustedOutput, redactSecrets, stripAnsi } from "../shared/sanitize.js"
 
 export interface LoopDeps {
   store: Store
@@ -255,6 +255,21 @@ function takeProgress(
  * 事件输出
  * ------------------------------------------------------------------ */
 
+/**
+ * 失败事件的 `message` 会原样落库，并被 CLI 和 `--resume` 历史再次打印。
+ *
+ * 上游错误体可能回显 API Key（部分中转站会这么做），所以要在**入库前**脱敏：
+ * 事后再擦已经晚了，副本早已进了事件表。只处理 `message` 一个字段，
+ * 不改变事件结构。
+ */
+function redactFailurePayload(payload: unknown): unknown {
+  if (typeof payload !== "object" || payload === null) return payload
+  const record = payload as Record<string, unknown>
+  if (typeof record.message !== "string") return payload
+  const { text } = redactSecrets(record.message)
+  return text === record.message ? payload : { ...record, message: text }
+}
+
 class EventSink {
   private seq: number
   constructor(
@@ -310,7 +325,7 @@ class EventSink {
       seq,
       type,
       timestamp: new Date().toISOString(),
-      payload,
+      payload: type === "task.failed" ? redactFailurePayload(payload) : payload,
       parentCallId: parentCallId ?? null,
     }
   }

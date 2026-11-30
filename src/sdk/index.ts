@@ -23,6 +23,11 @@ export interface QueryOptions {
   provider: ModelProvider
   /** 工作区根目录，默认 process.cwd()。 */
   workspaceRoot?: string
+  /**
+   * 运行配置。真实后端必须给 `model`：缺失时 `createTask` 直接抛
+   * `INVALID_INPUT / missing_model`，不会退化成发 `"default"`。
+   * 凭证同样由调用方通过 provider 传入，SDK 不读环境变量与 ~/.mod。
+   */
   settings?: Settings
   mode?: TaskMode
   budget?: Partial<Budget>

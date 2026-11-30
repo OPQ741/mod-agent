@@ -107,12 +107,26 @@ export async function resolveProvider(
   }
 
   const id = inferProviderId(settings, env, notes, saved?.provider)
+  /**
+   * 两份配置各存了 provider 时，settings / 环境变量永远赢。
+   * 不解释的话，用户改了凭证文件里的 provider 会看起来"没生效"。
+   */
+  if (saved?.provider && id !== saved.provider) {
+    notes.push(
+      `provider 以 ${id} 为准（来源：${providerSource(settings, env)}），凭证文件里保存的是 ${saved.provider}`,
+    )
+  }
   if (id === "anthropic") {
     const envKey = env[CREDENTIAL_ENV.anthropicKey]
     const fileKey = saved?.anthropic?.apiKey
     const apiKey = envKey ?? fileKey
-    const baseUrl =
-      settings.baseUrl ?? env[CREDENTIAL_ENV.anthropicBaseUrl] ?? saved?.anthropic?.baseUrl
+    const settingsBaseUrl = settings.baseUrl
+    const envBaseUrl = env[CREDENTIAL_ENV.anthropicBaseUrl]
+    const fileBaseUrl = saved?.anthropic?.baseUrl
+    const baseUrl = settingsBaseUrl ?? envBaseUrl ?? fileBaseUrl
+    if (settingsBaseUrl && fileBaseUrl && !sameUrl(settingsBaseUrl, fileBaseUrl)) {
+      notes.push(`settings.baseUrl 覆盖凭证文件里的 anthropic 端点（凭证文件里是 ${fileBaseUrl}）`)
+    }
     const credentialSource: CredentialSource = envKey ? "env" : fileKey ? "file" : "none"
     if (!apiKey) {
       notes.push(
@@ -136,11 +150,13 @@ export async function resolveProvider(
   const envKey = env[CREDENTIAL_ENV.openaiKey]
   const fileKey = saved?.openai?.apiKey
   const apiKey = envKey ?? fileKey
-  const baseUrl =
-    settings.baseUrl ??
-    env[CREDENTIAL_ENV.openaiBaseUrl] ??
-    saved?.openai?.baseUrl ??
-    "https://api.openai.com/v1"
+  const settingsBaseUrl = settings.baseUrl
+  const envBaseUrl = env[CREDENTIAL_ENV.openaiBaseUrl]
+  const fileBaseUrl = saved?.openai?.baseUrl
+  const baseUrl = settingsBaseUrl ?? envBaseUrl ?? fileBaseUrl ?? "https://api.openai.com/v1"
+  if (settingsBaseUrl && fileBaseUrl && !sameUrl(settingsBaseUrl, fileBaseUrl)) {
+    notes.push(`settings.baseUrl 覆盖凭证文件里的 openai 端点（凭证文件里是 ${fileBaseUrl}）`)
+  }
   const credentialSource: CredentialSource = envKey ? "env" : fileKey ? "file" : "none"
   if (!apiKey) notes.push(`未设置 ${CREDENTIAL_ENV.openaiKey}（部分兼容端点允许为空）`)
   return {
@@ -170,6 +186,21 @@ export function normalizeProviderId(input: string): Exclude<ProviderId, "scripte
   if (normalized.startsWith("anthropic") || normalized === "claude") return "anthropic"
   if (normalized.startsWith("openai") || normalized === "compat") return "openai-compat"
   return undefined
+}
+
+/** 说明 provider 是谁定的，用于覆盖提示。 */
+function providerSource(settings: Settings, env: NodeJS.ProcessEnv): string {
+  if (settings.provider) return "settings.provider"
+  if (env[CREDENTIAL_ENV.providerOverride]) return CREDENTIAL_ENV.providerOverride
+  if (env[CREDENTIAL_ENV.anthropicKey] || env[CREDENTIAL_ENV.openaiKey]) {
+    return "环境变量里的 API Key"
+  }
+  return "模型名前缀"
+}
+
+/** 端点比较：只忽略首尾空格与尾部斜杠，不把等价地址报成冲突。 */
+function sameUrl(a: string, b: string): boolean {
+  return a.trim().replace(/\/+$/, "") === b.trim().replace(/\/+$/, "")
 }
 
 function inferProviderId(

@@ -924,8 +924,23 @@ async function executeConfig(input: {
   }
   const settings = overrides.settings
   if (input.asJson) {
+    /**
+     * 分层只输出"名字 + 来源"，**不带每层原始 values**。
+     *
+     * values 是文件原文：用户误把 apiKey / MCP args 里的 token 写进配置时，
+     * 这里会把它们原样抄进 stdout（进而进日志、截图、issue）。生效值已经在
+     * `settings` 里给出，且那是经过 schema 收敛、不含凭证字段的结果。
+     */
     input.io.out(
-      `${JSON.stringify({ settings, layers: loaded.layers, warnings: loaded.warnings }, null, 2)}\n`,
+      `${JSON.stringify(
+        {
+          settings,
+          layers: loaded.layers.map((layer) => ({ name: layer.name, source: layer.source })),
+          warnings: loaded.warnings,
+        },
+        null,
+        2,
+      )}\n`,
     )
   } else {
     input.io.out("生效分层（优先级从高到低）：\n")
@@ -1033,10 +1048,17 @@ function parseBaseUrl(raw: string): { ok: true; value: string } | { ok: false; e
   try {
     url = new URL(trimmed)
   } catch {
-    return { ok: false, error: `--base-url 不是合法地址：${trimmed}` }
+    // 不回显原文：用户可能把 user:pass 拼在地址里，错误信息不该抄一遍
+    return { ok: false, error: "--base-url 不是合法地址（需要 http(s) URL）" }
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") {
-    return { ok: false, error: `--base-url 必须是 http(s) 地址：${trimmed}` }
+    return { ok: false, error: "--base-url 必须是 http(s) 地址" }
+  }
+  if (url.username || url.password) {
+    return {
+      ok: false,
+      error: "--base-url 不要内嵌用户名/密码：凭证只放环境变量或 ~/.mod/credentials",
+    }
   }
   return { ok: true, value: trimmed.replace(/\/+$/, "") }
 }

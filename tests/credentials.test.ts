@@ -101,4 +101,37 @@ describe("本地凭证文件", () => {
     expect(resolution.credentialsPresent).toBe(true)
     expect(resolution.credentialSource).toBe("file")
   })
+
+  it("settings.baseUrl 与凭证文件端点不一致：说明 settings 覆盖了文件值", async () => {
+    const home = await tempHome()
+    await saveCredentials(
+      { provider: "openai-compat", apiKey: "k", baseUrl: "https://file.example/v1" },
+      home,
+    )
+
+    const resolution = await resolveProvider({
+      settings: { ...DEFAULT_SETTINGS, baseUrl: "https://settings.example/v1" },
+      env: {},
+      homeDir: home,
+    })
+
+    expect(resolution.baseUrl).toBe("https://settings.example/v1")
+    const notes = resolution.notes.join("\n")
+    expect(notes).toContain("settings.baseUrl 覆盖")
+    expect(notes).toContain("https://file.example/v1")
+  })
+
+  it("settings.provider 与凭证文件保存的 provider 不一致：说明以哪边为准", async () => {
+    const home = await tempHome()
+    await saveCredentials({ provider: "openai-compat", apiKey: "k" }, home)
+
+    const resolution = await resolveProvider({
+      settings: { ...DEFAULT_SETTINGS, provider: "anthropic" },
+      env: {},
+      homeDir: home,
+    })
+
+    expect(resolution.id).toBe("anthropic")
+    expect(resolution.notes.join("\n")).toContain("凭证文件里保存的是 openai-compat")
+  })
 })

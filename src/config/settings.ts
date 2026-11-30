@@ -26,10 +26,54 @@ import os from "node:os"
 
 export const PermissionRuleSchema = z.string().min(1)
 
+/**
+ * 模型端点只接受 http(s)。
+ *
+ * `z.string().url()` 会放过 `ftp://`、`file://`，而这些协议根本到不了模型服务：
+ * 让它在第一次请求时变成一条难解释的网络错误，不如在配置解析阶段就说清楚。
+ * settings 与 credentials 两处 baseUrl 共用这一条，避免两边各写一份校验。
+ */
+export const HttpUrlSchema = z
+  .string()
+  .trim()
+  .url()
+  .refine(
+    (value) => {
+      try {
+        const protocol = new URL(value).protocol
+        return protocol === "http:" || protocol === "https:"
+      } catch {
+        return false
+      }
+    },
+    { message: "必须是 http(s) 地址" },
+  )
+  /**
+   * 拒绝 `https://user:pass@host`：fetch 本来就会拒绝带 userinfo 的 URL，
+   * 而且这种写法会把凭证留在 shell history 与配置文件里。
+   */
+  .refine(
+    (value) => {
+      try {
+        const url = new URL(value)
+        return url.username === "" && url.password === ""
+      } catch {
+        return false
+      }
+    },
+    { message: "端点里不要内嵌用户名/密码，凭证只放环境变量或 ~/.mod/credentials" },
+  )
+
 export const SettingsSchema = z.object({
-  model: z.string().optional(),
-  provider: z.string().optional(),
-  baseUrl: z.string().url().optional(),
+  /**
+   * 模型 id：**必填项**（除非用 `--model` / `/model` 覆盖）。
+   *
+   * 真实后端没有"默认模型"可退：漏配时主循环只能发 "default"，网关回 404。
+   * trim 是为了吃掉复制粘贴带进来的首尾空格 —— 一个空格就是一个 model_not_found。
+   */
+  model: z.string().trim().min(1).optional(),
+  provider: z.string().trim().min(1).optional(),
+  baseUrl: HttpUrlSchema.optional(),
   /** overview.md §1.2 任务模式。 */
   mode: z.enum(["ask", "plan", "edit", "autopilot"]).optional(),
   /** 表达风格；与任务模式、权限档位互不影响。 */
@@ -434,6 +478,20 @@ export interface LoadedSettings {
 }
 
 /**
+ * settings 里本不该出现凭证。
+ *
+ * SettingsSchema 会静默丢掉未知字段（zod 默认行为），于是"把 key 写进 settings"
+ * 的表现是：不报错、也不生效，直到请求 401 才被发现。这里改成一条显式警告，
+ * 把用户导向唯一正确的两个位置：环境变量或 `~/.mod/credentials`。
+ */
+const CREDENTIAL_LIKE_KEY = /^(api[-_]?key|apikey|token|secret|password|credential|credentials)$/i
+
+function credentialLikeKeys(values: SettingsInput): string[] {
+  if (!isPlainObject(values)) return []
+  return Object.keys(values).filter((key) => CREDENTIAL_LIKE_KEY.test(key))
+}
+
+/**
  * 从磁盘加载分层配置。
  *
  * fail-closed 规则：**managed 层解析失败时拒绝启动**，而不是当作没有策略继续运行。
@@ -444,10 +502,19 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
   const layers: SettingsLayer[] = []
   const warnings: string[] = []
 
+  const warnCredentialKeys = (values: SettingsInput, source: string): void => {
+    const suspicious = credentialLikeKeys(values)
+    if (suspicious.length === 0) return
+    warnings.push(
+      `${source} 里出现疑似凭证字段 ${suspicious.join(", ")}：配置层不读取凭证，key 请改用环境变量或 ~/.mod/credentials`,
+    )
+  }
+
   const managedPath = process.env.MOD_AGENT_MANAGED_SETTINGS
   if (managedPath) {
     const parsed = await readSettingsFile(managedPath)
     if (parsed.ok) {
+      warnCredentialKeys(parsed.value, managedPath)
       layers.push({ name: "managed", source: managedPath, values: parsed.value })
     } else {
       // managed 是硬失败：没有它就没有组织策略，宁可拒绝启动
@@ -459,8 +526,10 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
 
   if (options.cliSettings) {
     const parsed = await readSettingsInput(options.cliSettings)
-    if (parsed.ok) layers.push({ name: "cli", source: "--settings", values: parsed.value })
-    else warnings.push(`--settings could not be parsed: ${parsed.error}`)
+    if (parsed.ok) {
+      warnCredentialKeys(parsed.value, "--settings")
+      layers.push({ name: "cli", source: "--settings", values: parsed.value })
+    } else warnings.push(`--settings could not be parsed: ${parsed.error}`)
   }
 
   const candidates: Array<{ name: SettingsLayerName; file: string }> = [
@@ -477,8 +546,10 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
       continue
     }
     const parsed = await readSettingsFile(file)
-    if (parsed.ok) layers.push({ name, source: file, values: parsed.value })
-    else warnings.push(`Skipped ${file}: ${parsed.error}`)
+    if (parsed.ok) {
+      warnCredentialKeys(parsed.value, file)
+      layers.push({ name, source: file, values: parsed.value })
+    } else warnings.push(`Skipped ${file}: ${parsed.error}`)
   }
 
   return { settings: mergeSettings(layers), layers, warnings }
@@ -510,8 +581,30 @@ function parseSettingsJson(
   try {
     const json: unknown = JSON.parse(raw)
     if (!isPlainObject(json)) return { ok: false, error: "settings must be a JSON object" }
+    /**
+     * 逐层校验，坏层整层丢弃。
+     *
+     * 只做 JSON 语法检查、把 schema 校验留到 mergeSettings，会让一个类型写错的
+     * 字段在启动时抛原始 zod 报错（还把整份配置一起带走）。逐层 `safeParse` 后
+     * "跳过 + 说明哪一项不对"，与 warnings 的承诺一致；返回值仍用原始 JSON，
+     * 避免 schema 默认值在这一层被注入、覆盖掉更低优先级层的真实配置。
+     */
+    const checked = SettingsSchema.safeParse(json)
+    if (!checked.success) return { ok: false, error: formatSettingsIssues(checked.error) }
     return { ok: true, value: json as SettingsInput }
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) }
+  } catch {
+    /**
+     * 不回显 `err.message`：Node 的 JSON 解析错误会带一小段原文
+     * （`Unexpected token ..., "sk-..." is not valid JSON`）。配置文件里
+     * 误放过 Key 时，这条警告就会把它抄进终端。
+     */
+    return { ok: false, error: "不是合法的 JSON" }
   }
+}
+
+/** 把 zod 的 issues 压成一行：`baseUrl: 必须是 http(s) 地址`。 */
+function formatSettingsIssues(error: z.ZodError): string {
+  return error.issues
+    .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
+    .join("; ")
 }

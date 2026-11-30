@@ -13,12 +13,13 @@ import { promises as fs } from "node:fs"
 import path from "node:path"
 import os from "node:os"
 import { z } from "zod"
+import { HttpUrlSchema } from "../config/settings.js"
 
 export type StoredProviderId = "anthropic" | "openai-compat"
 
 const StoredProviderSchema = z.object({
   apiKey: z.string().min(1).optional(),
-  baseUrl: z.string().url().optional(),
+  baseUrl: HttpUrlSchema.optional(),
 })
 
 export const StoredCredentialsSchema = z.object({
@@ -118,6 +119,8 @@ export async function saveCredentials(
   }
 
   const tmp = `${file}.${process.pid}.tmp`
+  // 写入前用同一份 schema 校验：坏端点应当在落盘前被拒，而不是写进去后整份读不出来
+  StoredCredentialsSchema.parse(next)
   try {
     await fs.writeFile(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
     await fs.chmod(tmp, 0o600).catch(() => undefined)
