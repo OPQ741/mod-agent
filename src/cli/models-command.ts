@@ -22,7 +22,7 @@ function profileSummary(profile: ModelProfile): string {
 
 function modelListEndpoint(profile: ModelProfile): string {
   const url = new URL(profile.baseUrl)
-  const pathname = url.pathname.replace(/\\/+$/, "")
+  const pathname = url.pathname.replace(/\/+$/, "")
   url.pathname = pathname.endsWith("/v1") ? `${pathname}/models` : `${pathname}/v1/models`
   url.search = ""
   url.hash = ""
