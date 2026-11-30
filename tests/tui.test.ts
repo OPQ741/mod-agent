@@ -73,7 +73,6 @@ describe("cli/tui", () => {
     expect(base.stdoutText()).not.toContain("\x1b[2J")
   })
 
-
   it("REPL accepts multiline prompts through /paste", async () => {
     const base = createMemoryIo({
       isTty: true,
