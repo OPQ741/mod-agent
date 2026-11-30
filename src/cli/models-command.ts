@@ -184,6 +184,10 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         if (!current) return
         if (options.auth !== undefined && options.auth !== "required" && options.auth !== "optional") {
           throw new Error("--auth 只能是 required 或 optional")
+        if ((options.inputPrice === undefined) !== (options.outputPrice === undefined)
+          && current.pricing === undefined) {
+          throw new Error("当前档案没有完整价格信息；请同时提供 --input-price 和 --output-price")
+        }
         }
         const updated = ModelProfileSchema.parse({
           ...current,
