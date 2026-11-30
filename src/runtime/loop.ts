@@ -138,6 +138,11 @@ export interface LoopOptions {
    */
   projectRules?: string
   /**
+   * 每轮请求前按本任务已读取文件刷新就近规则。
+   * 只注入新增或发生变化的规则，避免重复堆叠初始规则与历史快照。
+   */
+  dynamicProjectRules?: () => Promise<string>
+  /**
    * 仓库地图（`<repo-map>` 块）。
    *
    * 由 runtime 在任务启动时构建一次并传入：地图是**快照**，任务中途新增/修改的
@@ -790,11 +795,17 @@ export async function* runTask(
         maxCostUsd: state.budget.maxCostUsd,
       },
     })
+    const refreshedProjectRules = await options.dynamicProjectRules?.()
     const contextMessages: ModelMessage[] = [
       { role: "system", content: options.systemPrompt },
       {
         role: "user",
-        content: [options.dynamicContext(turns + 1, activePlan), anchors, options.repoMap]
+        content: [
+          options.dynamicContext(turns + 1, activePlan),
+          anchors,
+          options.repoMap,
+          refreshedProjectRules,
+        ]
           .filter((part): part is string => typeof part === "string" && part.length > 0)
           .join("\n\n"),
       },
