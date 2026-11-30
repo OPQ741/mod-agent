@@ -55,6 +55,8 @@ interface CachedFileSymbols {
   mtimeMs: number
   size: number
   symbols: SymbolRecord[]
+  /** A truncated file must be reparsed if earlier files later free the global budget. */
+  truncated: boolean
 }
 
 interface CachedIndex {
@@ -138,7 +140,13 @@ async function buildIndex(
 
     const previous = previousFiles?.get(file)
     let fileSymbols: SymbolRecord[]
-    if (previous && previous.mtimeMs === stat.mtimeMs && previous.size === stat.size) {
+    let fileTruncated = false
+    if (
+      previous &&
+      !previous.truncated &&
+      previous.mtimeMs === stat.mtimeMs &&
+      previous.size === stat.size
+    ) {
       fileSymbols = previous.symbols
     } else {
       let content: string
@@ -150,17 +158,25 @@ async function buildIndex(
       ts ??= await loadTypeScript()
       const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true)
       fileSymbols = []
-      visitDeclarations(ts, source, file, root, fileSymbols)
+      visitDeclarations(ts, source, file, root, fileSymbols, MAX_SYMBOLS)
+      fileTruncated = fileSymbols.length >= MAX_SYMBOLS
     }
 
-    files.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, symbols: fileSymbols })
     const remaining = MAX_SYMBOLS - symbols.length
     if (remaining <= 0) {
       truncatedSymbols = true
       break
     }
-    symbols.push(...fileSymbols.slice(0, remaining))
-    if (fileSymbols.length > remaining) {
+    const visibleSymbols = fileSymbols.slice(0, remaining)
+    const clipped = fileTruncated || fileSymbols.length > remaining
+    files.set(file, {
+      mtimeMs: stat.mtimeMs,
+      size: stat.size,
+      symbols: visibleSymbols,
+      truncated: clipped,
+    })
+    symbols.push(...visibleSymbols)
+    if (clipped) {
       truncatedSymbols = true
       break
     }
@@ -198,7 +214,7 @@ async function collectFiles(
     }
   }
   await walk(root)
-  files.sort((a, b) => a.localeCompare(b))
+  files.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
   return files
 }
 
@@ -208,8 +224,10 @@ function visitDeclarations(
   file: string,
   root: string,
   out: SymbolRecord[],
+  maxSymbols = MAX_SYMBOLS,
 ): void {
   const visit = (node: import("typescript").Node, container?: string): void => {
+    if (out.length >= maxSymbols) return
     const entry = declarationEntry(ts, node, container)
     if (entry) {
       const nameNode = entry.nameNode
@@ -231,7 +249,7 @@ function visitDeclarations(
           ? `${container}.${entry.name}`
           : entry.name
         : container
-    node.forEachChild((child) => visit(child, nextContainer))
+    if (out.length < maxSymbols) node.forEachChild((child) => visit(child, nextContainer))
   }
   visit(source)
 }
