@@ -103,6 +103,39 @@ describe("cli/tui", () => {
     expect(output).not.toContain("stdout │ seventh")
   })
 
+  it("并发任务使用相同 tool call id 时不会串联进度缓冲区", () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
+    const emit = (eventId: string, taskId: string, type: string, payload: Record<string, unknown>) =>
+      tui.event({
+        eventId,
+        taskId,
+        type,
+        timestamp: "2026-11-30T00:00:00.000Z",
+        payload,
+      } as never)
+
+    emit("a-start", "task-a", "tool.started", { callId: "shared-call", tool: "command.run" })
+    emit("b-start", "task-b", "tool.started", { callId: "shared-call", tool: "command.run" })
+    emit("a-progress", "task-a", "tool.progress", {
+      callId: "shared-call",
+      stream: "stdout",
+      text: "output-from-task-a\\n",
+    })
+    emit("b-progress", "task-b", "tool.progress", {
+      callId: "shared-call",
+      stream: "stdout",
+      text: "output-from-task-b\\n",
+    })
+    emit("a-complete", "task-a", "tool.completed", { callId: "shared-call", status: "succeeded" })
+    emit("b-complete", "task-b", "tool.completed", { callId: "shared-call", status: "succeeded" })
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain("output-from-task-a")
+    expect(output).toContain("output-from-task-b")
+  })
+
   it("滚动历史界面会清除模型输出中的终端控制序列", () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
