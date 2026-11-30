@@ -4,10 +4,8 @@
  * 接口是结构化 `executable + args[]`，**绝不接受一整段 shell 字符串** ——
  * 不把模型生成的一整段文本交给有宿主机权限的 shell。
  *
- * 超时处置分两档（tools-and-extensions.md §2.5）：
- * - `kill`：一次性快速命令，超时即杀；
- * - `move-to-background`：默认对 `test.*` / `build.*` 前缀走这条，避免"以为是 30s
- *   结果这条测试跑了 12 分钟"把整个 turn 阻塞住。
+ * 命令达到 timeout 时统一终止整个进程树。后台进程管理器尚未实现，
+ * 因此 API 不暴露“超时后转后台”选项，避免声明一个执行器并不支持的行为。
  */
 
 import { z } from "zod"
@@ -49,7 +47,6 @@ const CommandRunInput = z.object({
    * 在工具 schema 里写死 `none` 会让"默认断网"变成一句与后端无关的空话。
    */
   networkProfile: NetworkProfileSchema.optional(),
-  onTimeout: z.enum(["kill", "move-to-background"]).default("kill"),
 })
 export type CommandRunInput = z.infer<typeof CommandRunInput>
 
@@ -94,7 +91,6 @@ export function createCommandRunTool(deps: {
       timeoutMs: resolvedCommandTimeout(input.timeoutMs, limits),
       networkProfile: input.networkProfile,
       reason: input.reason,
-      onTimeout: input.onTimeout,
     }),
     policyPaths: (input) => [input.cwd],
     // 长命令值得边跑边看输出（构建、测试），主循环据此开进度 flush
@@ -112,7 +108,6 @@ export function createCommandRunTool(deps: {
           ),
           networkProfile: input.networkProfile,
           reason: input.reason,
-          onTimeout: input.onTimeout,
         },
         // 增量输出只做转发：节流与事件形状由主循环决定（见 ToolExecutionContext.onOutput）
         ctx.onOutput ? { onOutput: ctx.onOutput } : undefined,
@@ -250,7 +245,7 @@ export function createTestRunTool(deps: {
   return {
     name: "test.run",
     description:
-      "Run the project's verification command (typecheck / lint / test / build) inside the authorized workspace. Omit `command` to auto-discover from package.json scripts. Returns exit code, duration and a trimmed failure summary.",
+      "Run the project's verification command (typecheck / lint / test / build) inside the authorized workspace. Omit `command` to auto-discover from package.json scripts. Commands are terminated as a process tree on timeout. Returns exit code, duration and a trimmed failure summary.",
     inputSchema: TestRunInput,
     risk: "command",
     idempotency: "keyed",
@@ -269,7 +264,6 @@ export function createTestRunTool(deps: {
       timeoutMs: resolvedCommandTimeout(input.timeoutMs, limits),
       networkProfile: "none",
       reason: "Run project verification",
-      onTimeout: "move-to-background",
     }),
     /**
      * 把"自动发现的命令"提前到校验阶段落定。
@@ -329,7 +323,6 @@ export function createTestRunTool(deps: {
           ),
           networkProfile: "none",
           reason: "Run project verification",
-          onTimeout: "move-to-background",
         },
         ctx.onOutput ? { onOutput: ctx.onOutput } : undefined,
       )

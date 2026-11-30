@@ -118,7 +118,6 @@ export async function runChecks(
         timeoutMs: VALIDATION_TIMEOUT_MS,
         networkProfile: "none",
         reason: `Validation check: ${check.kind}`,
-        onTimeout: "move-to-background",
       })
       anyRan = true
       const passed = result.exitCode === 0

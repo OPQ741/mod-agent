@@ -1156,7 +1156,6 @@ export async function* runTask(
                   timeoutMs: VALIDATION_TIMEOUT_MS,
                   networkProfile: "none",
                   reason: `Validation check: ${check.kind}`,
-                  onTimeout: "move-to-background",
                 }),
                 paths: [check.cwd],
                 permissionMode: options.permissionMode,
@@ -2471,7 +2470,6 @@ async function inspectChangeScope(
         timeoutMs: 10_000,
         networkProfile: "none",
         reason: "Change scope guard",
-        onTimeout: "kill",
       })
       if (result.exitCode === 0) changedLines = parseNumstatChangedLines(result.stdout)
     } catch (err) {

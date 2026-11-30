@@ -126,7 +126,6 @@ const commandArgs = (ws: TempWorkspace, variant = "") => ({
   reason: "smoke test",
   timeoutMs: 120_000,
   networkProfile: "none" as const,
-  onTimeout: "kill" as const,
 })
 
 /* ------------------------------------------------------------------ *
@@ -471,7 +470,6 @@ describe("主循环 · tool.progress", () => {
           reason: "watch incremental output",
           timeoutMs: 30_000,
           networkProfile: "none",
-          onTimeout: "kill",
         }),
         final("watched"),
       ],

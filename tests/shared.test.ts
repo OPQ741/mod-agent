@@ -309,7 +309,6 @@ describe("shared/contracts", () => {
      * 没有传 `defaults` 时回落到 `inherit` —— 宁可承认不隔离，也不假装隔离。
      */
     expect(req.networkProfile).toBe("inherit")
-    expect(req.onTimeout).toBe("kill")
     expect(req.timeoutMs).toBeGreaterThan(0)
 
     // 后端能真断网时，默认才是 none

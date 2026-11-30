@@ -1220,7 +1220,6 @@ export class AgentRuntime {
           timeoutMs: 30_000,
           networkProfile: "none",
           reason: "Show the current workspace diff to the user",
-          onTimeout: "kill",
         },
         this.sandbox.defaultNetworkProfile,
       ),
@@ -1475,7 +1474,6 @@ function normalize(
      */
     networkProfile: req.networkProfile ?? defaultNetworkProfile,
     reason: req.reason,
-    onTimeout: req.onTimeout ?? "kill",
     ...(req.env ? { env: req.env } : {}),
   }
 }
