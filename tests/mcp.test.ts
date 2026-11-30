@@ -1066,6 +1066,21 @@ describe("MCP JSON Schema validation", () => {
     expect(validateAgainstSchema("anything", denied)).toContain("not allowed")
   })
 
+  it("rejects malformed JSON Pointer tilde escapes", () => {
+    const schema = {
+      $defs: {
+        "bad~2name": { type: "string" },
+        "trailing~": { type: "string" },
+      },
+    }
+    expect(
+      validateAgainstSchema("value", { ...schema, $ref: "#/$defs/bad~2name" }),
+    ).toContain("unresolved or unsupported local JSON Schema reference")
+    expect(
+      validateAgainstSchema("value", { ...schema, $ref: "#/$defs/trailing~" }),
+    ).toContain("unresolved or unsupported local JSON Schema reference")
+  })
+
   it("rejects unresolved and remote references before checking optional properties", () => {
     expect(
       validateAgainstSchema({}, { properties: { value: { $ref: "#/$defs/missing" } } }),
