@@ -30,7 +30,7 @@
 - **动态规则刷新**：每轮按当前任务已读取文件所在目录重新收集 AGENTS.md / CLAUDE.md；只注入新增或内容 hash 变化的规则。刷新失败时保留已有 hash 状态，避免误删缓存。已增加跨目录读取、规则内容修改和删除的 Runtime 集成测试；恢复任务的规则重建仍需补充。
 - **沙箱安全提示**：doctor 对 restricted-subprocess 明确输出“不是 OS 级沙箱”的警告，并对 tiered Docker 后端说明宿主机 Git 轻档仍无文件系统/网络隔离；降级状态也会单独警告。默认仍不强制启用 Docker，以免破坏无 Docker 用户的启动兼容性；不可信仓库应显式启用沙箱并保持 fail-closed。
 - **TUI 输出上限**：日志最多保留 1,000 行，每行最多 16,000 字符，超长行显示截断标记。完整 message-id / role / tool-call 生命周期模型和性能基准尚未完成。
-- **MCP JSON Schema**：增加 allOf / oneOf / not、exclusive numeric bounds、multipleOf、minProperties / maxProperties、boolean item schemas、嵌套 schema 预检和最大嵌套深度。仍是受限子集，不是 Draft 2020-12 完整实现；未支持关键字继续 fail-closed。
+- **MCP JSON Schema**：增加 allOf / oneOf / not、exclusive numeric bounds、multipleOf、minProperties / maxProperties、boolean schemas、嵌套 schema 预检和最大嵌套深度。PR #32 进一步支持本地 JSON Pointer `$ref` / `$defs`（包括转义路径段、数组索引、boolean schema、引用 sibling 约束与递归引用的运行时深度上限）；远程引用、命名锚点及未实现关键字仍 fail-closed。仍是受限子集，不是 Draft 2020-12 完整实现。
 
 本次功能分支还增加了模型 Profile、协议 Adapter Registry、配置验证命令和启动耗时诊断。它们属于本轮改进，不是历史 master 已有能力。
 
