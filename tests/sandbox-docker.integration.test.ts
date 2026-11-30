@@ -73,8 +73,7 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       expect(hostRead.stdout).toBe("false")
 
       const networkProbeScript = [
-        'require("node:https").get("https://1.1.1.1", () => process.exit(0))',
-        '.on("error", () => process.exit(42))',
+        'require("node:https").get("https://1.1.1.1", () => process.exit(0)).on("error", () => process.exit(42))',
         "setTimeout(() => process.exit(43), 3000)",
       ].join("; ")
       const networkProbe = await execute(networkProbeScript)
