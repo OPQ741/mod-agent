@@ -137,15 +137,15 @@ describe("cli/tui", () => {
 
     tui.out(
       "start " +
-        "\\u009d52;c;c1-clipboard\\u009c" +
+        "\u009d52;c;c1-clipboard\u009c" +
         " middle " +
-        "\\u009b2J" +
-        "\\u0090private-c1-dcs\\u009c" +
+        "\u009b2J" +
+        "\u0090private-c1-dcs\u009c" +
         " end " +
-        "\\x1b]52;c;unterminated-payload",
+        "\x1b]52;c;unterminated-payload",
     )
-    tui.out("\\x1b]52;c;split-")
-    tui.out("clipboard\\x07")
+    tui.out("\x1b]52;c;split-")
+    tui.out("clipboard\x07")
     await new Promise((resolve) => setTimeout(resolve, 60))
     tui.close()
 
@@ -155,11 +155,11 @@ describe("cli/tui", () => {
     expect(output).toContain("end")
     expect(output).not.toContain("c1-clipboard")
     expect(output).not.toContain("private-c1-dcs")
-    expect(output).not.toContain("\\u009d")
-    expect(output).not.toContain("\\u009b")
-    expect(output).not.toContain("\\u0090")
-    expect(output).not.toContain("\\x1b]52")
-    expect(output).not.toContain("\\x1b[2J")
+    expect(output).not.toContain("\u009d")
+    expect(output).not.toContain("\u009b")
+    expect(output).not.toContain("\u0090")
+    expect(output).not.toContain("\x1b]52")
+    expect(output).not.toContain("\x1b[2J")
   })
 
   it("非 TTY 不做全屏重绘，只把输出原样交回上层", () => {
