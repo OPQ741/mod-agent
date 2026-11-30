@@ -716,6 +716,47 @@ export function validateAgainstSchema(
   return undefined
 }
 
+function parseToolList(result: unknown): McpToolDefinition[] {
+  const record = result as { tools?: unknown } | undefined
+  if (!Array.isArray(record?.tools)) return []
+  const tools: McpToolDefinition[] = []
+  for (const item of record.tools) {
+    if (typeof item !== "object" || item === null) continue
+    const tool = item as { name?: unknown; description?: unknown; inputSchema?: unknown }
+    if (typeof tool.name !== "string" || tool.name.length === 0) continue
+    tools.push({
+      name: tool.name,
+      ...(typeof tool.description === "string" ? { description: tool.description } : {}),
+      ...(typeof tool.inputSchema === "object" && tool.inputSchema !== null
+        ? { inputSchema: tool.inputSchema as JsonSchemaObject }
+        : {}),
+    })
+  }
+  return tools
+}
+
+function parseCallResult(result: unknown): McpCallResult {
+  const record = result as { content?: unknown; isError?: unknown } | undefined
+  const parts: string[] = []
+  if (Array.isArray(record?.content)) {
+    for (const item of record.content) {
+      const block = item as { type?: unknown; text?: unknown }
+      if (block.type === "text" && typeof block.text === "string") parts.push(block.text)
+    }
+  }
+  return { text: parts.join("\n"), isError: record?.isError === true }
+}
+
+function slug(value: string): string {
+  const out = value
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+  return out.length > 0 ? out : "tool"
+}
+
+
 function describeType(value: unknown): string {
   if (value === null) return "null"
   if (Array.isArray(value)) return "array"
