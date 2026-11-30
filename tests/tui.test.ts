@@ -103,6 +103,50 @@ describe("cli/tui", () => {
     expect(output).not.toContain("stdout │ seventh")
   })
 
+  it("滚动历史界面展示计划摘要、步骤、受影响文件和验证命令", () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
+
+    tui.event({
+      eventId: "plan-ready",
+      taskId: "task-plan",
+      type: "task.plan_ready",
+      timestamp: "2026-11-30T00:00:00.000Z",
+      payload: {
+        steps: 2,
+        plan: {
+          summary: "修复用户列表筛选和分页",
+          steps: [
+            {
+              id: "inspect",
+              objective: "定位筛选状态与请求参数",
+              filesLikelyAffected: ["src/pages/users/index.tsx", "src/api/users.ts"],
+              risk: "low",
+            },
+            {
+              id: "fix",
+              objective: "修复筛选条件变化后的分页重置",
+              filesLikelyAffected: ["src/pages/users/index.tsx"],
+              risk: "medium",
+            },
+          ],
+          validation: [
+            { command: ["npm", "test"], purpose: "运行回归测试", required: true },
+          ],
+          requiresApproval: true,
+        },
+      },
+    } as never)
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain("修复用户列表筛选和分页")
+    expect(output).toContain("定位筛选状态与请求参数")
+    expect(output).toContain("src/pages/users/index.tsx")
+    expect(output).toContain("npm test")
+    expect(output).toContain("该计划需要审批")
+  })
+
   it("并发任务使用相同 tool call id 时不会串联进度缓冲区", () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
