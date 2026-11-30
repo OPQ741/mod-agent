@@ -36,6 +36,7 @@ describe("model profiles", () => {
     expect(ModelProfileSchema.safeParse(validProfile).success).toBe(true)
     expect(ModelProfileSchema.safeParse({ ...validProfile, apiKey: "must-not-be-here" }).success).toBe(false)
     expect(ModelProfileSchema.safeParse({ ...validProfile, baseUrl: "ftp://example.com" }).success).toBe(false)
+    expect(ModelProfileSchema.safeParse({ ...validProfile, baseUrl: "https://api.example.com/v1?token=secret" }).success).toBe(false)
     expect(ModelProfileSchema.safeParse({ ...validProfile, provider: "custom-brand" }).success).toBe(false)
   })
 
