@@ -42,6 +42,8 @@ import { formatDoctorReport } from "./doctor.js"
 import { runFirstRunSetup } from "./setup.js"
 import { executeConfigSetKey } from "./set-key.js"
 import { registerModelCommands } from "./models-command.js"
+import { loadModelProfiles } from "../model/profiles.js"
+import { loadCredentials } from "./credentials.js"
 import { SqliteStore } from "../store/sqlite.js"
 import { TrustStore } from "../mcp/trust.js"
 import { resolveContextWindowTokens, resolveModelProfile } from "../model/catalog.js"
@@ -245,6 +247,16 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       })
     })
   config
+    .command("path")
+    .description("显示用户级配置、模型档案和凭证文件路径")
+    .action(() => {
+      io.out("settings     ~/.mod/settings.json\n")
+      io.out("models       ~/.mod/models.json\n")
+      io.out("credentials  ~/.mod/credentials（仅 API Key）\n")
+      io.out("state        ~/.mod/state.sqlite\n")
+    })
+
+  config
     .command("set-key")
     .description("交互式写入本地凭证文件里的 API Key（不回显，不进命令行参数）")
     .option(
@@ -287,6 +299,11 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
           ...(global.settings ? { cliSettings: global.settings } : {}),
           ...(context.homeDir ? { homeDir: context.homeDir } : {}),
         })
+        const modelProfiles = await loadModelProfiles(context.homeDir)
+        const credentials = await loadCredentials(context.homeDir)
+        if (credentials.error) throw new Error("凭证文件校验失败：" + credentials.error)
+        io.out("模型档案：通过（" + modelProfiles.profiles.length + " 个）\\n")
+        io.out("凭证文件：通过\\n")
         for (const warning of loaded.warnings) io.err(`[配置] ${warning}\\n`)
         if (loaded.warnings.length > 0) {
           io.out(`配置解析完成，但有 ${loaded.warnings.length} 条警告；请按提示修复后重新验证。\\n`)
