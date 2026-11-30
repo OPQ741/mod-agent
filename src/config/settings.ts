@@ -202,6 +202,11 @@ export const SettingsSchema = z.object({
        * 默认 false 仅为兼容现有用户；不可信仓库可在用户级 / managed 配置中开启。
        */
       requireIsolation: z.boolean().default(false),
+      /**
+       * 要求 Docker daemon 本身运行在 rootless 模式；需要同时开启 requireIsolation。
+       * 默认 false，兼容已有 Docker Desktop / rootful daemon。
+       */
+      requireRootless: z.boolean().default(false),
       failIfUnavailable: z.boolean().default(true),
       allowedDomains: z.array(z.string()).default([]),
       deniedDomains: z.array(z.string()).default([]),
