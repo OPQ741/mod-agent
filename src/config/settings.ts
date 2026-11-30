@@ -152,7 +152,7 @@ export const SettingsSchema = z.object({
       maxNoProgressRounds: z.number().int().nonnegative().optional(),
     })
     .strict()
-    .default({}),
+    .prefault({}),
   /** 命令执行相关硬阈值（tools-and-extensions.md §2.5 要求可查可改、一处定义）。 */
   limits: z
     .object({
@@ -191,7 +191,7 @@ export const SettingsSchema = z.object({
       maxChangedLines: z.number().int().positive().optional(),
     })
     .strict()
-    .default({}),
+    .prefault({}),
   /** 沙箱：默认 fail-closed（security.md §3.1）。 */
   sandbox: z
     .object({
@@ -207,7 +207,7 @@ export const SettingsSchema = z.object({
       image: z.string().optional(),
     })
     .strict()
-    .default({}),
+    .prefault({}),
   /**
    * 费用估算用的单价（每百万 token）。
    *
