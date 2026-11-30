@@ -198,6 +198,56 @@ describe("Runtime · 动态项目规则刷新", () => {
     expect(seen[1]).not.toContain("DOCS_RULE_MARKER")
     expect(seen[2]).toContain("DOCS_RULE_MARKER")
   })
+
+  it("恢复任务时从持久化的 repo.read_file 调用重建动态规则上下文", async () => {
+    const ws = await workspace()
+    await ws.write("docs/b.ts", "export const docs = true")
+    await ws.write("docs/AGENTS.md", "DOCS_RESUMED_RULE")
+
+    const seen: string[] = []
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [final("continued")],
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+      onRequest: (request: ModelRequest) => seen.push(JSON.stringify(request.messages)),
+    })
+    const taskId = await runtime.createTask({
+      title: "resume dynamic rules",
+      userRequest: "Continue the previous implementation",
+      mode: "edit",
+    })
+    const filePath = ws.abs("docs/b.ts")
+    await runtime.store.appendMessages(taskId, [
+      { role: "user", content: "Read docs/b.ts and continue." },
+      {
+        role: "assistant",
+        content: [
+          {
+            type: "tool_use",
+            id: "previous-read-1",
+            name: "repo.read_file",
+            input: { path: filePath },
+          },
+        ],
+      },
+      {
+        role: "tool",
+        toolCallId: "previous-read-1",
+        name: "repo.read_file",
+        content: JSON.stringify({ path: filePath, content: "export const docs = true" }),
+      },
+    ])
+
+    await runtime.pause(taskId)
+    const resumed = await runtime.resume(taskId)
+    expect(resumed.resumed).toBe(true)
+
+    const { outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe("completed")
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toContain("DOCS_RESUMED_RULE")
+  })
+
 })
 
 describe("Runtime · 启动清理过期审批", () => {
