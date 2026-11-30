@@ -283,6 +283,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             )
             if (command.length > 0) line(`  验证：${truncate(command.join(" "))}`)
           }
+          if (plan?.requiresApproval === true) line("  ⚠ 该计划需要审批", true)
           return
         }
         case "retry.api":
