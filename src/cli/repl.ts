@@ -137,32 +137,32 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         return "continue"
       }
       case "models": {
-        const [action, id] = argument.split(/\\s+/, 2)
+        const [action, id] = argument.split(/\s+/, 2)
         try {
           if (!action || action === "list") {
             const profiles = await session.listModelProfiles()
             if (profiles.length === 0) {
-              io.out("尚无模型档案。使用 mod models add 创建一个。\\n")
+              io.out("尚无模型档案。使用 mod models add 创建一个。\n")
               return "continue"
             }
-            io.out("模型档案：\\n")
+            io.out("模型档案：\n")
             for (const profile of profiles) {
               const active = (profile.credentialRef ?? profile.id) === session.activeCredentialRef
               io.out(
-                `  ${active ? "●" : " "} ${profile.id} · ${profile.provider} · ${profile.model} · ${profile.baseUrl}\\n`,
+                `  ${active ? "●" : " "} ${profile.id} · ${profile.provider} · ${profile.model} · ${profile.baseUrl}\n`,
               )
             }
-            io.out("切换：/models use <id>\\n")
+            io.out("切换：/models use <id>\n")
             return "continue"
           }
           if (action === "use" && id) {
             const switched = await session.switchProfile(id)
             io.out(
               `已切换模型档案 ${id}：${session.modelName ?? "(provider default)"} · ${switched.id}` +
-                `${switched.baseUrl ? ` · ${switched.baseUrl}` : ""}\\n`,
+                `${switched.baseUrl ? ` · ${switched.baseUrl}` : ""}\n`,
             )
             if (switched.authRequired && !switched.credentialsPresent) {
-              io.err("当前档案缺少凭证；运行 mod models set-key <id> 后即可使用。\\n")
+              io.err("当前档案缺少凭证；运行 mod models set-key <id> 后即可使用。\n")
               tui?.setStatus("未配置模型")
             } else {
               tui?.setStatus("就绪")
@@ -170,10 +170,10 @@ export async function runRepl(options: ReplOptions): Promise<number> {
             return "continue"
           }
         } catch (err) {
-          io.err(`${err instanceof Error ? err.message : String(err)}\\n`)
+          io.err(`${err instanceof Error ? err.message : String(err)}\n`)
           return "continue"
         }
-        io.err("用法：/models [list | use <id>]\\n")
+        io.err("用法：/models [list | use <id>]\n")
         return "continue"
       }
       case "output-style": {
