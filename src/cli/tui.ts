@@ -240,9 +240,52 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             stringValue("status") !== "passed",
           )
           return
-        case "task.plan_ready":
-          line(`▤ 计划已生成：${numberValue("steps") ?? 0} 个步骤`)
+        case "task.plan_ready": {
+          const plan = isRecord(payload.plan) ? payload.plan : undefined
+          const steps = Array.isArray(plan?.steps) ? plan.steps : []
+          const summary = typeof plan?.summary === "string" ? plan.summary : ""
+          const truncate = (value: string): string =>
+            value.length > 180 ? value.slice(0, 179) + "…" : value
+
+          line(
+            `▤ 计划：${truncate(summary || `${numberValue("steps") ?? steps.length} 个步骤`)}`,
+          )
+          for (const [index, rawStep] of steps.slice(0, 20).entries()) {
+            if (!isRecord(rawStep)) continue
+            const objective =
+              typeof rawStep.objective === "string"
+                ? rawStep.objective
+                : typeof rawStep.id === "string"
+                  ? rawStep.id
+                  : "未命名步骤"
+            const risk =
+              rawStep.risk === "high" || rawStep.risk === "medium" || rawStep.risk === "low"
+                ? rawStep.risk
+                : "low"
+            line(`  ${index + 1}. ${truncate(objective)} · ${risk}`)
+
+            const files = Array.isArray(rawStep.filesLikelyAffected)
+              ? rawStep.filesLikelyAffected.filter(
+                  (file): file is string => typeof file === "string",
+                )
+              : []
+            if (files.length > 0) {
+              line(`     文件：${files.slice(0, 3).map(truncate).join(", ")}`)
+            }
+          }
+          if (steps.length > 20) line(`  … 还有 ${steps.length - 20} 个步骤未展开`)
+
+          const validations = Array.isArray(plan?.validation) ? plan.validation : []
+          for (const rawValidation of validations.slice(0, 5)) {
+            if (!isRecord(rawValidation) || !Array.isArray(rawValidation.command)) continue
+            const command = rawValidation.command.filter(
+              (part): part is string => typeof part === "string",
+            )
+            if (command.length > 0) line(`  验证：${truncate(command.join(" "))}`)
+          }
+          if (plan?.requiresApproval === true) line("  ⚠ 该计划需要审批", true)
           return
+        }
         case "retry.api":
           line(
             `↻ API 重试：第 ${numberValue("attempt") ?? "?"}/${numberValue("maxRetries") ?? "?"} 次，等待 ${numberValue("retryDelayMs") ?? "?"}ms`,
