@@ -89,6 +89,41 @@ describe("cli/tui", () => {
     expect(base.stdoutText()).toContain("[line truncated]")
   })
 
+  it("剥离工具输出中的 OSC / DCS / CSI 控制序列，防止终端注入", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "edit",
+      columns: 100,
+      rows: 16,
+      attachResize: false,
+    })
+
+    tui.out(
+      "safe " +
+        "\x1b]52;c;clipboard-payload\x07" +
+        "text " +
+        "\x1b]8;;https://attacker.example\x1b\\link\x1b]8;;\x1b\\" +
+        "\x1bP1;2|private-dcs-payload\x1b\\" +
+        "\x1b[2J" +
+        "\x1b[?25l" +
+        " end",
+    )
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain("safe text link end")
+    expect(output).not.toContain("clipboard-payload")
+    expect(output).not.toContain("attacker.example")
+    expect(output).not.toContain("private-dcs-payload")
+    expect(output).not.toContain("\x1b]52")
+    expect(output).not.toContain("\x1bP")
+    // The TUI itself still owns the expected screen lifecycle controls.
+    expect(output).toContain("\x1b[?1049h")
+    expect(output).toContain("\x1b[?1049l")
+  })
+
   it("非 TTY 不做全屏重绘，只把输出原样交回上层", () => {
     const base = createMemoryIo({ isTty: false })
     const tui = createTuiIo(base, {
