@@ -58,6 +58,7 @@ describe("model profiles", () => {
     const home = await tempHome()
     await useModelProfile(ModelProfileSchema.parse({
       ...validProfile,
+      authRequired: true,
       contextWindowTokens: 64_000,
       pricing: { inputUsdPerMTok: 0.2, outputUsdPerMTok: 0.8 },
     }), home)
@@ -66,6 +67,7 @@ describe("model profiles", () => {
     expect(settings.provider).toBe("openai-compat")
     expect(settings.model).toBe("deepseek-chat")
     expect(settings.baseUrl).toBe("https://api.deepseek.com/v1")
+    expect(settings.authRequired).toBe(true)
     expect(raw).not.toContain("apiKey")
   })
 
