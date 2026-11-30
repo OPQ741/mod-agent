@@ -42,6 +42,7 @@ jobs:
 
       - name: Prettier check
         run: npm run format:check
+      # TEMPORARY: remove after applying the formatter output to the branch.
       - name: Temporary capture formatted output for review
         if: always()
         run: |
