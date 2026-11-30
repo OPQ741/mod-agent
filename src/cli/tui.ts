@@ -21,6 +21,7 @@
  */
 
 import type { CliIo } from "./io.js"
+import type { TaskEvent } from "../shared/contracts.js"
 
 export interface TuiOptions {
   workspace: string
@@ -33,14 +34,28 @@ export interface TuiOptions {
 }
 
 export interface TuiIo extends CliIo {
+  event(event: TaskEvent): void
   setStatus(text: string): void
   setMode(mode: string): void
 }
 
 interface LogLine {
+  kind: "log"
   text: string
   tone: "normal" | "warn"
 }
+
+interface TuiMessage {
+  kind: "message"
+  id: string
+  role: "assistant" | "tool" | "system"
+  status: "streaming" | "running" | "completed" | "failed" | "pending" | "resolved"
+  text: string
+  tone: "normal" | "warn"
+}
+
+type TuiEntry = LogLine | TuiMessage
+const MAX_TUI_ENTRIES = 1_000
 
 const ALT_SCREEN_ON = "\x1b[?1049h"
 const ALT_SCREEN_OFF = "\x1b[?1049l"
@@ -71,6 +86,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       out: (text) => base.out(text),
       err: (text) => base.err(text),
       ask: (question) => base.ask(question),
+      event: (event) => base.event?.(event),
       setStatus: () => {},
       setMode: () => {},
       close: () => base.close(),
@@ -83,7 +99,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let reading = false
   let closed = false
   let timer: NodeJS.Timeout | undefined
-  const log: LogLine[] = []
+  const entries: TuiEntry[] = []
+  const messages = new Map<string, TuiMessage>()
   // 模型流式 delta 通常按 token/小片段到达；把同一行的连续片段合并，
   // 避免每个 delta 都变成一条 LogLine，造成视觉碎片和 O(delta × log) 重排。
   let lineOpen = false
@@ -124,24 +141,134 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 
     for (const [index, part] of parts.entries()) {
       const isFirst = index === 0
-      const previous = log[log.length - 1]
-      const incoming = isFirst && lineOpen && previous?.tone === tone ? previous.text + part : part
+      const previous = entries[entries.length - 1]
+      const incoming =
+        isFirst && lineOpen && previous?.kind === "log" && previous.tone === tone
+          ? previous.text + part
+          : part
       const bounded =
         incoming.length > MAX_LOG_LINE_CHARS
           ? incoming.slice(0, MAX_LOG_LINE_CHARS - LINE_TRUNCATION_MARKER.length) +
             LINE_TRUNCATION_MARKER
           : incoming
-      if (isFirst && lineOpen && previous?.tone === tone) {
+      if (isFirst && lineOpen && previous?.kind === "log" && previous.tone === tone) {
         previous.text = bounded
       } else {
-        log.push({ text: bounded, tone })
+        entries.push({ kind: "log", text: bounded, tone })
       }
     }
 
     // 空字符串/单独换行仍然需要正确结束当前行。
     lineOpen = !endsWithNewline && parts.length > 0
-    if (log.length > MAX_LOG_LINES) log.splice(0, log.length - MAX_LOG_LINES)
+    trimEntries()
     schedule()
+  }
+
+  const trimEntries = (): void => {
+    if (entries.length <= MAX_TUI_ENTRIES) return
+    const removed = entries.splice(0, entries.length - MAX_TUI_ENTRIES)
+    for (const entry of removed) {
+      if (entry.kind === "message") messages.delete(entry.id)
+    }
+  }
+
+  const upsertMessage = (message: TuiMessage): void => {
+    const current = messages.get(message.id)
+    if (current) {
+      current.role = message.role
+      current.status = message.status
+      current.text = message.text.slice(0, MAX_LOG_LINE_CHARS)
+      current.tone = message.tone
+    } else {
+      const bounded = { ...message, text: message.text.slice(0, MAX_LOG_LINE_CHARS) }
+      messages.set(message.id, bounded)
+      entries.push(bounded)
+      trimEntries()
+    }
+    schedule()
+  }
+
+  const event = (item: TaskEvent): void => {
+    const payload = isRecord(item.payload) ? item.payload : {}
+    const taskPrefix = item.taskId
+    if (item.type === "agent.message_delta") {
+      const turn = typeof payload.turn === "number" ? payload.turn : 0
+      const id = `assistant:${taskPrefix}:${turn}`
+      const current = messages.get(id)
+      const delta = typeof payload.text === "string" ? payload.text : ""
+      upsertMessage({
+        kind: "message", id, role: "assistant", status: "streaming", tone: "normal",
+        text: (current?.text ?? `assistant · turn ${turn}\n`) + delta,
+      })
+      return
+    }
+    if (item.type === "tool.started" || item.type === "tool.progress" || item.type === "tool.completed") {
+      const callId = typeof payload.callId === "string" ? payload.callId : item.eventId
+      const id = `tool:${taskPrefix}:${callId}`
+      const current = messages.get(id)
+      const tool = typeof payload.tool === "string" ? payload.tool : "tool"
+      if (item.type === "tool.started") {
+        for (const message of messages.values()) {
+          if (message.role === "assistant" && message.status === "streaming") message.status = "completed"
+        }
+        upsertMessage({ kind: "message", id, role: "tool", status: "running", tone: "normal", text: `tool · ${tool} · running` })
+      } else if (item.type === "tool.progress") {
+        const stream = payload.stream === "stderr" ? "stderr" : "stdout"
+        const chunk = typeof payload.text === "string" ? payload.text : ""
+        upsertMessage({
+          kind: "message", id, role: "tool", status: "running", tone: stream === "stderr" ? "warn" : "normal",
+          text: (current?.text ?? `tool · ${tool} · running\n`) + chunk,
+        })
+      } else {
+        const status = payload.status === "succeeded" ? "completed" : "failed"
+        const duration = typeof payload.durationMs === "number" ? ` · ${payload.durationMs}ms` : ""
+        const error = typeof payload.errorCode === "string" ? ` · ${payload.errorCode}` : ""
+        upsertMessage({
+          kind: "message", id, role: "tool", status, tone: status === "failed" ? "warn" : "normal",
+          text: (current?.text ?? `tool · ${tool}`) + `\n${status}${duration}${error}`,
+        })
+      }
+      return
+    }
+    if (item.type === "approval.required" || item.type === "approval.decided") {
+      const approvalId = typeof payload.approvalId === "string" ? payload.approvalId : item.eventId
+      const id = `approval:${taskPrefix}:${approvalId}`
+      const tool = typeof payload.tool === "string" ? payload.tool : "tool"
+      const decision = payload.decision === "allowed" ? "approved" : payload.decision === "denied" ? "denied" : ""
+      upsertMessage({
+        kind: "message", id, role: "system", status: item.type === "approval.required" ? "pending" : "resolved",
+        tone: item.type === "approval.required" || decision === "denied" ? "warn" : "normal",
+        text: item.type === "approval.required"
+          ? `approval · pending · ${tool} · ${typeof payload.reason === "string" ? payload.reason : "decision required"}`
+          : `approval · ${decision || "resolved"} · ${tool}`,
+      })
+      return
+    }
+    if (item.type === "task.completed" || item.type === "task.failed" || item.type === "task.cancelled") {
+      for (const message of messages.values()) {
+        if (message.status === "streaming" || message.status === "running") {
+          message.status = item.type === "task.completed" ? "completed" : "failed"
+        }
+      }
+    }
+    const summaries: Record<string, string> = {
+      "task.status_changed": "task status", "task.plan_ready": "plan ready",
+      "approval.decided": "approval resolved", "file.changed": "file changed",
+      "validation.started": "validation started", "validation.completed": "validation completed",
+      "checkpoint.created": "checkpoint created", "task.warning": "warning",
+      "task.completed": "task completed", "task.failed": "task failed",
+      "task.cancelled": "task cancelled", "retry.api": "API retry",
+    }
+    const detail = Object.entries(payload).filter(([key, value]) =>
+      ["status", "path", "tool", "command", "attempt", "reason", "exitCode", "summary"].includes(key) &&
+      (typeof value === "string" || typeof value === "number"),
+    ).map(([key, value]) => `${key}=${value}`).join(" · ")
+    upsertMessage({
+      kind: "message", id: `event:${item.eventId}`, role: "system",
+      status: item.type === "task.failed" || item.type === "task.cancelled" ? "failed" : "completed",
+      tone: item.type === "task.failed" || item.type === "task.warning" ? "warn" : "normal",
+      text: `${summaries[item.type] ?? item.type}${detail ? ` · ${detail}` : ""}`,
+    })
   }
 
   const render = (force = false): void => {
@@ -150,12 +277,13 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const bodyRows = rows - 4
     const header = fit(` mod-agent  ${options.workspace} · ${mode} · ${status} `, columns)
     const divider = "─".repeat(columns)
-    const wrapped = log.flatMap((line) =>
-      wrapPlain(line.text.length === 0 ? " " : line.text, columns).map((text) => ({
-        text,
-        tone: line.tone,
-      })),
-    )
+    const wrapped = entries.flatMap((entry) => {
+      const text = entry.kind === "message" ? `[${entry.role} · ${entry.status}] ${entry.text}` : entry.text
+      return wrapPlain(text.length === 0 ? " " : text, columns).map((lineText) => ({
+        text: lineText,
+        tone: entry.tone,
+      }))
+    })
     const visible = wrapped.slice(Math.max(0, wrapped.length - bodyRows))
     const body: string[] = new Array(Math.max(0, bodyRows - visible.length)).fill("")
     for (const line of visible) {
@@ -187,6 +315,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     isTty: base.isTty,
     out: (text) => append(text, "normal"),
     err: (text) => append(text, "warn"),
+    event,
     async ask(question: string): Promise<string | null> {
       const prompt = question.replace(/\s+/g, " ").trim() || ">"
       footerPrompt = prompt.endsWith(" ") ? prompt : `${prompt} `
@@ -219,6 +348,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       base.close()
     },
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
 function stripAnsi(text: string): string {
