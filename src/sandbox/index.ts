@@ -417,11 +417,13 @@ export async function selectSandbox(options: {
     }
   }
 
-  if (settings.sandbox.failIfUnavailable) {
+  if (settings.sandbox.failIfUnavailable || settings.sandbox.requireIsolation) {
     throw new AppError(
       "SANDBOX_UNAVAILABLE",
-      "Sandbox is enabled but Docker is not available; refusing to run unsandboxed (fail-closed). " +
-        "Set sandbox.enabled=false explicitly if you accept restricted-subprocess execution.",
+      settings.sandbox.requireIsolation
+        ? "Required OS-level isolation is unavailable because Docker is not available; refusing to run unsandboxed."
+        : "Sandbox is enabled but Docker is not available; refusing to run unsandboxed (fail-closed). " +
+          "Set sandbox.enabled=false explicitly if you accept restricted-subprocess execution.",
     )
   }
   return {
