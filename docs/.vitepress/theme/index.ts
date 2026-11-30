@@ -1,6 +1,33 @@
 import DefaultTheme from "vitepress/theme"
-import type { Theme } from "vitepress"
+import { useData, useRoute, type Theme } from "vitepress"
+import { nextTick, onMounted, watch } from "vue"
 import "./mermaid-zoom.css"
+
+async function renderMermaid(isDark: boolean): Promise<void> {
+  await nextTick()
+  const nodes = Array.from(document.querySelectorAll<HTMLElement>(".mermaid"))
+  if (nodes.length === 0) return
+
+  const { default: mermaid } = await import("mermaid")
+  for (const node of nodes) {
+    if (node.dataset.mermaidSource === undefined) {
+      node.dataset.mermaidSource = node.textContent ?? ""
+    }
+    node.removeAttribute("data-processed")
+    node.textContent = node.dataset.mermaidSource
+  }
+
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: isDark ? "dark" : "default",
+  })
+  try {
+    await mermaid.run({ nodes })
+  } catch (error) {
+    console.error("Failed to render Mermaid diagrams", error)
+  }
+}
 
 function setupMermaidZoom() {
   if (typeof window === "undefined") return
@@ -68,6 +95,15 @@ function setupMermaidZoom() {
 
 export default {
   extends: DefaultTheme,
+  setup() {
+    const route = useRoute()
+    const { isDark } = useData()
+    const render = () => void renderMermaid(isDark.value)
+
+    onMounted(render)
+    watch(() => route.path, render)
+    watch(isDark, render)
+  },
   enhanceApp() {
     if (typeof window === "undefined") return
     setupMermaidZoom()
