@@ -11,11 +11,68 @@
 import { describe, expect, it } from "vitest"
 import { createMemoryIo } from "../src/cli/io.js"
 import { runRepl } from "../src/cli/repl.js"
-import { createTuiIo } from "../src/cli/tui.js"
+import { createScrollbackTuiIo, createTuiIo } from "../src/cli/tui.js"
 import type { CliSession } from "../src/cli/session.js"
 import { AppError } from "../src/shared/errors.js"
 
 describe("cli/tui", () => {
+  it("默认滚动历史界面保留终端输出、展示工具生命周期且不切换备用屏幕", () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, {
+      workspace: "C:\\\\work\\\\repo",
+      mode: "plan",
+    })
+
+    tui.event({
+      eventId: "e1",
+      taskId: "task_1",
+      type: "agent.message_delta",
+      timestamp: new Date().toISOString(),
+      payload: { turn: 1, text: "我先检查项目结构。" },
+    } as never)
+    tui.event({
+      eventId: "e2",
+      taskId: "task_1",
+      type: "tool.started",
+      timestamp: new Date().toISOString(),
+      payload: { callId: "call_1", tool: "glob" },
+    } as never)
+    tui.event({
+      eventId: "e3",
+      taskId: "task_1",
+      type: "tool.completed",
+      timestamp: new Date().toISOString(),
+      payload: { callId: "call_1", tool: "glob", status: "succeeded", durationMs: 12 },
+    } as never)
+    tui.event({
+      eventId: "e4",
+      taskId: "task_1",
+      type: "file.changed",
+      timestamp: new Date().toISOString(),
+      payload: { path: "src/index.ts" },
+    } as never)
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain("mod-agent")
+    expect(output).toContain("我先检查项目结构。")
+    expect(output).toContain("glob")
+    expect(output).toContain("完成")
+    expect(output).toContain("src/index.ts")
+    expect(output).not.toContain("\\x1b[?1049h")
+    expect(output).not.toContain("\\x1b[?1049l")
+  })
+
+  it("滚动历史界面会清除模型输出中的终端控制序列", () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
+    tui.out("safe\\x1b]52;c;clipboard\\x07text\\x1b[2Jend")
+    tui.close()
+    expect(base.stdoutText()).toContain("safetextend")
+    expect(base.stdoutText()).not.toContain("clipboard")
+    expect(base.stdoutText()).not.toContain("\\x1b[2J")
+  })
+
   it("全屏布局包含标题、事件、错误与输入提示，退出时恢复屏幕", async () => {
     const base = createMemoryIo({ isTty: true, answers: ["1"] })
     const tui = createTuiIo(base, {
