@@ -233,7 +233,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
 
     let prompt = trimmed
     if (trimmed === "/paste") {
-      io.out("多行输入模式：逐行输入需求，单独输入 . 结束，输入 /cancel 取消。\\n")
+      io.out("多行输入模式：逐行输入需求，单独输入 . 结束，输入 /cancel 取消。\n")
       const lines: string[] = []
       let cancelled = false
       for (;;) {
@@ -247,10 +247,10 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         lines.push(next)
       }
       if (cancelled) {
-        io.out("已取消多行输入。\\n")
+        io.out("已取消多行输入。\n")
         continue
       }
-      prompt = lines.join("\\n").trim()
+      prompt = lines.join("\n").trim()
       if (prompt.length === 0) continue
     } else if (trimmed.startsWith("/")) {
       if ((await handleSlash(trimmed)) === "exit") return EXIT_OK
