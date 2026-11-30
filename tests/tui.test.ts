@@ -73,6 +73,38 @@ describe("cli/tui", () => {
     expect(base.stdoutText()).not.toContain("\x1b[2J")
   })
 
+
+  it("REPL accepts multiline prompts through /paste", async () => {
+    const base = createMemoryIo({
+      isTty: true,
+      answers: ["/paste", "first requirement", "second requirement", ".", "/exit"],
+    })
+    const tui = createScrollbackTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "edit",
+    })
+    let receivedPrompt = ""
+    const session = {
+      runtime: { workspaceRoot: "C:\\work\\repo" },
+      runOnce: async ({ prompt }: { prompt: string }) => {
+        receivedPrompt = prompt
+        return {
+          taskId: "task_paste",
+          exitCode: 0,
+          outcome: { changedFiles: [] },
+          usage: { rounds: 1, toolCalls: 0, inputTokens: 1, outputTokens: 1, costUsd: 0 },
+          metrics: { counters: {} },
+        }
+      },
+    } as unknown as CliSession
+
+    const code = await runRepl({ session, io: tui, mode: "edit", tui })
+    tui.close()
+
+    expect(code).toBe(0)
+    expect(receivedPrompt).toBe("first requirement\\nsecond requirement")
+  })
+
   it("全屏布局包含标题、事件、错误与输入提示，退出时恢复屏幕", async () => {
     const base = createMemoryIo({ isTty: true, answers: ["1"] })
     const tui = createTuiIo(base, {
