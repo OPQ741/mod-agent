@@ -97,11 +97,11 @@ const TASK_LEASE_HEARTBEAT_MS = 10_000
  * 不恢复 EditEngine 的 read-before-edit 授权：文件可能在任务暂停期间变化，
  * 不能把历史读取记录伪装成对当前磁盘内容的新鲜读取。
  */
-function collectPreviouslyReadPaths(
+async function collectPreviouslyReadPaths(
   messages: readonly import("../model/types.js").ModelMessage[],
   workspaceRoot: string,
-): string[] {
-  const root = path.resolve(workspaceRoot)
+): Promise<string[]> {
+  const root = await fs.realpath(workspaceRoot).catch(() => path.resolve(workspaceRoot))
   const paths = new Set<string>()
   for (const message of messages) {
     if (message.role !== "assistant" || !Array.isArray(message.content)) continue
@@ -109,12 +109,18 @@ function collectPreviouslyReadPaths(
       if (block.type !== "tool_use" || block.name !== "repo.read_file") continue
       const requestedPath = block.input.path
       if (typeof requestedPath !== "string" || !path.isAbsolute(requestedPath)) continue
-      const resolved = path.resolve(requestedPath)
-      const relative = path.relative(root, resolved)
+
+      const absolute = path.resolve(requestedPath)
+      // Resolve the parent directory, not the file itself: a file may have been
+      // deleted while the task was paused, but a symlinked parent must never let
+      // historical reads pull rule files from outside the current workspace.
+      const realParent = await fs.realpath(path.dirname(absolute)).catch(() => undefined)
+      if (!realParent) continue
+      const relative = path.relative(root, realParent)
       if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
         continue
       }
-      paths.add(resolved)
+      paths.add(path.join(realParent, path.basename(absolute)))
     }
   }
   return [...paths]
@@ -940,7 +946,7 @@ export class AgentRuntime {
     // 所以规则作为参数传下去，由循环在种子消息里一起写入。
     const existingMessages = await this.store.getMessages(taskId)
     const isFirstRun = existingMessages.length === 0
-    const resumedReadPaths = collectPreviouslyReadPaths(existingMessages, this.workspaceRoot)
+    const resumedReadPaths = await collectPreviouslyReadPaths(existingMessages, this.workspaceRoot)
     const wantRules = isFirstRun && options.skipProjectRules !== true
     const ruleTarget = wantRules
       ? await inferRuleTarget(state.userRequest, this.workspaceRoot)
