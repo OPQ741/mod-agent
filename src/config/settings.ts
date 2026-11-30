@@ -535,7 +535,11 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     if (parsed.ok) {
       warnCredentialKeys(parsed.value, "--settings")
       const unknown = unknownSettingsKeys(parsed.value)
-      if (unknown.length) warnings.push("--settings 包含未知配置字段：" + unknown.join(", ") + "。字段已忽略，请检查拼写或版本。")
+      if (unknown.length > 0) {
+        warnings.push(
+          `--settings 包含未知配置字段：${unknown.join(", ")}。字段已忽略，请检查拼写或版本。`,
+        )
+      }
       layers.push({ name: "cli", source: "--settings", values: parsed.value })
     } else warnings.push(`--settings could not be parsed: ${parsed.error}`)
   }
@@ -557,7 +561,11 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     if (parsed.ok) {
       warnCredentialKeys(parsed.value, file)
       const unknown = unknownSettingsKeys(parsed.value)
-      if (unknown.length) warnings.push(file + " 包含未知配置字段：" + unknown.join(", ") + "。字段已忽略，请检查拼写或版本。")
+      if (unknown.length > 0) {
+        warnings.push(
+          `${file} 包含未知配置字段：${unknown.join(", ")}。字段已忽略，请检查拼写或版本。`,
+        )
+      }
       layers.push({ name, source: file, values: parsed.value })
     } else warnings.push(`Skipped ${file}: ${parsed.error}`)
   }
