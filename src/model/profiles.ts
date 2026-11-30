@@ -23,6 +23,8 @@ export const ModelProfileSchema = z.object({
   model: z.string().trim().min(1).max(200),
   baseUrl: HttpUrlSchema,
   authRequired: z.boolean().default(false),
+  /** Explicit opt-in for model discovery against loopback/private network endpoints. */
+  allowPrivateNetwork: z.boolean().default(false),
   contextWindowTokens: z.number().int().positive().max(10_000_000).optional(),
   pricing: PricingSchema.optional(),
 }).strict()
