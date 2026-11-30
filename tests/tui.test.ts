@@ -142,7 +142,7 @@ describe("cli/tui", () => {
       "\u0090private-c1-dcs\u009c",
       "\x1b]52;c;unterminated-payload",
     ]
-    tui.out(`start ${malicious.join("")} end`)
+    tui.out(`start middle end ${malicious.join("")}`)
     tui.out("\x1b]52;c;split-")
     tui.out("clipboard\x07")
     await new Promise((resolve) => setTimeout(resolve, 60))
@@ -158,7 +158,7 @@ describe("cli/tui", () => {
     expect(output).not.toContain("\u009b")
     expect(output).not.toContain("\u0090")
     expect(output).not.toContain("\x1b]52")
-    expect(output.match(/\x1b\[2J/g) ?? []).toHaveLength(1)
+    expect(output.split("\x1b[2J")).toHaveLength(2)
   })
 
   it("非 TTY 不做全屏重绘，只把输出原样交回上层", () => {
