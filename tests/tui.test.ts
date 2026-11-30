@@ -102,7 +102,7 @@ describe("cli/tui", () => {
     tui.close()
 
     expect(code).toBe(0)
-    expect(receivedPrompt).toBe("first requirement\\nsecond requirement")
+    expect(receivedPrompt).toBe("first requirement\nsecond requirement")
   })
 
   it("全屏布局包含标题、事件、错误与输入提示，退出时恢复屏幕", async () => {
