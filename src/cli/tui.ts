@@ -71,7 +71,6 @@ const CLEAR = "\x1b[2J\x1b[H"
 const RESET = "\x1b[0m"
 const REVERSE = "\x1b[7m"
 const WARN = "\x1b[33m"
-const MAX_LOG_LINES = 1_000
 const MAX_LOG_LINE_CHARS = 16_000
 const LINE_TRUNCATION_MARKER = " …[line truncated]"
 
@@ -86,7 +85,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       out: (text) => base.out(text),
       err: (text) => base.err(text),
       ask: (question) => base.ask(question),
-      event: (event) => base.event?.(event),
+      event: (event) => {
+        if (base.event) base.event(event)
+        else base.err(`[${event.type}]\\n`)
+      },
       setStatus: () => {},
       setMode: () => {},
       close: () => base.close(),
