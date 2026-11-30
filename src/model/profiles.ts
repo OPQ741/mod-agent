@@ -22,6 +22,7 @@ export const ModelProfileSchema = z.object({
   provider: ModelProtocolSchema,
   model: z.string().trim().min(1).max(200),
   baseUrl: HttpUrlSchema,
+  authRequired: z.boolean().default(false),
   contextWindowTokens: z.number().int().positive().max(10_000_000).optional(),
   pricing: PricingSchema.optional(),
 }).strict()
@@ -97,6 +98,7 @@ export async function useModelProfile(profile: ModelProfile, homeDir: string = o
     model: profile.model,
     provider: profile.provider,
     baseUrl: profile.baseUrl,
+    authRequired: profile.authRequired,
     ...(profile.contextWindowTokens ? { limits: { contextWindowTokens: profile.contextWindowTokens } } : {}),
     ...(profile.pricing ? { pricing: profile.pricing } : {}),
   }, homeDir)
