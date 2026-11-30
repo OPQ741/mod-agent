@@ -27,7 +27,7 @@
     "developer-tools"
   ],
   "engines": {
-    "node": ">=22.5.0",
+    "node": ">=22.12.0",
     "npm": ">=10"
   },
   "bin": {
@@ -84,13 +84,17 @@
     "markdownlint-cli2": "^0.24.2",
     "prettier": "^3.9.10",
     "typescript-eslint": "^8.71.2",
-    "vitepress": "^1.6.4",
-    "vitepress-plugin-mermaid": "^2.0.17",
-    "vitest": "^3.2.7"
+    "vitepress": "2.0.0-alpha.21",
+    "vitest": "^5.1.2",
+    "vite": "^8.3.8",
+    "mermaid": "^12.4.0"
   },
   "dependencies": {
     "commander": "^14.0.3",
     "typescript": "~5.9.3",
     "zod": "^4.6.7"
+  },
+  "overrides": {
+    "katex": "^0.18.2"
   }
 }
