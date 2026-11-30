@@ -9,7 +9,7 @@
  * 而不是静默退回纯文本搜索。
  */
 
-import { promises as fs } from "node:fs"
+import { constants, promises as fs } from "node:fs"
 import path from "node:path"
 import { z } from "zod"
 
@@ -131,54 +131,54 @@ async function buildIndex(
   let truncatedSymbols = false
 
   for (const file of discovered.slice(0, MAX_FILES)) {
-    let stat: Awaited<ReturnType<typeof fs.stat>>
+    let handle: Awaited<ReturnType<typeof fs.open>> | undefined
     try {
-      stat = await fs.stat(file)
+      // Keep metadata checks and reads on one descriptor to avoid stat/read TOCTOU races.
+      // O_NOFOLLOW prevents a file from being swapped for a symlink between directory scan and open.
+      const flags = constants.O_RDONLY | (process.platform === "win32" ? 0 : constants.O_NOFOLLOW)
+      handle = await fs.open(file, flags)
+      const stat = await handle.stat()
+      const previous = previousFiles?.get(file)
+      let fileSymbols: SymbolRecord[]
+      let fileTruncated = false
+      if (
+        previous &&
+        !previous.truncated &&
+        previous.mtimeMs === stat.mtimeMs &&
+        previous.size === stat.size
+      ) {
+        fileSymbols = previous.symbols
+      } else {
+        const content = await handle.readFile("utf8")
+        ts ??= await loadTypeScript()
+        const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true)
+        fileSymbols = []
+        visitDeclarations(ts, source, file, root, fileSymbols, MAX_SYMBOLS)
+        fileTruncated = fileSymbols.length >= MAX_SYMBOLS
+      }
+
+      const remaining = MAX_SYMBOLS - symbols.length
+      if (remaining <= 0) {
+        truncatedSymbols = true
+        break
+      }
+      const visibleSymbols = fileSymbols.slice(0, remaining)
+      const clipped = fileTruncated || fileSymbols.length > remaining
+      files.set(file, {
+        mtimeMs: stat.mtimeMs,
+        size: stat.size,
+        symbols: visibleSymbols,
+        truncated: clipped,
+      })
+      symbols.push(...visibleSymbols)
+      if (clipped) {
+        truncatedSymbols = true
+        break
+      }
     } catch {
       continue
-    }
-
-    const previous = previousFiles?.get(file)
-    let fileSymbols: SymbolRecord[]
-    let fileTruncated = false
-    if (
-      previous &&
-      !previous.truncated &&
-      previous.mtimeMs === stat.mtimeMs &&
-      previous.size === stat.size
-    ) {
-      fileSymbols = previous.symbols
-    } else {
-      let content: string
-      try {
-        content = await fs.readFile(file, "utf8")
-      } catch {
-        continue
-      }
-      ts ??= await loadTypeScript()
-      const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true)
-      fileSymbols = []
-      visitDeclarations(ts, source, file, root, fileSymbols, MAX_SYMBOLS)
-      fileTruncated = fileSymbols.length >= MAX_SYMBOLS
-    }
-
-    const remaining = MAX_SYMBOLS - symbols.length
-    if (remaining <= 0) {
-      truncatedSymbols = true
-      break
-    }
-    const visibleSymbols = fileSymbols.slice(0, remaining)
-    const clipped = fileTruncated || fileSymbols.length > remaining
-    files.set(file, {
-      mtimeMs: stat.mtimeMs,
-      size: stat.size,
-      symbols: visibleSymbols,
-      truncated: clipped,
-    })
-    symbols.push(...visibleSymbols)
-    if (clipped) {
-      truncatedSymbols = true
-      break
+    } finally {
+      await handle?.close().catch(() => undefined)
     }
   }
 
