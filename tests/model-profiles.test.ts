@@ -29,7 +29,7 @@ const validProfile = {
   provider: "openai-compat",
   model: "deepseek-chat",
   baseUrl: "https://api.deepseek.com/v1",
-}
+} as const
 
 describe("model profiles", () => {
   it("校验协议、模型 ID、HTTP(S) 端点并拒绝未知字段", () => {
