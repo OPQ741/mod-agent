@@ -1041,11 +1041,13 @@ export class AgentRuntime {
           editEngine.trackedFiles.map((file) => path.dirname(path.resolve(file))),
         )
         const current = new Map<string, (typeof rules.files)[number]>()
+        let refreshComplete = true
         for (const targetDir of targetDirs) {
           try {
             const bundle = await bundleRules(this.workspaceRoot, targetDir)
             for (const file of bundle.files) current.set(file.path, file)
           } catch (error) {
+            refreshComplete = false
             this.logger.warn("rules.refresh_failed", {
               targetDir,
               error: error instanceof Error ? error.message : String(error),
@@ -1061,8 +1063,22 @@ export class AgentRuntime {
           )
           knownRuleHashes.set(filePath, file.sha256)
         }
-        for (const filePath of [...knownRuleHashes.keys()]) {
-          if (current.has(filePath)) continue
+        if (refreshComplete) {
+          for (const filePath of [...knownRuleHashes.keys()]) {
+            if (current.has(filePath)) continue
+            updates.push(`<!-- project rule no longer applies or is unavailable: ${filePath} -->`)
+            knownRuleHashes.delete(filePath)
+          }
+        }
+        return updates.join("\n\n")
+      },
+      ...(options.compactionEnabled !== undefined
+        ? { compactionEnabled: options.compactionEnabled }
+        : {}),
+      ...(repoMap?.text ? { repoMap: repoMap.text } : {}),
+    }
+
+    // `return yield*`
           updates.push(`<!-- project rule no longer applies or is unavailable: ${filePath} -->`)
           knownRuleHashes.delete(filePath)
         }
