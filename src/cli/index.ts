@@ -13,7 +13,8 @@ import path from "node:path"
 import { promises as fs } from "node:fs"
 import { Command } from "commander"
 
-import { loadSettings, type Settings } from "../config/settings.js"
+import { applyScalarSettingsPatch, loadSettings, type Settings } from "../config/settings.js"
+import { migrateLegacyCredentials } from "./config-migration.js"
 import {
   OUTPUT_STYLES,
   OutputStyleSchema,
@@ -39,6 +40,7 @@ import { createInteractivePrompter, resolveWorkspaceTrust } from "./approval.js"
 import { createTuiIo, restoreTerminal, type TuiIo } from "./tui.js"
 import { formatDoctorReport } from "./doctor.js"
 import { runFirstRunSetup } from "./setup.js"
+import { executeConfigSetKey } from "./set-key.js"
 import { SqliteStore } from "../store/sqlite.js"
 import { TrustStore } from "../mcp/trust.js"
 import { resolveContextWindowTokens, resolveModelProfile } from "../model/catalog.js"
@@ -241,6 +243,30 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         asJson: Boolean(options.json),
       })
     })
+  config
+    .command("set-key")
+    .description("交互式写入本地凭证文件里的 API Key（不回显，不进命令行参数）")
+    .option(
+      "--provider <id>",
+      "写入哪个后端的槽位：anthropic | openai-compat（默认取当前生效后端）",
+    )
+    .action(async (options: { provider?: string }) => {
+      const global = program.opts() as GlobalOptions
+      /**
+       * `--provider` 同时也是全局参数（本次运行覆盖）。commander 会把它归到
+       * program 上，子命令自己那份通常收不到；两处取并集，写在 `config`
+       * 前后的形式都能用。
+       */
+      const provider = options.provider ?? global.provider
+      exitCode = await executeConfigSetKey({
+        io,
+        env,
+        cwd: resolveCwd(options, program, cwd),
+        ...(provider ? { provider } : {}),
+        ...(context.homeDir ? { homeDir: context.homeDir } : {}),
+        trustWorkspace: Boolean(global.trustWorkspace),
+      })
+    })
 
   const worktree = program
     .command("worktree")
@@ -324,6 +350,14 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
     explicitTrust: options.trustWorkspace === true,
   })
+
+  /**
+   * 旧配置迁移必须在读 settings 之前跑：它把凭证文件里的 provider/baseUrl
+   * 补进 `~/.mod/settings.json` 并删掉旧字段，先读后迁会让本次运行读到
+   * "字段刚被删、settings 还没带上"的中间态。
+   */
+  const migration = await migrateLegacyCredentials(input.homeDir)
+  for (const note of migration.notes) io.err(`[配置] ${note}\n`)
 
   const loaded = await loadSettings({
     cwd: baseWorkspaceRoot,
@@ -450,7 +484,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
    * 非 TTY 与 headless 继续走原来的快速失败，不弹任何问题。
    */
   if (interactive && missingRequiredCredentials && io.isTty && input.isOutputTty !== false) {
-    const configured = await runFirstRunSetup({
+    const firstRun = await runFirstRunSetup({
       io,
       ...(input.homeDir ? { homeDir: input.homeDir } : {}),
       settings,
@@ -458,8 +492,10 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
       mode: replMode,
       defaultProvider: resolution.id === "openai-compat" ? "openai-compat" : "anthropic",
     })
-    if (configured) {
-      resolution = configured
+    if (firstRun) {
+      resolution = firstRun.resolution
+      // 引导把 provider/baseUrl/model 写进了 settings，本次运行也要立刻生效
+      settings = applyScalarSettingsPatch(settings, firstRun.patch)
       missingRequiredCredentials = resolution.authRequired && !resolution.credentialsPresent
     }
   }

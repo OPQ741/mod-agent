@@ -539,13 +539,13 @@ describe("CLI · doctor 与 config", () => {
     expect(result.stderr).not.toContain("executing")
   })
 
-  it("首次交互缺凭证：选择 Anthropic 后隐藏写入 ~/.mod/credentials，终端不回显 Key", async () => {
+  it("首次交互缺凭证：选择 Anthropic 后隐藏写入 Key，provider/模型进 settings，终端不回显 Key", async () => {
     const { cwd, homeDir } = await setup()
     const result = await run([], {
       cwd,
       homeDir,
       isTty: true,
-      answers: ["1", "sk-ant-first-run", "/exit"],
+      answers: ["1", "sk-ant-first-run", "claude-sonnet-4-5", "/exit"],
     })
 
     expect(result.code).toBe(EXIT_OK)
@@ -560,8 +560,15 @@ describe("CLI · doctor 与 config", () => {
       provider?: string
       anthropic?: { apiKey?: string }
     }
-    expect(parsed.provider).toBe("anthropic")
+    // 凭证文件只放 Key：provider 的唯一归属是 settings.json
+    expect(parsed.provider).toBeUndefined()
     expect(parsed.anthropic?.apiKey).toBe("sk-ant-first-run")
+
+    const settings = JSON.parse(
+      await fs.readFile(path.join(homeDir, ".mod", "settings.json"), "utf8"),
+    ) as { provider?: string; model?: string }
+    expect(settings.provider).toBe("anthropic")
+    expect(settings.model).toBe("claude-sonnet-4-5")
   })
 
   it("首次交互选择稍后配置：不写文件，仍能进入 REPL", async () => {
@@ -578,13 +585,13 @@ describe("CLI · doctor 与 config", () => {
     await expect(fs.access(path.join(homeDir, ".mod", "credentials"))).rejects.toThrow()
   })
 
-  it("首次交互选择 OpenAI 兼容：保存 provider、Key 与 Base URL", async () => {
+  it("首次交互选择 OpenAI 兼容：Key 进 credentials，provider/Base URL 进 settings", async () => {
     const { cwd, homeDir } = await setup()
     const result = await run([], {
       cwd,
       homeDir,
       isTty: true,
-      answers: ["2", "sk-openai-first-run", "http://localhost:11434/v1", "/exit"],
+      answers: ["2", "sk-openai-first-run", "http://localhost:11434/v1", "", "/exit"],
     })
 
     expect(result.code).toBe(EXIT_OK)
@@ -596,9 +603,15 @@ describe("CLI · doctor 与 config", () => {
       provider?: string
       openai?: { apiKey?: string; baseUrl?: string }
     }
-    expect(parsed.provider).toBe("openai-compat")
+    expect(parsed.provider).toBeUndefined()
     expect(parsed.openai?.apiKey).toBe("sk-openai-first-run")
-    expect(parsed.openai?.baseUrl).toBe("http://localhost:11434/v1")
+    expect(parsed.openai?.baseUrl).toBeUndefined()
+
+    const settings = JSON.parse(
+      await fs.readFile(path.join(homeDir, ".mod", "settings.json"), "utf8"),
+    ) as { provider?: string; baseUrl?: string }
+    expect(settings.provider).toBe("openai-compat")
+    expect(settings.baseUrl).toBe("http://localhost:11434/v1")
   })
 
   it("doctor --json：可被 JSON.parse，且沙箱覆盖声明是数组", async () => {
@@ -729,6 +742,69 @@ describe("CLI · 自定义模型与端点", () => {
     expect(parsed.settings.model).toBe("deepseek-chat")
     expect(parsed.settings.provider).toBe("openai-compat")
     expect(parsed.settings.baseUrl).toBe("https://api.deepseek.com/v1")
+  })
+
+  it("config set-key：隐藏输入写入凭证文件，终端不回显 Key", async () => {
+    const { cwd, homeDir } = await setup()
+    await fs.mkdir(path.join(homeDir, ".mod"), { recursive: true })
+    await fs.writeFile(
+      path.join(homeDir, ".mod", "settings.json"),
+      JSON.stringify({ provider: "anthropic", model: "claude-sonnet-4" }),
+      "utf8",
+    )
+
+    const result = await run(["config", "set-key"], {
+      cwd,
+      homeDir,
+      isTty: true,
+      answers: ["sk-ant-set-key"],
+    })
+
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain("API Key 已写入")
+    expect(result.stdout).not.toContain("sk-ant-set-key")
+    expect(result.stderr).not.toContain("sk-ant-set-key")
+
+    const parsed = JSON.parse(
+      await fs.readFile(path.join(homeDir, ".mod", "credentials"), "utf8"),
+    ) as { provider?: string; anthropic?: { apiKey?: string } }
+    expect(parsed.provider).toBeUndefined()
+    expect(parsed.anthropic?.apiKey).toBe("sk-ant-set-key")
+  })
+
+  it("config set-key --provider：写进指定槽位，并与 settings.provider 不一致时告警", async () => {
+    const { cwd, homeDir } = await setup()
+    await fs.mkdir(path.join(homeDir, ".mod"), { recursive: true })
+    await fs.writeFile(
+      path.join(homeDir, ".mod", "settings.json"),
+      JSON.stringify({ provider: "openai-compat", model: "gpt-4o" }),
+      "utf8",
+    )
+
+    const result = await run(["config", "set-key", "--provider", "anthropic"], {
+      cwd,
+      homeDir,
+      isTty: true,
+      answers: ["sk-ant-other-slot"],
+    })
+
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain("后端 anthropic")
+    expect(result.stderr).toContain("settings.provider 是 openai-compat")
+    const parsed = JSON.parse(
+      await fs.readFile(path.join(homeDir, ".mod", "credentials"), "utf8"),
+    ) as { anthropic?: { apiKey?: string } }
+    expect(parsed.anthropic?.apiKey).toBe("sk-ant-other-slot")
+  })
+
+  it("config set-key 非交互：拒绝写入并指向环境变量", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(["config", "set-key"], { cwd, homeDir })
+
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stderr).toContain("不支持隐藏输入")
+    expect(result.stderr).toContain("ANTHROPIC_API_KEY")
+    await expect(fs.access(path.join(homeDir, ".mod", "credentials"))).rejects.toThrow()
   })
 
   it("非法 --provider → 退出码 1，且说清可选值", async () => {

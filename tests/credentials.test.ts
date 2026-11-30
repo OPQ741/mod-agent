@@ -4,8 +4,9 @@ import os from "node:os"
 import path from "node:path"
 
 import { credentialsFilePath, loadCredentials, saveCredentials } from "../src/cli/credentials.js"
+import { migrateLegacyCredentials } from "../src/cli/config-migration.js"
 import { resolveProvider } from "../src/cli/provider.js"
-import { DEFAULT_SETTINGS } from "../src/config/settings.js"
+import { DEFAULT_SETTINGS, userSettingsPath } from "../src/config/settings.js"
 
 const temps: string[] = []
 
@@ -22,6 +23,21 @@ async function tempHome(): Promise<string> {
   return dir
 }
 
+/** 模拟旧版本写出的凭证文件：provider / baseUrl 还在里面。 */
+async function writeLegacyCredentials(home: string, value: unknown): Promise<void> {
+  await fs.mkdir(path.join(home, ".mod"), { recursive: true })
+  await fs.writeFile(credentialsFilePath(home), `${JSON.stringify(value, null, 2)}\n`, "utf8")
+}
+
+async function writeSettings(home: string, value: unknown): Promise<void> {
+  await fs.mkdir(path.join(home, ".mod"), { recursive: true })
+  await fs.writeFile(userSettingsPath(home), `${JSON.stringify(value, null, 2)}\n`, "utf8")
+}
+
+async function readJson(file: string): Promise<Record<string, unknown>> {
+  return JSON.parse(await fs.readFile(file, "utf8")) as Record<string, unknown>
+}
+
 describe("本地凭证文件", () => {
   it("写入 ~/.mod/credentials 后可读回，且不把 Key 放进目录名或元数据", async () => {
     const home = await tempHome()
@@ -30,7 +46,6 @@ describe("本地凭证文件", () => {
     expect(file).toBe(credentialsFilePath(home))
     const loaded = await loadCredentials(home)
     expect(loaded.error).toBeUndefined()
-    expect(loaded.values?.provider).toBe("anthropic")
     expect(loaded.values?.anthropic?.apiKey).toBe("sk-ant-test-key")
 
     if (process.platform !== "win32") {
@@ -39,19 +54,35 @@ describe("本地凭证文件", () => {
     }
   })
 
-  it("再次保存会原子覆盖，并保留另一个 provider 的条目", async () => {
+  it("再次保存会原子覆盖、保留另一个后端的 Key，且只写 Key", async () => {
     const home = await tempHome()
     await saveCredentials({ provider: "anthropic", apiKey: "ant-key" }, home)
-    await saveCredentials(
-      { provider: "openai-compat", apiKey: "oai-key", baseUrl: "https://example.test/v1" },
-      home,
-    )
+    await saveCredentials({ provider: "openai-compat", apiKey: "oai-key" }, home)
 
     const loaded = await loadCredentials(home)
-    expect(loaded.values?.provider).toBe("openai-compat")
     expect(loaded.values?.anthropic?.apiKey).toBe("ant-key")
     expect(loaded.values?.openai?.apiKey).toBe("oai-key")
-    expect(loaded.values?.openai?.baseUrl).toBe("https://example.test/v1")
+
+    // provider / baseUrl 的唯一归属是 settings，凭证文件里不该再出现
+    const raw = await readJson(credentialsFilePath(home))
+    expect(raw.provider).toBeUndefined()
+    expect((raw.openai as Record<string, unknown> | undefined)?.baseUrl).toBeUndefined()
+  })
+
+  it("保存时会顺手清掉旧版本留在文件里的 provider / baseUrl", async () => {
+    const home = await tempHome()
+    await writeLegacyCredentials(home, {
+      version: 1,
+      provider: "openai-compat",
+      openai: { apiKey: "old-key", baseUrl: "https://old.example/v1" },
+    })
+
+    await saveCredentials({ provider: "anthropic", apiKey: "ant-key" }, home)
+
+    const loaded = await loadCredentials(home)
+    expect(loaded.values?.openai?.apiKey).toBe("old-key")
+    expect(loaded.values?.openai?.baseUrl).toBeUndefined()
+    expect(loaded.values?.provider).toBeUndefined()
   })
 
   it("损坏文件只返回错误，不会把文件内容带进错误消息", async () => {
@@ -79,38 +110,61 @@ describe("本地凭证文件", () => {
     expect(resolution.credentialSource).toBe("env")
   })
 
-  it("没有环境变量时回落到本地文件，并保留保存的 provider / baseUrl", async () => {
+  it("provider 与端点都来自 settings，凭证文件只提供 Key", async () => {
     const home = await tempHome()
-    await saveCredentials(
-      {
-        provider: "openai-compat",
-        apiKey: "file-openai-key",
-        baseUrl: "http://localhost:11434/v1",
-      },
-      home,
-    )
+    await saveCredentials({ provider: "openai-compat", apiKey: "file-openai-key" }, home)
 
     const resolution = await resolveProvider({
-      // 模型名容易被误判成 anthropic，保存的 provider 必须优先
+      // 模型名容易被误判成 anthropic，settings.provider 必须优先
+      settings: {
+        ...DEFAULT_SETTINGS,
+        provider: "openai-compat",
+        baseUrl: "http://localhost:11434/v1",
+      },
+      env: {},
+      homeDir: home,
+    })
+
+    expect(resolution.id).toBe("openai-compat")
+    expect(resolution.baseUrl).toBe("http://localhost:11434/v1")
+    expect(resolution.credentialsPresent).toBe(true)
+    expect(resolution.credentialSource).toBe("file")
+  })
+
+  it("还在读凭证旧字段时，提示它们下次启动会迁移", async () => {
+    const home = await tempHome()
+    await writeLegacyCredentials(home, {
+      version: 1,
+      provider: "openai-compat",
+      openai: { apiKey: "k", baseUrl: "https://legacy.example/v1" },
+    })
+
+    const resolution = await resolveProvider({
       settings: { ...DEFAULT_SETTINGS },
       env: {},
       homeDir: home,
     })
 
     expect(resolution.id).toBe("openai-compat")
-    expect(resolution.credentialsPresent).toBe(true)
-    expect(resolution.credentialSource).toBe("file")
+    expect(resolution.baseUrl).toBe("https://legacy.example/v1")
+    const notes = resolution.notes.join("\n")
+    expect(notes).toContain("provider 来自凭证文件里的废弃字段")
+    expect(notes).toContain("端点是凭证文件里的废弃字段")
   })
 
-  it("settings.baseUrl 与凭证文件端点不一致：说明 settings 覆盖了文件值", async () => {
+  it("settings.baseUrl 与凭证旧端点不一致：说明 settings 覆盖了文件值", async () => {
     const home = await tempHome()
-    await saveCredentials(
-      { provider: "openai-compat", apiKey: "k", baseUrl: "https://file.example/v1" },
-      home,
-    )
+    await writeLegacyCredentials(home, {
+      version: 1,
+      openai: { apiKey: "k", baseUrl: "https://file.example/v1" },
+    })
 
     const resolution = await resolveProvider({
-      settings: { ...DEFAULT_SETTINGS, baseUrl: "https://settings.example/v1" },
+      settings: {
+        ...DEFAULT_SETTINGS,
+        provider: "openai-compat",
+        baseUrl: "https://settings.example/v1",
+      },
       env: {},
       homeDir: home,
     })
@@ -123,7 +177,11 @@ describe("本地凭证文件", () => {
 
   it("settings.provider 与凭证文件保存的 provider 不一致：说明以哪边为准", async () => {
     const home = await tempHome()
-    await saveCredentials({ provider: "openai-compat", apiKey: "k" }, home)
+    await writeLegacyCredentials(home, {
+      version: 1,
+      provider: "openai-compat",
+      openai: { apiKey: "k" },
+    })
 
     const resolution = await resolveProvider({
       settings: { ...DEFAULT_SETTINGS, provider: "anthropic" },
@@ -133,5 +191,102 @@ describe("本地凭证文件", () => {
 
     expect(resolution.id).toBe("anthropic")
     expect(resolution.notes.join("\n")).toContain("凭证文件里保存的是 openai-compat")
+  })
+})
+
+describe("旧配置迁移", () => {
+  it("把凭证文件里的 provider / baseUrl 搬到 settings，并从凭证文件删除", async () => {
+    const home = await tempHome()
+    await writeLegacyCredentials(home, {
+      version: 1,
+      provider: "openai-compat",
+      openai: { apiKey: "oai-key", baseUrl: "https://legacy.example/v1" },
+    })
+
+    const result = await migrateLegacyCredentials(home)
+    expect(result.changed).toBe(true)
+    expect(result.notes.join("\n")).toContain("迁移到 ~/.mod/settings.json")
+
+    const settings = await readJson(userSettingsPath(home))
+    expect(settings.provider).toBe("openai-compat")
+    expect(settings.baseUrl).toBe("https://legacy.example/v1")
+
+    const creds = await readJson(credentialsFilePath(home))
+    expect(creds.provider).toBeUndefined()
+    expect((creds.openai as Record<string, unknown>).apiKey).toBe("oai-key")
+    expect((creds.openai as Record<string, unknown>).baseUrl).toBeUndefined()
+  })
+
+  it("settings 已有值时不覆盖，只补空缺并清掉旧字段", async () => {
+    const home = await tempHome()
+    await writeSettings(home, { provider: "anthropic", baseUrl: "https://mine.example" })
+    await writeLegacyCredentials(home, {
+      version: 1,
+      provider: "openai-compat",
+      openai: { apiKey: "oai-key", baseUrl: "https://legacy.example/v1" },
+    })
+
+    await migrateLegacyCredentials(home)
+
+    const settings = await readJson(userSettingsPath(home))
+    expect(settings.provider).toBe("anthropic")
+    expect(settings.baseUrl).toBe("https://mine.example")
+    const creds = await readJson(credentialsFilePath(home))
+    expect(creds.provider).toBeUndefined()
+  })
+
+  it("端点只在其所属后端就是生效后端时才搬；另一个后端的端点留在凭证文件，不静默丢弃", async () => {
+    const home = await tempHome()
+    await writeSettings(home, { provider: "anthropic" })
+    await writeLegacyCredentials(home, {
+      version: 1,
+      provider: "openai-compat",
+      openai: { apiKey: "oai-key", baseUrl: "https://legacy.example/v1" },
+    })
+
+    const result = await migrateLegacyCredentials(home)
+
+    const settings = await readJson(userSettingsPath(home))
+    expect(settings.provider).toBe("anthropic")
+    expect(settings.baseUrl).toBeUndefined()
+
+    // settings 只有一个全局 baseUrl，装不下 openai 的端点；它必须留在原处
+    const creds = await readJson(credentialsFilePath(home))
+    expect(creds.provider).toBeUndefined()
+    expect((creds.openai as Record<string, unknown>).baseUrl).toBe("https://legacy.example/v1")
+    expect(result.notes.join("\n")).toContain("暂未迁移")
+  })
+
+  it("settings 解析失败时既不写也不删，运行行为保持不变", async () => {
+    const home = await tempHome()
+    await fs.mkdir(path.join(home, ".mod"), { recursive: true })
+    await fs.writeFile(userSettingsPath(home), "{ broken", "utf8")
+    await writeLegacyCredentials(home, {
+      version: 1,
+      provider: "openai-compat",
+      openai: { apiKey: "oai-key", baseUrl: "https://legacy.example/v1" },
+    })
+
+    const result = await migrateLegacyCredentials(home)
+    expect(result.changed).toBe(false)
+    expect(result.notes.join("\n")).toContain("解析失败")
+
+    expect(await fs.readFile(userSettingsPath(home), "utf8")).toBe("{ broken")
+    const creds = await readJson(credentialsFilePath(home))
+    expect(creds.provider).toBe("openai-compat")
+  })
+
+  it("重复执行是幂等的", async () => {
+    const home = await tempHome()
+    await writeLegacyCredentials(home, {
+      version: 1,
+      provider: "openai-compat",
+      openai: { apiKey: "k", baseUrl: "https://legacy.example/v1" },
+    })
+
+    expect((await migrateLegacyCredentials(home)).changed).toBe(true)
+    const second = await migrateLegacyCredentials(home)
+    expect(second.changed).toBe(false)
+    expect(second.notes).toEqual([])
   })
 })

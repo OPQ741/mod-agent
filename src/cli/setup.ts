@@ -3,9 +3,20 @@
  *
  * 只在真实 TTY、交互模式、且当前 provider 必须凭证但没拿到时触发。
  * 非交互 / CI 绝不弹问，直接沿用现有的可操作错误提示。
+ *
+ * 写入分工（与 settings/credentials 的归属一致）：
+ * - API Key → `~/.mod/credentials`（0600、不回显、只在隐藏输入里收）；
+ * - provider / baseUrl / model → `~/.mod/settings.json`（与手写配置同一处）。
+ * settings 已有的字段不覆盖 —— 用户显式配置优先于引导。
  */
 
 import type { Settings } from "../config/settings.js"
+import {
+  applyScalarSettingsPatch,
+  displaySettingsPath,
+  saveUserSettings,
+  type SettingsInput,
+} from "../config/settings.js"
 import type { TaskMode } from "../shared/contracts.js"
 import type { CliIo } from "./io.js"
 import { displayCredentialsPath, saveCredentials, type StoredProviderId } from "./credentials.js"
@@ -21,11 +32,17 @@ export interface FirstRunSetupOptions {
   defaultProvider: StoredProviderId
 }
 
+export interface FirstRunSetupResult {
+  resolution: ProviderResolution
+  /** 需要合并回本次运行配置的字段（文件已写入同一份）。 */
+  patch: SettingsInput
+}
+
 const DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 
 export async function runFirstRunSetup(
   options: FirstRunSetupOptions,
-): Promise<ProviderResolution | undefined> {
+): Promise<FirstRunSetupResult | undefined> {
   const { io } = options
   io.out("\n首次运行：未检测到模型凭证。\n")
 
@@ -53,25 +70,29 @@ export async function runFirstRunSetup(
     return undefined
   }
 
-  let baseUrl: string | undefined
-  if (provider === "openai-compat") {
+  /**
+   * provider / baseUrl / model 只写 settings，且不覆盖已有值。
+   * 凭证文件里存不下这些字段，正是为了让它们只有一个家。
+   */
+  const patch: SettingsInput = {}
+  if (!options.settings.provider) patch.provider = provider
+
+  if (provider === "openai-compat" && !options.settings.baseUrl) {
     const answer = await askOpenAiBaseUrl(io)
     if (answer === null) {
       io.err("已取消首次配置。\n")
       return undefined
     }
-    baseUrl = answer
+    patch.baseUrl = answer
+  }
+
+  if (!options.settings.model) {
+    const model = await askModelId(io)
+    if (model) patch.model = model
   }
 
   try {
-    await saveCredentials(
-      {
-        provider,
-        apiKey,
-        ...(baseUrl ? { baseUrl } : {}),
-      },
-      options.homeDir,
-    )
+    await saveCredentials({ provider, apiKey }, options.homeDir)
   } catch (err) {
     // 这里只报告失败原因与路径，绝不把 apiKey 拼进错误
     io.err(
@@ -80,8 +101,19 @@ export async function runFirstRunSetup(
     return undefined
   }
 
+  if (Object.keys(patch).length > 0) {
+    try {
+      await saveUserSettings(patch, options.homeDir)
+    } catch (err) {
+      io.err(
+        `写入 ${displaySettingsPath()} 失败：${err instanceof Error ? err.message : String(err)}；` +
+          "Key 已保存，provider/baseUrl 请手动补上。\n",
+      )
+    }
+  }
+
   const resolution = await resolveProvider({
-    settings: options.settings,
+    settings: applyScalarSettingsPatch(options.settings, patch),
     env: options.env,
     ...(options.homeDir ? { homeDir: options.homeDir } : {}),
   })
@@ -98,11 +130,15 @@ export async function runFirstRunSetup(
       : resolution.id === "openai-compat"
         ? "OpenAI 兼容"
         : resolution.id
+  const effectiveModel = patch.model ?? options.settings.model
   io.out(
-    `✓ 已就绪，供应商 ${providerLabel} · 模型 ${options.settings.model ?? "未指定（用 --model 或 settings.json 补上）"} · 模式 ${options.mode}\n`,
+    `✓ 已就绪，供应商 ${providerLabel} · 模型 ${effectiveModel ?? "未指定（用 /model 或 --model 补上）"} · 模式 ${options.mode}\n`,
   )
-  io.out(`凭证已写入 ${displayCredentialsPath()}（权限 0600，Key 不回显）。\n`)
-  return resolution
+  io.out(
+    `凭证只写入 ${displayCredentialsPath()}（权限 0600，Key 不回显）；` +
+      `provider/baseUrl/model 写入 ${displaySettingsPath()}。\n`,
+  )
+  return { resolution, patch }
 }
 
 async function chooseProvider(
@@ -146,6 +182,10 @@ async function askOpenAiBaseUrl(io: CliIo): Promise<string | null> {
         io.err("Base URL 必须是 http(s) 地址。\n")
         continue
       }
+      if (parsed.username || parsed.password) {
+        io.err("Base URL 不要内嵌用户名/密码；凭证只放环境变量或逐次输入。\n")
+        continue
+      }
       return trimmed.replace(/\/+$/, "")
     } catch {
       io.err("Base URL 不是合法地址。\n")
@@ -153,4 +193,12 @@ async function askOpenAiBaseUrl(io: CliIo): Promise<string | null> {
   }
   io.err("Base URL 连续三次不合法，已取消首次配置。\n")
   return null
+}
+
+/** 模型 id 是唯一没法猜的配置：留空就明确跳过，由后续任务预检提示补。 */
+async function askModelId(io: CliIo): Promise<string | undefined> {
+  const answer = await io.ask("? 模型 id（回车跳过，可稍后用 /model 指定） ")
+  if (answer === null) return undefined
+  const trimmed = answer.trim()
+  return trimmed.length > 0 ? trimmed : undefined
 }

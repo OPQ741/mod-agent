@@ -5,6 +5,10 @@
  * - settings 会被 `mod config show` 打印，凭证不能走这条路径；
  * - 凭证需要更严格的权限与更小的读写面，避免任何配置诊断顺手把它带出来。
  *
+ * **这里只存 API Key**（按后端分槽）。`provider` / `baseUrl` 属于运行配置，
+ * 唯一归属是 `~/.mod/settings.json`；旧版本曾写在这两个文件里，读取时仍兼容，
+ * 由 `migrateLegacyCredentials()` 在下次启动搬走并从本文件删除。
+ *
  * 文件位置固定为 `~/.mod/credentials`，不上命令行、不进仓库、不进日志。
  * 环境变量仍然优先：CI 用 env 覆盖，本地开发才落到这个文件。
  */
@@ -17,13 +21,18 @@ import { HttpUrlSchema } from "../config/settings.js"
 
 export type StoredProviderId = "anthropic" | "openai-compat"
 
+/** 凭证文件里的槽位名（`openai` 槽服后 `openai-compat` 后端）。 */
+export type CredentialSlot = "anthropic" | "openai"
+
 const StoredProviderSchema = z.object({
   apiKey: z.string().min(1).optional(),
+  /** @deprecated 端点已迁移到 settings.baseUrl；保留仅为读取旧文件。 */
   baseUrl: HttpUrlSchema.optional(),
 })
 
 export const StoredCredentialsSchema = z.object({
   version: z.literal(1).default(1),
+  /** @deprecated provider 已迁移到 settings.provider；保留仅为读取旧文件。 */
   provider: z.enum(["anthropic", "openai-compat"]).optional(),
   anthropic: StoredProviderSchema.optional(),
   openai: StoredProviderSchema.optional(),
@@ -78,19 +87,18 @@ export async function loadCredentials(homeDir: string = os.homedir()): Promise<L
 export interface SaveCredentialsInput {
   provider: StoredProviderId
   apiKey: string
-  baseUrl?: string
 }
 
-/**
- * 写入 / 更新凭证文件。
- *
- * 原子写：先写同目录临时文件，再 rename 覆盖，避免进程中断留下半截 JSON。
- * 权限在 POSIX 上是 0600；Windows 的 mode 不是 ACL，最终仍依赖用户目录权限。
- */
-export async function saveCredentials(
-  input: SaveCredentialsInput,
-  homeDir: string = os.homedir(),
-): Promise<string> {
+/** 只保留 API Key 槽位：任何废弃字段（provider/baseUrl）都不再写回文件。 */
+function withoutLegacyFields(values: StoredCredentials | undefined): StoredCredentials {
+  const next: StoredCredentials = { version: 1 }
+  if (values?.anthropic?.apiKey) next.anthropic = { apiKey: values.anthropic.apiKey }
+  if (values?.openai?.apiKey) next.openai = { apiKey: values.openai.apiKey }
+  return next
+}
+
+/** 原子写：先写同目录临时文件，再 rename 覆盖，避免进程中断留下半截 JSON。 */
+async function writeCredentials(values: StoredCredentials, homeDir: string): Promise<string> {
   const file = credentialsFilePath(homeDir)
   const dir = path.dirname(file)
   await fs.mkdir(dir, { recursive: true, mode: 0o700 })
@@ -98,31 +106,12 @@ export async function saveCredentials(
     // Windows 上 chmod 对目录基本无效；不让权限设置挡住首次配置
   })
 
-  const existing = await loadCredentials(homeDir)
-  const next: StoredCredentials = {
-    version: 1,
-    ...(existing.values ?? {}),
-    provider: input.provider,
-  }
-  if (input.provider === "anthropic") {
-    next.anthropic = {
-      ...(next.anthropic ?? {}),
-      apiKey: input.apiKey,
-      ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
-    }
-  } else {
-    next.openai = {
-      ...(next.openai ?? {}),
-      apiKey: input.apiKey,
-      ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
-    }
-  }
+  // 写入前用同一份 schema 校验：坏端点应当在落盘前被拒，而不是写进去后整份读不出来
+  StoredCredentialsSchema.parse(values)
 
   const tmp = `${file}.${process.pid}.tmp`
-  // 写入前用同一份 schema 校验：坏端点应当在落盘前被拒，而不是写进去后整份读不出来
-  StoredCredentialsSchema.parse(next)
   try {
-    await fs.writeFile(tmp, `${JSON.stringify(next, null, 2)}\n`, { mode: 0o600 })
+    await fs.writeFile(tmp, `${JSON.stringify(values, null, 2)}\n`, { mode: 0o600 })
     await fs.chmod(tmp, 0o600).catch(() => undefined)
     await fs.rename(tmp, file)
     await fs.chmod(file, 0o600).catch(() => undefined)
@@ -130,4 +119,54 @@ export async function saveCredentials(
   } finally {
     await fs.rm(tmp, { force: true }).catch(() => undefined)
   }
+}
+
+/**
+ * 写入 / 更新凭证文件。
+ *
+ * 只写 Key：provider 只用来决定写哪个槽位，不落盘。更新时保留另一个后端的
+ * Key，但会顺手丢掉旧版本留下的 provider/baseUrl（它们已迁到 settings）。
+ */
+export async function saveCredentials(
+  input: SaveCredentialsInput,
+  homeDir: string = os.homedir(),
+): Promise<string> {
+  const existing = await loadCredentials(homeDir)
+  const next = withoutLegacyFields(existing.values)
+  if (input.provider === "anthropic") next.anthropic = { apiKey: input.apiKey }
+  else next.openai = { apiKey: input.apiKey }
+  return writeCredentials(next, homeDir)
+}
+
+/**
+ * 删除旧版本遗留在凭证文件里的 `provider` / `baseUrl`。
+ *
+ * 返回是否真的改过文件。只在迁移成功（或 settings 已有对应值）后调用：
+ * 先搬后删，失败时保留旧字段，运行行为不会因为迁移而变。
+ *
+ * `keepBaseUrl` 里的后端端点会原样保留：settings 只有一个全局 `baseUrl`，
+ * 装不下"另一个后端"的端点；直接删掉等于在用户切回该后端时静默丢失配置。
+ */
+export async function stripDeprecatedCredentialFields(
+  homeDir: string = os.homedir(),
+  keepBaseUrl: readonly CredentialSlot[] = [],
+): Promise<boolean> {
+  const loaded = await loadCredentials(homeDir)
+  const values = loaded.values
+  if (!values) return false
+  const keep = new Set(keepBaseUrl)
+  const hasLegacy =
+    values.provider !== undefined ||
+    (values.anthropic?.baseUrl !== undefined && !keep.has("anthropic")) ||
+    (values.openai?.baseUrl !== undefined && !keep.has("openai"))
+  if (!hasLegacy) return false
+  const next = withoutLegacyFields(values)
+  if (keep.has("anthropic") && values.anthropic?.baseUrl) {
+    next.anthropic = { ...next.anthropic, baseUrl: values.anthropic.baseUrl }
+  }
+  if (keep.has("openai") && values.openai?.baseUrl) {
+    next.openai = { ...next.openai, baseUrl: values.openai.baseUrl }
+  }
+  await writeCredentials(next, homeDir)
+  return true
 }

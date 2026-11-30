@@ -22,7 +22,7 @@ node dist/cli/main.js --version  # 冒烟：入口可启动
 node dist/cli/main.js doctor     # 只读自检：配置 / 存储 / 沙箱 / 工具 / 凭证
 ```
 
-首次交互运行会在终端里引导选择 provider 并粘贴 API Key；Key 不回显，只写入 `~/.mod/credentials`（`0600`），也可用 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` 环境变量覆盖。
+首次交互运行会在终端里引导选择 provider、粘贴 API Key、填 Base URL（OpenAI 兼容）与模型 id。两个文件分工固定：`~/.mod/credentials` 只存 Key（`0600`，不回显，也可用 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` 覆盖）；`provider` / `baseUrl` / `model` 写进 `~/.mod/settings.json`。旧版留在 credentials 里的 provider/baseUrl 会在下次启动自动迁移过去。
 
 模型、后端与端点都可以在命令行临时指定，不必改配置文件：
 

@@ -15,7 +15,7 @@
 
 import { z } from "zod"
 import { OutputStyleSchema } from "../shared/contracts.js"
-import { readFile } from "node:fs/promises"
+import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { existsSync } from "node:fs"
 import path from "node:path"
 import os from "node:os"
@@ -555,7 +555,83 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
   return { settings: mergeSettings(layers), layers, warnings }
 }
 
-async function readSettingsFile(
+/** 用户级配置的固定路径；凭证绝不写这里。 */
+export function userSettingsPath(homeDir: string = os.homedir()): string {
+  return path.join(homeDir, ".mod", "settings.json")
+}
+
+/** 展示给用户的固定路径，不暴露真实 HOME。 */
+export function displaySettingsPath(): string {
+  return "~/.mod/settings.json"
+}
+
+/**
+ * 写入用户级 settings（首次引导 / 旧配置迁移用，不对外提供编辑入口）。
+ *
+ * 合并语义：对象递归合并、数组与标量整体替换，未知键保留 —— 只补字段，
+ * 不替用户重排或删掉别的配置。写入前用同一份 schema 校验，
+ * 写坏文件比写不进去更难收拾。
+ */
+export async function saveUserSettings(
+  patch: SettingsInput,
+  homeDir: string = os.homedir(),
+): Promise<string> {
+  const file = userSettingsPath(homeDir)
+  let base: Record<string, unknown> = {}
+  if (existsSync(file)) {
+    const parsed = await readSettingsFile(file)
+    if (!parsed.ok) throw new Error(`无法解析现有 ${file}：${parsed.error}`)
+    base = { ...(parsed.value as Record<string, unknown>) }
+  }
+
+  const merged = deepMergeObjects(base, patch as Record<string, unknown>)
+  const checked = SettingsSchema.safeParse(merged)
+  if (!checked.success) {
+    throw new Error(`写入 ${file} 前校验失败：${formatSettingsIssues(checked.error)}`)
+  }
+
+  await mkdir(path.dirname(file), { recursive: true, mode: 0o700 })
+  const tmp = `${file}.${process.pid}.tmp`
+  try {
+    await writeFile(tmp, `${JSON.stringify(merged, null, 2)}\n`, { mode: 0o600 })
+    await chmod(tmp, 0o600).catch(() => undefined)
+    await rename(tmp, file)
+    await chmod(file, 0o600).catch(() => undefined)
+    return file
+  } finally {
+    await rm(tmp, { force: true }).catch(() => undefined)
+  }
+}
+
+/**
+ * 把迁移 / 首次引导产生的补丁合到已解析的配置上。
+ * 只认 `model` / `provider` / `baseUrl` 三个标量：这三个字段的补丁同时写盘，
+ * 本次运行必须立刻看到同样的值，否则会出现"文件已改、进程还用旧值"。
+ */
+export function applyScalarSettingsPatch(base: Settings, patch: SettingsInput): Settings {
+  const next: Settings = { ...base }
+  if (patch.model !== undefined) next.model = patch.model
+  if (patch.provider !== undefined) next.provider = patch.provider
+  if (patch.baseUrl !== undefined) next.baseUrl = patch.baseUrl
+  return next
+}
+
+function deepMergeObjects(
+  base: Record<string, unknown>,
+  patch: Record<string, unknown>,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...base }
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) continue
+    const current = out[key]
+    out[key] =
+      isPlainObject(current) && isPlainObject(value) ? deepMergeObjects(current, value) : value
+  }
+  return out
+}
+
+/** 读单个配置文件；供迁移等需要"先看原文再合并"的场景使用。 */
+export async function readSettingsFile(
   file: string,
 ): Promise<{ ok: true; value: SettingsInput } | { ok: false; error: string }> {
   try {

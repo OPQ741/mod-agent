@@ -18,10 +18,12 @@
 首次运行：未检测到模型凭证。
 ? 选择模型供应商  1) Anthropic（默认）  2) OpenAI 兼容  0) 稍后配置
 ? 粘贴 API Key（输入不回显，仅写入 ~/.mod/credentials，不进命令行参数）
-✓ 已就绪，供应商 Anthropic · 模型 (provider default) · 模式 plan
+? Base URL（默认 https://api.openai.com/v1）      ← 仅 OpenAI 兼容时询问
+? 模型 id（回车跳过，可稍后用 /model 指定）
+✓ 已就绪，供应商 Anthropic · 模型 claude-sonnet-4-5 · 模式 plan
 ```
 
-Key 不回显，只写入 `~/.mod/credentials`（POSIX 权限 `0600`），不会进入命令行参数、shell history、日志或 `doctor` 输出。也可以继续用环境变量，环境变量优先于本地文件：
+两个文件分工固定、互不重复：`~/.mod/credentials` **只存 API Key**（按后端分槽，POSIX 权限 `0600`）；`~/.mod/settings.json` 存 `provider` / `baseUrl` / `model` 这类运行配置。Key 不会进入命令行参数、shell history、日志或 `doctor` 输出；环境变量仍然优先于本地文件。旧版本把 `provider` / `baseUrl` 也写在 credentials 里，下次启动会自动搬到 `settings.json` 并从凭证文件删除（settings 已有的值不覆盖），不用手工整理。
 
 首次进入一个包含 `.mod/settings.json` 或 `settings.local.json` 的仓库时，CLI 会询问是否加载这些团队/项目设置。可以只对本次运行信任，也可以保存为长期信任；这些文件可能包含权限规则、沙箱设置或 MCP 配置。headless 场景可显式传入 `--trust-workspace`，或在运行任务前执行 `mod trust --yes`；交互环境也可执行 `mod trust` 并确认。工作区信任只允许加载配置，**不会自动启动 MCP Server**：每个 MCP Server 首次启动仍需单独确认。长期信任保存在 `~/.mod/trust-store.json`；使用 `mod untrust` 可撤销工作区信任并清除该工作区保存的 Server 指纹。
 
@@ -37,7 +39,7 @@ mod-agent v0.0.0-dev  ·  工作区 D:\repos\shopfront  ·  模式 plan
 > _
 ```
 
-选 `0) 稍后配置` 仍然可以进入交互会话，`/help`、`/doctor`、`/diff`、`/files` 等本地命令可用；一旦输入需要模型的任务，会在创建任务前被拦下并提示缺少的凭证来源，而不是先排一个必然失败的任务。OpenAI 兼容端点可在引导里选择 `2`，再填 API Key 与 Base URL（默认 `https://api.openai.com/v1`）；本地匿名端点允许不带 key。引导只负责保存，不联网校验 Key，无效 Key 会在第一次真实请求时才以 401/403 暴露。headless / CI 没有 TTY，不会弹首次配置，必须显式提供环境变量。
+选 `0) 稍后配置` 仍然可以进入交互会话，`/help`、`/doctor`、`/diff`、`/files` 等本地命令可用；一旦输入需要模型的任务，会在创建任务前被拦下并提示缺少的凭证来源，而不是先排一个必然失败的任务。OpenAI 兼容端点可在引导里选择 `2`，再填 API Key 与 Base URL（默认 `https://api.openai.com/v1`）；本地匿名端点允许不带 key。模型 id 那一步可以回车跳过，但真正的任务需要一个明确模型（否则很多兼容网关会回 404 `model_not_found`）。引导只负责保存，不联网校验 Key，无效 Key 会在第一次真实请求时才以 401/403 暴露。headless / CI 没有 TTY，不会弹首次配置，必须显式提供环境变量。
 
 `--help` 会列出全部启动参数，`/help` 列出会话内的斜杠命令。这两处才是权威清单，本页 §4 只是带注释的摘录。凭证绝不作为命令行参数传入，否则它会出现在进程列表与 shell 历史里（[security.md §5](./security.md)）。
 
@@ -48,6 +50,8 @@ mod --provider openai-compat --base-url https://api.deepseek.com/v1 --model deep
 ```
 
 三个参数只覆盖本次进程：`--provider` 接受 `anthropic` 与 `openai-compat`（OpenAI / DeepSeek / Moonshot / 本地 vLLM / Ollama 等一切 chat-completions 兼容端点），`--base-url` 只接受 http(s) 地址，`--model` 不写则用配置或后端默认模型。Key 仍然只从环境变量或 `~/.mod/credentials` 读取。`mod doctor` 与 `mod config show` 会带上这三个覆盖项，方便确认"我传的参数到底生效了没有"。
+
+Key 需要轮换、写坏或换槽位时，用 `mod config set-key`：隐藏输入、只写 `~/.mod/credentials`，不改 `settings.json`；`--provider` 只决定写哪个后端槽位（默认取当前生效后端），与 `settings.provider` 不一致时会提示。非交互环境会直接拒绝 —— CI 请用 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`，Key 永远不作为命令行参数传入。
 
 交互模式默认使用全屏 TUI：标题栏显示工作区、模式与状态，正文区滚动展示事件、工具调用、计划、diff 与验证结果，底部固定输入行并就地弹出审批提示。它用 ANSI 备用屏幕实现，不引入第三方 UI 依赖；检测不到 TTY 时自动直通行式输出，不写任何控制符。需要保留传统 REPL 或做终端录制时用 `--no-tui` 关闭。
 
@@ -209,7 +213,17 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 
 `model` 没有内置默认值：不配 `model`、也没给 `--model` 时，任务是会在创建前被拦下的，并提示用哪种方式指定模型 id。不要指望"省略就由后端挑一个"——多数 OpenAI 兼容网关收到 `default` 只会回 404 `model_not_found`，看起来像 Key 或 Base URL 配错。
 
-`apiKey` 不属于这一层：写进 settings 会被 schema 忽略，并打印一条警告把你导向环境变量或 `~/.mod/credentials`。`baseUrl` 只接受 http(s)，写 `ftp://` 这类协议会让**整个配置文件**被跳过（原因写进警告），而不是半截生效；`https://user:pass@host` 这种内嵌凭证的写法同样被拒。
+字段归属只有一处，别再两个文件都写：
+
+| 配置项                                       | 唯一归属                                                  | 说明                                                      |
+| -------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------- |
+| `apiKey`                                     | 环境变量 或 `~/.mod/credentials`                          | 写进 settings 会被忽略并告警；环境变量优先                |
+| `provider` / `baseUrl` / `model`             | settings 各层（用户 / 团队 / 项目 / `--settings` / 托管） | 命令行 `--provider` `--base-url` `--model` 只覆盖本次进程 |
+| 其余（`mode`、`permissions`、`mcpServers`…） | settings 各层                                             | 合并规则见 [security.md §4.1](./security.md)              |
+
+旧版 `~/.mod/credentials` 里的 `provider` / `baseUrl` 已废弃：启动时会自动迁移到 `~/.mod/settings.json` 并从凭证文件删除；settings 已有值时以 settings 为准。`baseUrl` 是全局一份，装不下两个后端的端点，所以**不属于当前后端的旧端点会留在凭证文件**，切回那个后端时再迁移，不会被静默删掉。settings 解析失败时迁移整体跳过（既不写也不删），运行继续走旧字段，修好 JSON 后下次启动自动补齐。
+
+`baseUrl` 只接受 http(s)，写 `ftp://` 这类协议会让**整个配置文件**被跳过（原因写进警告），而不是半截生效；`https://user:pass@host` 这种内嵌凭证的写法同样被拒。
 
 MCP 预设解决“接什么”而不改变信任边界：`mcpPresets: ["browser", "github"]` 会补上两个 server，其中 `browser` 用 `npx @playwright/mcp` 起本机浏览器，`github` 走 GitHub 远程 MCP 并读取 `GITHUB_TOKEN`。显式写在 `mcpServers` 里的同名配置优先，所以想换 endpoint、加 header 或改成本地 server 时不用关预设。外部工具仍然按 `external_side_effect` 处理，调用前要显式放行；缺 `GITHUB_TOKEN` 时 `github` 预设会被跳过并给出 warning，不会带着空凭据反复重连。
 

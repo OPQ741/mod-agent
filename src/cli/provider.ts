@@ -115,6 +115,8 @@ export async function resolveProvider(
     notes.push(
       `provider 以 ${id} 为准（来源：${providerSource(settings, env)}），凭证文件里保存的是 ${saved.provider}`,
     )
+  } else if (!settings.provider && !env[CREDENTIAL_ENV.providerOverride] && saved?.provider) {
+    notes.push("provider 来自凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json")
   }
   if (id === "anthropic") {
     const envKey = env[CREDENTIAL_ENV.anthropicKey]
@@ -126,6 +128,8 @@ export async function resolveProvider(
     const baseUrl = settingsBaseUrl ?? envBaseUrl ?? fileBaseUrl
     if (settingsBaseUrl && fileBaseUrl && !sameUrl(settingsBaseUrl, fileBaseUrl)) {
       notes.push(`settings.baseUrl 覆盖凭证文件里的 anthropic 端点（凭证文件里是 ${fileBaseUrl}）`)
+    } else if (!settingsBaseUrl && !envBaseUrl && fileBaseUrl) {
+      notes.push("端点是凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json")
     }
     const credentialSource: CredentialSource = envKey ? "env" : fileKey ? "file" : "none"
     if (!apiKey) {
@@ -156,6 +160,8 @@ export async function resolveProvider(
   const baseUrl = settingsBaseUrl ?? envBaseUrl ?? fileBaseUrl ?? "https://api.openai.com/v1"
   if (settingsBaseUrl && fileBaseUrl && !sameUrl(settingsBaseUrl, fileBaseUrl)) {
     notes.push(`settings.baseUrl 覆盖凭证文件里的 openai 端点（凭证文件里是 ${fileBaseUrl}）`)
+  } else if (!settingsBaseUrl && !envBaseUrl && fileBaseUrl) {
+    notes.push("端点是凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json")
   }
   const credentialSource: CredentialSource = envKey ? "env" : fileKey ? "file" : "none"
   if (!apiKey) notes.push(`未设置 ${CREDENTIAL_ENV.openaiKey}（部分兼容端点允许为空）`)
