@@ -85,17 +85,20 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let status = "就绪"
   let mode = options.mode
   let assistantOpen = false
-  const progressByCall = new Map<
-    string,
-    { stream: "stdout" | "stderr"; buffer: string; shownLines: number; omittedLines: number }
-  >()
+  type ProgressState = {
+    stream: "stdout" | "stderr"
+    buffer: string
+    shownLines: number
+    omittedLines: number
+  }
+  const progressByCall = new Map<string, ProgressState>()
   const maxProgressCalls = 128
   const maxProgressLinesPerCall = 5
   const maxProgressLineChars = 240
   const maxProgressBufferChars = 4_096
 
   const emitProgressLine = (
-    state: { stream: "stdout" | "stderr"; shownLines: number; omittedLines: number },
+    state: ProgressState,
     value: string,
   ): void => {
     if (value.length === 0) return
@@ -121,7 +124,11 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     progressByCall.delete(callId)
   }
 
-  const consumeProgress = (callId: string, stream: "stdout" | "stderr", chunk: string): void => {
+  const consumeProgress = (
+    callId: string,
+    stream: "stdout" | "stderr",
+    chunk: string,
+  ): void => {
     let state = progressByCall.get(callId)
     if (!state) {
       if (progressByCall.size >= maxProgressCalls) {
