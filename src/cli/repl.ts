@@ -147,7 +147,11 @@ export async function runRepl(options: ReplOptions): Promise<number> {
             }
             io.out("模型档案：\n")
             for (const profile of profiles) {
-              const active = (profile.credentialRef ?? profile.id) === session.activeCredentialRef
+              const active =
+                profile.model === session.modelName &&
+                profile.provider === session.providerInfo?.id &&
+                profile.baseUrl === session.providerInfo?.baseUrl &&
+                (profile.credentialRef ?? profile.id) === session.activeCredentialRef
               io.out(
                 `  ${active ? "●" : " "} ${profile.id} · ${profile.provider} · ${profile.model} · ${profile.baseUrl}\n`,
               )
