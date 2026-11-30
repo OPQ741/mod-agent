@@ -1,5 +1,5 @@
 import { Command } from "commander"
-import { EXIT_ERROR, EXIT_OK } from "../runtime/driver.js"
+import { EXIT_ERROR } from "../runtime/driver.js"
 import { ModelProfileSchema, loadModelProfiles, saveModelProfiles, useModelProfile, type ModelProfile } from "../model/profiles.js"
 import { loadCredentials } from "./credentials.js"
 import type { CliIo } from "./io.js"
@@ -113,6 +113,9 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
       contextWindow?: string; inputPrice?: string; outputPrice?: string; auth?: string; force?: boolean
     }) => {
       try {
+        if ((options.inputPrice === undefined) !== (options.outputPrice === undefined)) {
+          throw new Error("--input-price 与 --output-price 必须同时提供；未知价格请不要伪填为 0")
+        }
         const candidate = ModelProfileSchema.parse({
           id: options.id,
           provider: options.provider,
