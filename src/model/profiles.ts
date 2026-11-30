@@ -1,0 +1,103 @@
+/**
+ * 用户级模型 Profile 注册表。
+ * API Key 不属于 Profile，只存放在 ~/.mod/credentials。
+ */
+import { promises as fs } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { z } from "zod"
+import { HttpUrlSchema, saveUserSettings } from "../config/settings.js"
+
+export const ModelProtocolSchema = z.enum(["anthropic", "openai-compat"])
+const PricingSchema = z.object({
+  inputUsdPerMTok: z.number().nonnegative(),
+  outputUsdPerMTok: z.number().nonnegative(),
+  cacheReadUsdPerMTok: z.number().nonnegative().optional(),
+  cacheWriteUsdPerMTok: z.number().nonnegative().optional(),
+}).strict()
+
+export const ModelProfileSchema = z.object({
+  id: z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/),
+  name: z.string().trim().min(1).max(100).optional(),
+  provider: ModelProtocolSchema,
+  model: z.string().trim().min(1).max(200),
+  baseUrl: HttpUrlSchema,
+  contextWindowTokens: z.number().int().positive().max(10_000_000).optional(),
+  pricing: PricingSchema.optional(),
+}).strict()
+
+export const ModelProfilesFileSchema = z.object({
+  version: z.literal(1),
+  profiles: z.array(ModelProfileSchema).max(100),
+}).strict().superRefine((value, ctx) => {
+  const seen = new Set<string>()
+  for (const profile of value.profiles) {
+    if (seen.has(profile.id)) ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["profiles"],
+      message: `重复的 profile id：${profile.id}`,
+    })
+    seen.add(profile.id)
+  }
+})
+
+export type ModelProfile = z.infer<typeof ModelProfileSchema>
+export type ModelProfilesFile = z.infer<typeof ModelProfilesFileSchema>
+
+export function modelProfilesPath(homeDir: string = os.homedir()): string {
+  return path.join(homeDir, ".mod", "models.json")
+}
+
+export async function loadModelProfiles(homeDir: string = os.homedir()): Promise<ModelProfilesFile> {
+  const file = modelProfilesPath(homeDir)
+  let raw: string
+  try {
+    raw = await fs.readFile(file, "utf8")
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, profiles: [] }
+    throw new Error(`无法读取模型配置 ${file}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  let json: unknown
+  try {
+    json = JSON.parse(raw)
+  } catch {
+    throw new Error(`模型配置 ${file} 不是合法 JSON；请备份后修复`)
+  }
+  const parsed = ModelProfilesFileSchema.safeParse(json)
+  if (!parsed.success) {
+    const detail = parsed.error.issues.map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`).join("; ")
+    throw new Error(`模型配置 ${file} 校验失败：${detail}`)
+  }
+  return parsed.data
+}
+
+export async function saveModelProfiles(
+  profiles: ModelProfilesFile,
+  homeDir: string = os.homedir(),
+): Promise<string> {
+  const checked = ModelProfilesFileSchema.parse(profiles)
+  const file = modelProfilesPath(homeDir)
+  const dir = path.dirname(file)
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 })
+  await fs.chmod(dir, 0o700).catch(() => undefined)
+  const tmp = `${file}.${process.pid}.tmp`
+  try {
+    await fs.writeFile(tmp, `${JSON.stringify(checked, null, 2)}\\n`, { mode: 0o600 })
+    await fs.chmod(tmp, 0o600).catch(() => undefined)
+    await fs.rename(tmp, file)
+    await fs.chmod(file, 0o600).catch(() => undefined)
+    return file
+  } finally {
+    await fs.rm(tmp, { force: true }).catch(() => undefined)
+  }
+}
+
+export async function useModelProfile(profile: ModelProfile, homeDir: string = os.homedir()): Promise<string> {
+  return saveUserSettings({
+    model: profile.model,
+    provider: profile.provider,
+    baseUrl: profile.baseUrl,
+    ...(profile.contextWindowTokens ? { limits: { contextWindowTokens: profile.contextWindowTokens } } : {}),
+    ...(profile.pricing ? { pricing: profile.pricing } : {}),
+  }, homeDir)
+}
