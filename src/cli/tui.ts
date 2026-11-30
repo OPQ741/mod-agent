@@ -226,19 +226,19 @@ function stripAnsi(text: string): string {
     text
       // OSC: title changes, hyperlinks, clipboard (OSC 52), and other operating-system commands.
       // Support both BEL and ST terminators, plus the 8-bit C1 OSC form.
-      .replace(/\\x1b\\][\\s\\S]*?(?:\\x07|\\x1b\\\\)/g, "")
-      .replace(/\\u009d[\\s\\S]*?(?:\\x07|\\u009c)/g, "")
+      .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, "")
+      .replace(/\u009d[\s\S]*?(?:\x07|\u009c)/g, "")
       // DCS / SOS / PM / APC strings, terminated by ST.
-      .replace(/\\x1b[P^_X][\\s\\S]*?\\x1b\\\\/g, "")
-      .replace(/[\\u0090\\u0098\\u009e\\u009f][\\s\\S]*?\\u009c/g, "")
+      .replace(/\x1b[P^_X][\s\S]*?\x1b\\/g, "")
+      .replace(/[\u0090\u0098\u009e\u009f][\s\S]*?\u009c/g, "")
       // CSI cursor, screen, and SGR controls (7-bit and 8-bit forms).
-      .replace(/(?:\\x1b\\[|\\u009b)[0-?]*[ -/]*[@-~]/g, "")
+      .replace(/(?:\x1b\[|\u009b)[0-?]*[ -/]*[@-~]/g, "")
       // Remaining two-byte ESC controls.
-      .replace(/\\x1b[@-_]/g, "")
+      .replace(/\x1b[@-_]/g, "")
       // Tabs are rendered as a single space; strip remaining C0 / DEL / C1 controls.
-      .replace(/\\t/g, " ")
+      .replace(/\t/g, " ")
       // eslint-disable-next-line no-control-regex
-      .replace(/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]/g, "")
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "")
   )
 }
 
