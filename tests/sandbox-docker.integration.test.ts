@@ -75,7 +75,7 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       expect(networkProbe.exitCode).toBe(42)
 
       const hardening = await execute(
-        'const s=require("node:fs").readFileSync("/proc/self/status","utf8"); const cap=s.match(/^CapEff:\\s*(\\S+)/m)?.[1]; const nnp=s.match(/^NoNewPrivs:\\s*(\\d+)/m)?.[1]; process.stdout.write(JSON.stringify({cap,nnp}))',
+        'const s=require("node:fs").readFileSync("/proc/self/status","utf8"); const cap=s.match(/^CapEff:\s*(\S+)/m)?.[1]; const nnp=s.match(/^NoNewPrivs:\s*(\d+)/m)?.[1]; process.stdout.write(JSON.stringify({cap,nnp}))',
       )
       expect(hardening.exitCode).toBe(0)
       expect(JSON.parse(hardening.stdout)).toMatchObject({
