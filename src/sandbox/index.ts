@@ -326,8 +326,6 @@ export function buildDockerRunArgs(spec: {
     "/var/tmp:rw,nosuid,nodev,size=128m",
     "--tmpfs",
     "/run:rw,nosuid,nodev,size=64m",
-    "--tmpfs",
-    "/var/run:rw,nosuid,nodev,size=16m",
     "--pids-limit",
     "256",
     "--memory",
