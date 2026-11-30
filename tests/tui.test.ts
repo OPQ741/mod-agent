@@ -85,7 +85,7 @@ describe("cli/tui", () => {
       tui.event({
         eventId,
         taskId: "task_1",
-        seq: Number(eventId.replace(/\\D/g, "")) || 1,
+        seq: 1,
         type,
         timestamp: "2026-11-30T00:00:00.000Z",
         payload,
