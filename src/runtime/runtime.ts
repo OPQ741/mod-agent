@@ -1040,6 +1040,7 @@ export class AgentRuntime {
         const targetDirs = new Set(
           editEngine.trackedFiles.map((file) => path.dirname(path.resolve(file))),
         )
+        if (targetDirs.size === 0) return ""
         const current = new Map<string, (typeof rules.files)[number]>()
         let refreshComplete = true
         for (const targetDir of targetDirs) {
