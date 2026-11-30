@@ -302,16 +302,16 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         const modelProfiles = await loadModelProfiles(context.homeDir)
         const credentials = await loadCredentials(context.homeDir)
         if (credentials.error) throw new Error("凭证文件校验失败：" + credentials.error)
-        io.out("模型档案：通过（" + modelProfiles.profiles.length + " 个）\\n")
-        io.out("凭证文件：通过\\n")
-        for (const warning of loaded.warnings) io.err(`[配置] ${warning}\\n`)
+        io.out("模型档案：通过（" + modelProfiles.profiles.length + " 个）\n")
+        io.out("凭证文件：通过\n")
+        for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
         if (loaded.warnings.length > 0) {
-          io.out(`配置解析完成，但有 ${loaded.warnings.length} 条警告；请按提示修复后重新验证。\\n`)
+          io.out(`配置解析完成，但有 ${loaded.warnings.length} 条警告；请按提示修复后重新验证。\n`)
         } else {
-          io.out(`配置校验通过：已加载 ${loaded.layers.length} 个配置层。\\n`)
+          io.out(`配置校验通过：已加载 ${loaded.layers.length} 个配置层。\n`)
         }
       } catch (error) {
-        io.err(`配置校验失败：${error instanceof Error ? error.message : String(error)}\\n`)
+        io.err(`配置校验失败：${error instanceof Error ? error.message : String(error)}\n`)
         exitCode = EXIT_ERROR
       }
     })
