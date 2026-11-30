@@ -3,6 +3,7 @@ import { EXIT_ERROR } from "../runtime/driver.js"
 import { ModelProfileSchema, loadModelProfiles, saveModelProfiles, useModelProfile, type ModelProfile } from "../model/profiles.js"
 import { loadCredentials } from "./credentials.js"
 import type { CliIo } from "./io.js"
+import { getMcpHttp } from "../mcp/http-security.js"
 
 export interface ModelCommandContext {
   io: CliIo
@@ -55,7 +56,7 @@ async function testProfile(
 
   const endpoint = modelListEndpoint(profile)
   try {
-    const response = await fetch(endpoint, { headers, signal: AbortSignal.timeout(10_000) })
+    const response = await getMcpHttp(endpoint, headers, AbortSignal.timeout(10_000), profile.allowPrivateNetwork)
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) return { ok: false, message: `HTTP ${response.status}：鉴权失败，请检查 Key 和账号权限` }
       if (response.status === 404 || response.status === 405) return { ok: false, message: `HTTP ${response.status}：端点未提供标准 /models 列表接口；这不代表实际推理接口不可用` }
@@ -63,7 +64,7 @@ async function testProfile(
     }
     let models: string[] | undefined
     try {
-      const body: unknown = await response.json()
+      const body: unknown = JSON.parse(response.text)
       if (typeof body === "object" && body !== null && "data" in body && Array.isArray(body.data)) {
         models = body.data.flatMap((item) =>
           typeof item === "object" && item !== null && "id" in item && typeof item.id === "string" ? [item.id] : [],
@@ -110,13 +111,14 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .requiredOption("--base-url <url>", "API Base URL")
     .option("--name <name>", "显示名称")
     .option("--auth <mode>", "认证策略：required | optional（默认 optional）", "optional")
+    .option("--allow-private-network", "允许 models test 访问本机/私网端点（仅对可信端点使用）")
     .option("--context-window <tokens>", "上下文窗口 token 数")
     .option("--input-price <usd>", "每百万输入 token 价格")
     .option("--output-price <usd>", "每百万输出 token 价格")
     .option("--force", "覆盖同 ID 档案")
     .action(async (options: {
       id: string; provider: string; model: string; baseUrl: string; name?: string
-      contextWindow?: string; inputPrice?: string; outputPrice?: string; auth?: string; force?: boolean
+      contextWindow?: string; inputPrice?: string; outputPrice?: string; auth?: string; allowPrivateNetwork?: boolean; force?: boolean
     }) => {
       try {
         if ((options.inputPrice === undefined) !== (options.outputPrice === undefined)) {
@@ -128,6 +130,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           model: options.model,
           baseUrl: options.baseUrl,
           authRequired: options.provider === "anthropic" || options.auth === "required",
+          allowPrivateNetwork: Boolean(options.allowPrivateNetwork),
           ...(options.auth !== "required" && options.auth !== "optional"
             ? (() => { throw new Error("--auth 只能是 required 或 optional") })()
             : {}),
@@ -165,11 +168,14 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .option("--model <model>", "上游模型 ID")
     .option("--base-url <url>", "API Base URL")
     .option("--auth <mode>", "required | optional")
+    .option("--allow-private-network", "允许 models test 访问本机/私网端点")
+    .option("--public-only", "撤销私网端点访问许可")
     .option("--context-window <tokens>", "上下文窗口 token 数")
     .option("--input-price <usd>", "每百万输入 token 价格")
     .option("--output-price <usd>", "每百万输出 token 价格")
     .action(async (id: string, options: {
       name?: string; provider?: string; model?: string; baseUrl?: string; auth?: string
+      allowPrivateNetwork?: boolean; publicOnly?: boolean
       contextWindow?: string; inputPrice?: string; outputPrice?: string
     }) => {
       try {
@@ -197,6 +203,8 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}),
           authRequired: options.provider === "anthropic"
             || (options.auth !== undefined ? options.auth === "required" : current.authRequired),
+          ...(options.allowPrivateNetwork ? { allowPrivateNetwork: true } : {}),
+          ...(options.publicOnly ? { allowPrivateNetwork: false } : {}),
           ...(options.contextWindow !== undefined ? { contextWindowTokens: Number(options.contextWindow) } : {}),
           ...(options.inputPrice !== undefined || options.outputPrice !== undefined
             ? { pricing: {
