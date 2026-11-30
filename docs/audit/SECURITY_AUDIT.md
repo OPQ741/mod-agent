@@ -1,6 +1,6 @@
 # SECURITY_AUDIT · 安全审计
 
-> 历史安全审计：初次记录于 2026-09-05，最后同步于 2026-09-07（commit [`ff062c6`](https://github.com/OPQ741/mod-agent/commit/ff062c67dda1db0068dbf57f3e758a49c824fe8d)）。其中“已修复”和“已知限制”描述的是当时复核的代码状态；不应作为当前安全背书。当前仍需处理的问题见 [CURRENT_REVIEW_2026-11-29.md](./CURRENT_REVIEW_2026-11-29.md)。
+> 历史安全审计：初次记录于 2026-09-05，最后同步于 2026-09-07（commit [`ff062c6`](https://github.com/OPQ741/mod-agent/commit/ff062c67dda1db0068dbf57f3e758a49c824fe8d)）。其中“已修复”和“已知限制”描述的是当时复核的代码状态；不应作为当前安全背书。当前仍需处理的问题见 [CURRENT_REVIEW_2026-11-30.md](./CURRENT_REVIEW_2026-11-30.md)。
 
 > 威胁模型：模型输出不可信、仓库内容不可信、用户输入不可信；**只有策略引擎与路径守卫是可信判定**
 > 审计方法：逐条核对攻击面 → 代码证据 → 可复现探针 → 定级
