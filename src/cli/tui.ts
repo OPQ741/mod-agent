@@ -201,7 +201,22 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     schedule()
   }
 
+  // Event delivery may be retried by persistence / reconnect layers. Keep a bounded
+  // sliding window so replayed deltas do not append duplicate assistant text.
+  const seenEventIds = new Set<string>()
+  const eventIdOrder: string[] = []
+  const MAX_SEEN_EVENT_IDS = 4_096
+
   const event = (item: TaskEvent): void => {
+    const eventKey = `${item.taskId}:${item.eventId}`
+    if (seenEventIds.has(eventKey)) return
+    seenEventIds.add(eventKey)
+    eventIdOrder.push(eventKey)
+    if (eventIdOrder.length > MAX_SEEN_EVENT_IDS) {
+      const expired = eventIdOrder.shift()
+      if (expired !== undefined) seenEventIds.delete(expired)
+    }
+
     const payload = isRecord(item.payload) ? item.payload : {}
     const taskPrefix = item.taskId
 
