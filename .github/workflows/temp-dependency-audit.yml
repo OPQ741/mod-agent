@@ -1,0 +1,43 @@
+name: Temporary dependency audit
+on:
+  push:
+    branches:
+      - codex/post-pr27-followups
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run npm audit and print actionable details
+        run: |
+          npm audit --json > audit.json || true
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs'
+          const audit = JSON.parse(fs.readFileSync('audit.json', 'utf8'))
+          console.log('SUMMARY', JSON.stringify(audit.metadata?.vulnerabilities ?? {}))
+          for (const [name, item] of Object.entries(audit.vulnerabilities ?? {})) {
+            console.log(JSON.stringify({
+              name,
+              severity: item.severity,
+              direct: item.isDirect,
+              range: item.range,
+              fixAvailable: item.fixAvailable,
+              via: item.via.map(v => typeof v === 'string' ? v : {
+                name: v.name, title: v.title, url: v.url, range: v.range
+              })
+            }))
+          }
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-audit-json
+          path: audit.json
+          retention-days: 3
