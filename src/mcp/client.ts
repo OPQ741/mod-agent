@@ -656,6 +656,41 @@ function validateSchemaDefinition(
     typeof child === "boolean"
       ? undefined
       : validateSchemaDefinition(child as JsonSchemaObject, depth + 1, visited)
+  if (
+    schema.type !== undefined &&
+    typeof schema.type !== "string" &&
+    (!Array.isArray(schema.type) || !schema.type.every((item) => typeof item === "string"))
+  ) {
+    return "invalid JSON Schema: type must be a string or string array"
+  }
+  if (
+    schema.required !== undefined &&
+    (!Array.isArray(schema.required) || !schema.required.every((item) => typeof item === "string"))
+  ) {
+    return "invalid JSON Schema: required must be an array of strings"
+  }
+  if (schema.enum !== undefined && !Array.isArray(schema.enum)) {
+    return "invalid JSON Schema: enum must be an array"
+  }
+  for (const keyword of [
+    "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+    "minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties",
+  ] as const) {
+    const bound = schema[keyword]
+    if (bound === undefined) continue
+    if (typeof bound !== "number" || !Number.isFinite(bound)) {
+      return `invalid JSON Schema: ${keyword} must be a finite number`
+    }
+    if (keyword === "multipleOf" && bound <= 0) {
+      return "invalid JSON Schema: multipleOf must be greater than zero"
+    }
+    if (
+      ["minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"].includes(keyword) &&
+      (!Number.isInteger(bound) || bound < 0)
+    ) {
+      return `invalid JSON Schema: ${keyword} must be a non-negative integer`
+    }
+  }
   if (schema.properties !== undefined) {
     if (typeof schema.properties !== "object" || schema.properties === null || Array.isArray(schema.properties)) {
       return "invalid JSON Schema: properties must be an object"
