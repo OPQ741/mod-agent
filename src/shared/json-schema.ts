@@ -36,7 +36,7 @@ export interface JsonSchemaObject {
   anyOf?: JsonSchemaObject[]
   allOf?: JsonSchemaObject[]
   oneOf?: JsonSchemaObject[]
-  not?: JsonSchemaObject | boolean
+  not?: JsonSchemaObject
 }
 
 /**
