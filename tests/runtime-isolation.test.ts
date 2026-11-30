@@ -15,7 +15,8 @@
  * 工具到底有没有执行、第二个循环有没有被拒绝。
  */
 
-import { unlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import path from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
@@ -250,6 +251,65 @@ describe("Runtime · 动态项目规则刷新", () => {
     expect(seen).toHaveLength(1)
     expect(seen[0]).toContain("DOCS_RESUMED_RULE")
   })
+
+  it("does not restore dynamic rules through a symlinked directory outside the workspace", async () => {
+    const ws = await workspace()
+    await ws.write("docs/seed.ts", "export const seed = true")
+    const outside = `${ws.root}-outside`
+    mkdirSync(outside, { recursive: true })
+    writeFileSync(path.join(outside, "AGENTS.md"), "OUTSIDE_SYMLINK_RULE")
+    writeFileSync(path.join(outside, "outside.ts"), "export const outside = true")
+    symlinkSync(outside, ws.abs("docs/linked"), process.platform === "win32" ? "junction" : "dir")
+
+    try {
+      const seen: string[] = []
+      const runtime = await createTestRuntime({
+        workspace: ws,
+        script: [final("continued")],
+        settings: settingsWith({ permissionMode: "acceptEdits" }),
+        onRequest: (request: ModelRequest) => seen.push(JSON.stringify(request.messages)),
+      })
+      const taskId = await runtime.createTask({
+        title: "resume symlinked read",
+        userRequest: "Continue the previous implementation",
+        mode: "edit",
+      })
+      const filePath = ws.abs("docs/linked/outside.ts")
+      await runtime.store.appendMessages(taskId, [
+        { role: "user", content: "Read the linked file and continue." },
+        {
+          role: "assistant",
+          content: [
+            {
+              type: "tool_use",
+              id: "previous-symlink-read",
+              name: "repo.read_file",
+              input: { path: filePath },
+            },
+          ],
+        },
+        {
+          role: "tool",
+          toolCallId: "previous-symlink-read",
+          name: "repo.read_file",
+          content: JSON.stringify({ path: filePath, content: "export const outside = true" }),
+        },
+      ])
+
+      const beforePause = await runtime.store.getTask(taskId)
+      if (!beforePause) throw new Error("task fixture missing")
+      await runtime.store.updateTask(taskId, { status: "paused" }, beforePause.stateVersion)
+      await runtime.resume(taskId)
+      const { outcome } = await collect(runtime.run(taskId))
+
+      expect(outcome.status).toBe("completed")
+      expect(seen).toHaveLength(1)
+      expect(seen[0]).not.toContain("OUTSIDE_SYMLINK_RULE")
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+    }
+  })
+
 })
 
 describe("Runtime · 启动清理过期审批", () => {
