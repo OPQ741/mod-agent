@@ -1012,6 +1012,51 @@ describe("CLI · models Profile 管理", () => {
     expect(after.stdout).toContain("尚无模型档案")
   })
 
+  it("models set-key 隐藏写入 Profile 独立凭证，并在启用时绑定对应槽位", async () => {
+    const { cwd, homeDir } = await setup()
+    const add = await run(
+      [
+        "models",
+        "add",
+        "--id",
+        "deepseek",
+        "--provider",
+        "openai-compat",
+        "--model",
+        "deepseek-chat",
+        "--base-url",
+        "https://api.deepseek.com/v1",
+        "--credential-ref",
+        "deepseek-prod",
+      ],
+      { cwd, homeDir },
+    )
+    expect(add.code, add.stderr).toBe(EXIT_OK)
+
+    const setKey = await run(["models", "set-key", "deepseek"], {
+      cwd,
+      homeDir,
+      isTty: true,
+      answers: ["sk-profile-secret"],
+    })
+    expect(setKey.code, setKey.stderr).toBe(EXIT_OK)
+    expect(setKey.stdout).toContain("保存独立凭证")
+    expect(setKey.stdout).not.toContain("sk-profile-secret")
+    expect(setKey.stderr).not.toContain("sk-profile-secret")
+
+    const credentials = JSON.parse(
+      await fs.readFile(path.join(homeDir, ".mod", "credentials"), "utf8"),
+    ) as { profiles?: Record<string, { apiKey?: string }> }
+    expect(credentials.profiles?.["deepseek-prod"]?.apiKey).toBe("sk-profile-secret")
+
+    const use = await run(["models", "use", "deepseek"], { cwd, homeDir })
+    expect(use.code).toBe(EXIT_OK)
+    const settings = JSON.parse(
+      await fs.readFile(path.join(homeDir, ".mod", "settings.json"), "utf8"),
+    ) as Record<string, unknown>
+    expect(settings.credentialRef).toBe("deepseek-prod")
+  })
+
   it("models edit 更新已有档案且保留未指定字段", async () => {
     const { cwd, homeDir } = await setup()
     const add = await run(
