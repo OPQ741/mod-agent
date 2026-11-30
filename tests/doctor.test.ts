@@ -32,7 +32,8 @@ describe("doctor sandbox safety messaging", () => {
     const output = formatDoctorReport(report("restricted-subprocess"), auth, DEFAULT_SETTINGS)
     expect(output).toContain("当前不是 OS 级沙箱")
     expect(output).toContain("sandbox.enabled")
-    expect(output).toContain("failIfUnavailable=true")
+    expect(output).toContain("sandbox.requireIsolation=true")
+    expect(output).toContain("未启用 OS 级隔离")
   })
 
   it("distinguishes the host git tier from isolated container commands", () => {

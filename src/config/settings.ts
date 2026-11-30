@@ -196,6 +196,21 @@ export const SettingsSchema = z.object({
   sandbox: z
     .object({
       enabled: z.boolean().default(false),
+      /**
+       * 强制要求真正的 OS / 容器隔离。
+       * 开启后必须同时启用 Docker 沙箱；Docker 不可用、或试图回退到宿主 Git 轻档时都拒绝运行。
+       * 默认 false 仅为兼容现有用户；不可信仓库可在用户级 / managed 配置中开启。
+       */
+      requireIsolation: z.boolean().default(false),
+      /**
+       * 要求 Docker daemon 本身运行在 rootless 模式；需要同时开启 requireIsolation。
+       * 默认 false，兼容已有 Docker Desktop / rootful daemon。
+       */
+      requireRootless: z.boolean().default(false),
+      /**
+       * 对未显式信任的工作区自动强制 Docker 隔离；启用后 Docker 不可用时 fail-closed。
+       */
+      requireIsolationForUntrustedWorkspace: z.boolean().default(false),
       failIfUnavailable: z.boolean().default(true),
       allowedDomains: z.array(z.string()).default([]),
       deniedDomains: z.array(z.string()).default([]),
@@ -272,6 +287,9 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   sandbox: {
     enabled: false,
+    requireIsolation: false,
+    requireRootless: false,
+    requireIsolationForUntrustedWorkspace: false,
     failIfUnavailable: true,
     allowedDomains: [],
     deniedDomains: [],

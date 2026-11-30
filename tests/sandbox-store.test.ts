@@ -20,7 +20,9 @@ import {
 } from "../src/sandbox/process-runner.js"
 import {
   RestrictedSubprocessBackend,
+  applyWorkspaceSandboxPolicy,
   buildDockerRunArgs,
+  isRootlessDockerInfo,
   selectSandbox,
 } from "../src/sandbox/index.js"
 import { MemoryStore } from "../src/store/memory.js"
@@ -402,6 +404,133 @@ describe("sandbox/index: fail-closed 选择与能力声明", () => {
     }
   })
 
+  it("requireIsolation 未启用 Docker 时直接拒绝启动", async () => {
+    const ws = await createTempWorkspace()
+    try {
+      await expect(
+        selectSandbox({
+          settings: settingsWith({ sandbox: { requireIsolation: true } }),
+          workspaceRoot: ws.root,
+          assertCwd: (cwd) => new PathGuard({ workspaceRoot: ws.root }).assertCwd(cwd),
+          probeDocker: async () => true,
+        }),
+      ).rejects.toMatchObject({ code: "SANDBOX_UNAVAILABLE" })
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it("forces fail-closed Docker isolation for untrusted workspaces when policy is enabled", () => {
+    const settings = settingsWith({
+      sandbox: {
+        enabled: false,
+        requireIsolationForUntrustedWorkspace: true,
+      },
+    })
+    const effective = applyWorkspaceSandboxPolicy(settings, false)
+
+    expect(effective.sandbox.enabled).toBe(true)
+    expect(effective.sandbox.requireIsolation).toBe(true)
+    expect(effective.sandbox.failIfUnavailable).toBe(true)
+    expect(settings.sandbox.enabled).toBe(false)
+  })
+
+  it("does not override an explicitly trusted workspace", () => {
+    const settings = settingsWith({
+      sandbox: {
+        enabled: false,
+        requireIsolationForUntrustedWorkspace: true,
+      },
+    })
+
+    expect(applyWorkspaceSandboxPolicy(settings, true)).toBe(settings)
+  })
+
+  it("detects rootless Docker only from an explicit SecurityOptions entry", () => {
+    expect(isRootlessDockerInfo('["name=seccomp","name=rootless"]')).toBe(true)
+    expect(isRootlessDockerInfo('["name=seccomp"]')).toBe(false)
+    expect(isRootlessDockerInfo("not-json")).toBe(false)
+  })
+
+  it("requireRootless fails closed for a rootful Docker daemon", async () => {
+    const ws = await createTempWorkspace()
+    try {
+      await expect(
+        selectSandbox({
+          settings: settingsWith({
+            sandbox: { enabled: true, requireIsolation: true, requireRootless: true },
+          }),
+          workspaceRoot: ws.root,
+          assertCwd: (cwd) => new PathGuard({ workspaceRoot: ws.root }).assertCwd(cwd),
+          probeDocker: async () => true,
+          probeRootless: async () => false,
+        }),
+      ).rejects.toMatchObject({ code: "SANDBOX_UNAVAILABLE" })
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it("requireRootless accepts a rootless Docker daemon and stays on Docker", async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const selection = await selectSandbox({
+        settings: settingsWith({
+          sandbox: { enabled: true, requireIsolation: true, requireRootless: true },
+        }),
+        workspaceRoot: ws.root,
+        assertCwd: (cwd) => new PathGuard({ workspaceRoot: ws.root }).assertCwd(cwd),
+        probeDocker: async () => true,
+        probeRootless: async () => true,
+      })
+      expect(selection.backend.id).toBe("docker")
+      expect(selection.coverage.join(" ")).toContain("rootless Docker daemon verified")
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it("requireIsolation 开启时所有命令都走 Docker，不经过宿主 Git 轻档", async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const selection = await selectSandbox({
+        settings: settingsWith({ sandbox: { enabled: true, requireIsolation: true } }),
+        workspaceRoot: ws.root,
+        assertCwd: (cwd) => new PathGuard({ workspaceRoot: ws.root }).assertCwd(cwd),
+        probeDocker: async () => true,
+      })
+      expect(selection.backend.id).toBe("docker")
+      expect(selection.backend.capabilities).toEqual({
+        networkIsolation: true,
+        filesystemIsolation: true,
+      })
+      expect(selection.coverage.join(" ")).toContain("no host Git light tier")
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it("requireIsolation 优先于 failIfUnavailable=false，Docker 不可用时仍 fail-closed", async () => {
+    const ws = await createTempWorkspace()
+    try {
+      await expect(
+        selectSandbox({
+          settings: settingsWith({
+            sandbox: { enabled: true, requireIsolation: true, failIfUnavailable: false },
+          }),
+          workspaceRoot: ws.root,
+          assertCwd: (cwd) => new PathGuard({ workspaceRoot: ws.root }).assertCwd(cwd),
+          probeDocker: async () => false,
+        }),
+      ).rejects.toMatchObject({
+        code: "SANDBOX_UNAVAILABLE",
+        message: expect.stringContaining("Required OS-level isolation"),
+      })
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
   it("启用沙箱但 Docker 不可用且 failIfUnavailable → 拒绝执行而不是偷偷裸跑", async () => {
     const ws = await createTempWorkspace()
     try {
@@ -449,6 +578,13 @@ describe("sandbox/docker: 加固参数不依赖镜像默认值", () => {
 
     expect(args).toContain("--cap-drop=ALL")
     expect(args).toContain("--security-opt=no-new-privileges")
+    expect(args).toContain("--read-only")
+    expect(args.slice(args.indexOf("--tmpfs"), args.indexOf("--tmpfs") + 2)).toEqual([
+      "--tmpfs",
+      "/tmp:rw,nosuid,nodev,size=512m",
+    ])
+    expect(args).toContain("/var/tmp:rw,nosuid,nodev,size=128m")
+    expect(args).toContain("/run:rw,nosuid,nodev,size=64m")
     expect(args.slice(args.indexOf("--network"), args.indexOf("--network") + 2)).toEqual([
       "--network",
       "none",
@@ -460,6 +596,23 @@ describe("sandbox/docker: 加固参数不依赖镜像默认值", () => {
     expect(args.slice(imageAt - 1, imageAt + 2)).toEqual(["--", "node:22-alpine", "npm"])
     // 用户命令以 argv 形式透传，不经过 shell 拼字符串。
     expect(args.slice(-2)).toEqual(["npm", "test"])
+  })
+
+  it("Linux Docker 命令按工作区 owner 设置容器用户与 HOME", () => {
+    const args = buildDockerRunArgs({
+      workspaceRoot: "workspace",
+      cwd: "workspace",
+      image: "node:22-alpine",
+      networkProfile: "none",
+      executable: "node",
+      args: ["-e", "0"],
+      user: { uid: 1001, gid: 1002 },
+    })
+    expect(args.slice(args.indexOf("--user"), args.indexOf("--user") + 2)).toEqual([
+      "--user",
+      "1001:1002",
+    ])
+    expect(args.slice(args.indexOf("-e"), args.indexOf("-e") + 2)).toEqual(["-e", "HOME=/tmp"])
   })
 
   it("用户提供的镜像名不能注入 docker run 选项", () => {
