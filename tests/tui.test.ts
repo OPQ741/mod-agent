@@ -120,6 +120,31 @@ describe("cli/tui", () => {
     expect(raw.match(/assistant · turn 1/g)).toHaveLength(1)
   })
 
+  it("重复投递相同 eventId 时不会重复追加 assistant delta", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\\\work\\\\repo",
+      mode: "edit",
+      columns: 100,
+      rows: 16,
+      attachResize: false,
+    })
+    const duplicate = {
+      eventId: "evt-duplicate",
+      taskId: "task_dedupe",
+      seq: 1,
+      type: "agent.message_delta",
+      timestamp: "2026-11-30T00:00:00.000Z",
+      payload: { turn: 1, text: "once" },
+    } as const
+    tui.event(duplicate)
+    tui.event(duplicate)
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+
+    expect(base.stdoutText()).not.toContain("onceonce")
+  })
+
   it("审批事件使用同一 approval id 从 pending 更新到 resolved", async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createTuiIo(base, {
