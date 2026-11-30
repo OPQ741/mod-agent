@@ -207,6 +207,10 @@ export const SettingsSchema = z.object({
        * 默认 false，兼容已有 Docker Desktop / rootful daemon。
        */
       requireRootless: z.boolean().default(false),
+      /**
+       * 对未显式信任的工作区自动强制 Docker 隔离；启用后 Docker 不可用时 fail-closed。
+       */
+      requireIsolationForUntrustedWorkspace: z.boolean().default(false),
       failIfUnavailable: z.boolean().default(true),
       allowedDomains: z.array(z.string()).default([]),
       deniedDomains: z.array(z.string()).default([]),
@@ -285,6 +289,7 @@ export const DEFAULT_SETTINGS: Settings = {
     enabled: false,
     requireIsolation: false,
     requireRootless: false,
+    requireIsolationForUntrustedWorkspace: false,
     failIfUnavailable: true,
     allowedDomains: [],
     deniedDomains: [],
