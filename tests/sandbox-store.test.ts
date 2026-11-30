@@ -20,6 +20,7 @@ import {
 } from "../src/sandbox/process-runner.js"
 import {
   RestrictedSubprocessBackend,
+  applyWorkspaceSandboxPolicy,
   buildDockerRunArgs,
   isRootlessDockerInfo,
   selectSandbox,
@@ -417,6 +418,33 @@ describe("sandbox/index: fail-closed 选择与能力声明", () => {
     } finally {
       await ws.cleanup()
     }
+  })
+
+
+  it("forces fail-closed Docker isolation for untrusted workspaces when policy is enabled", () => {
+    const settings = settingsWith({
+      sandbox: {
+        enabled: false,
+        requireIsolationForUntrustedWorkspace: true,
+      },
+    })
+    const effective = applyWorkspaceSandboxPolicy(settings, false)
+
+    expect(effective.sandbox.enabled).toBe(true)
+    expect(effective.sandbox.requireIsolation).toBe(true)
+    expect(effective.sandbox.failIfUnavailable).toBe(true)
+    expect(settings.sandbox.enabled).toBe(false)
+  })
+
+  it("does not override an explicitly trusted workspace", () => {
+    const settings = settingsWith({
+      sandbox: {
+        enabled: false,
+        requireIsolationForUntrustedWorkspace: true,
+      },
+    })
+
+    expect(applyWorkspaceSandboxPolicy(settings, true)).toBe(settings)
   })
 
   it("detects rootless Docker only from an explicit SecurityOptions entry", () => {
