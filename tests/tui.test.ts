@@ -120,12 +120,12 @@ describe("cli/tui", () => {
     emit("a-progress", "task-a", "tool.progress", {
       callId: "shared-call",
       stream: "stdout",
-      text: "output-from-task-a\\n",
+      text: "output-from-task-a\n",
     })
     emit("b-progress", "task-b", "tool.progress", {
       callId: "shared-call",
       stream: "stdout",
-      text: "output-from-task-b\\n",
+      text: "output-from-task-b\n",
     })
     emit("a-complete", "task-a", "tool.completed", { callId: "shared-call", status: "succeeded" })
     emit("b-complete", "task-b", "tool.completed", { callId: "shared-call", status: "succeeded" })
