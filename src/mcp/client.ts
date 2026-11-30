@@ -615,10 +615,27 @@ export function createMcpTool(input: {
 }
 
 /** 最小 JSON Schema 校验：object/required/properties/array/string/number/boolean + enum。 */
+const MAX_JSON_SCHEMA_DEPTH = 32
+
 export function validateAgainstSchema(
   value: unknown,
   schema: JsonSchemaObject,
 ): string | undefined {
+  return validateSchemaAtDepth(value, schema, 0)
+}
+
+function validateSchemaAtDepth(
+  value: unknown,
+  schema: JsonSchemaObject,
+  depth: number,
+): string | undefined {
+  if (depth > MAX_JSON_SCHEMA_DEPTH) {
+    return `JSON Schema nesting exceeds the supported depth of ${MAX_JSON_SCHEMA_DEPTH}`
+  }
+  if (typeof schema !== "object" || schema === null || Array.isArray(schema)) {
+    return "invalid JSON Schema: expected an object"
+  }
+
   // Never silently ignore constraints from a remote MCP server. This validator
   // deliberately supports a bounded JSON Schema subset; unsupported keywords
   // fail closed until their semantics are implemented and tested.
@@ -642,20 +659,57 @@ export function validateAgainstSchema(
     "const",
     "minimum",
     "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "multipleOf",
     "minLength",
     "maxLength",
     "minItems",
     "maxItems",
+    "minProperties",
+    "maxProperties",
     "anyOf",
+    "allOf",
+    "oneOf",
+    "not",
   ])
   for (const key of Object.keys(schema)) {
     if (!supportedKeywords.has(key)) return `unsupported JSON Schema keyword "${key}"`
   }
 
-  if (Array.isArray(schema.anyOf)) {
-    const branches = schema.anyOf.map((branch) => validateAgainstSchema(value, branch))
+  const nextDepth = depth + 1
+  if (schema.anyOf !== undefined) {
+    if (!Array.isArray(schema.anyOf) || schema.anyOf.length === 0) {
+      return "invalid JSON Schema: anyOf must be a non-empty array"
+    }
+    const branches = schema.anyOf.map((branch) =>
+      validateSchemaAtDepth(value, branch, nextDepth),
+    )
     if (branches.every((problem) => problem !== undefined)) {
       return "value does not match any allowed schema branch"
+    }
+  }
+  if (schema.allOf !== undefined) {
+    if (!Array.isArray(schema.allOf) || schema.allOf.length === 0) {
+      return "invalid JSON Schema: allOf must be a non-empty array"
+    }
+    for (const branch of schema.allOf) {
+      const problem = validateSchemaAtDepth(value, branch, nextDepth)
+      if (problem) return `value does not satisfy allOf: ${problem}`
+    }
+  }
+  if (schema.oneOf !== undefined) {
+    if (!Array.isArray(schema.oneOf) || schema.oneOf.length === 0) {
+      return "invalid JSON Schema: oneOf must be a non-empty array"
+    }
+    const matches = schema.oneOf.filter(
+      (branch) => validateSchemaAtDepth(value, branch, nextDepth) === undefined,
+    ).length
+    if (matches !== 1) return `value must match exactly one oneOf branch (matched ${matches})`
+  }
+  if (schema.not !== undefined) {
+    if (validateSchemaAtDepth(value, schema.not, nextDepth) === undefined) {
+      return "value matches a forbidden schema"
     }
   }
 
@@ -681,8 +735,12 @@ export function validateAgainstSchema(
   }
   if (schema.type !== undefined) {
     const types = Array.isArray(schema.type) ? schema.type : [schema.type]
-    if (!types.some(typeMatches))
+    if (!types.every((type) => typeof type === "string")) {
+      return "invalid JSON Schema: type must be a string or string array"
+    }
+    if (!types.some(typeMatches)) {
       return `expected ${types.join(" or ")}, got ${describeType(value)}`
+    }
   }
 
   if (
@@ -700,6 +758,19 @@ export function validateAgainstSchema(
       return `number must be >= ${schema.minimum}`
     if (schema.maximum !== undefined && value > schema.maximum)
       return `number must be <= ${schema.maximum}`
+    if (schema.exclusiveMinimum !== undefined && value <= schema.exclusiveMinimum)
+      return `number must be > ${schema.exclusiveMinimum}`
+    if (schema.exclusiveMaximum !== undefined && value >= schema.exclusiveMaximum)
+      return `number must be < ${schema.exclusiveMaximum}`
+    if (schema.multipleOf !== undefined) {
+      if (!Number.isFinite(schema.multipleOf) || schema.multipleOf <= 0) {
+        return "invalid JSON Schema: multipleOf must be a positive finite number"
+      }
+      const quotient = value / schema.multipleOf
+      if (Math.abs(quotient - Math.round(quotient)) > 1e-10) {
+        return `number must be a multiple of ${schema.multipleOf}`
+      }
+    }
   }
 
   if (typeof value === "string") {
@@ -721,7 +792,7 @@ export function validateAgainstSchema(
     }
     if (schema.items && typeof schema.items === "object") {
       for (let i = 0; i < value.length; i += 1) {
-        const problem = validateAgainstSchema(value[i], schema.items)
+        const problem = validateSchemaAtDepth(value[i], schema.items, nextDepth)
         if (problem) return `[${i}]: ${problem}`
       }
     }
@@ -729,23 +800,31 @@ export function validateAgainstSchema(
 
   if (typeof value === "object" && value !== null && !Array.isArray(value)) {
     const record = value as Record<string, unknown>
+    const propertyCount = Object.keys(record).length
+    if (schema.minProperties !== undefined && propertyCount < schema.minProperties) {
+      return `object must contain at least ${schema.minProperties} properties`
+    }
+    if (schema.maxProperties !== undefined && propertyCount > schema.maxProperties) {
+      return `object must contain at most ${schema.maxProperties} properties`
+    }
     if (Array.isArray(schema.required)) {
       for (const key of schema.required) {
-        if (typeof key === "string" && !Object.prototype.hasOwnProperty.call(record, key))
+        if (typeof key === "string" && !Object.prototype.hasOwnProperty.call(record, key)) {
           return `missing required property "${key}"`
+        }
       }
     }
     const properties = schema.properties ?? {}
     for (const [key, child] of Object.entries(properties)) {
       if (!Object.prototype.hasOwnProperty.call(record, key)) continue
-      const problem = validateAgainstSchema(record[key], child)
+      const problem = validateSchemaAtDepth(record[key], child, nextDepth)
       if (problem) return `${key}: ${problem}`
     }
     for (const [key, childValue] of Object.entries(record)) {
       if (Object.prototype.hasOwnProperty.call(properties, key)) continue
       if (schema.additionalProperties === false) return `unexpected property "${key}"`
       if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-        const problem = validateAgainstSchema(childValue, schema.additionalProperties)
+        const problem = validateSchemaAtDepth(childValue, schema.additionalProperties, nextDepth)
         if (problem) return `${key}: ${problem}`
       }
     }
