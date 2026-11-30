@@ -2,7 +2,11 @@ import { performance } from "node:perf_hooks"
 import { createMemoryIo } from "../dist/cli/io.js"
 import { createTuiIo } from "../dist/cli/tui.js"
 
-const eventCount = Math.max(1, Math.min(100_000, Number(process.env.TUI_BENCH_EVENTS) || 10_000))
+const requestedCount = Number(process.env.TUI_BENCH_EVENTS)
+const eventCount =
+  Number.isFinite(requestedCount) && requestedCount > 0
+    ? Math.min(100_000, Math.floor(requestedCount))
+    : 10_000
 const base = createMemoryIo({ isTty: true })
 const tui = createTuiIo(base, {
   workspace: "/tmp/mod-agent-tui-benchmark",
@@ -20,7 +24,7 @@ for (let index = 0; index < eventCount; index += 1) {
     eventId: `bench:${index + 1}`,
     taskId: "tui-benchmark",
     seq: index + 1,
-    timestamp: new Date(startedAt + index).toISOString(),
+    timestamp: "2026-11-30T00:00:00.000Z",
   }
 
   switch (index % 4) {
