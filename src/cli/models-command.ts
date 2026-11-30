@@ -103,13 +103,14 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .requiredOption("--model <model>", "上游模型 ID")
     .requiredOption("--base-url <url>", "API Base URL")
     .option("--name <name>", "显示名称")
+    .option("--auth <mode>", "认证策略：required | optional（默认 optional）", "optional")
     .option("--context-window <tokens>", "上下文窗口 token 数")
     .option("--input-price <usd>", "每百万输入 token 价格")
     .option("--output-price <usd>", "每百万输出 token 价格")
     .option("--force", "覆盖同 ID 档案")
     .action(async (options: {
       id: string; provider: string; model: string; baseUrl: string; name?: string
-      contextWindow?: string; inputPrice?: string; outputPrice?: string; force?: boolean
+      contextWindow?: string; inputPrice?: string; outputPrice?: string; auth?: string; force?: boolean
     }) => {
       try {
         const candidate = ModelProfileSchema.parse({
@@ -117,6 +118,10 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           provider: options.provider,
           model: options.model,
           baseUrl: options.baseUrl,
+          authRequired: options.auth === "required",
+          ...(options.auth !== "required" && options.auth !== "optional"
+            ? (() => { throw new Error("--auth 只能是 required 或 optional") })()
+            : {}),
           ...(options.name ? { name: options.name } : {}),
           ...(options.contextWindow ? { contextWindowTokens: Number(options.contextWindow) } : {}),
           ...(options.inputPrice !== undefined || options.outputPrice !== undefined
