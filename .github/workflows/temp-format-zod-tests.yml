@@ -1,0 +1,33 @@
+name: Temporary Zod test formatting
+on:
+  push:
+    branches:
+      - codex/zod4-security-migration
+permissions:
+  contents: write
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: codex/zod4-security-migration
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Format Zod migration tests
+        run: npx prettier tests/shared.test.ts --write
+      - name: Commit formatter output
+        run: |
+          if git diff --quiet; then
+            echo "Already formatted"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tests/shared.test.ts
+          git commit -m "style(test): apply Prettier formatting [skip ci]"
+          git push origin HEAD:codex/zod4-security-migration
