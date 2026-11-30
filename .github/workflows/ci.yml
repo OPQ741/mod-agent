@@ -42,6 +42,16 @@ jobs:
 
       - name: Prettier check
         run: npm run format:check
+      - name: Temporary capture formatted output for review
+        if: always()
+        run: |
+          files="docs/audit/CURRENT_REVIEW_2026-11-29.md src/cli/doctor.ts src/cli/index.ts src/cli/models-command.ts src/cli/provider.ts src/config/settings.ts src/mcp/client.ts src/mcp/http-security.ts src/model/adapter-registry.ts src/model/profiles.ts tests/cli.test.ts tests/mcp-http-security.test.ts tests/mcp.test.ts tests/model-profiles.test.ts"
+          npx prettier --write $files
+          for file in $files; do
+            printf '<<<FORMATTED_FILE:%s>>>\\n' "$file"
+            base64 -w0 "$file"
+            printf '\\n<<<END_FORMATTED_FILE>>>\\n'
+          done
 
   # 测试与构建必须是独立 job：lint 只证明"能读"，这里才证明"能跑"。
   # 之前 ci.yml 只有 lint 与 docs-build，`npm test` 从未被任何 workflow 或
