@@ -859,7 +859,9 @@ function validateSchemaAtDepth(
     if (!Array.isArray(schema.anyOf) || schema.anyOf.length === 0) {
       return "invalid JSON Schema: anyOf must be a non-empty array"
     }
-    const branches = schema.anyOf.map((branch) => validateSchemaAtDepth(value, branch, nextDepth, rootSchema))
+    const branches = schema.anyOf.map((branch) =>
+      validateSchemaAtDepth(value, branch, nextDepth, rootSchema),
+    )
     if (branches.every((problem) => problem !== undefined)) {
       return "value does not match any allowed schema branch"
     }
@@ -1002,7 +1004,12 @@ function validateSchemaAtDepth(
       if (Object.prototype.hasOwnProperty.call(properties, key)) continue
       if (schema.additionalProperties === false) return `unexpected property "${key}"`
       if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-        const problem = validateSchemaAtDepth(childValue, schema.additionalProperties, nextDepth, rootSchema)
+        const problem = validateSchemaAtDepth(
+          childValue,
+          schema.additionalProperties,
+          nextDepth,
+          rootSchema,
+        )
         if (problem) return `${key}: ${problem}`
       }
     }
