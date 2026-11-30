@@ -11,6 +11,7 @@
 
 import { promises as fs } from "node:fs"
 import path from "node:path"
+import { Worker } from "node:worker_threads"
 import { z } from "zod"
 import type { AgentTool, ToolExecutionContext } from "../../shared/contracts.js"
 import { AppError } from "../../shared/errors.js"
@@ -61,7 +62,8 @@ export function createListFilesTool(deps: RepoToolContext): AgentTool<ListFilesI
     policyPaths: (input) => [input.path],
     async execute(input, _ctx: ToolExecutionContext) {
       const root = await deps.pathGuard.assertReadable(input.path)
-      const entries = await walk(root, input.maxDepth, deps.excludeDirs)
+      const scan = await walk(root, input.maxDepth, deps.excludeDirs)
+      const entries = scan.entries
       const filtered = entries
         .filter((entry) =>
           input.extension ? entry.rel.toLowerCase().endsWith(input.extension.toLowerCase()) : true,
@@ -72,12 +74,14 @@ export function createListFilesTool(deps: RepoToolContext): AgentTool<ListFilesI
       return {
         root,
         returned: filtered.length,
-        truncated: entries.length > filtered.length,
+        truncated: scan.truncated || entries.length > filtered.length,
         totalFound: entries.length,
         files: filtered.map((entry) => ({ path: entry.rel, bytes: entry.bytes })),
-        ...(entries.length > filtered.length
+        ...(scan.truncated || entries.length > filtered.length
           ? {
-              hint: `Showing ${filtered.length} of ${entries.length}. Narrow the directory or add an extension filter.`,
+              hint: scan.truncated
+                ? `Scan stopped at the directory/file safety limit. Showing ${filtered.length} of at least ${entries.length}; narrow the directory or add an extension filter.`
+                : `Showing ${filtered.length} of ${entries.length}. Narrow the directory or add an extension filter.`,
             }
           : {}),
       }
@@ -90,18 +94,40 @@ interface WalkEntry {
   bytes: number
 }
 
+interface WalkLimits {
+  maxFiles?: number
+  maxDirectories?: number
+}
+
+interface WalkResult {
+  entries: WalkEntry[]
+  truncated: boolean
+}
+
 async function walk(
   root: string,
   maxDepth: number,
   excludeDirs: readonly string[],
-): Promise<WalkEntry[]> {
+  limits: WalkLimits = {},
+): Promise<WalkResult> {
+  // Directory enumeration is bounded even for list_files callers that do not pass custom limits.
+  const maxFiles = limits.maxFiles ?? 10_000
+  const maxDirectories = limits.maxDirectories ?? 2_000
   const out: WalkEntry[] = []
   const stack: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }]
+  let directoriesVisited = 0
+  let truncated = false
 
-  while (stack.length > 0) {
+  walkLoop: while (stack.length > 0) {
     const current = stack.pop()
     if (!current) break
     if (current.depth > maxDepth) continue
+    if (directoriesVisited >= maxDirectories) {
+      truncated = true
+      break
+    }
+    directoriesVisited += 1
+
     let dirents
     try {
       dirents = await fs.readdir(current.dir, { withFileTypes: true })
@@ -117,6 +143,10 @@ async function walk(
         continue
       }
       if (!dirent.isFile()) continue
+      if (out.length >= maxFiles) {
+        truncated = true
+        break walkLoop
+      }
       try {
         const stat = await fs.stat(full)
         out.push({ rel, bytes: stat.size })
@@ -125,7 +155,10 @@ async function walk(
       }
     }
   }
-  return out.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))
+  return {
+    entries: out.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0)),
+    truncated,
+  }
 }
 
 /* ------------------------------------------------------------------ *
@@ -250,8 +283,15 @@ function looksBinaryBuffer(buffer: Buffer): boolean {
  * repo.search_text
  * ------------------------------------------------------------------ */
 
+const MAX_SEARCH_PATTERN_LENGTH = 256
+const MAX_SEARCH_FILES = 500
+const MAX_SEARCH_DIRECTORIES = 2_000
+const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024
+const MAX_SEARCH_TOTAL_BYTES = 8 * 1024 * 1024
+const SEARCH_WORKER_TIMEOUT_MS = 1_500
+
 const SearchTextInput = z.object({
-  pattern: z.string().min(1),
+  pattern: z.string().min(1).max(MAX_SEARCH_PATTERN_LENGTH),
   path: AbsolutePath.optional(),
   /** 文件名后缀过滤。 */
   extension: z.string().optional(),
@@ -262,11 +302,126 @@ const SearchTextInput = z.object({
 })
 export type SearchTextInput = z.infer<typeof SearchTextInput>
 
+interface SearchFile {
+  file: string
+  content: string
+}
+
+interface SearchHit {
+  file: string
+  count: number
+  lines: string[]
+}
+
+interface SearchWorkerResponse {
+  hits: SearchHit[]
+  capped: boolean
+  error?: string
+}
+
+/**
+ * RegExp 执行放到独立 Worker：Promise timeout 无法中断主线程里的同步正则匹配。
+ * Pattern 通过 workerData 传递，不拼进 Worker 源码，避免代码注入。
+ */
+const SEARCH_WORKER_SOURCE = String.raw`
+const { parentPort, workerData } = require("node:worker_threads");
+try {
+  const regex = new RegExp(workerData.pattern, workerData.flags);
+  const hits = [];
+  let capped = false;
+  for (const file of workerData.files) {
+    const lines = file.content.split("\n");
+    const matchedLines = [];
+    let count = 0;
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index];
+      regex.lastIndex = 0;
+      if (!regex.test(line)) continue;
+      count += 1;
+      if (workerData.withLines && matchedLines.length < 20) {
+        matchedLines.push(String(index + 1) + ": " + line.trim().slice(0, 200));
+      }
+    }
+    if (count > 0) {
+      hits.push({ file: file.file, count, lines: matchedLines });
+      if (hits.length >= workerData.maxResults) {
+        capped = true;
+        break;
+      }
+    }
+  }
+  parentPort.postMessage({ hits, capped });
+} catch (error) {
+  parentPort.postMessage({ hits: [], capped: false, error: error instanceof Error ? error.message : String(error) });
+}
+parentPort.close();
+`
+
+function searchInWorker(
+  files: SearchFile[],
+  options: { pattern: string; flags: string; withLines: boolean; maxResults: number },
+): Promise<SearchWorkerResponse> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(SEARCH_WORKER_SOURCE, {
+      eval: true,
+      workerData: { ...options, files },
+    })
+    let settled = false
+    const timer = setTimeout(() => {
+      finish(() =>
+        reject(
+          new AppError(
+            "TOOL_FAILED",
+            `Regular expression search exceeded the ${SEARCH_WORKER_TIMEOUT_MS}ms CPU time limit and was stopped. Use a simpler pattern or a narrower search scope.`,
+          ),
+        ),
+      )
+    }, SEARCH_WORKER_TIMEOUT_MS)
+
+    function finish(action: () => void): void {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      action()
+      void worker.terminate()
+    }
+
+    worker.once("message", (message: unknown) => {
+      if (typeof message !== "object" || message === null) {
+        finish(() =>
+          reject(new AppError("TOOL_FAILED", "Search worker returned an invalid result")),
+        )
+        return
+      }
+      const response = message as SearchWorkerResponse
+      if (response.error) {
+        finish(() =>
+          reject(new AppError("INVALID_INPUT", `Invalid search pattern: ${response.error}`)),
+        )
+        return
+      }
+      finish(() => resolve(response))
+    })
+    worker.once("error", (error) => {
+      finish(() => reject(new AppError("TOOL_FAILED", `Search worker failed: ${error.message}`)))
+    })
+    worker.once("exit", (code) => {
+      if (!settled) {
+        finish(() =>
+          reject(
+            new AppError("TOOL_FAILED", `Search worker exited before returning a result (${code})`),
+          ),
+        )
+      }
+    })
+  })
+}
+
 export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTextInput> {
   return {
     name: "repo.search_text",
     description:
-      "Search for a literal string or regex inside the authorized workspace. By default returns only file paths with hit counts; pass withLines:true to see matching lines. Results are capped — narrow the pattern rather than paging.",
+      "Search for a regular expression inside the authorized workspace. Matching runs in a time-limited Worker so a pathological pattern cannot block the agent event loop. Search is bounded by pattern length, file count, directory count, per-file bytes, and total bytes. By default returns only file paths with hit counts; pass withLines:true to see matching lines.",
     inputSchema: SearchTextInput,
     risk: "read",
     idempotency: "safe",
@@ -278,23 +433,40 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
       const root = input.path
         ? await deps.pathGuard.assertReadable(input.path)
         : deps.pathGuard.root
+      if (input.pattern.length > MAX_SEARCH_PATTERN_LENGTH) {
+        throw new AppError(
+          "INVALID_INPUT",
+          `Search pattern exceeds the ${MAX_SEARCH_PATTERN_LENGTH}-character limit.`,
+        )
+      }
 
-      let regex: RegExp
+      const flags = input.caseSensitive ? "g" : "gi"
       try {
-        regex = new RegExp(input.pattern, input.caseSensitive ? "g" : "gi")
+        // Compile only to validate syntax. Actual matching is isolated in the Worker below.
+        new RegExp(input.pattern, flags)
       } catch (err) {
         throw new AppError("INVALID_INPUT", `Invalid search pattern: ${String(err)}`)
       }
 
-      const files = await walk(root, 8, deps.excludeDirs)
-      const hits: Array<{ file: string; count: number; lines: string[] }> = []
-      const cap = Math.min(input.maxResults, 50)
+      const scan = await walk(root, 8, deps.excludeDirs, {
+        maxFiles: MAX_SEARCH_FILES,
+        maxDirectories: MAX_SEARCH_DIRECTORIES,
+      })
+      const files: SearchFile[] = []
+      let scannedBytes = 0
+      let truncated = scan.truncated
 
-      for (const entry of files) {
+      for (const entry of scan.entries) {
         if (input.extension && !entry.rel.toLowerCase().endsWith(input.extension.toLowerCase()))
           continue
-        if (entry.bytes > 2 * 1024 * 1024) continue
-        if (hits.length >= cap) break
+        if (entry.bytes > MAX_SEARCH_FILE_BYTES) {
+          truncated = true
+          continue
+        }
+        if (scannedBytes + entry.bytes > MAX_SEARCH_TOTAL_BYTES) {
+          truncated = true
+          break
+        }
 
         const full = path.join(root, entry.rel)
         let content: string
@@ -303,45 +475,73 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
         } catch {
           continue
         }
-        const lines = content.split("\n")
-        const matchedLines: string[] = []
-        let count = 0
-        for (let index = 0; index < lines.length; index += 1) {
-          const line = lines[index]
-          if (line === undefined) continue
-          regex.lastIndex = 0
-          if (!regex.test(line)) continue
-          count += 1
-          if (input.withLines && matchedLines.length < 20) {
-            matchedLines.push(`${index + 1}: ${line.trim().slice(0, 200)}`)
-          }
+        const actualBytes = Buffer.byteLength(content, "utf8")
+        if (actualBytes > MAX_SEARCH_FILE_BYTES) {
+          truncated = true
+          continue
         }
-        if (count > 0) hits.push({ file: entry.rel, count, lines: matchedLines })
+        if (scannedBytes + actualBytes > MAX_SEARCH_TOTAL_BYTES) {
+          truncated = true
+          break
+        }
+        scannedBytes += actualBytes
+        files.push({ file: entry.rel, content })
       }
 
-      if (hits.length === 0) {
-        return { root, pattern: input.pattern, hits: [], note: "No matches found." }
-      }
-      if (hits.length >= cap) {
+      const cap = Math.min(input.maxResults, 50)
+      const result =
+        files.length === 0
+          ? { hits: [], capped: false }
+          : await searchInWorker(files, {
+              pattern: input.pattern,
+              flags,
+              withLines: input.withLines,
+              maxResults: cap,
+            })
+
+      if (result.capped) {
         return {
           root,
           pattern: input.pattern,
           capped: true,
+          truncated,
+          scannedFiles: files.length,
+          scannedBytes,
           hits: [],
           note:
             `Found at least ${cap} matching files. Results withheld — narrow the pattern, ` +
             "add an extension filter, or scope the search to a subdirectory.",
         }
       }
+      if (result.hits.length === 0) {
+        return {
+          root,
+          pattern: input.pattern,
+          hits: [],
+          truncated,
+          scannedFiles: files.length,
+          scannedBytes,
+          note: truncated
+            ? "No matches found within the search budget. Narrow the path or file type to complete the scan."
+            : "No matches found.",
+        }
+      }
       return {
         root,
         pattern: input.pattern,
-        matchedFiles: hits.length,
-        totalMatches: hits.reduce((sum, h) => sum + h.count, 0),
-        hits,
-        ...(ctx.budgetTokens < 1_000
-          ? { note: "Context budget is tight; only counts returned." }
-          : {}),
+        matchedFiles: result.hits.length,
+        totalMatches: result.hits.reduce((sum, hit) => sum + hit.count, 0),
+        hits: result.hits,
+        truncated,
+        scannedFiles: files.length,
+        scannedBytes,
+        ...(truncated
+          ? {
+              note: "Search reached a safety budget. Narrow the path or file type for a complete scan.",
+            }
+          : ctx.budgetTokens < 1_000
+            ? { note: "Context budget is tight; only counts returned." }
+            : {}),
       }
     },
   }

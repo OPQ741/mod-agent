@@ -58,15 +58,25 @@ npm run lint
 
 ### 2.4 提交 PR 前的完整验收
 
+推荐使用一个命令执行完整本地验收：
+
 ```bash
+npm run test:all
+```
+
+该命令依次执行 ESLint、Markdown 与文档链接检查、AGENTS 命令检查、Prettier、TypeScript 类型检查、完整 Vitest 测试、构建与 **39 个离线端到端 Eval**、CLI 入口冒烟测试，以及 VitePress 文档构建。它不需要模型 API Key 或 Docker。
+
+需要单独定位失败时，按下面的顺序运行：
+
+```bash
+npm run lint
 npm run verify
 npm run eval
-npm run build
 node dist/cli/main.js --version
 npm run docs:build
 ```
 
-`npm run verify` 会运行 TypeScript 类型检查和完整 Vitest 测试；`npm run eval` 会构建后运行 `evals/cases.json` 中的 **39 个离线端到端场景**；构建后的 CLI 入口需要单独做一次启动冒烟测试。
+`npm run verify` 包含 TypeScript 类型检查和完整 Vitest 测试；`npm run eval` 会先构建项目，再运行 `evals/cases.json` 中的 **39 个离线端到端场景**。CI 仍把这些检查拆分为独立 job，并在 Linux / Windows 上运行测试。
 
 单独定位问题时可以只跑相关测试文件：
 
@@ -76,6 +86,7 @@ npm test -- tests/policy.test.ts
 npm test -- tests/loop.test.ts
 npm test -- tests/mcp.test.ts
 npm test -- tests/streaming.test.ts
+npm test -- tests/repo-search-safety.test.ts
 ```
 
 监听模式：
@@ -119,6 +130,8 @@ npm run test:watch -- tests/output-style-runtime.test.ts
 | SAFE-10 | Hook 改写工具参数             | 策略检查使用改写后的参数，不能出现“批准 A、执行 B” | `tests/hooks.test.ts`、`tests/regression.test.ts`                                  |
 | SAFE-11 | 凭证与环境变量                | 日志、错误和子进程环境不能泄漏密钥                 | `tests/credentials.test.ts`、`tests/shared.test.ts`、`tests/sandbox-store.test.ts` |
 | SAFE-12 | Git commit                    | 只提交暂存区；不自动 add、不 push、不 amend        | `tests/tools.test.ts`、`tests/cli.test.ts`、Offline Eval                           |
+
+本轮额外增加两项安全回归测试：**SAFE-13 Docker 参数注入**（`tests/sandbox-store.test.ts`，断言用户命令只能出现在镜像后的 `--` 分隔符之后）和 **SAFE-14 正则搜索 ReDoS**（`tests/repo-search-safety.test.ts`，断言病态正则在 Worker 超时后被终止，主线程仍可响应）。
 
 ### 3.3 Runtime、模型与上下文
 
@@ -293,14 +306,14 @@ npm test
 
 ## 7. PR 验收与合并建议
 
-以下是 2026-11-29 审查时的 PR 状态快照；执行合并前请以 GitHub 上的最新状态和检查结果为准。本次序列中 #20、#21、#22 已先后合并入 master，#19 保持未合并。
+以下是 2026-11-29 至 2026-11-30 的合并记录快照。#20、#21、#22、#24 均已合并入 master；#19 是被 #21 替代的旧实现，不应合并。
 
 - **#19：旧版工作区信任实现。不要合并。** `mod trust / mod untrust` 命令体验和规则文件读取竞态防护已移植到 #21；旧 PR 使用另一套 TrustStore，重复合并会产生两套信任状态。
 - **#20：MCP HTTP SSRF 防护（已合并入 master）。** 验证 loopback、私网、link-local、混合 DNS、重定向和响应体大小限制。
 - **#21：工作区与 MCP 启动信任（已合并入 master）。** 未信任时不加载 team/project 配置；`mod trust` 需确认，headless 使用 `mod trust --yes`；`mod untrust` 撤销工作区和 Server 指纹；配置指纹变化后重新审批；未批准前不启动 stdio 子进程、不发送 HTTP 请求。
 - **#22：SQLite 跨进程任务租约（已合并入 master）。** 验证双连接互斥、续约失败中止、过期接管和 owner 隔离。
 
-实际合并顺序：#20 → #21 → #22（每个分支合并前都同步最新 master 并重跑完整 CI；#21 与 #22 都改 `src/runtime/runtime.ts`，最终保留 MCP 启动审批与任务租约两层逻辑）。本测试手册 #24 最后合并，以保证当前能力说明与 master 一致。
+实际合并顺序：#20 → #21 → #22 → #24。#21 与 #22 都改过 `src/runtime/runtime.ts`，合并后保留 MCP 启动审批与任务租约两层逻辑。
 
 ## 8. 测试记录模板
 

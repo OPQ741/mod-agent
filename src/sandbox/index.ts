@@ -292,6 +292,8 @@ export function buildDockerRunArgs(spec: {
     `${spec.workspaceRoot}:/workspace:rw`,
     "-w",
     `/workspace/${toPosixRelative(spec.workspaceRoot, spec.cwd)}`,
+    // End Docker option parsing before the image, which may come from project settings.
+    "--",
     spec.image,
     spec.executable,
     ...spec.args,

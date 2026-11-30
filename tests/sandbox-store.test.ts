@@ -455,8 +455,25 @@ describe("sandbox/docker: 加固参数不依赖镜像默认值", () => {
     ])
     // 工作目录映射到容器内相对路径
     expect(args).toContain("/workspace/sub")
-    // 用户命令以 argv 形式透传，不经过 shell 拼字符串
+    // 先结束 Docker 选项解析，再传入镜像和容器命令。
+    const imageAt = args.indexOf("node:22-alpine")
+    expect(args.slice(imageAt - 1, imageAt + 2)).toEqual(["--", "node:22-alpine", "npm"])
+    // 用户命令以 argv 形式透传，不经过 shell 拼字符串。
     expect(args.slice(-2)).toEqual(["npm", "test"])
+  })
+
+  it("用户提供的镜像名不能注入 docker run 选项", () => {
+    const args = buildDockerRunArgs({
+      workspaceRoot: "workspace",
+      cwd: "workspace",
+      image: "--volume",
+      networkProfile: "none",
+      executable: "/bin/sh",
+      args: ["-c", "echo safe"],
+    })
+    const separatorAt = args.indexOf("--")
+    expect(separatorAt).toBe(args.indexOf("--volume") - 1)
+    expect(args.slice(separatorAt)).toEqual(["--", "--volume", "/bin/sh", "-c", "echo safe"])
   })
 
   it("非 none 档位显式映射为 bridge（不是把 --network 整个省掉）", () => {
