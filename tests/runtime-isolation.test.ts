@@ -15,6 +15,7 @@
  * 工具到底有没有执行、第二个循环有没有被拒绝。
  */
 
+import { writeFileSync } from "node:fs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
@@ -110,6 +111,33 @@ describe("Runtime · 任务级状态隔离", () => {
 })
 
 describe("Runtime · 动态项目规则刷新", () => {
+  it("任务运行期间规则文件内容变化时，下一轮注入新版本", async () => {
+    const ws = await workspace()
+    await ws.write("src/a.ts", "export const source = true")
+    await ws.write("src/AGENTS.md", "SRC_RULE_V1")
+
+    const seen: string[] = []
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [toolUse("repo.read_file", { path: ws.abs("src/a.ts") }), final("done")],
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+      onRequest: (request: ModelRequest, stepIndex: number) => {
+        seen.push(JSON.stringify(request.messages))
+        if (stepIndex === 0) writeFileSync(ws.abs("src/AGENTS.md"), "SRC_RULE_V2")
+      },
+    })
+    const taskId = await runtime.createTask({
+      title: "refresh changed rules",
+      userRequest: "Update src/a.ts",
+      mode: "edit",
+    })
+    const { outcome } = await collect(runtime.run(taskId))
+
+    expect(outcome.status).toBe("completed")
+    expect(seen[0]).toContain("SRC_RULE_V1")
+    expect(seen[1]).toContain("SRC_RULE_V2")
+  })
+
   it("跨目录读取文件后，在下一轮请求中补充目标目录的 AGENTS.md", async () => {
     const ws = await workspace()
     await ws.write("src/a.ts", "export const source = true")
