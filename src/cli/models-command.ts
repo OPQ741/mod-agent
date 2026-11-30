@@ -191,9 +191,8 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           ...(options.provider !== undefined ? { provider: options.provider } : {}),
           ...(options.model !== undefined ? { model: options.model } : {}),
           ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}),
-          ...(options.auth !== undefined
-            ? { authRequired: options.provider === "anthropic" || options.auth === "required" }
-            : options.provider === "anthropic" ? { authRequired: true } : {}),
+          authRequired: options.provider === "anthropic"
+            || (options.auth !== undefined ? options.auth === "required" : current.authRequired),
           ...(options.contextWindow !== undefined ? { contextWindowTokens: Number(options.contextWindow) } : {}),
           ...(options.inputPrice !== undefined || options.outputPrice !== undefined
             ? { pricing: {
