@@ -38,8 +38,14 @@ async function testProfile(
   const key = profile.provider === "anthropic"
     ? context.env.ANTHROPIC_API_KEY ?? stored.values?.anthropic?.apiKey
     : context.env.OPENAI_API_KEY ?? stored.values?.openai?.apiKey
-  if (profile.provider === "anthropic" && !key) {
-    return { ok: false, message: "缺少 ANTHROPIC_API_KEY 或 ~/.mod/credentials 中的 anthropic.apiKey" }
+  const authRequired = profile.provider === "anthropic" || profile.authRequired
+  if (authRequired && !key) {
+    const envName = profile.provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY"
+    const credentialPath = profile.provider === "anthropic" ? "anthropic.apiKey" : "openai.apiKey"
+    return {
+      ok: false,
+      message: `该 Profile 要求认证，但未找到 ${envName} 或 ~/.mod/credentials 中的 ${credentialPath}`,
+    }
   }
   const headers: Record<string, string> = { accept: "application/json" }
   if (profile.provider === "anthropic") {
@@ -121,7 +127,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           provider: options.provider,
           model: options.model,
           baseUrl: options.baseUrl,
-          authRequired: options.auth === "required",
+          authRequired: options.provider === "anthropic" || options.auth === "required",
           ...(options.auth !== "required" && options.auth !== "optional"
             ? (() => { throw new Error("--auth 只能是 required 或 optional") })()
             : {}),
@@ -185,7 +191,9 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           ...(options.provider !== undefined ? { provider: options.provider } : {}),
           ...(options.model !== undefined ? { model: options.model } : {}),
           ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}),
-          ...(options.auth !== undefined ? { authRequired: options.auth === "required" } : {}),
+          ...(options.auth !== undefined
+            ? { authRequired: options.provider === "anthropic" || options.auth === "required" }
+            : options.provider === "anthropic" ? { authRequired: true } : {}),
           ...(options.contextWindow !== undefined ? { contextWindowTokens: Number(options.contextWindow) } : {}),
           ...(options.inputPrice !== undefined || options.outputPrice !== undefined
             ? { pricing: {
