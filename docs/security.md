@@ -61,6 +61,7 @@ flowchart TB
   "sandbox": {
     "enabled": true,
     "requireIsolation": true,
+    "requireRootless": true,
     "failIfUnavailable": true
   }
 }
@@ -71,11 +72,12 @@ flowchart TB
 - `requireIsolation: true` 且 `enabled: false`：启动时拒绝，提示必须启用 Docker；
 - Docker 可用：所有命令都进入 Docker 后端，包括只读 Git 检查；不会使用宿主机轻档；
 - Docker 不可用：无论 `failIfUnavailable` 是否被设为 false，都拒绝执行，不允许降级到宿主机；
-- `requireIsolation: false`：保留旧行为，允许按 `failIfUnavailable` 决定降级，并由 doctor 明确显示隔离覆盖范围。
+- `requireIsolation: false`：保留旧行为，允许按 `failIfUnavailable` 决定降级，并由 doctor 明确显示隔离覆盖范围；
+- `requireRootless: true`：额外要求 Docker daemon 的 `SecurityOptions` 明确报告 `name=rootless`；它必须与 `requireIsolation: true` 同时启用，否则启动时拒绝。
 
 将该配置放在用户级或 managed 层，可以避免项目配置降低用户设置的隔离要求。默认不强制开启，是为了不让没有 Docker 的现有用户突然无法启动；对于不可信仓库、自动化批量处理和 CI runner，建议由组织策略统一开启。
 
-当前 Docker 后端已启用只读镜像根文件系统，并仅为 `/tmp`、`/var/tmp`、`/run` 提供有容量上限的 tmpfs；授权工作区仍以读写方式挂载，这是代码修改所必需的。**rootless Docker daemon 尚未强制要求**，因此 `requireIsolation` 仍不等同于生产级强隔离。不要挂载 Docker Socket、宿主机 home、SSH agent 或云凭证目录；升级镜像或更改临时目录策略后，必须执行真实 Docker 集成验收。
+当前 Docker 后端已启用只读镜像根文件系统，并仅为 `/tmp`、`/var/tmp`、`/run` 提供有容量上限的 tmpfs；授权工作区仍以读写方式挂载，这是代码修改所必需的。rootless daemon 检查可由 `requireRootless` 强制，但为兼容 Docker Desktop / rootful daemon，默认不强制。即使启用 rootless，也仍需结合最小挂载、凭证隔离和宿主机策略评估，不能将其单独视为完整的生产级强隔离。不要挂载 Docker Socket、宿主机 home、SSH agent 或云凭证目录；升级镜像或更改临时目录策略后，必须执行真实 Docker 集成验收。
 
 ### 3.1 沙箱安全与网络过滤的业界实证
 
