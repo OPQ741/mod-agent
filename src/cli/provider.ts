@@ -133,7 +133,13 @@ export async function resolveProvider(
     } else if (!settingsBaseUrl && !envBaseUrl && fileBaseUrl) {
       notes.push("端点是凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json")
     }
-    const credentialSource: CredentialSource = envKey ? "env" : profileKey ? "profile" : fileKey ? "file" : "none"
+    const credentialSource: CredentialSource = envKey
+      ? "env"
+      : profileKey
+        ? "profile"
+        : fileKey
+          ? "file"
+          : "none"
     if (!apiKey) {
       notes.push(
         `缺少模型凭证：设置 ${CREDENTIAL_ENV.anthropicKey}，或运行交互式首次配置写入 ${displayCredentialsPath()}`,
@@ -172,7 +178,13 @@ export async function resolveProvider(
   } else if (!settingsBaseUrl && !envBaseUrl && fileBaseUrl) {
     notes.push("端点是凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json")
   }
-  const credentialSource: CredentialSource = envKey ? "env" : profileKey ? "profile" : fileKey ? "file" : "none"
+  const credentialSource: CredentialSource = envKey
+    ? "env"
+    : profileKey
+      ? "profile"
+      : fileKey
+        ? "file"
+        : "none"
   if (!apiKey) {
     notes.push(
       settings.authRequired
