@@ -940,6 +940,21 @@ describe("CLI · models Profile 管理", () => {
     expect(after.stdout).toContain("尚无模型档案")
   })
 
+  it("托管兼容端点可声明必须认证，缺 Key 时在创建任务前失败", async () => {
+    const { cwd, homeDir } = await setup()
+    const add = await run([
+      "models", "add", "--id", "hosted", "--provider", "openai-compat",
+      "--model", "deepseek-chat", "--base-url", "https://api.deepseek.com/v1",
+      "--auth", "required",
+    ], { cwd, homeDir })
+    expect(add.code).toBe(EXIT_OK)
+    expect((await run(["models", "use", "hosted"], { cwd, homeDir })).code).toBe(EXIT_OK)
+    const request = await run(["--print", "hello"], { cwd, homeDir })
+    expect(request.code).toBe(EXIT_ERROR)
+    expect(request.stderr).toContain("[未配置模型凭证]")
+    expect(request.stderr).toContain("OPENAI_API_KEY")
+  })
+
   it("models add 重复 ID 需要 --force，非法端点拒绝保存", async () => {
     const { cwd, homeDir } = await setup()
     const args = ["models", "add", "--id", "local", "--provider", "openai-compat", "--model", "qwen", "--base-url", "http://127.0.0.1:11434/v1"]
