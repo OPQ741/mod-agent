@@ -64,8 +64,8 @@ describe("配置：端点协议与模型名", () => {
     const loaded = await loadSettings({ cwd, homeDir: home })
     expect(loaded.settings.model).toBe("gpt-4o-mini")
     expect(loaded.settings.baseUrl).toBeUndefined()
-    expect(loaded.warnings.join("\\n")).toContain("未知配置字段")
-    expect(loaded.warnings.join("\\n")).toContain("baseURL")
+    expect(loaded.warnings.join("\n")).toContain("未知配置字段")
+    expect(loaded.warnings.join("\n")).toContain("baseURL")
   })
 
   it("坏 baseUrl 的整个配置层被跳过并给原因，而不是半截生效", async () => {
