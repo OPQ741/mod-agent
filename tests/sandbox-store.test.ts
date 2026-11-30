@@ -420,7 +420,6 @@ describe("sandbox/index: fail-closed 选择与能力声明", () => {
     }
   })
 
-
   it("forces fail-closed Docker isolation for untrusted workspaces when policy is enabled", () => {
     const settings = settingsWith({
       sandbox: {
