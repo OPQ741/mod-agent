@@ -1038,9 +1038,14 @@ function resolveLocalJsonSchemaRef(
   let current: unknown = root
   for (const rawSegment of pointer.slice(1).split("/")) {
     const segment = rawSegment.replace(/~1/g, "/").replace(/~0/g, "~")
-    if (typeof current !== "object" || current === null || Array.isArray(current)) {
-      return undefined
+    if (Array.isArray(current)) {
+      if (!/^(0|[1-9][0-9]*)$/.test(segment)) return undefined
+      const index = Number(segment)
+      if (index >= current.length) return undefined
+      current = current[index]
+      continue
     }
+    if (typeof current !== "object" || current === null) return undefined
     if (!Object.prototype.hasOwnProperty.call(current, segment)) return undefined
     current = (current as Record<string, unknown>)[segment]
   }
