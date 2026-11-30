@@ -25,7 +25,7 @@
 ### 2026-11-30 · Zod 安全迁移进度
 
 - **Zod 高危漏洞修复候选**：将 `zod` 从 `3.25.76` 升级到 `4.6.7`。GHSA-mrhx-c7xc-m3w5 影响 Zod 3 的受约束大型集合校验，修复版本从 Zod 4.6.6 起；上游没有发布修复后的 Zod 3 版本。当前候选版本高于修复版本。
-- **移除私有 API 依赖**：`src/shared/json-schema.ts` 不再读取 `_def` / `typeName`，改用 Zod 4 官方 `z.toJSONSchema()`，采用 `io: "input"`、`cycles: "throw"`、`reused: "inline"`，不能安全表示的类型明确失败。
+- **移除私有 API 依赖**：`src/shared/json-schema.ts` 不再读取 `_def` / `typeName`，改用 Zod 4 官方 `z.toJSONSchema()`，采用 `io: "input"`、`cycles: "throw"`、`reused: "inline"`，不能安全表示的类型明确失败。配置中的对象默认值改用 Zod 4 `prefault({})`，确保默认子字段仍通过 schema 解析。
 - **兼容性约束**：`AgentTool.inputSchema` 的类型参数已迁移到 Zod 4 的两参数 `ZodType`。新增默认值、email format、regex、nullable 和递归 schema 测试。
 - **锁文件验证**：临时 CI 工作流执行 `npm install --package-lock-only` 和 `npm ci --ignore-scripts` 成功；锁文件仅变更 `node_modules/zod` 这一项（3.25.76 → 4.6.7），未顺带升级其它依赖。临时工作流已删除。
 - **验证状态**：本 PR 的完整 CI 仍待完成；不能把锁文件安装成功当成全量测试通过。
