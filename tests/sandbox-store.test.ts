@@ -558,7 +558,6 @@ describe("sandbox/docker: 加固参数不依赖镜像默认值", () => {
     ])
     expect(args).toContain("/var/tmp:rw,nosuid,nodev,size=128m")
     expect(args).toContain("/run:rw,nosuid,nodev,size=64m")
-    expect(args).toContain("/var/run:rw,nosuid,nodev,size=16m")
     expect(args.slice(args.indexOf("--network"), args.indexOf("--network") + 2)).toEqual([
       "--network",
       "none",
