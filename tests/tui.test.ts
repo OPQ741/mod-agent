@@ -130,9 +130,7 @@ describe("cli/tui", () => {
               risk: "medium",
             },
           ],
-          validation: [
-            { command: ["npm", "test"], purpose: "运行回归测试", required: true },
-          ],
+          validation: [{ command: ["npm", "test"], purpose: "运行回归测试", required: true }],
           requiresApproval: true,
         },
       },
