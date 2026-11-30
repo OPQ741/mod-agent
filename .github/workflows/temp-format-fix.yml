@@ -1,0 +1,30 @@
+name: Temporary formatting fix
+on:
+  push:
+    branches:
+      - codex/post-pr27-followups
+permissions:
+  contents: write
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx prettier --write src/cli/doctor.ts src/cli/tui.ts src/mcp/client.ts tests/mcp.test.ts
+      - name: Commit formatting changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add src/cli/doctor.ts src/cli/tui.ts src/mcp/client.ts tests/mcp.test.ts
+          if ! git diff --cached --quiet; then
+            git commit -m "style: format security and TUI changes"
+            git push origin HEAD:${{ github.ref_name }}
+          fi
