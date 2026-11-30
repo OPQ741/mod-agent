@@ -247,9 +247,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           const truncate = (value: string): string =>
             value.length > 180 ? value.slice(0, 179) + "…" : value
 
-          line(
-            `▤ 计划：${truncate(summary || `${numberValue("steps") ?? steps.length} 个步骤`)}`,
-          )
+          line(`▤ 计划：${truncate(summary || `${numberValue("steps") ?? steps.length} 个步骤`)}`)
           for (const [index, rawStep] of steps.slice(0, 20).entries()) {
             if (!isRecord(rawStep)) continue
             const objective =
