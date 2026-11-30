@@ -274,17 +274,18 @@ function responseStatusText(response: IncomingMessage): string {
  * POST one MCP JSON-RPC message. Native http(s).request does not follow
  * redirects; the custom lookup pins the connection to the validated DNS result.
  */
-export async function postMcpHttp(
+export async function requestMcpHttp(
+  method: "GET" | "POST",
   rawUrl: string,
   headers: Readonly<Record<string, string>>,
-  body: string,
+  body: string | undefined,
   signal: AbortSignal,
   allowPrivateNetwork = false,
 ): Promise<McpHttpResponse> {
   const target = await resolveMcpHttpTarget(rawUrl, allowPrivateNetwork)
   const lookup = createPinnedLookup(target.addresses)
   const requestOptions: RequestOptions = {
-    method: "POST",
+    method,
     headers: { ...headers },
     signal,
     agent: false,
@@ -340,4 +341,26 @@ export async function postMcpHttp(
     request.on("error", fail)
     request.end(body)
   })
+}
+
+
+/** GET a bounded response from a DNS-validated, IP-pinned HTTP endpoint. */
+export function getMcpHttp(
+  rawUrl: string,
+  headers: Readonly<Record<string, string>>,
+  signal: AbortSignal,
+  allowPrivateNetwork = false,
+): Promise<McpHttpResponse> {
+  return requestMcpHttp("GET", rawUrl, headers, undefined, signal, allowPrivateNetwork)
+}
+
+/** POST one MCP JSON-RPC message. */
+export function postMcpHttp(
+  rawUrl: string,
+  headers: Readonly<Record<string, string>>,
+  body: string,
+  signal: AbortSignal,
+  allowPrivateNetwork = false,
+): Promise<McpHttpResponse> {
+  return requestMcpHttp("POST", rawUrl, headers, body, signal, allowPrivateNetwork)
 }
