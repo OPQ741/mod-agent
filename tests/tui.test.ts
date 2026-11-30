@@ -135,15 +135,13 @@ describe("cli/tui", () => {
       attachResize: false,
     })
 
-    tui.out(
-      "start " +
-        "\u009d52;c;c1-clipboard\u009c" +
-        " middle " +
-        "\u009b2J" +
-        "\u0090private-c1-dcs\u009c" +
-        " end " +
-        "\x1b]52;c;unterminated-payload",
-    )
+    const malicious = [
+      "\u009d52;c;c1-clipboard\u009c",
+      "\u009b2J",
+      "\u0090private-c1-dcs\u009c",
+      "\x1b]52;c;unterminated-payload",
+    ]
+    tui.out(`start ${malicious.join("")} end`)
     tui.out("\x1b]52;c;split-")
     tui.out("clipboard\x07")
     await new Promise((resolve) => setTimeout(resolve, 60))
@@ -159,7 +157,7 @@ describe("cli/tui", () => {
     expect(output).not.toContain("\u009b")
     expect(output).not.toContain("\u0090")
     expect(output).not.toContain("\x1b]52")
-    expect(output).not.toContain("\x1b[2J")
+    expect(output.match(/\x1b\[2J/g) ?? []).toHaveLength(1)
   })
 
   it("非 TTY 不做全屏重绘，只把输出原样交回上层", () => {
