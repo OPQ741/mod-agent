@@ -1,0 +1,90 @@
+/**
+ * Real Docker sandbox integration tests.
+ *
+ * Run only in the dedicated Linux CI job with MOD_AGENT_DOCKER_INTEGRATION=1.
+ * Unit tests keep using deterministic Docker probes; this file verifies the actual
+ * daemon, container flags, workspace mount, and network isolation boundary.
+ */
+
+import { promises as fs } from "node:fs"
+import os from "node:os"
+import path from "node:path"
+import { describe, expect, it } from "vitest"
+
+import { selectSandbox } from "../src/sandbox/index.js"
+import { PathGuard } from "../src/policy/pathguard.js"
+import { createTempWorkspace, settingsWith } from "./helpers.js"
+
+const enabled = process.env.MOD_AGENT_DOCKER_INTEGRATION === "1"
+
+describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
+  it("isolates filesystem, disables network, and drops Linux capabilities", async () => {
+    const workspace = await createTempWorkspace()
+    const hostMarker = path.join(
+      os.tmpdir(),
+      `mod-agent-host-marker-${process.pid}-${Date.now()}`,
+    )
+
+    try {
+      await fs.writeFile(hostMarker, "host-only-secret", "utf8")
+      await fs.writeFile(workspace.abs("workspace-marker.txt"), "workspace-visible", "utf8")
+
+      const selection = await selectSandbox({
+        settings: settingsWith({
+          sandbox: {
+            enabled: true,
+            requireIsolation: true,
+            image: "node:22-alpine",
+          },
+        }),
+        workspaceRoot: workspace.root,
+        assertCwd: (cwd) => new PathGuard({ workspaceRoot: workspace.root }).assertCwd(cwd),
+      })
+
+      expect(selection.backend.id).toBe("docker")
+      expect(selection.backend.capabilities).toEqual({
+        networkIsolation: true,
+        filesystemIsolation: true,
+      })
+
+      const execute = (script: string) =>
+        selection.backend.exec({
+          executable: "node",
+          args: ["-e", script],
+          cwd: workspace.root,
+          timeoutMs: 15_000,
+          networkProfile: "none",
+          reason: "real Docker sandbox integration test",
+        })
+
+      const workspaceRead = await execute(
+        'process.stdout.write(require("node:fs").readFileSync("workspace-marker.txt", "utf8"))',
+      )
+      expect(workspaceRead.exitCode).toBe(0)
+      expect(workspaceRead.stdout).toBe("workspace-visible")
+
+      const hostRead = await execute(
+        `process.stdout.write(String(require("node:fs").existsSync(${JSON.stringify(hostMarker)})))`,
+      )
+      expect(hostRead.exitCode).toBe(0)
+      expect(hostRead.stdout).toBe("false")
+
+      const networkProbe = await execute(
+        'require("node:https").get("https://1.1.1.1", () => process.exit(0)).on("error", () => process.exit(42)); setTimeout(() => process.exit(43), 3000)',
+      )
+      expect(networkProbe.exitCode).toBe(42)
+
+      const hardening = await execute(
+        'const s=require("node:fs").readFileSync("/proc/self/status","utf8"); const cap=s.match(/^CapEff:\\s*(\\S+)/m)?.[1]; const nnp=s.match(/^NoNewPrivs:\\s*(\\d+)/m)?.[1]; process.stdout.write(JSON.stringify({cap,nnp}))',
+      )
+      expect(hardening.exitCode).toBe(0)
+      expect(JSON.parse(hardening.stdout)).toMatchObject({
+        cap: "0000000000000000",
+        nnp: "1",
+      })
+    } finally {
+      await fs.rm(hostMarker, { force: true })
+      await workspace.cleanup()
+    }
+  })
+})
