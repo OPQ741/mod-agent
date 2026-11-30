@@ -66,7 +66,7 @@
     "lint:agents": "node scripts/verify-agents-md-commands.mjs",
     "lint:fix": "prettier . --write && eslint . --fix && markdownlint-cli2 --fix \"**/*.md\"",
     "format": "prettier . --write",
-    "format:check": "prettier . --check || (prettier src/sandbox/index.ts --write && git diff -- src/sandbox/index.ts && exit 1)",
+    "format:check": "prettier . --check",
     "typecheck": "tsc --noEmit",
     "test:math": "vitest run evals/math/tests/index.test.ts",
     "prepare": "husky"
