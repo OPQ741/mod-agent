@@ -330,7 +330,51 @@ $ mod --continue
 - **它会不会读走我的密钥**：工作区之外的任意文件读不到，`.env*`、`~/.ssh/**`、云凭证目录默认拒读或每次问你；密钥也从不写进命令行参数（[security.md §3](./security.md)、[security.md §5](./security.md)）。
 - **为什么第一次进目录要我点"信任"**：团队提交在仓库里的 `allow` 规则，得你确认这个目录可信后才生效，防止陌生仓库里一份配置就给自己开后门；但 `deny` 不受此限，立即生效（[security.md §4.1](./security.md)）。
 
-## 11. 延伸阅读
+## 11. 模型档案与配置校验
+
+需要同时使用多个模型端点时，不要反复覆盖同一份 settings。使用用户级模型档案：
+
+```bash
+mod models add --id deepseek --name "DeepSeek Chat" --provider openai-compat --model deepseek-chat --base-url https://api.deepseek.com/v1 --auth required
+mod models add --id ollama --name "Local Qwen" --provider openai-compat --model qwen2.5-coder --base-url http://127.0.0.1:11434/v1
+mod models list
+mod models test deepseek
+mod models use deepseek
+```
+
+`--auth required` 用于 DeepSeek、Moonshot 等需要 Key 的托管兼容端点；
+本地 Ollama / vLLM 通常使用默认的 `optional`。凭证仍写入独立文件：
+
+```bash
+mod config set-key --provider openai-compat
+```
+
+模型档案保存在 `~/.mod/models.json`，只包含模型 ID、协议、Base URL、
+认证策略及可选上下文/价格信息，不保存 API Key。凭证只保存在
+`~/.mod/credentials`。使用 `mod models edit <id>` 修改档案，
+`mod models remove <id>` 删除档案；删除档案不会删除凭证。
+`mod models test <id>`（别名 `discover`）只探测标准 `/models` 接口，
+不会产生推理费用。部分服务商不支持模型列表接口，404/405 不代表
+聊天推理接口一定不可用；真实推理、流式与工具调用仍需单独验证。
+
+配置检查：
+
+```bash
+mod config validate
+mod config show
+mod doctor
+mod --verbose --print "只读检查项目结构"
+```
+
+`config validate` 会检查当前可见配置层；嵌套对象采用严格字段校验，
+未知字段会让该配置层校验失败并说明字段路径。注意项目配置仍受工作区
+信任机制约束。未知模型的窗口和价格会使用默认估算，`doctor` 会明确标注
+回退状态；预算敏感任务应在 Profile 或 settings 中显式填写上下文窗口与价格。
+
+`--verbose` 会输出配置加载、Provider/凭证解析和 Runtime/SQLite/MCP
+初始化阶段耗时，不会输出 API Key。
+
+## 12. 延伸阅读
 
 | 想搞清楚什么                 | 去读                                |
 | ---------------------------- | ----------------------------------- |
