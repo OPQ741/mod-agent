@@ -277,7 +277,9 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         status: required ? "pending" : "resolved",
         tone: required || decision === "denied" ? "warn" : "normal",
         text: required
-          ? `approval · pending · ${tool} · ${typeof payload.reason === "string" ? payload.reason : "decision required"}`
+          ? `approval · pending · ${tool} · ${
+              typeof payload.reason === "string" ? payload.reason : "decision required"
+            }`
           : `approval · ${decision || "resolved"} · ${tool}`,
       })
       return
@@ -311,7 +313,16 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const detail = Object.entries(payload)
       .filter(
         ([key, value]) =>
-          ["status", "path", "tool", "command", "attempt", "reason", "exitCode", "summary"].includes(
+          [
+            "status",
+            "path",
+            "tool",
+            "command",
+            "attempt",
+            "reason",
+            "exitCode",
+            "summary",
+          ].includes(
             key,
           ) && (typeof value === "string" || typeof value === "number"),
       )
@@ -344,7 +355,11 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       const text =
         entry.kind === "message" ? `[${entry.role} · ${entry.status}] ${entry.text}` : entry.text
       const lines = wrapPlain(text.length === 0 ? " " : text, columns)
-      for (let lineIndex = lines.length - 1; lineIndex >= 0 && visible.length < bodyRows; lineIndex -= 1) {
+      for (
+        let lineIndex = lines.length - 1;
+        lineIndex >= 0 && visible.length < bodyRows;
+        lineIndex -= 1
+      ) {
         visible.push({ text: lines[lineIndex] ?? "", tone: entry.tone })
       }
     }
