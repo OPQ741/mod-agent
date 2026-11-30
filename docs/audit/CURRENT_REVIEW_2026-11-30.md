@@ -4,7 +4,7 @@
 
 - Repository: `OPQ741/mod-agent`
 - Reviewed master commit: `852ee7011e2b83c7457a4d431bea9793a9cd9043`
-- The reviewed tree is unchanged from `198295022e1ef981bfc93f44d8b9e8e9ff1717c9`; the later master commits only added and removed a temporary diagnostic workflow.
+- This review re-anchors the audit to the current master SHA rather than carrying forward the 2026-11-29 baseline.
 - This review covers dependency security, model credential management, CLI/TUI behavior, Repo Map / symbol indexing, and CI governance.
 - PR work listed below is not part of master until it is merged.
 
@@ -33,7 +33,7 @@ The current master lockfile produced 12 npm audit findings during review, includ
 - 0 high
 - 0 critical
 
-PR #39 uses VitePress 2.0.0-alpha.21 because the stable VitePress 1.6.4 line pins the vulnerable Vite 5 line. This removes the known dependency findings but introduces a pre-release docs toolchain. Do not merge it without reviewing Mermaid diagrams in the generated docs. If pre-release tooling is not acceptable, keep PR #39 draft and document the residual local development-server exposure until a stable compatible VitePress release is available.
+PR #39 uses VitePress 2.0.0-alpha.21 together with Vite 8.4.0, rather than remaining on the VitePress 1 / Vite 5 toolchain. This removes the known dependency findings but introduces a pre-release docs toolchain. Do not merge it without reviewing Mermaid diagrams in the generated docs. If pre-release tooling is not acceptable, keep PR #39 draft and document the residual local development-server exposure until a stable compatible VitePress release is available.
 
 Dependabot security update grouping is configured in PR #38, but repository-level Dependabot security updates must also be enabled.
 
@@ -70,10 +70,6 @@ Dependabot security update grouping is configured in PR #38, but repository-leve
 - Make actual execution backend and isolation guarantees visible in CLI and doctor output.
 - Keep strict mode fail-closed and require explicit opt-in for weaker modes.
 - Evaluate rootless Docker defaults and untrusted-workspace policy without silently breaking existing local workflows.
-
-## Legacy open PRs
-
-The following older PRs were still open at review time and were not included in this implementation pass: #1, #2, #3, #4, #6, #7, #8, #12, #16, and #29. Review them individually against the latest master before merging; do not assume an old Dependabot update is still current or compatible.
 
 ## Verification caveats
 
