@@ -1042,7 +1042,9 @@ describe("MCP JSON Schema validation", () => {
     expect(validateAgainstSchema({ profile: { name: "mod", role: "dev" } }, schema)).toContain(
       "at most 1 properties",
     )
-    expect(validateAgainstSchema({ profile: {} }, schema)).toContain('missing required property "name"')
+    expect(validateAgainstSchema({ profile: {} }, schema)).toContain(
+      'missing required property "name"',
+    )
   })
 
   it("supports escaped JSON Pointer segments and boolean schemas referenced from $defs", () => {
@@ -1065,9 +1067,9 @@ describe("MCP JSON Schema validation", () => {
   })
 
   it("rejects unresolved and remote references before checking optional properties", () => {
-    expect(validateAgainstSchema({}, { properties: { value: { $ref: "#/$defs/missing" } } })).toContain(
-      "unresolved or unsupported local JSON Schema reference",
-    )
+    expect(
+      validateAgainstSchema({}, { properties: { value: { $ref: "#/$defs/missing" } } }),
+    ).toContain("unresolved or unsupported local JSON Schema reference")
     expect(
       validateAgainstSchema("x", { $ref: "https://example.com/schema.json" } as never),
     ).toContain("unresolved or unsupported local JSON Schema reference")
