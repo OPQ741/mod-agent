@@ -1057,7 +1057,7 @@ export class AgentRuntime {
         for (const [filePath, file] of current) {
           if (knownRuleHashes.get(filePath) === file.sha256) continue
           updates.push(
-            `<project-rules-update source="${file.path}">\\n${file.content.trim()}\\n</project-rules-update>`,
+            `<project-rules-update source="${file.path}">\n${file.content.trim()}\n</project-rules-update>`,
           )
           knownRuleHashes.set(filePath, file.sha256)
         }
@@ -1066,7 +1066,7 @@ export class AgentRuntime {
           updates.push(`<!-- project rule no longer applies or is unavailable: ${filePath} -->`)
           knownRuleHashes.delete(filePath)
         }
-        return updates.join("\\n\\n")
+        return updates.join("\n\n")
       },
       ...(options.compactionEnabled !== undefined
         ? { compactionEnabled: options.compactionEnabled }
