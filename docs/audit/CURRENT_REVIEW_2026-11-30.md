@@ -71,6 +71,17 @@ Dependabot security update grouping is configured in PR #38, but repository-leve
 - Keep strict mode fail-closed and require explicit opt-in for weaker modes.
 - Evaluate rootless Docker defaults and untrusted-workspace policy without silently breaking existing local workflows.
 
+## Legacy open PRs
+
+The following older PRs were still open at review time and were not included in this implementation pass:
+
+- **#1, #2, #3, #4, #6, #7, #8 — Dependabot toolchain / GitHub Actions majors:** their current heads fail the known-vulnerable-dependency gate and CodeQL; #7 also fails VitePress Build and lint. Rebase them after PR #39, then rerun all checks. Review Node 24 compatibility and major-version behavior rather than merging blindly.
+- **#12 — Commander 15.1.0:** all current tests, build, lint, CodeQL, and security checks pass. It is behind master and changes the package lock; Commander 15 requires Node >=22.12.0, which PR #39 also sets. Rebase and regenerate the lockfile after PR #39.
+- **#29 — grouped development dependency updates:** all current CI and security checks pass, but it also changes the lockfile. Rebase and regenerate the lockfile after PR #39 rather than merging the stale lock snapshot.
+- **#16 — Release Please 1.0.0:** this release PR has no CI checks. Merge it last or regenerate it after the feature/security PRs so the release notes and version reflect the final master history.
+
+Do not assume an old Dependabot update is still current or compatible.
+
 ## Verification caveats
 
 - CI results cited above are GitHub Actions results; no local `npm ci`, test, build, or manual terminal run was performed in this environment.
