@@ -57,6 +57,7 @@ export function formatDoctorReport(
 
   lines.push(
     `模型后端    ${auth.id} · 凭证 ${credentialState}`,
+    `模型端点    ${auth.baseUrl ?? "(后端默认)"}`,
     `凭证来源    ${credentialSource}`,
     ...auth.notes.map((note) => `            ${note}`),
     `模型窗口    ${settings.model ?? "(provider default)"} · ${contextWindowTokens} tokens（${
@@ -75,6 +76,12 @@ export function formatDoctorReport(
     }`,
     `策略版本    ${report.policyVersion}`,
   )
+
+  if (!settings.model && (auth.id === "anthropic" || auth.id === "openai-compat")) {
+    lines.push(
+      "提示        未指定模型：任务会在创建前被拦下；用 --model 或 settings.json 的 model 指定",
+    )
+  }
 
   if (!auth.credentialsPresent && auth.authRequired) {
     lines.push(

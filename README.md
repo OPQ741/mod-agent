@@ -24,6 +24,14 @@ node dist/cli/main.js doctor     # 只读自检：配置 / 存储 / 沙箱 / 工
 
 首次交互运行会在终端里引导选择 provider 并粘贴 API Key；Key 不回显，只写入 `~/.mod/credentials`（`0600`），也可用 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` 环境变量覆盖。
 
+模型、后端与端点都可以在命令行临时指定，不必改配置文件：
+
+```bash
+node dist/cli/main.js --provider openai-compat --base-url https://api.deepseek.com/v1 --model deepseek-chat
+```
+
+三个参数只覆盖本次进程；API Key 仍然只从环境变量或 `~/.mod/credentials` 读取，**不作为命令行参数**（否则会进进程列表与 shell history）。想长期生效，把 `model` / `provider` / `baseUrl` 写进 `settings.json`。
+
 不接真实模型也能跑：`--script <file>` 按文件里的决策序列离线回放，测试全部依赖这条通道，所以 `npm test` 不需要网络与 API Key。
 
 `npm run eval` 是端到端评测：每个用例在独立临时工作区里真实调用一次 CLI，断言退出码、工作区文件、审批拒绝与 Git 提交结果；`evals/cases.json` 是数据集，`evals/run.mjs` 是 runner，失败时退出码为 1。完整的场景矩阵、真实模型操作步骤和安全验收流程见 [测试指南](./docs/testing-guide.md)。

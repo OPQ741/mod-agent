@@ -32,6 +32,7 @@ export interface ReplOptions {
 export const SLASH_HELP = [
   "/help              本帮助",
   "/mode <模式>       切换 ask | plan | edit | autopilot",
+  "/model [id]        查看当前模型；给 id 则换模型（同一后端内）",
   "/output-style      查看当前风格；或切换 Default | Proactive | Concise | Explanatory | Learning",
   "/diff              看当前工作区 diff（--stat）",
   "/files             上一次任务改动的文件",
@@ -56,19 +57,29 @@ export async function runRepl(options: ReplOptions): Promise<number> {
   let last: { taskId: string; result: DriveResult } | undefined
 
   /**
-   * 模型凭证缺失不是"任务失败"，而是"还没开始"。
+   * 模型没准备好不是"任务失败"，而是"还没开始"。
    *
-   * 这里单独收口：不创建任务、不打印轮次/费用、不退出 REPL，
-   * 用户配好环境变量后可以在新终端重新进入，或先 /doctor 排查。
+   * 两种原因都收口在这里：缺凭证、缺模型名。都不创建任务、不打印轮次/费用、
+   * 不退出 REPL —— 用户要先有 `/doctor`、`/model` 这些入口把配置补齐。
    */
-  const reportAuthFailure = (err: unknown): boolean => {
-    if (!(err instanceof AppError) || err.code !== "MODEL_AUTH_FAILED") return false
-    io.err(`${err.message}\n`)
-    if (err.details?.reason !== "missing_credentials") {
-      io.err("提示：运行 /doctor 查看当前后端与凭证状态；401/403 通常是 Key 无效、过期或无权限。\n")
+  const reportNotReady = (err: unknown): boolean => {
+    if (!(err instanceof AppError)) return false
+    if (err.code === "MODEL_AUTH_FAILED") {
+      io.err(`${err.message}\n`)
+      if (err.details?.reason !== "missing_credentials") {
+        io.err(
+          "提示：运行 /doctor 查看当前后端与凭证状态；401/403 通常是 Key 无效、过期或无权限。\n",
+        )
+      }
+      tui?.setStatus("未配置模型")
+      return true
     }
-    tui?.setStatus("未配置模型")
-    return true
+    if (err.details?.reason === "missing_model") {
+      io.err(`${err.message}\n`)
+      tui?.setStatus("未指定模型")
+      return true
+    }
+    return false
   }
 
   const handleSlash = async (input: string): Promise<"continue" | "exit"> => {
@@ -90,6 +101,37 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         mode = parsed.data
         tui?.setMode(mode)
         io.out(`模式已切换为 ${mode}\n`)
+        return "continue"
+      }
+      case "model": {
+        const auth = session.providerInfo
+        const endpoint = auth?.baseUrl ? ` · 端点 ${auth.baseUrl}` : ""
+        if (!argument) {
+          io.out(
+            `当前模型 ${session.modelName ?? "(provider default)"} · 后端 ${auth?.id ?? "未知"}${endpoint}\n` +
+              "切换：/model <id>（只能在同一后端内）；跨后端请退出后用 --provider / --base-url 重启。\n",
+          )
+          return "continue"
+        }
+        try {
+          const switched = await session.switchModel(argument)
+          io.out(
+            `已切换：模型 ${argument} · 后端 ${switched.id}` +
+              `${switched.baseUrl ? ` · 端点 ${switched.baseUrl}` : ""}\n`,
+          )
+          if (switched.authRequired && !switched.credentialsPresent) {
+            io.err(`当前后端缺少凭证；任务会在创建前被拦下，先 /doctor 查看。\n`)
+            tui?.setStatus("未配置模型")
+          } else {
+            tui?.setStatus("就绪")
+          }
+        } catch (err) {
+          if (err instanceof AppError && err.code === "INVALID_INPUT") {
+            io.err(`${err.message}\n`)
+            return "continue"
+          }
+          throw err
+        }
         return "continue"
       }
       case "output-style": {
@@ -166,7 +208,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
             ...(options.signal ? { signal: options.signal } : {}),
           })
         } catch (err) {
-          if (reportAuthFailure(err)) return "continue"
+          if (reportNotReady(err)) return "continue"
           throw err
         }
         last = { taskId: argument, result }
@@ -203,7 +245,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         resolveApproval: prompter,
       })
     } catch (err) {
-      if (reportAuthFailure(err)) continue
+      if (reportNotReady(err)) continue
       throw err
     }
     last = { taskId: result.taskId, result }

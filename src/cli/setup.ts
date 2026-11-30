@@ -99,7 +99,7 @@ export async function runFirstRunSetup(
         ? "OpenAI 兼容"
         : resolution.id
   io.out(
-    `✓ 已就绪，供应商 ${providerLabel} · 模型 ${options.settings.model ?? "(provider default)"} · 模式 ${options.mode}\n`,
+    `✓ 已就绪，供应商 ${providerLabel} · 模型 ${options.settings.model ?? "未指定（用 --model 或 settings.json 补上）"} · 模式 ${options.mode}\n`,
   )
   io.out(`凭证已写入 ${displayCredentialsPath()}（权限 0600，Key 不回显）。\n`)
   return resolution

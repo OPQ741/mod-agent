@@ -17,7 +17,12 @@ import type { Settings } from "../config/settings.js"
 import type { CliIo } from "./io.js"
 import { buildJsonResult, renderEventText, renderFinalText, type OutputFormat } from "./render.js"
 import { createDenyResolver, createMcpStartupApprover } from "./approval.js"
-import { formatMissingCredentials, type ProviderAuth } from "./provider.js"
+import {
+  formatMissingCredentials,
+  formatMissingModel,
+  resolveProvider,
+  type ProviderAuth,
+} from "./provider.js"
 import { AppError } from "../shared/errors.js"
 import { formatDoctorReport } from "./doctor.js"
 
@@ -31,6 +36,8 @@ export interface SessionOptions {
   format: OutputFormat
   /** 用户目录；用于读取和保存 MCP server 信任记录。 */
   homeDir?: string
+  /** 解析凭证用的环境变量；默认 `process.env`，测试可注入。 */
+  env?: NodeJS.ProcessEnv
   /** 存储文件；不给则用内存 store（进程一退就没了）。 */
   sqliteFile?: string
   logLevel?: LogLevel
@@ -58,7 +65,10 @@ export class CliSession {
   private readonly io: CliIo
   private readonly format: OutputFormat
   private readonly settings: Settings
-  private readonly providerAuth?: ProviderAuth
+  /** `/model` 换后端时整包替换（凭证状态可能随之后端变化）。 */
+  private providerAuth?: ProviderAuth
+  private readonly env: NodeJS.ProcessEnv
+  private readonly homeDir?: string
   /**
    * 本次任务已经流式打到 stdout 的正文。
    *
@@ -74,7 +84,9 @@ export class CliSession {
     io: CliIo,
     format: OutputFormat,
     settings: Settings,
-    providerAuth?: ProviderAuth,
+    providerAuth: ProviderAuth | undefined,
+    env: NodeJS.ProcessEnv,
+    homeDir: string | undefined,
   ) {
     this.runtime = runtime
     this.metrics = metrics
@@ -82,6 +94,8 @@ export class CliSession {
     this.format = format
     this.settings = settings
     this.providerAuth = providerAuth
+    this.env = env
+    this.homeDir = homeDir
   }
 
   /** 当前会话使用的输出风格。 */
@@ -93,6 +107,54 @@ export class CliSession {
     this.runtime.setOutputStyle(style)
   }
 
+  /** 当前模型名；undefined 表示交给后端默认模型。 */
+  get modelName(): string | undefined {
+    return this.runtime.model
+  }
+
+  /** 当前解析出的后端（/model 展示用；不含凭证内容）。 */
+  get providerInfo(): ProviderAuth | undefined {
+    return this.providerAuth
+  }
+
+  /**
+   * 交互式 `/model <id>`：在**同一后端内**切换模型。
+   *
+   * 重新跑一遍 `resolveProvider` 而不是只改 model 字符串：计价器与端点都挂在
+   * provider 实例上，换个价位的模型不重建它，成本统计会一直按旧价算。
+   *
+   * 跨后端（Claude ↔ OpenAI 兼容）直接拒绝并给重启命令：悄悄把 gpt-4o 发到
+   * Anthropic 端点只会换回一个难解释的 4xx，不如在入口说清楚。
+   */
+  async switchModel(model: string): Promise<ProviderAuth> {
+    const nextModel = model.trim()
+    if (nextModel.length === 0) {
+      throw new AppError("INVALID_INPUT", "用法：/model <模型 id>")
+    }
+    if (this.providerAuth?.id === "scripted") {
+      throw new AppError("INVALID_INPUT", "回放模式（--script）不联网，不能切换模型")
+    }
+
+    const resolution = await resolveProvider({
+      settings: { ...this.settings, model: nextModel },
+      env: this.env,
+      ...(this.homeDir ? { homeDir: this.homeDir } : {}),
+    })
+
+    if (this.providerAuth && resolution.id !== this.providerAuth.id) {
+      throw new AppError(
+        "INVALID_INPUT",
+        `会话内只能在同一个后端内换模型：当前 ${this.providerAuth.id}，${nextModel} 解析到 ${resolution.id}。\n` +
+          `切过去请退出后重启：mod --provider ${resolution.id} --model ${nextModel}` +
+          (resolution.baseUrl ? ` --base-url ${resolution.baseUrl}` : ""),
+      )
+    }
+
+    this.runtime.setProvider(resolution.provider, nextModel)
+    this.providerAuth = resolution
+    return resolution
+  }
+
   /** 当前后端是否具备发起模型请求的最低条件。 */
   get modelReady(): boolean {
     if (!this.providerAuth) return true
@@ -101,14 +163,35 @@ export class CliSession {
 
   /** 在创建任务前预检，避免"缺 key 也先排队再失败"的假任务记录。 */
   assertModelReady(): void {
-    if (this.modelReady || !this.providerAuth) return
-    throw new AppError("MODEL_AUTH_FAILED", formatMissingCredentials(this.providerAuth), {
-      details: {
-        provider: this.providerAuth.id,
-        credentialEnv: this.providerAuth.credentialEnv,
-        reason: "missing_credentials",
-      },
-    })
+    const auth = this.providerAuth
+    if (auth && !this.modelReady) {
+      throw new AppError("MODEL_AUTH_FAILED", formatMissingCredentials(auth), {
+        details: {
+          provider: auth.id,
+          credentialEnv: auth.credentialEnv,
+          reason: "missing_credentials",
+        },
+      })
+    }
+    /**
+     * 模型名缺失同样是"还没开始"，而不是任务失败。
+     *
+     * 漏配时主循环会拿 `settings.model ?? "default"` 去发请求，网关回 404
+     * model_not_found —— 用户会以为 Key 或 Base URL 配错了。回放与 SDK 自带
+     * provider 不读这个字段，不能一起拦。
+     */
+    if (this.requiresExplicitModel) {
+      throw new AppError("INVALID_INPUT", formatMissingModel(auth), {
+        details: { provider: auth?.id, baseUrl: auth?.baseUrl, reason: "missing_model" },
+      })
+    }
+  }
+
+  /** 真实后端必须有模型名：`loop` 不会替用户挑默认模型。 */
+  private get requiresExplicitModel(): boolean {
+    const id = this.providerAuth?.id
+    if (id !== "anthropic" && id !== "openai-compat") return false
+    return !this.runtime.model
   }
 
   static async open(options: SessionOptions): Promise<CliSession> {
@@ -139,6 +222,8 @@ export class CliSession {
       options.format,
       options.settings,
       options.providerAuth,
+      options.env ?? process.env,
+      options.homeDir,
     )
   }
 

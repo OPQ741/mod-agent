@@ -169,10 +169,17 @@ export class AgentRuntime {
   readonly pathGuard: PathGuard
   readonly executor: ToolExecutor
   readonly policy: PolicyEngine
-  readonly gateway: ModelGateway
   readonly logger: Logger
   readonly metrics: Metrics
   readonly workspaceRoot: string
+
+  /**
+   * 模型网关可被会话内换模型替换（`/model`），所以不是 readonly 字段。
+   * 对外仍只以只读 getter 暴露，避免调用方拿旧引用继续发请求。
+   */
+  private gatewayInstance: ModelGateway
+  /** 本次运行是否允许流式；换 provider 重建网关时必须沿用同一档位。 */
+  private readonly streamingEnabled: boolean
 
   private readonly sandboxSelection: SandboxSelection
   private readonly sandbox: SandboxBackend
@@ -260,7 +267,7 @@ export class AgentRuntime {
       classifier: createAutoClassifier(),
     })
 
-    this.gateway = new ModelGateway({
+    this.gatewayInstance = new ModelGateway({
       provider: options.provider,
       timeoutMs: this.settings.limits.modelTimeoutMs,
       maxRetries: this.settings.limits.modelMaxRetries,
@@ -270,6 +277,7 @@ export class AgentRuntime {
         this.logger.info("retry.api", { ...event })
       },
     })
+    this.streamingEnabled = options.streaming !== false
 
     this.registry = new ToolRegistry()
     this.registerBuiltinTools()
@@ -289,7 +297,7 @@ export class AgentRuntime {
   /* ---------------- 构造 ---------------- */
 
   static async create(options: RuntimeOptions): Promise<AgentRuntime> {
-    const settings = options.settings ?? DEFAULT_SETTINGS
+    const settings = options.settings ?? structuredClone(DEFAULT_SETTINGS)
     const storeResult = options.store
       ? { store: options.store, degradedReason: undefined as string | undefined }
       : await createStore({ sqliteFile: options.sqliteFile })
@@ -608,6 +616,37 @@ export class AgentRuntime {
   setOutputStyle(style: OutputStyle): void {
     this.outputStyle = style
     this.logger.info("output_style.changed", { style })
+  }
+
+  get gateway(): ModelGateway {
+    return this.gatewayInstance
+  }
+
+  /** 当前模型名：主循环每轮都从 settings 读它，换模型只改这一处。 */
+  get model(): string | undefined {
+    return this.settings.model
+  }
+
+  /**
+   * 会话内切换模型 / 后端（交互式 `/model`）。
+   *
+   * **必须连 provider 一起换、并重建网关**：网关持有 provider 实例（地址、凭证、
+   * 计价器）。只改 `settings.model` 会让下一轮请求继续打到旧端点，却报"模型不存在"，
+   * 排查方向会被彻底带偏。
+   */
+  setProvider(provider: ModelProvider, model: string): void {
+    this.settings.model = model
+    this.gatewayInstance = new ModelGateway({
+      provider,
+      timeoutMs: this.settings.limits.modelTimeoutMs,
+      maxRetries: this.settings.limits.modelMaxRetries,
+      ...(this.streamingEnabled ? {} : { streaming: false }),
+      onRetry: (event) => {
+        this.metrics.increment("model.retry")
+        this.logger.info("retry.api", { ...event })
+      },
+    })
+    this.logger.info("model.changed", { model, provider: provider.id })
   }
 
   /* ---------------- 任务生命周期 ---------------- */

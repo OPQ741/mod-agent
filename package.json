@@ -68,6 +68,7 @@
     "format": "prettier . --write",
     "format:check": "prettier . --check",
     "typecheck": "tsc --noEmit",
+    "test:math": "vitest run evals/math/tests/index.test.ts",
     "prepare": "husky"
   },
   "devDependencies": {

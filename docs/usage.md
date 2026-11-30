@@ -41,6 +41,14 @@ mod-agent v0.0.0-dev  ·  工作区 D:\repos\shopfront  ·  模式 plan
 
 `--help` 会列出全部启动参数，`/help` 列出会话内的斜杠命令。这两处才是权威清单，本页 §4 只是带注释的摘录。凭证绝不作为命令行参数传入，否则它会出现在进程列表与 shell 历史里（[security.md §5](./security.md)）。
 
+想接自建端点或临时换模型，不必改配置文件：
+
+```powershell
+mod --provider openai-compat --base-url https://api.deepseek.com/v1 --model deepseek-chat
+```
+
+三个参数只覆盖本次进程：`--provider` 接受 `anthropic` 与 `openai-compat`（OpenAI / DeepSeek / Moonshot / 本地 vLLM / Ollama 等一切 chat-completions 兼容端点），`--base-url` 只接受 http(s) 地址，`--model` 不写则用配置或后端默认模型。Key 仍然只从环境变量或 `~/.mod/credentials` 读取。`mod doctor` 与 `mod config show` 会带上这三个覆盖项，方便确认"我传的参数到底生效了没有"。
+
 交互模式默认使用全屏 TUI：标题栏显示工作区、模式与状态，正文区滚动展示事件、工具调用、计划、diff 与验证结果，底部固定输入行并就地弹出审批提示。它用 ANSI 备用屏幕实现，不引入第三方 UI 依赖；检测不到 TTY 时自动直通行式输出，不写任何控制符。需要保留传统 REPL 或做终端录制时用 `--no-tui` 关闭。
 
 按 `Ctrl-C` 或 `Ctrl-D` 都可以退出。`Ctrl-C` 会先中断当前任务，再关闭输入并恢复终端；如果进程因任务卡住没有退出，再按一次是强制退出。
@@ -54,6 +62,8 @@ $ mod --help
   --auto <low|medium|high>   静态放权档位
   --mode <ask|plan|...>      任务模式
   --model <id>               指定模型
+  --provider <id>            anthropic | openai-compat
+  --base-url <url>           模型端点（代理 / 自建 / 兼容服务）
   --worktree / --no-worktree 是否为任务开独立 worktree
   --resume <id> / --continue 恢复 / 续跑会话
   --bare                     无人值守最小面
@@ -123,7 +133,7 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 | `/workflows`                         | 看每个工作流的实时 phase 与进度                                                                                 | [dynamic-workflows.md §8](./dynamic-workflows.md)                                      |
 | `/mode <ask\|plan\|edit\|autopilot>` | 切换任务模式                                                                                                    | 本文约定                                                                               |
 | `/output-style <style>`              | 切换或查看输出风格（Default / Proactive / Concise / Explanatory / Learning）；只影响表达方式                    | [system-prompt.md §6.1](./system-prompt.md)                                            |
-| `/model <id>`                        | 切换当前会话用的模型                                                                                            | 本文约定                                                                               |
+| `/model [id]`                        | 查看当前模型与端点；给 `<id>` 则在同一后端内切换模型（跨后端需重启并显式给 `--provider`）                       | 本文约定                                                                               |
 | `/rename <name>`                     | 给当前会话命名，之后可用 `--resume <name>` 直接续跑                                                             | Claude Code `sessions.md` 实证：exact match 直启、ambiguous 打开 picker                |
 | `/branch [name]`                     | 从当前 turn 复制一份会话到新 ID（原 transcript 不动），适合"我想试另一种做法但不想丢掉现有进度"                 | Claude Code `sessions.md` 实证；见 [agent-loop.md §5.1](./agent-loop.md) 会话语义      |
 | `/diff` `/review`                    | 逐文件审 agent 这次的改动                                                                                       | [code-editing.md §5](./code-editing.md)                                                |
@@ -138,22 +148,22 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 
 ### 4.2 启动参数（CLI flags）
 
-| 参数                                            | 作用                                                     | 依据                                                      |
-| ----------------------------------------------- | -------------------------------------------------------- | --------------------------------------------------------- |
-| `--print "<需求>"`                              | headless 单次跑到底，把结果打到 stdout，供脚本/CI 调用   | ADR-7 · coding-agents.md §5.9                             |
-| `--output-format text\|json\|stream-json`       | headless 输出格式，`json` 带成本、`stream-json` 逐事件吐 | [agent-loop.md §6.3](./agent-loop.md)                     |
-| `--auto low\|medium\|high`                      | 静态放权档位，决定哪些动作预批为放行                     | [security.md §3.1](./security.md)                         |
-| `--mode <四档>`                                 | 启动即选定任务模式                                       | 本文约定                                                  |
-| `--output-style <style>`                        | 设置本次会话的输出风格                                   | [system-prompt.md §6.1](./system-prompt.md)               |
-| `--model <id>` `--provider <id>`                | 指定模型与供应商                                         | [model-gateway.md §1](./model-gateway.md)                 |
-| `--worktree` / `--no-worktree`                  | 是否为本次任务开独立 Git worktree（默认开）              | [code-editing.md §3](./code-editing.md)                   |
-| `--cwd <dir>`                                   | 指定工作区目录                                           | 本文约定                                                  |
-| `--resume <id>` / `--continue`                  | 恢复指定会话 / 接着上次会话跑                            | 本文约定                                                  |
-| `--settings <file\|json>` `--mcp-config <file>` | 显式注入配置与 MCP（CI 推荐）                            | [security.md §3.1](./security.md)                         |
-| `--bare`                                        | 无人值守最小面，不自动加载任何仓库自带扩展与规则         | [security.md §3.1](./security.md)                         |
-| `--no-stream`                                   | 关闭流式，退回一次性响应（默认流式）                     | [model-gateway.md §6.1](./model-gateway.md#_6-1-流式-sse) |
-| `--no-tui`                                      | 交互模式退回行式 REPL；默认在真实终端启用全屏 TUI        | 本文约定                                                  |
-| `--skip-permissions-unsafe`                     | 移除全部护栏，仅限一次性隔离容器                         | [security.md §3.1](./security.md)                         |
+| 参数                                                | 作用                                                                | 依据                                                      |
+| --------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------------------- |
+| `--print "<需求>"`                                  | headless 单次跑到底，把结果打到 stdout，供脚本/CI 调用              | ADR-7 · coding-agents.md §5.9                             |
+| `--output-format text\|json\|stream-json`           | headless 输出格式，`json` 带成本、`stream-json` 逐事件吐            | [agent-loop.md §6.3](./agent-loop.md)                     |
+| `--auto low\|medium\|high`                          | 静态放权档位，决定哪些动作预批为放行                                | [security.md §3.1](./security.md)                         |
+| `--mode <四档>`                                     | 启动即选定任务模式                                                  | 本文约定                                                  |
+| `--output-style <style>`                            | 设置本次会话的输出风格                                              | [system-prompt.md §6.1](./system-prompt.md)               |
+| `--model <id>` `--provider <id>` `--base-url <url>` | 指定本次运行的模型、后端与端点（Key 仍只走 env / credentials 文件） | [model-gateway.md §1](./model-gateway.md)                 |
+| `--worktree` / `--no-worktree`                      | 是否为本次任务开独立 Git worktree（默认开）                         | [code-editing.md §3](./code-editing.md)                   |
+| `--cwd <dir>`                                       | 指定工作区目录                                                      | 本文约定                                                  |
+| `--resume <id>` / `--continue`                      | 恢复指定会话 / 接着上次会话跑                                       | 本文约定                                                  |
+| `--settings <file\|json>` `--mcp-config <file>`     | 显式注入配置与 MCP（CI 推荐）                                       | [security.md §3.1](./security.md)                         |
+| `--bare`                                            | 无人值守最小面，不自动加载任何仓库自带扩展与规则                    | [security.md §3.1](./security.md)                         |
+| `--no-stream`                                       | 关闭流式，退回一次性响应（默认流式）                                | [model-gateway.md §6.1](./model-gateway.md#_6-1-流式-sse) |
+| `--no-tui`                                          | 交互模式退回行式 REPL；默认在真实终端启用全屏 TUI                   | 本文约定                                                  |
+| `--skip-permissions-unsafe`                         | 移除全部护栏，仅限一次性隔离容器                                    | [security.md §3.1](./security.md)                         |
 
 带"本文约定"的行是本页第一次把它们写死，实现时若与专题冲突以专题为准。`--print` 与 `--output-format` 的语义不是拍脑袋：headless 是 ADR-7 定的 CLI-first 一等公民，事件流直接序列化成 `stream-json`，退出码即成败（0 成功、非 0 失败，2 表示被人主动打断，[agent-loop.md §6.3](./agent-loop.md)）。
 
@@ -171,6 +181,7 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 {
   "model": "your-model-id", // 默认模型
   "provider": "anthropic", // 供应商；API Key 只走 env 或 credentials 文件
+  "baseUrl": "https://api.deepseek.com/v1", // 兼容端点 / 代理地址；anthropic 填 API 根地址
   "mode": "plan", // 默认任务模式
   "outputStyle": "default", // default | proactive | concise | explanatory | learning
   "auto": "medium", // 静态放权档位 low|medium|high
@@ -195,6 +206,8 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 ```
 
 三个字段值得单独点一下：`permissions` 的合并语义是 `allow` 跨层取并集、`deny`/`ask` 优先且立即生效，团队能给你放权、绝不能越权替你解禁；`budget` 两项在 §8 讲成本时展开；`checkpoint` 默认关闭，因为快照占磁盘、会拖慢每次提交，它与自动批准是捆绑设计，开了才敢让 agent 连续自主干活（[code-editing.md §3.1](./code-editing.md)）。
+
+`model` 没有内置默认值：不配 `model`、也没给 `--model` 时，任务是会在创建前被拦下的，并提示用哪种方式指定模型 id。不要指望"省略就由后端挑一个"——多数 OpenAI 兼容网关收到 `default` 只会回 404 `model_not_found`，看起来像 Key 或 Base URL 配错。
 
 MCP 预设解决“接什么”而不改变信任边界：`mcpPresets: ["browser", "github"]` 会补上两个 server，其中 `browser` 用 `npx @playwright/mcp` 起本机浏览器，`github` 走 GitHub 远程 MCP 并读取 `GITHUB_TOKEN`。显式写在 `mcpServers` 里的同名配置优先，所以想换 endpoint、加 header 或改成本地 server 时不用关预设。外部工具仍然按 `external_side_effect` 处理，调用前要显式放行；缺 `GITHUB_TOKEN` 时 `github` 预设会被跳过并给出 warning，不会带着空凭据反复重连。
 

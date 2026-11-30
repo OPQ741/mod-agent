@@ -493,6 +493,8 @@ describe("CLI · doctor 与 config", () => {
     expect(result.stdout).toContain("模型窗口")
     expect(result.stdout).toContain("计费单价")
     expect(result.stdout).toContain("模型后端")
+    expect(result.stdout).toContain("模型端点")
+    expect(result.stdout).toContain("未指定模型")
     expect(result.stdout).toContain("凭证")
   })
 
@@ -678,6 +680,127 @@ describe("CLI · doctor 与 config", () => {
     const result = await run(["config", "show"], { cwd, homeDir })
     expect(result.code).toBe(EXIT_OK)
     expect(result.stdout).toContain("生效分层")
+  })
+})
+
+/* ------------------------------------------------------------------ *
+ * 自定义模型与端点
+ * ------------------------------------------------------------------ */
+
+describe("CLI · 自定义模型与端点", () => {
+  it("config show 反映 --model / --provider / --base-url，并去掉端点末尾斜杠", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(
+      [
+        "--model",
+        "deepseek-chat",
+        "--provider",
+        "openai",
+        "--base-url",
+        "https://api.deepseek.com/v1/",
+        "config",
+        "show",
+        "--json",
+      ],
+      { cwd, homeDir },
+    )
+    expect(result.code).toBe(EXIT_OK)
+    const parsed = JSON.parse(result.stdout) as {
+      settings: { model?: string; provider?: string; baseUrl?: string }
+    }
+    expect(parsed.settings.model).toBe("deepseek-chat")
+    expect(parsed.settings.provider).toBe("openai-compat")
+    expect(parsed.settings.baseUrl).toBe("https://api.deepseek.com/v1")
+  })
+
+  it("非法 --provider → 退出码 1，且说清可选值", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(["--print", "hi", "--provider", "bedrock"], { cwd, homeDir })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stdout).toBe("")
+    expect(result.stderr).toContain("--provider 非法")
+    expect(result.stderr).toContain("anthropic | openai-compat")
+  })
+
+  it("非法 --base-url（非 http(s)）→ 退出码 1，不进入任务流程", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(["--print", "hi", "--base-url", "ftp://example.com"], {
+      cwd,
+      homeDir,
+    })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stderr).toContain("--base-url 必须是 http(s) 地址")
+    expect(result.stderr).not.toContain("queued")
+  })
+
+  it("doctor 报告实际使用的模型端点（全局参数在诊断命令上也生效）", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(
+      ["--provider", "openai-compat", "--base-url", "https://llm.internal.example/v1", "doctor"],
+      { cwd, homeDir },
+    )
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain("模型端点    https://llm.internal.example/v1")
+  })
+
+  it("交互式 /model：查看当前模型，跨后端切换被拒并给出重启命令", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(["--model", "claude-sonnet-4"], {
+      cwd,
+      homeDir,
+      isTty: true,
+      // 0 = 跳过首次配置；随后是 REPL 的斜杠命令
+      answers: ["0", "/model", "/model gpt-4o", "/exit"],
+    })
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain("当前模型 claude-sonnet-4")
+    expect(result.stdout).toContain("https://api.anthropic.com")
+    expect(result.stderr).toContain("只能在同一个后端内换模型")
+    expect(result.stderr).toContain("mod --provider openai-compat --model gpt-4o")
+  })
+
+  it("交互式 /model：同一后端内切换模型成功", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(["--model", "claude-sonnet-4"], {
+      cwd,
+      homeDir,
+      isTty: true,
+      answers: ["0", "/model", "/model claude-opus-4", "/exit"],
+    })
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain("已切换：模型 claude-opus-4")
+    expect(result.stdout).toContain("后端 anthropic")
+  })
+
+  it("缺模型：不创建任务，说明会退化成 default 并给出三种指定方式", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(["--print", "hi"], {
+      cwd,
+      homeDir,
+      env: { OPENAI_API_KEY: "sk-test" },
+    })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stderr).toContain("[未指定模型]")
+    expect(result.stderr).toContain("--model")
+    expect(result.stderr).toContain(".mod/settings.json")
+    expect(result.stderr).toContain("/model")
+    // 预检发生在 createTask 之前：不该留下一条 queued/executing 的假任务
+    expect(result.stderr).not.toContain("queued")
+    expect(result.stderr).not.toContain("executing")
+  })
+
+  it("交互式缺模型：报错后留在 REPL，用 /model 指定即可继续", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run([], {
+      cwd,
+      homeDir,
+      isTty: true,
+      env: { OPENAI_API_KEY: "sk-test" },
+      answers: ["解释一下", "/model deepseek-chat", "/exit"],
+    })
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stderr).toContain("[未指定模型]")
+    expect(result.stdout).toContain("已切换：模型 deepseek-chat")
   })
 })
 

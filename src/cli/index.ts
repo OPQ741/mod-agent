@@ -13,7 +13,7 @@ import path from "node:path"
 import { promises as fs } from "node:fs"
 import { Command } from "commander"
 
-import { loadSettings } from "../config/settings.js"
+import { loadSettings, type Settings } from "../config/settings.js"
 import {
   OUTPUT_STYLES,
   OutputStyleSchema,
@@ -29,6 +29,7 @@ import {
   CREDENTIAL_ENV,
   formatMissingCredentials,
   loadScriptFile,
+  normalizeProviderId,
   resolveProvider,
 } from "./provider.js"
 import { parseOutputFormat } from "./render.js"
@@ -70,6 +71,8 @@ interface GlobalOptions {
   outputStyle?: string
   permissionMode?: string
   model?: string
+  provider?: string
+  baseUrl?: string
   settings?: string
   script?: string
   bare?: boolean
@@ -119,7 +122,12 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       "--permission-mode <mode>",
       "权限档位：default | acceptEdits | plan | auto | dontAsk | bypassPermissions",
     )
-    .option("--model <id>", "指定模型")
+    .option("--model <id>", "指定模型（不写则用配置 / 后端默认模型）")
+    .option("--provider <id>", "指定后端：anthropic | openai-compat（含所有 OpenAI 兼容端点）")
+    .option(
+      "--base-url <url>",
+      "指定模型端点（代理 / 自建 / 兼容服务）；API Key 仍只走环境变量或 ~/.mod/credentials",
+    )
     .option("--settings <file|json>", "额外一层配置（文件或内联 JSON）")
     .option("--script <file>", "离线回放：按文件里的决策序列跑，不联网")
     .option("--bare", "无人值守最小面：不加载项目规则、不自动发现验证命令")
@@ -168,14 +176,18 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     .description("只读诊断：配置、存储、沙箱、工具、凭证")
     .option("--json", "输出 JSON")
     .action(async (options: { json?: boolean }) => {
+      const global = program.opts() as GlobalOptions
       exitCode = await executeDoctor({
         io,
         env,
         cwd: resolveCwd(options, program, cwd),
         // `--settings` 与 `-C` 一样会被子命令吞掉，得回 program 上取
         cliSettings: (program.opts() as { settings?: string }).settings,
+        model: global.model,
+        provider: global.provider,
+        baseUrl: global.baseUrl,
         homeDir: context.homeDir,
-        trustWorkspace: Boolean((program.opts() as GlobalOptions).trustWorkspace),
+        trustWorkspace: Boolean(global.trustWorkspace),
         asJson: Boolean(options.json),
       })
     })
@@ -215,13 +227,17 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     .description("打印合并后的生效配置")
     .option("--json", "输出 JSON")
     .action(async (options: { json?: boolean }) => {
+      const global = program.opts() as GlobalOptions
       exitCode = await executeConfig({
         io,
         env,
         cwd: resolveCwd(options, program, cwd),
         cliSettings: (program.opts() as { settings?: string }).settings,
+        model: global.model,
+        provider: global.provider,
+        baseUrl: global.baseUrl,
         homeDir: context.homeDir,
-        trustWorkspace: Boolean((program.opts() as GlobalOptions).trustWorkspace),
+        trustWorkspace: Boolean(global.trustWorkspace),
         asJson: Boolean(options.json),
       })
     })
@@ -318,7 +334,16 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
   for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
 
   let settings = loaded.settings
-  if (options.model) settings = { ...settings, model: options.model }
+  const modelOverrides = applyModelOverrides(settings, {
+    ...(options.model ? { model: options.model } : {}),
+    ...(options.provider ? { provider: options.provider } : {}),
+    ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
+  })
+  if (!modelOverrides.ok) {
+    io.err(`${modelOverrides.error}\n`)
+    return EXIT_ERROR
+  }
+  settings = modelOverrides.settings
   if (options.permissionMode) {
     const parsed = PermissionModeSchema.safeParse(options.permissionMode)
     if (!parsed.success) {
@@ -499,9 +524,11 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
       settings,
       provider: resolution.provider,
       providerAuth: resolution,
+      env,
       io: sessionIo,
       format,
       sqliteFile: stateFile,
+      ...(input.homeDir ? { homeDir: input.homeDir } : {}),
       logLevel: options.verbose ? "debug" : "warn",
       hasTty: io.isTty,
       ...(options.stream === false ? { streaming: false } : {}),
@@ -764,6 +791,9 @@ async function executeDoctor(input: {
   env: NodeJS.ProcessEnv
   cwd: string
   cliSettings?: string
+  model?: string
+  provider?: string
+  baseUrl?: string
   homeDir?: string
   trustWorkspace?: boolean
   asJson: boolean
@@ -781,21 +811,37 @@ async function executeDoctor(input: {
     ...(input.cliSettings ? { cliSettings: input.cliSettings } : {}),
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
+  /**
+   * 全局的 `--model` / `--provider` / `--base-url` 在诊断命令上同样生效：
+   * 用户排查"我传的参数到底有没有被读到"时，`doctor` 就是那个答案。
+   */
+  const overrides = applyModelOverrides(loaded.settings, {
+    ...(input.model ? { model: input.model } : {}),
+    ...(input.provider ? { provider: input.provider } : {}),
+    ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
+  })
+  if (!overrides.ok) {
+    io.err(`${overrides.error}\n`)
+    return EXIT_ERROR
+  }
+  const settings = overrides.settings
   // doctor 只诊断，不真的去调模型：给一个不带凭证的 provider，避免误触发网络请求
   const resolution = await resolveProvider({
-    settings: loaded.settings,
+    settings,
     env,
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
   const session = await CliSession.open({
     workspaceRoot,
-    settings: loaded.settings,
+    settings,
     provider: resolution.provider,
     providerAuth: resolution,
+    env,
     io,
     format: "text",
     // doctor 要报告**真实**会用到的存储，所以指向与正式运行同一个状态文件
     sqliteFile: defaultStateFile(workspaceRoot, env, input.homeDir),
+    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
   try {
     const report = await session.doctor()
@@ -808,6 +854,7 @@ async function executeDoctor(input: {
       ),
       credentialSource: resolution.credentialSource,
       credentialEnv: resolution.credentialEnv,
+      baseUrl: resolution.baseUrl,
       notes: resolution.notes,
     }
     if (input.asJson) {
@@ -816,26 +863,24 @@ async function executeDoctor(input: {
        * doctor 必须把"用的是配置还是画像"说清楚，否则用户看到 128k 的模型
        * 却以为还在按 200k 压缩，就无从判断该不该改配置。
        */
-      const profile = resolveModelProfile(loaded.settings.model)
+      const profile = resolveModelProfile(settings.model)
       const contextWindowTokens = resolveContextWindowTokens(
-        loaded.settings.limits.contextWindowTokens,
-        loaded.settings.model,
+        settings.limits.contextWindowTokens,
+        settings.model,
       )
-      const pricing = loaded.settings.pricing ?? profile.pricing
+      const pricing = settings.pricing ?? profile.pricing
       const model = {
-        name: loaded.settings.model ?? "(provider default)",
+        name: settings.model ?? "(provider default)",
         contextWindowTokens,
-        windowSource: loaded.settings.limits.contextWindowTokens
-          ? "settings"
-          : `profile:${profile.id}`,
+        windowSource: settings.limits.contextWindowTokens ? "settings" : `profile:${profile.id}`,
         pricing,
-        pricingSource: loaded.settings.pricing ? "settings" : `profile:${profile.id}`,
+        pricingSource: settings.pricing ? "settings" : `profile:${profile.id}`,
       }
       io.out(
         `${JSON.stringify({ ...report, credentials, model, warnings: loaded.warnings }, null, 2)}\n`,
       )
     } else {
-      io.out(formatDoctorReport(report, resolution, loaded.settings, loaded.warnings))
+      io.out(formatDoctorReport(report, resolution, settings, loaded.warnings))
     }
     return EXIT_OK
   } finally {
@@ -848,6 +893,9 @@ async function executeConfig(input: {
   env: NodeJS.ProcessEnv
   cwd: string
   cliSettings?: string
+  model?: string
+  provider?: string
+  baseUrl?: string
   homeDir?: string
   trustWorkspace?: boolean
   asJson: boolean
@@ -864,16 +912,27 @@ async function executeConfig(input: {
     ...(input.cliSettings ? { cliSettings: input.cliSettings } : {}),
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
+  /** 全局覆盖项同样体现在 `config show`：它展示的是"这次运行真正会用的值"。 */
+  const overrides = applyModelOverrides(loaded.settings, {
+    ...(input.model ? { model: input.model } : {}),
+    ...(input.provider ? { provider: input.provider } : {}),
+    ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
+  })
+  if (!overrides.ok) {
+    input.io.err(`${overrides.error}\n`)
+    return EXIT_ERROR
+  }
+  const settings = overrides.settings
   if (input.asJson) {
     input.io.out(
-      `${JSON.stringify({ settings: loaded.settings, layers: loaded.layers, warnings: loaded.warnings }, null, 2)}\n`,
+      `${JSON.stringify({ settings, layers: loaded.layers, warnings: loaded.warnings }, null, 2)}\n`,
     )
   } else {
     input.io.out("生效分层（优先级从高到低）：\n")
     for (const layer of loaded.layers) input.io.out(`  ${layer.name.padEnd(8)} ${layer.source}\n`)
     if (loaded.layers.length === 0) input.io.out("  （没有找到任何配置层，全部使用默认值）\n")
     input.io.out("\n生效值：\n")
-    input.io.out(`${JSON.stringify(loaded.settings, null, 2)}\n`)
+    input.io.out(`${JSON.stringify(settings, null, 2)}\n`)
     for (const warning of loaded.warnings) input.io.err(`[配置] ${warning}\n`)
   }
   return EXIT_OK
@@ -923,6 +982,65 @@ async function findResumableTask(
   return candidates[0]?.id
 }
 
+interface ModelOverrideInput {
+  model?: string
+  provider?: string
+  baseUrl?: string
+}
+
+type ModelOverrideResult = { ok: true; settings: Settings } | { ok: false; error: string }
+
+/**
+ * 命令行上的模型选择：`--model` / `--provider` / `--base-url`。
+ *
+ * 三者都只覆盖**本次进程**的生效值，不写回任何配置文件；想长期生效写进
+ * `settings.json`（`model` / `provider` / `baseUrl`）。凭证绝不在这里出现，
+ * 否则会进进程列表与 shell history（security.md §5）。
+ */
+function applyModelOverrides(
+  settings: Settings,
+  overrides: ModelOverrideInput,
+): ModelOverrideResult {
+  let next = settings
+  if (overrides.provider !== undefined) {
+    const provider = normalizeProviderId(overrides.provider)
+    if (!provider) {
+      return {
+        ok: false,
+        error: `--provider 非法：${overrides.provider}（可选 anthropic | openai-compat）`,
+      }
+    }
+    next = { ...next, provider }
+  }
+  if (overrides.baseUrl !== undefined) {
+    const parsed = parseBaseUrl(overrides.baseUrl)
+    if (!parsed.ok) return parsed
+    next = { ...next, baseUrl: parsed.value }
+  }
+  if (overrides.model !== undefined) {
+    const model = overrides.model.trim()
+    if (model.length === 0) return { ok: false, error: "--model 不能为空" }
+    next = { ...next, model }
+  }
+  return { ok: true, settings: next }
+}
+
+/** 端点只接受 http(s)：别的协议到不了任何模型服务，早点报错好过 30 秒超时。 */
+function parseBaseUrl(raw: string): { ok: true; value: string } | { ok: false; error: string } {
+  const trimmed = raw.trim()
+  if (trimmed.length === 0) return { ok: false, error: "--base-url 不能为空" }
+  let url: URL
+  try {
+    url = new URL(trimmed)
+  } catch {
+    return { ok: false, error: `--base-url 不是合法地址：${trimmed}` }
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return { ok: false, error: `--base-url 必须是 http(s) 地址：${trimmed}` }
+  }
+  return { ok: true, value: trimmed.replace(/\/+$/, "") }
+}
+
 function buildBudgetOverride(options: GlobalOptions): Partial<Budget> | undefined {
   const budget: Partial<Budget> = {}
   if (options.maxRounds !== undefined) {
@@ -947,6 +1065,11 @@ function reportFailure(io: CliIo, err: unknown): number {
    * 凭证缺失的 message 已经是完整的人读说明（含设置命令与自检入口），
    * 再套一层 `[失败] MODEL_AUTH_FAILED` 只会把它压成一行。
    */
+  if (appError?.details?.reason === "missing_model") {
+    // 未指定模型同样是"还没开始"，整段说明直接给用户，不压成一行错误码
+    io.err(`${message}\n`)
+    return EXIT_ERROR
+  }
   if (
     appError?.code === "MODEL_AUTH_FAILED" &&
     appError.details?.reason === "missing_credentials"

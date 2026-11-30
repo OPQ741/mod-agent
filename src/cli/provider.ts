@@ -43,6 +43,8 @@ export interface ProviderAuth {
   credentialEnv?: string
   /** 代理 / 自建端点使用的 base URL 环境变量。 */
   baseUrlEnv?: string
+  /** 本次实际使用的端点（不含凭证），用于诊断与 `/model` 展示。 */
+  baseUrl?: string
 }
 
 export interface ProviderResolution extends ProviderAuth {
@@ -126,6 +128,7 @@ export async function resolveProvider(
       credentialsPath: credentialsFilePath(homeDir),
       credentialEnv: CREDENTIAL_ENV.anthropicKey,
       baseUrlEnv: CREDENTIAL_ENV.anthropicBaseUrl,
+      baseUrl: baseUrl ?? "https://api.anthropic.com",
       notes,
     }
   }
@@ -150,8 +153,23 @@ export async function resolveProvider(
     credentialsPath: credentialsFilePath(homeDir),
     credentialEnv: CREDENTIAL_ENV.openaiKey,
     baseUrlEnv: CREDENTIAL_ENV.openaiBaseUrl,
+    baseUrl,
     notes,
   }
+}
+
+/**
+ * 把用户输入的 provider 名归一化成内置后端 id。
+ *
+ * 命令行 `--provider`、环境变量与 settings 都走这一处：三个入口各写一份前缀匹配，
+ * 迟早出现 "anthropic" 能识别、"claude" 不能识别的分裂。
+ */
+export function normalizeProviderId(input: string): Exclude<ProviderId, "scripted"> | undefined {
+  const normalized = input.trim().toLowerCase()
+  if (normalized.length === 0) return undefined
+  if (normalized.startsWith("anthropic") || normalized === "claude") return "anthropic"
+  if (normalized.startsWith("openai") || normalized === "compat") return "openai-compat"
+  return undefined
 }
 
 function inferProviderId(
@@ -162,10 +180,8 @@ function inferProviderId(
 ): Exclude<ProviderId, "scripted"> {
   const explicit = settings.provider ?? env[CREDENTIAL_ENV.providerOverride]
   if (explicit) {
-    const normalized = explicit.toLowerCase()
-    if (normalized.startsWith("anthropic")) return "anthropic"
-    if (normalized.startsWith("openai") || normalized.startsWith("openai-compat"))
-      return "openai-compat"
+    const normalized = normalizeProviderId(explicit)
+    if (normalized) return normalized
     notes.push(`未知 provider "${explicit}"，按模型名推断`)
   }
 
@@ -228,5 +244,32 @@ export function formatMissingCredentials(auth: ProviderAuth): string {
     "",
     "自检：/doctor（已启动会话内）或 mod doctor（新终端）",
     "说明：ask / plan / edit / autopilot 都需要模型凭证；/help、/doctor、/diff 等本地命令不需要。",
+  ].join("\n")
+}
+
+/**
+ * 未指定模型时给用户的可操作说明。
+ *
+ * 凭证文件只存 `apiKey` / `baseUrl`，没有模型字段（模型名不属于凭证）。漏配时
+ * 主循环会退化成发 `"default"`，网关回一个 404 —— 看起来像"Key 或 Base URL 配错了"，
+ * 实际原因完全不同。所以这里在创建任务前就拦下来，并把模型 id 的查询入口写清楚。
+ *
+ * 刻意不给默认模型：同一个 claude-sonnet 在直连、代理、自建端点上名字各不相同，
+ * 猜一个只会在下一次请求里继续 404。
+ */
+export function formatMissingModel(auth?: ProviderAuth): string {
+  const endpoint = auth?.baseUrl ?? "(后端默认端点)"
+  return [
+    "[未指定模型]",
+    `当前后端：${auth?.id ?? "unknown"} · 端点 ${endpoint}`,
+    '请求里没有模型名可用（此前会退化成 "default"，多数网关直接回 404 model_not_found）。',
+    "",
+    "任选一种方式指定模型 id：",
+    "  mod --model <模型 id>",
+    `  在 ~/.mod/settings.json 里写 "model": "<模型 id>"（项目级用 .mod/settings.json）`,
+    "  会话内 /model <模型 id>",
+    "",
+    "不知道模型 id：OpenAI 兼容端点通常可列，GET <baseUrl>/v1/models，带同一个 Key。",
+    "自检：mod doctor 看“模型窗口”一行是否已是具体模型。",
   ].join("\n")
 }
