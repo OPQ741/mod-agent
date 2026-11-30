@@ -205,6 +205,21 @@ export class DockerBackend implements SandboxBackend {
     return !probe.spawnError && probe.exitCode === 0
   }
 
+  async isRootless(): Promise<boolean> {
+    const probe = await runProcess(
+      normalizeCommandRequest({
+        executable: "docker",
+        args: ["info", "--format", "{{json .SecurityOptions}}"],
+        cwd: this.options.workspaceRoot,
+        timeoutMs: 10_000,
+        networkProfile: "none",
+        reason: "probe rootless docker mode",
+      }),
+      { maxOutputChars: 4096, maxTotalOutputBytes: 4096 },
+    )
+    return !probe.spawnError && probe.exitCode === 0 && isRootlessDockerInfo(probe.stdout)
+  }
+
   async exec(
     request: CommandRequestInput,
     signal?: AbortSignal,
@@ -256,6 +271,23 @@ export class DockerBackend implements SandboxBackend {
   }
 }
 
+/** Docker reports rootless mode as a SecurityOptions entry named "rootless". */
+export function isRootlessDockerInfo(output: string): boolean {
+  try {
+    const options: unknown = JSON.parse(output)
+    return (
+      Array.isArray(options) &&
+      options.some(
+        (option) =>
+          typeof option === "string" &&
+          (option === "name=rootless" || option.startsWith("name=rootless,")),
+      )
+    )
+  } catch {
+    return false
+  }
+}
+
 /**
  * 构造 `docker run` 参数（纯函数，便于逐项审计与单测）。
  *
@@ -266,11 +298,9 @@ export class DockerBackend implements SandboxBackend {
  * - `/tmp`、`/var/tmp`、`/run` 使用有容量上限的 tmpfs，满足 npm / Node 临时文件需求；
  * - 网络按档位映射：`none` 真的断出口，其他档位给 `bridge`。
  *
- * 仍有两项**刻意不做**，因为会改变用户命令的可行性、且无法在本仓库离线验证：
- * - Linux 上按工作区目录的实际 uid/gid 设置 `--user`，避免容器 root 在 drop ALL capabilities 后
- *   无权访问宿主机权限为 0700 的工作区；Windows / 无法读取 owner 时不设置该参数；
- * - 根文件系统只读；容器临时写入限定在有容量上限的 tmpfs，HOME 指向 /tmp；
- * - 授权工作区仍然是唯一的持久化读写挂载（这是执行代码修改所必需的写权限）。
+ * 尚未默认强制的边界：
+ * - rootless daemon 通过 `sandbox.requireRootless` 显式要求；默认不强制以兼容现有 Docker 安装；
+ * - 授权工作区仍以读写方式挂载，这是 Agent 修改项目文件所必需的唯一持久化写挂载。
  */
 export function buildDockerRunArgs(spec: {
   workspaceRoot: string
@@ -365,6 +395,8 @@ export async function selectSandbox(options: {
    * 测试里用它把 Docker 固定为"不可用"，避免结果依赖宿主是否装了 Docker。
    */
   probeDocker?: () => Promise<boolean>
+  /** 可注入的 rootless 模式探针；默认读取 Docker SecurityOptions。 */
+  probeRootless?: () => Promise<boolean>
 }): Promise<SandboxSelection> {
   const { settings, workspaceRoot, assertCwd } = options
   const restricted = new RestrictedSubprocessBackend({
@@ -374,6 +406,13 @@ export async function selectSandbox(options: {
     assertCwd,
     envAllowlist: settings.envAllowlist,
   })
+
+  if (settings.sandbox.requireRootless && !settings.sandbox.requireIsolation) {
+    throw new AppError(
+      "SANDBOX_UNAVAILABLE",
+      "sandbox.requireRootless requires sandbox.requireIsolation; refusing to use a host backend.",
+    )
+  }
 
   if (settings.sandbox.requireIsolation && !settings.sandbox.enabled) {
     throw new AppError(
@@ -414,13 +453,17 @@ export async function selectSandbox(options: {
     image: imageChoice.image,
   })
   const available = options.probeDocker ? await options.probeDocker() : await docker.isAvailable()
-  if (available) {
+  const rootless =
+    !settings.sandbox.requireRootless ||
+    (options.probeRootless ? await options.probeRootless() : await docker.isRootless())
+  if (available && rootless) {
     if (settings.sandbox.requireIsolation) {
       return {
         backend: docker,
         coverage: [
           "REQUIRED isolation: every command runs in the Docker container; no host Git light tier",
           "network off by default, all capabilities dropped, no-new-privileges",
+          ...(settings.sandbox.requireRootless ? ["rootless Docker daemon verified"] : []),
           `container image: ${imageChoice.image} (${imageChoice.reason})`,
           "mount: only the authorized workspace",
           "pids / memory / cpu limits",
