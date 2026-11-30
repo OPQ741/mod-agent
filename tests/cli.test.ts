@@ -913,6 +913,30 @@ describe("CLI · 自定义模型与端点", () => {
  * headless --print
  * ------------------------------------------------------------------ */
 
+describe("CLI · config validate/path", () => {
+  it("validate 同时校验 settings、models 和 credentials；path 不暴露 HOME", async () => {
+    const { cwd, homeDir } = await setup()
+    const valid = await run(["config", "validate"], { cwd, homeDir })
+    expect(valid.code).toBe(EXIT_OK)
+    expect(valid.stdout).toContain("模型档案：通过")
+    expect(valid.stdout).toContain("凭证文件：通过")
+
+    const paths = await run(["config", "path"], { cwd, homeDir })
+    expect(paths.code).toBe(EXIT_OK)
+    expect(paths.stdout).toContain("~/.mod/models.json")
+    expect(paths.stdout).not.toContain(homeDir)
+  })
+
+  it("validate 检测损坏的模型档案并返回失败退出码", async () => {
+    const { cwd, homeDir } = await setup()
+    await fs.mkdir(path.join(homeDir, ".mod"), { recursive: true })
+    await fs.writeFile(path.join(homeDir, ".mod", "models.json"), "{broken", "utf8")
+    const result = await run(["config", "validate"], { cwd, homeDir })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stderr).toContain("不是合法 JSON")
+  })
+})
+
 describe("CLI · 未知模型画像诊断", () => {
   it("未知模型显式标注上下文窗口和价格均为默认回退估算", async () => {
     const { cwd, homeDir } = await setup()
