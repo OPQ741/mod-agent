@@ -621,16 +621,18 @@ export function validateAgainstSchema(
   value: unknown,
   schema: JsonSchemaObject,
 ): string | undefined {
-  const schemaProblem = validateSchemaDefinition(schema, 0, new WeakSet())
+  const schemaProblem = validateSchemaDefinition(schema, 0, new WeakSet(), schema)
   if (schemaProblem) return schemaProblem
-  return validateSchemaAtDepth(value, schema, 0)
+  return validateSchemaAtDepth(value, schema, 0, schema)
 }
 
 function validateSchemaDefinition(
-  schema: JsonSchemaObject,
+  schema: JsonSchemaObject | boolean,
   depth: number,
   visited: WeakSet<object>,
+  rootSchema: JsonSchemaObject,
 ): string | undefined {
+  if (typeof schema === "boolean") return undefined
   if (depth > MAX_JSON_SCHEMA_DEPTH) {
     return `JSON Schema nesting exceeds the supported depth of ${MAX_JSON_SCHEMA_DEPTH}`
   }
@@ -644,6 +646,8 @@ function validateSchemaDefinition(
     "$schema",
     "$id",
     "$comment",
+    "$ref",
+    "$defs",
     "title",
     "description",
     "default",
@@ -681,7 +685,7 @@ function validateSchemaDefinition(
   const checkChild = (child: unknown): string | undefined =>
     typeof child === "boolean"
       ? undefined
-      : validateSchemaDefinition(child as JsonSchemaObject, depth + 1, visited)
+      : validateSchemaDefinition(child as JsonSchemaObject, depth + 1, visited, rootSchema)
   if (
     schema.type !== undefined &&
     typeof schema.type !== "string" &&
@@ -728,6 +732,21 @@ function validateSchemaDefinition(
       return `invalid JSON Schema: ${keyword} must be a non-negative integer`
     }
   }
+  if (schema.$ref !== undefined) {
+    if (typeof schema.$ref !== "string") return "invalid JSON Schema: $ref must be a string"
+    if (resolveLocalJsonSchemaRef(rootSchema, schema.$ref) === undefined) {
+      return `unresolved or unsupported local JSON Schema reference "${schema.$ref}"`
+    }
+  }
+  if (schema.$defs !== undefined) {
+    if (typeof schema.$defs !== "object" || schema.$defs === null || Array.isArray(schema.$defs)) {
+      return "invalid JSON Schema: $defs must be an object"
+    }
+    for (const child of Object.values(schema.$defs)) {
+      const problem = checkChild(child)
+      if (problem) return problem
+    }
+  }
   if (schema.properties !== undefined) {
     if (
       typeof schema.properties !== "object" ||
@@ -756,12 +775,12 @@ function validateSchemaDefinition(
       return `invalid JSON Schema: ${keyword} must be a non-empty array`
     }
     for (const branch of branches) {
-      const problem = validateSchemaDefinition(branch, depth + 1, visited)
+      const problem = validateSchemaDefinition(branch, depth + 1, visited, rootSchema)
       if (problem) return problem
     }
   }
   if (schema.not !== undefined) {
-    const problem = validateSchemaDefinition(schema.not, depth + 1, visited)
+    const problem = validateSchemaDefinition(schema.not, depth + 1, visited, rootSchema)
     if (problem) return problem
   }
   visited.delete(schema)
@@ -772,6 +791,7 @@ function validateSchemaAtDepth(
   value: unknown,
   schema: JsonSchemaObject | boolean,
   depth: number,
+  rootSchema: JsonSchemaObject,
 ): string | undefined {
   if (schema === true) return undefined
   if (schema === false) return "value is not allowed by boolean schema false"
@@ -789,6 +809,8 @@ function validateSchemaAtDepth(
     "$schema",
     "$id",
     "$comment",
+    "$ref",
+    "$defs",
     "title",
     "description",
     "default",
@@ -824,11 +846,22 @@ function validateSchemaAtDepth(
   }
 
   const nextDepth = depth + 1
+  if (schema.$ref !== undefined) {
+    if (typeof schema.$ref !== "string") return "invalid JSON Schema: $ref must be a string"
+    const target = resolveLocalJsonSchemaRef(rootSchema, schema.$ref)
+    if (target === undefined) {
+      return `unresolved or unsupported local JSON Schema reference "${schema.$ref}"`
+    }
+    const problem = validateSchemaAtDepth(value, target, nextDepth, rootSchema)
+    if (problem) return `$ref ${schema.$ref}: ${problem}`
+  }
   if (schema.anyOf !== undefined) {
     if (!Array.isArray(schema.anyOf) || schema.anyOf.length === 0) {
       return "invalid JSON Schema: anyOf must be a non-empty array"
     }
-    const branches = schema.anyOf.map((branch) => validateSchemaAtDepth(value, branch, nextDepth))
+    const branches = schema.anyOf.map((branch) =>
+      validateSchemaAtDepth(value, branch, nextDepth, rootSchema),
+    )
     if (branches.every((problem) => problem !== undefined)) {
       return "value does not match any allowed schema branch"
     }
@@ -838,7 +871,7 @@ function validateSchemaAtDepth(
       return "invalid JSON Schema: allOf must be a non-empty array"
     }
     for (const branch of schema.allOf) {
-      const problem = validateSchemaAtDepth(value, branch, nextDepth)
+      const problem = validateSchemaAtDepth(value, branch, nextDepth, rootSchema)
       if (problem) return `value does not satisfy allOf: ${problem}`
     }
   }
@@ -847,12 +880,12 @@ function validateSchemaAtDepth(
       return "invalid JSON Schema: oneOf must be a non-empty array"
     }
     const matches = schema.oneOf.filter(
-      (branch) => validateSchemaAtDepth(value, branch, nextDepth) === undefined,
+      (branch) => validateSchemaAtDepth(value, branch, nextDepth, rootSchema) === undefined,
     ).length
     if (matches !== 1) return `value must match exactly one oneOf branch (matched ${matches})`
   }
   if (schema.not !== undefined) {
-    if (validateSchemaAtDepth(value, schema.not, nextDepth) === undefined) {
+    if (validateSchemaAtDepth(value, schema.not, nextDepth, rootSchema) === undefined) {
       return "value matches a forbidden schema"
     }
   }
@@ -939,7 +972,7 @@ function validateSchemaAtDepth(
     }
     if (schema.items && typeof schema.items === "object") {
       for (let i = 0; i < value.length; i += 1) {
-        const problem = validateSchemaAtDepth(value[i], schema.items, nextDepth)
+        const problem = validateSchemaAtDepth(value[i], schema.items, nextDepth, rootSchema)
         if (problem) return `[${i}]: ${problem}`
       }
     }
@@ -964,17 +997,65 @@ function validateSchemaAtDepth(
     const properties = schema.properties ?? {}
     for (const [key, child] of Object.entries(properties)) {
       if (!Object.prototype.hasOwnProperty.call(record, key)) continue
-      const problem = validateSchemaAtDepth(record[key], child, nextDepth)
+      const problem = validateSchemaAtDepth(record[key], child, nextDepth, rootSchema)
       if (problem) return `${key}: ${problem}`
     }
     for (const [key, childValue] of Object.entries(record)) {
       if (Object.prototype.hasOwnProperty.call(properties, key)) continue
       if (schema.additionalProperties === false) return `unexpected property "${key}"`
       if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
-        const problem = validateSchemaAtDepth(childValue, schema.additionalProperties, nextDepth)
+        const problem = validateSchemaAtDepth(
+          childValue,
+          schema.additionalProperties,
+          nextDepth,
+          rootSchema,
+        )
         if (problem) return `${key}: ${problem}`
       }
     }
+  }
+  return undefined
+}
+
+/**
+ * Resolve only local JSON Pointer references. Remote refs and named anchors are
+ * rejected so a tool schema cannot trigger network fetches or ambiguous resolution.
+ */
+function resolveLocalJsonSchemaRef(
+  root: JsonSchemaObject,
+  reference: string,
+): JsonSchemaObject | boolean | undefined {
+  if (reference === "#") return root
+  if (!reference.startsWith("#/")) return undefined
+
+  let pointer: string
+  try {
+    pointer = decodeURIComponent(reference.slice(1))
+  } catch {
+    return undefined
+  }
+
+  let current: unknown = root
+  for (const rawSegment of pointer.slice(1).split("/")) {
+    // RFC 6901 permits only ~0 (tilde) and ~1 (slash) escapes.
+    // Reject malformed tokens instead of resolving a different property name.
+    if (/~(?:[^01]|$)/.test(rawSegment)) return undefined
+    const segment = rawSegment.replace(/~1/g, "/").replace(/~0/g, "~")
+    if (Array.isArray(current)) {
+      if (!/^(0|[1-9][0-9]*)$/.test(segment)) return undefined
+      const index = Number(segment)
+      if (index >= current.length) return undefined
+      current = current[index]
+      continue
+    }
+    if (typeof current !== "object" || current === null) return undefined
+    if (!Object.prototype.hasOwnProperty.call(current, segment)) return undefined
+    current = (current as Record<string, unknown>)[segment]
+  }
+
+  if (typeof current === "boolean") return current
+  if (typeof current === "object" && current !== null && !Array.isArray(current)) {
+    return current as JsonSchemaObject
   }
   return undefined
 }

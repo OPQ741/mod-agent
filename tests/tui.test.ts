@@ -285,6 +285,77 @@ describe("cli/tui", () => {
     expect(base.stdoutText()).toContain("[line truncated]")
   })
 
+  it("剥离工具输出中的 OSC / DCS / CSI 控制序列，防止终端注入", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "edit",
+      columns: 100,
+      rows: 16,
+      attachResize: false,
+    })
+
+    tui.out(
+      "safe " +
+        "\x1b]52;c;clipboard-payload\x07" +
+        "text " +
+        "\x1b]8;;https://attacker.example\x1b\\link\x1b]8;;\x1b\\" +
+        "\x1bP1;2|private-dcs-payload\x1b\\" +
+        "\x1b[2J" +
+        "\x1b[?25l" +
+        " end",
+    )
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain("safe text link end")
+    expect(output).not.toContain("clipboard-payload")
+    expect(output).not.toContain("attacker.example")
+    expect(output).not.toContain("private-dcs-payload")
+    expect(output).not.toContain("\x1b]52")
+    expect(output).not.toContain("\x1bP")
+    // The TUI itself still owns the expected screen lifecycle controls.
+    expect(output).toContain("\x1b[?1049h")
+    expect(output).toContain("\x1b[?1049l")
+  })
+
+  it("strips C1 controls and neutralizes unterminated or fragmented escape sequences", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "edit",
+      columns: 100,
+      rows: 16,
+      attachResize: false,
+    })
+
+    const malicious = [
+      "\u009d52;c;c1-clipboard\u009c",
+      " middle ",
+      "\u009b2J",
+      "\u0090private-c1-dcs\u009c",
+      "\x1b]52;c;unterminated-payload",
+    ]
+    tui.out(`start middle end ${malicious.join("")}`)
+    tui.out("\x1b]52;c;split-")
+    tui.out("clipboard\x07")
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain("start")
+    expect(output).toContain("middle")
+    expect(output).toContain("end")
+    expect(output).not.toContain("c1-clipboard")
+    expect(output).not.toContain("private-c1-dcs")
+    expect(output).not.toContain("\u009d")
+    expect(output).not.toContain("\u009b")
+    expect(output).not.toContain("\u0090")
+    expect(output).not.toContain("\x1b]52")
+    expect(output.split("\x1b[2J")).toHaveLength(2)
+  })
+
   it("非 TTY 不做全屏重绘，只把输出原样交回上层", () => {
     const base = createMemoryIo({ isTty: false })
     const tui = createTuiIo(base, {

@@ -1016,6 +1016,105 @@ describe("MCP JSON Schema validation", () => {
     ).toContain("exactly one oneOf branch")
   })
 
+  it("resolves local $ref and $defs, including sibling constraints", () => {
+    const schema = {
+      type: "object",
+      properties: {
+        profile: {
+          $ref: "#/$defs/profile",
+          maxProperties: 1,
+        },
+      },
+      required: ["profile"],
+      $defs: {
+        profile: {
+          type: "object",
+          properties: {
+            name: { type: "string", minLength: 2 },
+            role: { type: "string" },
+          },
+          required: ["name"],
+          additionalProperties: false,
+        },
+      },
+    }
+    expect(validateAgainstSchema({ profile: { name: "mod" } }, schema)).toBeUndefined()
+    expect(validateAgainstSchema({ profile: { name: "mod", role: "dev" } }, schema)).toContain(
+      "at most 1 properties",
+    )
+    expect(validateAgainstSchema({ profile: {} }, schema)).toContain(
+      'missing required property "name"',
+    )
+  })
+
+  it("supports escaped JSON Pointer segments and boolean schemas referenced from $defs", () => {
+    const escaped = {
+      $defs: { "profile/name": { type: "string", const: "mod" } },
+      $ref: "#/$defs/profile~1name",
+    }
+    expect(validateAgainstSchema("mod", escaped)).toBeUndefined()
+    expect(validateAgainstSchema("other", escaped)).toContain("required constant")
+
+    const arrayPointer = {
+      allOf: [{ type: "string", minLength: 2 }],
+      $ref: "#/allOf/0",
+    }
+    expect(validateAgainstSchema("ok", arrayPointer)).toBeUndefined()
+    expect(validateAgainstSchema("x", arrayPointer)).toContain("at least 2")
+
+    const denied = { $defs: { never: false }, $ref: "#/$defs/never" }
+    expect(validateAgainstSchema("anything", denied)).toContain("not allowed")
+  })
+
+  it("rejects malformed JSON Pointer tilde escapes", () => {
+    const schema = {
+      $defs: {
+        "bad~2name": { type: "string" },
+        "trailing~": { type: "string" },
+      },
+    }
+    const badEscape = validateAgainstSchema("value", {
+      ...schema,
+      $ref: "#/$defs/bad~2name",
+    })
+    const trailingEscape = validateAgainstSchema("value", {
+      ...schema,
+      $ref: "#/$defs/trailing~",
+    })
+
+    expect(badEscape).toContain("unresolved or unsupported local JSON Schema reference")
+    expect(trailingEscape).toContain("unresolved or unsupported local JSON Schema reference")
+  })
+
+  it("rejects unresolved and remote references before checking optional properties", () => {
+    expect(
+      validateAgainstSchema({}, { properties: { value: { $ref: "#/$defs/missing" } } }),
+    ).toContain("unresolved or unsupported local JSON Schema reference")
+    expect(
+      validateAgainstSchema("x", { $ref: "https://example.com/schema.json" } as never),
+    ).toContain("unresolved or unsupported local JSON Schema reference")
+  })
+
+  it("supports recursive local references with bounded value depth", () => {
+    const schema = {
+      $defs: {
+        node: {
+          type: "object",
+          properties: {
+            value: { type: "string" },
+            next: { $ref: "#/$defs/node" },
+          },
+          required: ["value"],
+          additionalProperties: false,
+        },
+      },
+      $ref: "#/$defs/node",
+    }
+    expect(
+      validateAgainstSchema({ value: "root", next: { value: "child" } }, schema),
+    ).toBeUndefined()
+  })
+
   it("validates anyOf and refuses unsupported keywords instead of silently skipping them", () => {
     expect(
       validateAgainstSchema("ready", {

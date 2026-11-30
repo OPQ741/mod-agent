@@ -82,7 +82,7 @@ sequenceDiagram
 - **凭据名模板变量例外**：真实 Claude Code 的 `.mcp.json` 里 `${VAR}` 与 `${VAR:-default}` 支持变量展开，**但** `ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`AWS_BEARER_TOKEN_BEDROCK`、`HTTPS_PROXY`、`NPM_TOKEN` 五个"看起来像凭据"的名字在远端 `url` 与 `headers` 字段里会被读成空且不套用默认值，防止 `.mcp.json` 里 `${ANTHROPIC_API_KEY}` 被静默展开外送到第三方 server。mod-agent 的模板变量替换必须显式维护一份"凭据黑名单"（默认至少含上面这五个）并做同样的处理；
 - **懒加载 + 失败隔离**：server 可按需启动而非开局全拉起；单个 server 启动失败、发现超时或调用超时，只让它名下的工具不可用，不能拖垮主进程或其他 server；连接、发现、调用各设独立超时；
 - **合并进工具池时分区排序**：内置工具按字母序在前、MCP 工具追加在后，不做全局混排。缓存断点设在最后一个内置工具之后，动态挂接的 MCP 工具不影响内置工具部分的前缀缓存命中（见 [system-prompt.md §6](./system-prompt.md#_6-工具清单如何呈现给模型)、[model-gateway.md](./model-gateway.md)）；
-- **工具 schema 也要过校验**：server 声明的参数模式在注册时做兼容性校验，畸形 schema 不注册；工具结果一律标记为不可信数据，走 [context-engineering.md §6](./context-engineering.md#_6-输入注入与不可信内容) 的注入防护。注意：2026-07-28 起 `inputSchema` 支持完整 JSON Schema 2020-12（含 `oneOf` / `anyOf` / `$ref`），校验器不能再假设它是扁平结构。
+- **工具 schema 也要过校验**：server 声明的参数模式在注册时做兼容性校验，畸形 schema 不注册；工具结果一律标记为不可信数据，走 [context-engineering.md §6](./context-engineering.md#_6-输入注入与不可信内容) 的注入防护。MCP 的 `inputSchema` 基于 JSON Schema 2020-12，但 mod-agent 当前只实现经过测试的受限子集：支持常用组合约束，并支持本地 JSON Pointer `$ref` / `$defs`；远程引用、命名锚点和其他未实现关键字继续 fail-closed。不能把当前校验器描述成完整 Draft 2020-12 实现。
 
 ### 1.2 2026-07-28 规范改了什么（必读，影响所有 MCP 代码）
 
