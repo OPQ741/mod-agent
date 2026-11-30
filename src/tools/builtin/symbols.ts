@@ -51,16 +51,25 @@ const DefinitionQuery = z.object({
 })
 export type DefinitionQuery = z.infer<typeof DefinitionQuery>
 
+interface CachedFileSymbols {
+  mtimeMs: number
+  size: number
+  symbols: SymbolRecord[]
+}
+
 interface CachedIndex {
   expiresAt: number
   symbols: SymbolRecord[]
   truncated: boolean
+  files: Map<string, CachedFileSymbols>
 }
 
 export interface SymbolIndexDeps {
   workspaceRoot: string
   pathGuard: PathGuard
   excludeDirs: readonly string[]
+  /** 可注入缓存有效期，默认 2 秒；主要用于确定性测试。 */
+  cacheTtlMs?: number
 }
 
 export function createSymbolIndexService(deps: SymbolIndexDeps): {
@@ -71,8 +80,8 @@ export function createSymbolIndexService(deps: SymbolIndexDeps): {
 
   const getSymbols = async (): Promise<CachedIndex> => {
     if (cache && cache.expiresAt > Date.now()) return cache
-    const index = await buildIndex(deps.workspaceRoot, deps.excludeDirs)
-    cache = { ...index, expiresAt: Date.now() + CACHE_TTL_MS }
+    const index = await buildIndex(deps.workspaceRoot, deps.excludeDirs, cache?.files)
+    cache = { ...index, expiresAt: Date.now() + (deps.cacheTtlMs ?? CACHE_TTL_MS) }
     return cache
   }
 
@@ -110,26 +119,58 @@ function rank(name: string, needle: string): number {
 async function buildIndex(
   root: string,
   excludeDirs: readonly string[],
-): Promise<{ symbols: SymbolRecord[]; truncated: boolean }> {
-  const files = await collectFiles(root, new Set(excludeDirs), MAX_FILES + 1)
-  const truncated = files.length > MAX_FILES
-  const ts = await loadTypeScript()
+  previousFiles?: ReadonlyMap<string, CachedFileSymbols>,
+): Promise<{ symbols: SymbolRecord[]; truncated: boolean; files: Map<string, CachedFileSymbols> }> {
+  const discovered = await collectFiles(root, new Set(excludeDirs), MAX_FILES + 1)
+  const truncatedFiles = discovered.length > MAX_FILES
+  const files = new Map<string, CachedFileSymbols>()
   const symbols: SymbolRecord[] = []
+  let ts: typeof import("typescript") | undefined
+  let truncatedSymbols = false
 
-  for (const file of files.slice(0, MAX_FILES)) {
-    let content: string
+  for (const file of discovered.slice(0, MAX_FILES)) {
+    let stat: Awaited<ReturnType<typeof fs.stat>>
     try {
-      content = await fs.readFile(file, "utf8")
+      stat = await fs.stat(file)
     } catch {
       continue
     }
-    const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true)
-    visitDeclarations(ts, source, file, root, symbols)
-    if (symbols.length >= MAX_SYMBOLS) {
-      return { symbols: symbols.slice(0, MAX_SYMBOLS), truncated: true }
+
+    const previous = previousFiles?.get(file)
+    let fileSymbols: SymbolRecord[]
+    if (previous && previous.mtimeMs === stat.mtimeMs && previous.size === stat.size) {
+      fileSymbols = previous.symbols
+    } else {
+      let content: string
+      try {
+        content = await fs.readFile(file, "utf8")
+      } catch {
+        continue
+      }
+      ts ??= await loadTypeScript()
+      const source = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, true)
+      fileSymbols = []
+      visitDeclarations(ts, source, file, root, fileSymbols)
+    }
+
+    files.set(file, { mtimeMs: stat.mtimeMs, size: stat.size, symbols: fileSymbols })
+    const remaining = MAX_SYMBOLS - symbols.length
+    if (remaining <= 0) {
+      truncatedSymbols = true
+      break
+    }
+    symbols.push(...fileSymbols.slice(0, remaining))
+    if (fileSymbols.length > remaining) {
+      truncatedSymbols = true
+      break
     }
   }
-  return { symbols, truncated }
+
+  return {
+    symbols,
+    truncated: truncatedFiles || truncatedSymbols,
+    files,
+  }
 }
 
 async function collectFiles(
@@ -157,6 +198,7 @@ async function collectFiles(
     }
   }
   await walk(root)
+  files.sort((a, b) => a.localeCompare(b))
   return files
 }
 
