@@ -913,6 +913,16 @@ describe("CLI · 自定义模型与端点", () => {
  * headless --print
  * ------------------------------------------------------------------ */
 
+describe("CLI · 未知模型画像诊断", () => {
+  it("未知模型显式标注上下文窗口和价格均为默认回退估算", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(["--model", "my-local-qwen", "doctor"], { cwd, homeDir })
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain("未知模型默认回退")
+    expect(result.stdout).toContain("未知模型默认估算，不代表真实价格")
+  })
+})
+
 describe("CLI · 启动诊断", () => {
   it("--verbose 输出启动阶段耗时，普通模式不输出", async () => {
     const { cwd, homeDir } = await setup()
