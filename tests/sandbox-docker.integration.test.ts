@@ -67,7 +67,10 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       const workspaceRead = await execute(
         'process.stdout.write(require("node:fs").readFileSync("workspace-marker.txt", "utf8"))',
       )
-      expect(workspaceRead.exitCode, `stdout=${workspaceRead.stdout} stderr=${workspaceRead.stderr}`).toBe(0)
+      expect(
+        workspaceRead.exitCode,
+        `stdout=${workspaceRead.stdout} stderr=${workspaceRead.stderr}`,
+      ).toBe(0)
       expect(workspaceRead.stdout).toBe("workspace-visible")
 
       const hostPathCheck = [
@@ -80,7 +83,8 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       expect(hostRead.stdout).toBe("false")
 
       const networkProbeScript = [
-        'require("node:net").connect(443, "1.1.1.1").on("connect", () => process.exit(0)).on("error", () => process.exit(42))',
+        'const socket = require("node:net").connect(443, "1.1.1.1")',
+        'socket.on("connect", () => process.exit(0)).on("error", () => process.exit(42))',
         "setTimeout(() => process.exit(43), 3000)",
       ].join("; ")
       const networkProbe = await execute(networkProbeScript)
