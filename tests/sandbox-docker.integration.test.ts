@@ -60,7 +60,7 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       const workspaceRead = await execute(
         'process.stdout.write(require("node:fs").readFileSync("workspace-marker.txt", "utf8"))',
       )
-      expect(workspaceRead.exitCode).toBe(0)
+      expect(workspaceRead.exitCode, `stdout=${workspaceRead.stdout} stderr=${workspaceRead.stderr}`).toBe(0)
       expect(workspaceRead.stdout).toBe("workspace-visible")
 
       const hostPathCheck = [
