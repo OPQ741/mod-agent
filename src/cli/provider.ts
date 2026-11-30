@@ -8,8 +8,7 @@
 
 import { promises as fs } from "node:fs"
 import os from "node:os"
-import { AnthropicProvider } from "../model/anthropic.js"
-import { OpenAICompatProvider } from "../model/openai-compat.js"
+import { createModelAdapter } from "../model/adapter-registry.js"
 import { ScriptedProvider } from "../model/scripted.js"
 import type { ModelProvider } from "../model/types.js"
 import type { ScriptStep } from "../model/scripted.js"
@@ -138,7 +137,7 @@ export async function resolveProvider(
       )
     }
     return {
-      provider: new AnthropicProvider({ apiKey, pricing, ...(baseUrl ? { baseUrl } : {}) }),
+      provider: createModelAdapter("anthropic", { apiKey, pricing, ...(baseUrl ? { baseUrl } : {}) }),
       id,
       credentialsPresent: Boolean(apiKey),
       authRequired: true,
@@ -170,7 +169,7 @@ export async function resolveProvider(
       : `未设置 ${CREDENTIAL_ENV.openaiKey}（当前兼容端点配置为允许匿名）`)
   }
   return {
-    provider: new OpenAICompatProvider({ baseUrl, pricing, ...(apiKey ? { apiKey } : {}) }),
+    provider: createModelAdapter("openai-compat", { baseUrl, pricing, ...(apiKey ? { apiKey } : {}) }),
     id,
     credentialsPresent: Boolean(apiKey),
     // 兼容端点默认允许匿名（Ollama/vLLM）；托管服务可在 Profile/settings 显式要求 Key。
