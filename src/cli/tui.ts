@@ -193,81 +193,137 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const event = (item: TaskEvent): void => {
     const payload = isRecord(item.payload) ? item.payload : {}
     const taskPrefix = item.taskId
+
     if (item.type === "agent.message_delta") {
       const turn = typeof payload.turn === "number" ? payload.turn : 0
       const id = `assistant:${taskPrefix}:${turn}`
       const current = messages.get(id)
       const delta = typeof payload.text === "string" ? payload.text : ""
       upsertMessage({
-        kind: "message", id, role: "assistant", status: "streaming", tone: "normal",
+        kind: "message",
+        id,
+        role: "assistant",
+        status: "streaming",
+        tone: "normal",
         text: (current?.text ?? `assistant · turn ${turn}\n`) + delta,
       })
       return
     }
-    if (item.type === "tool.started" || item.type === "tool.progress" || item.type === "tool.completed") {
+
+    if (
+      item.type === "tool.started" ||
+      item.type === "tool.progress" ||
+      item.type === "tool.completed"
+    ) {
       const callId = typeof payload.callId === "string" ? payload.callId : item.eventId
       const id = `tool:${taskPrefix}:${callId}`
       const current = messages.get(id)
       const tool = typeof payload.tool === "string" ? payload.tool : "tool"
+
       if (item.type === "tool.started") {
         for (const message of messages.values()) {
-          if (message.role === "assistant" && message.status === "streaming") message.status = "completed"
+          if (message.role === "assistant" && message.status === "streaming") {
+            message.status = "completed"
+          }
         }
-        upsertMessage({ kind: "message", id, role: "tool", status: "running", tone: "normal", text: `tool · ${tool} · running` })
+        upsertMessage({
+          kind: "message",
+          id,
+          role: "tool",
+          status: "running",
+          tone: "normal",
+          text: `tool · ${tool} · running`,
+        })
       } else if (item.type === "tool.progress") {
         const stream = payload.stream === "stderr" ? "stderr" : "stdout"
         const chunk = typeof payload.text === "string" ? payload.text : ""
         upsertMessage({
-          kind: "message", id, role: "tool", status: "running", tone: stream === "stderr" ? "warn" : "normal",
+          kind: "message",
+          id,
+          role: "tool",
+          status: "running",
+          tone: stream === "stderr" ? "warn" : "normal",
           text: (current?.text ?? `tool · ${tool} · running\n`) + chunk,
         })
       } else {
         const status = payload.status === "succeeded" ? "completed" : "failed"
-        const duration = typeof payload.durationMs === "number" ? ` · ${payload.durationMs}ms` : ""
+        const duration =
+          typeof payload.durationMs === "number" ? ` · ${payload.durationMs}ms` : ""
         const error = typeof payload.errorCode === "string" ? ` · ${payload.errorCode}` : ""
         upsertMessage({
-          kind: "message", id, role: "tool", status, tone: status === "failed" ? "warn" : "normal",
+          kind: "message",
+          id,
+          role: "tool",
+          status,
+          tone: status === "failed" ? "warn" : "normal",
           text: (current?.text ?? `tool · ${tool}`) + `\n${status}${duration}${error}`,
         })
       }
       return
     }
+
     if (item.type === "approval.required" || item.type === "approval.decided") {
-      const approvalId = typeof payload.approvalId === "string" ? payload.approvalId : item.eventId
+      const approvalId =
+        typeof payload.approvalId === "string" ? payload.approvalId : item.eventId
       const id = `approval:${taskPrefix}:${approvalId}`
       const tool = typeof payload.tool === "string" ? payload.tool : "tool"
-      const decision = payload.decision === "allowed" ? "approved" : payload.decision === "denied" ? "denied" : ""
+      const decision =
+        payload.decision === "allowed" ? "approved" : payload.decision === "denied" ? "denied" : ""
+      const required = item.type === "approval.required"
       upsertMessage({
-        kind: "message", id, role: "system", status: item.type === "approval.required" ? "pending" : "resolved",
-        tone: item.type === "approval.required" || decision === "denied" ? "warn" : "normal",
-        text: item.type === "approval.required"
+        kind: "message",
+        id,
+        role: "system",
+        status: required ? "pending" : "resolved",
+        tone: required || decision === "denied" ? "warn" : "normal",
+        text: required
           ? `approval · pending · ${tool} · ${typeof payload.reason === "string" ? payload.reason : "decision required"}`
           : `approval · ${decision || "resolved"} · ${tool}`,
       })
       return
     }
-    if (item.type === "task.completed" || item.type === "task.failed" || item.type === "task.cancelled") {
+
+    if (
+      item.type === "task.completed" ||
+      item.type === "task.failed" ||
+      item.type === "task.cancelled"
+    ) {
       for (const message of messages.values()) {
         if (message.status === "streaming" || message.status === "running") {
           message.status = item.type === "task.completed" ? "completed" : "failed"
         }
       }
     }
+
     const summaries: Record<string, string> = {
-      "task.status_changed": "task status", "task.plan_ready": "plan ready",
-      "approval.decided": "approval resolved", "file.changed": "file changed",
-      "validation.started": "validation started", "validation.completed": "validation completed",
-      "checkpoint.created": "checkpoint created", "task.warning": "warning",
-      "task.completed": "task completed", "task.failed": "task failed",
-      "task.cancelled": "task cancelled", "retry.api": "API retry",
+      "task.status_changed": "task status",
+      "task.plan_ready": "plan ready",
+      "file.changed": "file changed",
+      "validation.started": "validation started",
+      "validation.completed": "validation completed",
+      "checkpoint.created": "checkpoint created",
+      "task.warning": "warning",
+      "task.completed": "task completed",
+      "task.failed": "task failed",
+      "task.cancelled": "task cancelled",
+      "retry.api": "API retry",
     }
-    const detail = Object.entries(payload).filter(([key, value]) =>
-      ["status", "path", "tool", "command", "attempt", "reason", "exitCode", "summary"].includes(key) &&
-      (typeof value === "string" || typeof value === "number"),
-    ).map(([key, value]) => `${key}=${value}`).join(" · ")
+    const detail = Object.entries(payload)
+      .filter(
+        ([key, value]) =>
+          ["status", "path", "tool", "command", "attempt", "reason", "exitCode", "summary"].includes(
+            key,
+          ) && (typeof value === "string" || typeof value === "number"),
+      )
+      .map(([key, value]) => `${key}=${value}`)
+      .join(" · ")
+
     upsertMessage({
-      kind: "message", id: `event:${item.eventId}`, role: "system",
-      status: item.type === "task.failed" || item.type === "task.cancelled" ? "failed" : "completed",
+      kind: "message",
+      id: `event:${item.eventId}`,
+      role: "system",
+      status:
+        item.type === "task.failed" || item.type === "task.cancelled" ? "failed" : "completed",
       tone: item.type === "task.failed" || item.type === "task.warning" ? "warn" : "normal",
       text: `${summaries[item.type] ?? item.type}${detail ? ` · ${detail}` : ""}`,
     })
