@@ -492,9 +492,18 @@ export async function selectSandbox(options: {
     }
   }
 
+  if (settings.sandbox.requireRootless && available && !rootless) {
+    throw new AppError(
+      "SANDBOX_UNAVAILABLE",
+      "Rootless Docker is required, but the active daemon does not advertise the rootless security option.",
+    )
+  }
+
   if (settings.sandbox.failIfUnavailable || settings.sandbox.requireIsolation) {
-    const message = settings.sandbox.requireIsolation
-      ? "Required OS-level isolation is unavailable because Docker is not available; refusing to run unsandboxed."
+    const message = settings.sandbox.requireRootless
+      ? "Required rootless Docker isolation is unavailable; refusing to run on a rootful daemon or the host."
+      : settings.sandbox.requireIsolation
+        ? "Required OS-level isolation is unavailable because Docker is not available; refusing to run unsandboxed."
       : [
           "Sandbox is enabled but Docker is not available; refusing to run unsandboxed (fail-closed).",
           "Set sandbox.enabled=false explicitly if you accept restricted-subprocess execution.",
