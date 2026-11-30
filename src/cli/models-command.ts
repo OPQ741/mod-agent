@@ -106,9 +106,9 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
   models.command("add")
     .description("新增或更新模型档案（更新已有 ID 需要 --force）")
     .requiredOption("--id <id>", "档案唯一 ID")
-    .requiredOption("--provider <provider>", "anthropic | openai-compat")
-    .requiredOption("--model <model>", "上游模型 ID")
-    .requiredOption("--base-url <url>", "API Base URL")
+    .option("--provider <provider>", "anthropic | openai-compat")
+    .option("--model <model>", "上游模型 ID")
+    .option("--base-url <url>", "API Base URL")
     .option("--name <name>", "显示名称")
     .option("--auth <mode>", "认证策略：required | optional（默认 optional）", "optional")
     .option("--allow-private-network", "允许 models test 访问本机/私网端点（仅对可信端点使用）")
@@ -117,19 +117,24 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .option("--output-price <usd>", "每百万输出 token 价格")
     .option("--force", "覆盖同 ID 档案")
     .action(async (options: {
-      id: string; provider: string; model: string; baseUrl: string; name?: string
+      id: string; provider?: string; model?: string; baseUrl?: string; name?: string
       contextWindow?: string; inputPrice?: string; outputPrice?: string; auth?: string; allowPrivateNetwork?: boolean; force?: boolean
-    }) => {
+    }, command: Command) => {
       try {
+        const globalOptions = command.optsWithGlobals() as { provider?: string; model?: string; baseUrl?: string }
+        const provider = options.provider ?? globalOptions.provider
+        const model = options.model ?? globalOptions.model
+        const baseUrl = options.baseUrl ?? globalOptions.baseUrl
+        if (!provider || !model || !baseUrl) throw new Error("必须提供 --provider、--model 和 --base-url")
         if ((options.inputPrice === undefined) !== (options.outputPrice === undefined)) {
           throw new Error("--input-price 与 --output-price 必须同时提供；未知价格请不要伪填为 0")
         }
         const candidate = ModelProfileSchema.parse({
           id: options.id,
-          provider: options.provider,
-          model: options.model,
-          baseUrl: options.baseUrl,
-          authRequired: options.provider === "anthropic" || options.auth === "required",
+          provider,
+          model,
+          baseUrl,
+          authRequired: provider === "anthropic" || options.auth === "required",
           allowPrivateNetwork: Boolean(options.allowPrivateNetwork),
           ...(options.auth !== "required" && options.auth !== "optional"
             ? (() => { throw new Error("--auth 只能是 required 或 optional") })()
@@ -177,8 +182,12 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
       name?: string; provider?: string; model?: string; baseUrl?: string; auth?: string
       allowPrivateNetwork?: boolean; publicOnly?: boolean
       contextWindow?: string; inputPrice?: string; outputPrice?: string
-    }) => {
+    }, command: Command) => {
       try {
+        const globalOptions = command.optsWithGlobals() as { provider?: string; model?: string; baseUrl?: string }
+        const provider = options.provider ?? globalOptions.provider
+        const model = options.model ?? globalOptions.model
+        const baseUrl = options.baseUrl ?? globalOptions.baseUrl
         const file = await loadModelProfiles(context.homeDir)
         const index = file.profiles.findIndex((profile) => profile.id === id)
         if (index < 0) {
@@ -198,9 +207,9 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         const updated = ModelProfileSchema.parse({
           ...current,
           ...(options.name !== undefined ? { name: options.name } : {}),
-          ...(options.provider !== undefined ? { provider: options.provider } : {}),
-          ...(options.model !== undefined ? { model: options.model } : {}),
-          ...(options.baseUrl !== undefined ? { baseUrl: options.baseUrl } : {}),
+          ...(provider !== undefined ? { provider } : {}),
+          ...(model !== undefined ? { model } : {}),
+          ...(baseUrl !== undefined ? { baseUrl } : {}),
           authRequired: (options.provider ?? current.provider) === "anthropic"
             || (options.auth !== undefined ? options.auth === "required" : current.authRequired),
           ...(options.allowPrivateNetwork ? { allowPrivateNetwork: true } : {}),
