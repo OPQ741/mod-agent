@@ -137,6 +137,7 @@ describe("cli/tui", () => {
 
     const malicious = [
       "\u009d52;c;c1-clipboard\u009c",
+      " middle ",
       "\u009b2J",
       "\u0090private-c1-dcs\u009c",
       "\x1b]52;c;unterminated-payload",
