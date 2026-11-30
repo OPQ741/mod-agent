@@ -980,7 +980,16 @@ describe("MCP JSON Schema validation", () => {
         {
           allOf: [
             { type: "object", minProperties: 2, maxProperties: 3 },
-            { properties: { count: { type: "integer", exclusiveMinimum: 0, exclusiveMaximum: 10, multipleOf: 2 } } },
+            {
+              properties: {
+                count: {
+                  type: "integer",
+                  exclusiveMinimum: 0,
+                  exclusiveMaximum: 10,
+                  multipleOf: 2,
+                },
+              },
+            },
           ],
           oneOf: [{ required: ["count"] }, { required: ["missing"] }],
           not: { required: ["forbidden"] },

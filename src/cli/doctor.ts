@@ -58,9 +58,7 @@ export function formatDoctorReport(
     )
   }
   if (report.sandbox.degraded) {
-    lines.push(
-      "安全警告  沙箱已降级到非 OS 隔离后端；不要将本次执行视为受隔离环境保护。",
-    )
+    lines.push("安全警告  沙箱已降级到非 OS 隔离后端；不要将本次执行视为受隔离环境保护。")
   }
 
   for (const server of report.mcpServers) {

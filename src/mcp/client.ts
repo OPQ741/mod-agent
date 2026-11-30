@@ -641,12 +641,38 @@ function validateSchemaDefinition(
   visited.add(schema)
 
   const supportedKeywords = new Set([
-    "$schema", "$id", "$comment", "title", "description", "default", "examples",
-    "deprecated", "readOnly", "writeOnly", "type", "properties", "required",
-    "additionalProperties", "items", "enum", "const", "minimum", "maximum",
-    "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength",
-    "minItems", "maxItems", "minProperties", "maxProperties", "anyOf", "allOf",
-    "oneOf", "not",
+    "$schema",
+    "$id",
+    "$comment",
+    "title",
+    "description",
+    "default",
+    "examples",
+    "deprecated",
+    "readOnly",
+    "writeOnly",
+    "type",
+    "properties",
+    "required",
+    "additionalProperties",
+    "items",
+    "enum",
+    "const",
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "multipleOf",
+    "minLength",
+    "maxLength",
+    "minItems",
+    "maxItems",
+    "minProperties",
+    "maxProperties",
+    "anyOf",
+    "allOf",
+    "oneOf",
+    "not",
   ])
   for (const key of Object.keys(schema)) {
     if (!supportedKeywords.has(key)) return `unsupported JSON Schema keyword "${key}"`
@@ -673,8 +699,17 @@ function validateSchemaDefinition(
     return "invalid JSON Schema: enum must be an array"
   }
   for (const keyword of [
-    "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
-    "minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties",
+    "minimum",
+    "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
+    "multipleOf",
+    "minLength",
+    "maxLength",
+    "minItems",
+    "maxItems",
+    "minProperties",
+    "maxProperties",
   ] as const) {
     const bound = schema[keyword]
     if (bound === undefined) continue
@@ -685,14 +720,20 @@ function validateSchemaDefinition(
       return "invalid JSON Schema: multipleOf must be greater than zero"
     }
     if (
-      ["minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"].includes(keyword) &&
+      ["minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"].includes(
+        keyword,
+      ) &&
       (!Number.isInteger(bound) || bound < 0)
     ) {
       return `invalid JSON Schema: ${keyword} must be a non-negative integer`
     }
   }
   if (schema.properties !== undefined) {
-    if (typeof schema.properties !== "object" || schema.properties === null || Array.isArray(schema.properties)) {
+    if (
+      typeof schema.properties !== "object" ||
+      schema.properties === null ||
+      Array.isArray(schema.properties)
+    ) {
       return "invalid JSON Schema: properties must be an object"
     }
     for (const child of Object.values(schema.properties)) {
@@ -787,9 +828,7 @@ function validateSchemaAtDepth(
     if (!Array.isArray(schema.anyOf) || schema.anyOf.length === 0) {
       return "invalid JSON Schema: anyOf must be a non-empty array"
     }
-    const branches = schema.anyOf.map((branch) =>
-      validateSchemaAtDepth(value, branch, nextDepth),
-    )
+    const branches = schema.anyOf.map((branch) => validateSchemaAtDepth(value, branch, nextDepth))
     if (branches.every((problem) => problem !== undefined)) {
       return "value does not match any allowed schema branch"
     }

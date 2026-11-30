@@ -125,9 +125,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     for (const [index, part] of parts.entries()) {
       const isFirst = index === 0
       const previous = log[log.length - 1]
-      const incoming = isFirst && lineOpen && previous?.tone === tone
-        ? previous.text + part
-        : part
+      const incoming = isFirst && lineOpen && previous?.tone === tone ? previous.text + part : part
       const bounded =
         incoming.length > MAX_LOG_LINE_CHARS
           ? incoming.slice(0, MAX_LOG_LINE_CHARS - LINE_TRUNCATION_MARKER.length) +
