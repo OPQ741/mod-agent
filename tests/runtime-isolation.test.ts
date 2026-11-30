@@ -252,7 +252,7 @@ describe("Runtime · 动态项目规则刷新", () => {
     expect(seen[0]).toContain("DOCS_RESUMED_RULE")
   })
 
-  it("does not restore dynamic rules through a symlinked directory outside the workspace", async () => {
+  it("does not restore rules through a symlink escaping the workspace", async () => {
     const ws = await workspace()
     await ws.write("docs/seed.ts", "export const seed = true")
     const outside = `${ws.root}-outside`
