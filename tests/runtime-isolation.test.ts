@@ -109,6 +109,42 @@ describe("Runtime · 任务级状态隔离", () => {
   })
 })
 
+describe("Runtime · 动态项目规则刷新", () => {
+  it("跨目录读取文件后，在下一轮请求中补充目标目录的 AGENTS.md", async () => {
+    const ws = await workspace()
+    await ws.write("src/a.ts", "export const source = true")
+    await ws.write("docs/b.ts", "export const docs = true")
+    await ws.write("AGENTS.md", "ROOT_RULE_MARKER")
+    await ws.write("src/AGENTS.md", "SRC_RULE_MARKER")
+    await ws.write("docs/AGENTS.md", "DOCS_RULE_MARKER")
+
+    const seen: string[] = []
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [
+        toolUse("repo.read_file", { path: "src/a.ts" }),
+        toolUse("repo.read_file", { path: "docs/b.ts" }),
+        final("done"),
+      ],
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+      onRequest: (request: ModelRequest) => seen.push(JSON.stringify(request.messages)),
+    })
+    const taskId = await runtime.createTask({
+      title: "cross-directory rules",
+      userRequest: "Update src/a.ts",
+      mode: "edit",
+    })
+    const { outcome } = await collect(runtime.run(taskId))
+
+    expect(outcome.status).toBe("completed")
+    expect(seen).toHaveLength(3)
+    expect(seen[0]).toContain("SRC_RULE_MARKER")
+    expect(seen[0]).not.toContain("DOCS_RULE_MARKER")
+    expect(seen[1]).not.toContain("DOCS_RULE_MARKER")
+    expect(seen[2]).toContain("DOCS_RULE_MARKER")
+  })
+})
+
 describe("Runtime · 启动清理过期审批", () => {
   it("进程启动时把过期 pending 审批标成 expired", async () => {
     const ws = await workspace()
