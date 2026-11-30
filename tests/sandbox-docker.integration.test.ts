@@ -57,6 +57,13 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
           reason: "real Docker sandbox integration test",
         })
 
+      const workspaceOwner = await fs.stat(workspace.root)
+      const identity = await execute(
+        'process.stdout.write(`${process.getuid()}:${process.getgid()}:${process.env.HOME}`)',
+      )
+      expect(identity.exitCode).toBe(0)
+      expect(identity.stdout).toBe(`${workspaceOwner.uid}:${workspaceOwner.gid}:/tmp`)
+
       const workspaceRead = await execute(
         'process.stdout.write(require("node:fs").readFileSync("workspace-marker.txt", "utf8"))',
       )
