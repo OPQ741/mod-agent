@@ -44,17 +44,18 @@ export function formatDoctorReport(
     `运行时      node ${report.node} · ${report.platform}`,
     `存储        ${report.storeKind}${report.storeDegradedReason ? `（降级：${report.storeDegradedReason}）` : ""}`,
     `沙箱        ${report.sandbox.backend}${report.sandbox.degraded ? "（降级）" : ""}`,
+    `隔离策略    ${settings.sandbox.requireIsolation ? "强制 OS 级隔离" : settings.sandbox.enabled ? "启用 Docker（允许宿主 Git 轻档）" : "未启用 OS 级隔离"}`,
     ...report.sandbox.coverage.map((line) => `            ${line}`),
   ]
 
   if (report.sandbox.backend === "restricted-subprocess") {
     lines.push(
       "安全警告  当前不是 OS 级沙箱：命令仍可访问当前用户有权访问的文件和网络；仅有超时、进程树与输出限制。",
-      "建议      处理不可信仓库时，在 settings.json 中启用 sandbox.enabled，并保持 failIfUnavailable=true。",
+      "建议      处理不可信仓库时，设置 sandbox.enabled=true 与 sandbox.requireIsolation=true；Docker 不可用时会拒绝执行。",
     )
   } else if (report.sandbox.backend === "tiered-light-isolated") {
     lines.push(
-      "安全提示  容器命令具备文件系统/网络隔离；只读 Git 检查仍在宿主机运行，不具备这两项隔离。",
+      "安全提示  容器命令具备文件系统/网络隔离；只读 Git 检查仍在宿主机运行，不具备这两项隔离。设置 sandbox.requireIsolation=true 可禁用宿主机轻档。",
     )
   }
   if (report.sandbox.degraded) {
