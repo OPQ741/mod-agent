@@ -126,7 +126,7 @@ export const SettingsSchema = z.object({
           .strict(),
       ]),
     )
-    .default({}),
+    .prefault({}),
   /**
    * 内置 MCP 预设。可选项见 `src/mcp/presets.ts`：
    * `browser`（Playwright MCP，本机 npx 启动）与 `github`（GitHub 远程 MCP）。
