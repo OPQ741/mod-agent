@@ -37,7 +37,7 @@ import { parseOutputFormat } from "./render.js"
 import { CliSession } from "./session.js"
 import { runRepl } from "./repl.js"
 import { createInteractivePrompter, resolveWorkspaceTrust } from "./approval.js"
-import { createTuiIo, restoreTerminal, type TuiIo } from "./tui.js"
+import { createScrollbackTuiIo, createTuiIo, restoreTerminal, type TuiIo } from "./tui.js"
 import { formatDoctorReport } from "./doctor.js"
 import { runFirstRunSetup } from "./setup.js"
 import { executeConfigSetKey } from "./set-key.js"
@@ -93,6 +93,7 @@ interface GlobalOptions {
   stream?: boolean
   /** 交互模式下是否启用全屏 TUI；`--no-tui` 时为 false。 */
   tui?: boolean
+  fullscreen?: boolean
   verbose?: boolean
 }
 
@@ -148,7 +149,8 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
      * 得不偿失。"能流就流"本来就是默认，不需要一个显式开启的开关。
      */
     .option("--no-stream", "关闭流式：等完整响应再输出（回放、排查不认 SSE 的兼容端点时用）")
-    .option("--no-tui", "交互模式退回行式 REPL（默认在真实终端里使用全屏 TUI）")
+    .option("--no-tui", "关闭交互式终端增强，退回普通行式 REPL")
+    .option("--fullscreen", "使用全屏 TUI（实验性；默认使用保留终端滚动历史的交互界面）")
     .option("--max-rounds <n>", "覆盖预算：最大轮次")
     .option("--max-cost <usd>", "覆盖预算：最大花费")
     .option("-v, --verbose", "输出调试日志")
@@ -606,15 +608,15 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
   }
 
   /**
-   * 交互模式默认全屏 TUI。三个条件同时成立才启用：
-   * 真的在交互（没有 --print / --resume，也不是位置参数一次性任务）、
-   * stdin 是 TTY、stdout 也是 TTY。任何一条不满足都退回行式 REPL，
-   * 否则重定向到文件时会写一堆控制符。
+   * 交互模式默认使用 scrollback-first transcript：保留终端历史、方便复制与滚动；
+   * 全屏替代屏幕仍可通过 --fullscreen 显式启用。非 TTY / --no-tui 不写控制序列。
    */
   const tuiEnabled =
     interactive && options.tui !== false && io.isTty && process.stdout.isTTY === true
   const tui: TuiIo | undefined = tuiEnabled
-    ? createTuiIo(io, { workspace: workspaceRoot, mode: replMode })
+    ? options.fullscreen
+      ? createTuiIo(io, { workspace: workspaceRoot, mode: replMode })
+      : createScrollbackTuiIo(io, { workspace: workspaceRoot, mode: replMode })
     : undefined
   if (tui && missingRequiredCredentials) {
     tui.setStatus("未配置模型")
