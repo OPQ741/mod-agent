@@ -455,7 +455,8 @@ export async function selectSandbox(options: {
   const available = options.probeDocker ? await options.probeDocker() : await docker.isAvailable()
   const rootless =
     !settings.sandbox.requireRootless ||
-    (options.probeRootless ? await options.probeRootless() : await docker.isRootless())
+    (available &&
+      (options.probeRootless ? await options.probeRootless() : await docker.isRootless()))
   if (available && rootless) {
     if (settings.sandbox.requireIsolation) {
       return {
