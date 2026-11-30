@@ -383,6 +383,20 @@ export async function selectSandbox(options: {
   })
   const available = options.probeDocker ? await options.probeDocker() : await docker.isAvailable()
   if (available) {
+    if (settings.sandbox.requireIsolation) {
+      return {
+        backend: docker,
+        coverage: [
+          "REQUIRED isolation: every command runs in the Docker container; no host Git light tier",
+          "network off by default, all capabilities dropped, no-new-privileges",
+          `container image: ${imageChoice.image} (${imageChoice.reason})`,
+          "mount: only the authorized workspace",
+          "pids / memory / cpu limits",
+          "process lifecycle and output limits",
+        ],
+        degraded: false,
+      }
+    }
     return {
       /**
        * 打开沙箱后**不是**所有命令都进容器：只读 Git 检查留在宿主进程后端，
