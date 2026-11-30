@@ -942,6 +942,13 @@ describe("MCP JSON Schema validation", () => {
     expect(validateAgainstSchema({ name: "mod", count: 3, tags: ["agent"], extra: true }, schema)).toContain("unexpected property")
   })
 
+  it("compares object enum/const values structurally and counts Unicode code points", () => {
+    expect(validateAgainstSchema({ a: 1, b: 2 }, { const: { b: 2, a: 1 } })).toBeUndefined()
+    expect(validateAgainstSchema({ a: 1 }, { enum: [{ a: 1 }, { a: 2 }] })).toBeUndefined()
+    expect(validateAgainstSchema("😀", { type: "string", minLength: 2 })).toContain("at least 2")
+    expect(validateAgainstSchema({}, { type: "object", required: ["toString"] })).toContain('missing required property "toString"')
+  })
+
   it("validates anyOf and refuses unsupported keywords instead of silently skipping them", () => {
     expect(validateAgainstSchema("ready", {
       anyOf: [{ type: "string", enum: ["ready"] }, { type: "number" }],
