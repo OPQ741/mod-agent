@@ -35,6 +35,7 @@ import {
 } from "./provider.js"
 import { parseOutputFormat } from "./render.js"
 import { CliSession } from "./session.js"
+import { applyWorkspaceSandboxPolicy } from "../sandbox/index.js"
 import { runRepl } from "./repl.js"
 import { createInteractivePrompter, resolveWorkspaceTrust } from "./approval.js"
 import { createTuiIo, restoreTerminal, type TuiIo } from "./tui.js"
@@ -444,7 +445,12 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     io.err(`${modelOverrides.error}\n`)
     return EXIT_ERROR
   }
-  settings = modelOverrides.settings
+  settings = applyWorkspaceSandboxPolicy(modelOverrides.settings, workspaceTrusted)
+  if (!workspaceTrusted && settings.sandbox.requireIsolationForUntrustedWorkspace) {
+    io.err(
+      "[安全] 当前工作区未信任，已强制启用 Docker 隔离；Docker 不可用时将拒绝执行。\\n",
+    )
+  }
   if (options.permissionMode) {
     const parsed = PermissionModeSchema.safeParse(options.permissionMode)
     if (!parsed.success) {
@@ -929,7 +935,7 @@ async function executeDoctor(input: {
     io.err(`${overrides.error}\n`)
     return EXIT_ERROR
   }
-  const settings = overrides.settings
+  const settings = applyWorkspaceSandboxPolicy(overrides.settings, workspaceTrusted)
   // doctor 只诊断，不真的去调模型：给一个不带凭证的 provider，避免误触发网络请求
   const resolution = await resolveProvider({
     settings,
