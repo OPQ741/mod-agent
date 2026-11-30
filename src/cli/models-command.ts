@@ -227,7 +227,8 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           else next.push(candidate)
           await saveModelProfiles({ version: 1, profiles: next }, context.homeDir)
           context.io.out(
-            `已保存模型档案 ${candidate.id}（凭证槽位 ${candidate.credentialRef ?? candidate.id}）。使用 mod models set-key ${candidate.id} 安全写入独立 API Key。\n`,
+            `已保存模型档案 ${candidate.id}（凭证槽位 ${candidate.credentialRef ?? candidate.id}）。` +
+              `使用 mod models set-key ${candidate.id} 安全写入独立 API Key。\n`,
           )
         } catch (error) {
           context.io.err(
