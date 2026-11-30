@@ -1000,6 +1000,37 @@ describe("CLI · models Profile 管理", () => {
     expect(list.stdout).toContain("http://127.0.0.1:11434/v1")
   })
 
+  it("models test 对 required 的 OpenAI-compatible Profile 在联网前检查凭证", async () => {
+    const { cwd, homeDir } = await setup()
+    const add = await run([
+      "models", "add", "--id", "hosted-test", "--provider", "openai-compat",
+      "--model", "deepseek-chat", "--base-url", "https://127.0.0.1:1/v1",
+      "--auth", "required",
+    ], { cwd, homeDir })
+    expect(add.code).toBe(EXIT_OK)
+
+    const result = await run(["models", "test", "hosted-test"], { cwd, homeDir, env: {} })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stdout).toContain("该 Profile 要求认证")
+    expect(result.stdout).toContain("OPENAI_API_KEY")
+    expect(result.stdout).not.toContain("连接失败")
+  })
+
+  it("Anthropic Profile 始终要求认证，即使用户传入 --auth optional", async () => {
+    const { cwd, homeDir } = await setup()
+    const add = await run([
+      "models", "add", "--id", "anthropic-test", "--provider", "anthropic",
+      "--model", "claude-sonnet", "--base-url", "https://127.0.0.1:1",
+      "--auth", "optional",
+    ], { cwd, homeDir })
+    expect(add.code).toBe(EXIT_OK)
+
+    const result = await run(["models", "test", "anthropic-test"], { cwd, homeDir, env: {} })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stdout).toContain("ANTHROPIC_API_KEY")
+    expect(result.stdout).not.toContain("连接失败")
+  })
+
   it("托管兼容端点可声明必须认证，缺 Key 时在创建任务前失败", async () => {
     const { cwd, homeDir } = await setup()
     const add = await run([
