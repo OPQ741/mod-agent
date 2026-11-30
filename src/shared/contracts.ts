@@ -328,11 +328,10 @@ export interface AgentTool<I = unknown> {
   name: string
   description: string
   /**
-   * 入参 schema。第三个类型参数取 `unknown`，允许字段带 `.default()` /
-   * `.optional()`（此时输入类型与输出类型不同），否则 `z.ZodType<I>` 的
-   * 不变性会让所有带默认值的 schema 都编译不过。
+   * 入参 schema。第二个类型参数使用 `unknown`，允许字段带 `.default()` /
+   * `.optional()`（此时输入类型与输出类型不同）。
    */
-  inputSchema: z.ZodType<I, z.ZodTypeDef, unknown>
+  inputSchema: z.ZodType<I, unknown>
   /**
    * 外部工具（MCP）的真实 JSON Schema。
    *
