@@ -595,7 +595,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       item.type === "task.cancelled"
     ) {
       for (const message of messages.values()) {
-        if (message.status === "streaming" || message.status === "running") {
+        const belongsToTask =
+          message.id.startsWith(`assistant:${taskPrefix}:`) ||
+          message.id.startsWith(`tool:${taskPrefix}:`)
+        if (belongsToTask && (message.status === "streaming" || message.status === "running")) {
           message.status = item.type === "task.completed" ? "completed" : "failed"
         }
       }
