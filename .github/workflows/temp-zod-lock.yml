@@ -1,0 +1,34 @@
+name: Temporary Zod lockfile update
+on:
+  push:
+    branches:
+      - codex/zod4-security-migration
+permissions:
+  contents: write
+jobs:
+  lockfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: codex/zod4-security-migration
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Regenerate lockfile for Zod 4
+        run: npm install --package-lock-only --ignore-scripts --no-audit
+      - name: Verify clean install
+        run: npm ci --ignore-scripts
+      - name: Commit lockfile
+        run: |
+          if git diff --quiet -- package-lock.json package.json; then
+            echo "Lockfile already current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json package.json
+          git commit -m "chore(deps): update Zod 4 lockfile [skip ci]"
+          git push origin HEAD:codex/zod4-security-migration
