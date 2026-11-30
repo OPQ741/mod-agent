@@ -172,6 +172,9 @@ export async function saveCredentials(
   homeDir: string = os.homedir(),
 ): Promise<string> {
   const existing = await loadCredentials(homeDir)
+  if (existing.error) {
+    throw new Error(`凭证文件无法安全更新：${existing.error}`)
+  }
   const next = withoutLegacyFields(existing.values)
   if (input.provider === "anthropic") next.anthropic = { apiKey: input.apiKey }
   else next.openai = { apiKey: input.apiKey }
