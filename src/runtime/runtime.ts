@@ -382,7 +382,10 @@ export class AgentRuntime {
     this.registry.register(createSymbolsTool({ workspaceRoot: this.workspaceRoot, ...repoCtx }))
     this.registry.register(createDefinitionTool({ workspaceRoot: this.workspaceRoot, ...repoCtx }))
     this.registry.register(
-      createRepoImpactTool({ workspaceRoot: this.workspaceRoot, excludeDirs: this.settings.excludeDirs }),
+      createRepoImpactTool({
+        workspaceRoot: this.workspaceRoot,
+        excludeDirs: this.settings.excludeDirs,
+      }),
     )
     this.registry.register(createGitStatusTool(repoCtx))
     this.registry.register(createReadDiffTool(repoCtx))
