@@ -64,4 +64,4 @@ export default defineConfig({
     ],
     socialLinks: [{ icon: "github", link: "https://github.com/OPQ741/mod-agent" }],
   },
-  })
+})
