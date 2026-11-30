@@ -940,6 +940,21 @@ describe("CLI · models Profile 管理", () => {
     expect(after.stdout).toContain("尚无模型档案")
   })
 
+  it("models edit 更新已有档案且保留未指定字段", async () => {
+    const { cwd, homeDir } = await setup()
+    const add = await run([
+      "models", "add", "--id", "local", "--provider", "openai-compat",
+      "--model", "qwen2.5-coder", "--base-url", "http://127.0.0.1:11434/v1",
+      "--name", "Local Qwen",
+    ], { cwd, homeDir })
+    expect(add.code).toBe(EXIT_OK)
+    const edit = await run(["models", "edit", "local", "--model", "qwen3-coder", "--auth", "required"], { cwd, homeDir })
+    expect(edit.code).toBe(EXIT_OK)
+    const list = await run(["models", "list"], { cwd, homeDir })
+    expect(list.stdout).toContain("qwen3-coder")
+    expect(list.stdout).toContain("http://127.0.0.1:11434/v1")
+  })
+
   it("托管兼容端点可声明必须认证，缺 Key 时在创建任务前失败", async () => {
     const { cwd, homeDir } = await setup()
     const add = await run([
