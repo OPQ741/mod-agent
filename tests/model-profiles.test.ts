@@ -56,6 +56,10 @@ describe("model profiles", () => {
 
   it("启用 Profile 只更新用户 settings，不把凭证写进去", async () => {
     const home = await tempHome()
+    await saveModelProfiles({
+      version: 1,
+      profiles: [ModelProfileSchema.parse({ ...validProfile, authRequired: true, allowPrivateNetwork: true })],
+    }, home)
     await useModelProfile(ModelProfileSchema.parse({
       ...validProfile,
       authRequired: true,
