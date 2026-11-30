@@ -217,9 +217,6 @@ function sanitizeTerminalText(text: string): string {
   /* eslint-enable no-control-regex */
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-}
 
 export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   /**
