@@ -336,14 +336,14 @@ $ mod --continue
 
 ```bash
 mod models add --id deepseek --name "DeepSeek Chat" --provider openai-compat --model deepseek-chat --base-url https://api.deepseek.com/v1 --auth required
-mod models add --id ollama --name "Local Qwen" --provider openai-compat --model qwen2.5-coder --base-url http://127.0.0.1:11434/v1
+mod models add --id ollama --name "Local Qwen" --provider openai-compat --model qwen2.5-coder --base-url http://127.0.0.1:11434/v1 --allow-private-network
 mod models list
 mod models test deepseek
 mod models use deepseek
 ```
 
 `--auth required` 用于 DeepSeek、Moonshot 等需要 Key 的托管兼容端点；
-本地 Ollama / vLLM 通常使用默认的 `optional`。凭证仍写入独立文件：
+本地 Ollama / vLLM 通常使用默认的 `optional`。由于 `models test` 会主动访问档案中的地址，访问 loopback/私网还必须显式加 `--allow-private-network`；修改档案可用 `mod models edit ollama --allow-private-network`，撤销许可用 `--public-only`。该选项只用于你明确控制的本地模型端点。凭证仍写入独立文件：
 
 ```bash
 mod config set-key --provider openai-compat
@@ -367,7 +367,7 @@ mod --verbose --print "只读检查项目结构"
 ```
 
 `config validate` 会检查当前可见配置层；嵌套对象采用严格字段校验，
-未知字段会让该配置层校验失败并说明字段路径。注意项目配置仍受工作区
+未知字段、损坏配置或因工作区未信任而跳过的配置层都会使命令返回失败，并说明原因。注意项目配置仍受工作区
 信任机制约束。未知模型的窗口和价格会使用默认估算，`doctor` 会明确标注
 回退状态；预算敏感任务应在 Profile 或 settings 中显式填写上下文窗口与价格。
 
