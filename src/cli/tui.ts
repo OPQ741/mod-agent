@@ -141,7 +141,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       state.buffer = state.buffer.slice(-maxProgressBufferChars)
       state.omittedLines += 1
     }
-    const parts = state.buffer.split(/[\\r\\n]/)
+    const parts = state.buffer.split(/\r\n|\n|\r/)
     state.buffer = parts.pop() ?? ""
     for (const part of parts) emitProgressLine(state, part)
   }
