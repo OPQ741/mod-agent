@@ -66,6 +66,18 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       expect(identity.exitCode).toBe(0)
       expect(identity.stdout).toBe(`${workspaceOwner.uid}:${workspaceOwner.gid}:/tmp`)
 
+      const tempWrite = await execute(
+        'const fs=require("node:fs");fs.writeFileSync("/tmp/mod-agent-probe","ok");process.stdout.write(fs.readFileSync("/tmp/mod-agent-probe","utf8"))',
+      )
+      expect(tempWrite.exitCode).toBe(0)
+      expect(tempWrite.stdout).toBe("ok")
+
+      const rootWrite = await execute(
+        'try { require("node:fs").writeFileSync("/etc/mod-agent-rootfs-probe","no"); process.exit(1) } catch { process.stdout.write("read-only") }',
+      )
+      expect(rootWrite.exitCode).toBe(0)
+      expect(rootWrite.stdout).toBe("read-only")
+
       const workspaceRead = await execute(
         'process.stdout.write(require("node:fs").readFileSync("workspace-marker.txt", "utf8"))',
       )
