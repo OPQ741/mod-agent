@@ -979,7 +979,7 @@ describe("CLI · models Profile 管理", () => {
       "--model", "deepseek-chat", "--base-url", "https://api.deepseek.com/v1",
       "--context-window", "64000",
     ], { cwd, homeDir })
-    expect(add.code).toBe(EXIT_OK)
+    expect(add.code, add.stderr).toBe(EXIT_OK)
     expect(add.stdout).toContain("已保存模型档案 deepseek")
 
     const list = await run(["models", "list"], { cwd, homeDir })
@@ -1005,7 +1005,7 @@ describe("CLI · models Profile 管理", () => {
       "--model", "qwen2.5-coder", "--base-url", "http://127.0.0.1:11434/v1",
       "--name", "Local Qwen",
     ], { cwd, homeDir })
-    expect(add.code).toBe(EXIT_OK)
+    expect(add.code, add.stderr).toBe(EXIT_OK)
     const edit = await run(["models", "edit", "local", "--model", "qwen3-coder", "--auth", "required"], { cwd, homeDir })
     expect(edit.code).toBe(EXIT_OK)
     const list = await run(["models", "list"], { cwd, homeDir })
@@ -1020,7 +1020,7 @@ describe("CLI · models Profile 管理", () => {
       "--model", "deepseek-chat", "--base-url", "https://127.0.0.1:1/v1",
       "--auth", "required",
     ], { cwd, homeDir })
-    expect(add.code).toBe(EXIT_OK)
+    expect(add.code, add.stderr).toBe(EXIT_OK)
 
     const result = await run(["models", "test", "hosted-test"], { cwd, homeDir, env: {} })
     expect(result.code).toBe(EXIT_ERROR)
@@ -1036,7 +1036,7 @@ describe("CLI · models Profile 管理", () => {
       "--model", "claude-sonnet", "--base-url", "https://127.0.0.1:1",
       "--auth", "optional",
     ], { cwd, homeDir })
-    expect(add.code).toBe(EXIT_OK)
+    expect(add.code, add.stderr).toBe(EXIT_OK)
 
     const result = await run(["models", "test", "anthropic-test"], { cwd, homeDir, env: {} })
     expect(result.code).toBe(EXIT_ERROR)
@@ -1051,7 +1051,7 @@ describe("CLI · models Profile 管理", () => {
       "--model", "deepseek-chat", "--base-url", "https://api.deepseek.com/v1",
       "--auth", "required",
     ], { cwd, homeDir })
-    expect(add.code).toBe(EXIT_OK)
+    expect(add.code, add.stderr).toBe(EXIT_OK)
     expect((await run(["models", "use", "hosted"], { cwd, homeDir })).code).toBe(EXIT_OK)
     const request = await run(["--print", "hello"], { cwd, homeDir })
     expect(request.code).toBe(EXIT_ERROR)
