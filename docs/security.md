@@ -75,7 +75,7 @@ flowchart TB
 
 将该配置放在用户级或 managed 层，可以避免项目配置降低用户设置的隔离要求。默认不强制开启，是为了不让没有 Docker 的现有用户突然无法启动；对于不可信仓库、自动化批量处理和 CI runner，建议由组织策略统一开启。
 
-注意：当前 Docker 后端仍将授权工作区以读写方式挂载，且没有启用只读根文件系统 / rootless 容器的完整策略；`requireIsolation` 仅保证命令不走宿主机后端，并不代表容器已经达到生产级强隔离。不要挂载 Docker Socket、宿主机 home、SSH agent 或云凭证目录；仍需执行下方真实 Docker 安全验收。
+当前 Docker 后端已启用只读镜像根文件系统，并仅为 `/tmp`、`/var/tmp`、`/run` 提供有容量上限的 tmpfs；授权工作区仍以读写方式挂载，这是代码修改所必需的。**rootless Docker daemon 尚未强制要求**，因此 `requireIsolation` 仍不等同于生产级强隔离。不要挂载 Docker Socket、宿主机 home、SSH agent 或云凭证目录；升级镜像或更改临时目录策略后，必须执行真实 Docker 集成验收。
 
 ### 3.1 沙箱安全与网络过滤的业界实证
 
