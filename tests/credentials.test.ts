@@ -151,6 +151,18 @@ describe("本地凭证文件", () => {
     expect((await loadCredentials(home)).values?.openai?.apiKey).toBe("keep-me")
   })
 
+  it("Provider 级凭证更新遇到损坏文件时拒绝覆盖，避免丢失其它 Profile Key", async () => {
+    const home = await tempHome()
+    await fs.mkdir(path.join(home, ".mod"), { recursive: true })
+    const file = credentialsFilePath(home)
+    await fs.writeFile(file, "{broken", "utf8")
+
+    await expect(
+      saveCredentials({ provider: "openai-compat", apiKey: "new-key" }, home),
+    ).rejects.toThrow(/无法安全更新/)
+    expect(await fs.readFile(file, "utf8")).toBe("{broken")
+  })
+
   it("环境变量凭证优先于本地文件", async () => {
     const home = await tempHome()
     await saveCredentials({ provider: "anthropic", apiKey: "file-key" }, home)
