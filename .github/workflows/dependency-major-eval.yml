@@ -23,6 +23,8 @@ jobs:
       - run: npm ci
       - name: Trial markdownlint tool major upgrade
         run: npm install --save-dev markdownlint-cli2@^0.24.2
+      - name: Format touched source and test files
+        run: npx prettier --write src/cli/doctor.ts src/cli/tui.ts src/mcp/client.ts tests/mcp.test.ts
       - name: Verify migration before committing
         run: |
           npm run typecheck
