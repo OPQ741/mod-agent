@@ -63,6 +63,30 @@ describe("cli/tui", () => {
     expect(output).not.toContain("\x1b[?1049l")
   })
 
+  it("并发任务的工具启动不会结束另一个任务的 assistant 流", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, { workspace: ".", mode: "edit", attachResize: false })
+
+    tui.event({
+      eventId: "task-a-delta",
+      taskId: "task-a",
+      type: "agent.message_delta",
+      timestamp: "2026-11-30T00:00:00.000Z",
+      payload: { turn: 1, text: "task A is still streaming" },
+    } as never)
+    tui.event({
+      eventId: "task-b-tool",
+      taskId: "task-b",
+      type: "tool.started",
+      timestamp: "2026-11-30T00:00:00.001Z",
+      payload: { callId: "call-b", tool: "command.run" },
+    } as never)
+
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+    expect(base.stdoutText()).toContain("[assistant · streaming]")
+  })
+
   it("滚动历史界面显示有界工具进度，并对超量输出做截断和汇总", () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
