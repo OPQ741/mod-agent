@@ -33,10 +33,10 @@ export interface JsonSchemaObject {
   minItems?: number
   maxItems?: number
   pattern?: string
-  anyOf?: JsonSchemaObject[]
-  allOf?: JsonSchemaObject[]
-  oneOf?: JsonSchemaObject[]
-  not?: JsonSchemaObject
+  anyOf?: Array<JsonSchemaObject | boolean>
+  allOf?: Array<JsonSchemaObject | boolean>
+  oneOf?: Array<JsonSchemaObject | boolean>
+  not?: JsonSchemaObject | boolean
 }
 
 const UNSUPPORTED = "__unsupported__"
