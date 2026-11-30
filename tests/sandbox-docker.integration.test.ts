@@ -17,6 +17,8 @@ import { createTempWorkspace, settingsWith } from "./helpers.js"
 
 const enabled = process.env.MOD_AGENT_DOCKER_INTEGRATION === "1"
 
+// Keep the integration scenario's inline shell probes readable as authored.
+ // prettier-ignore
 describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
   it("isolates filesystem, disables network, and drops Linux capabilities", async () => {
     const workspace = await createTempWorkspace()
