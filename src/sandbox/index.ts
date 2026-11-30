@@ -320,7 +320,7 @@ export interface SandboxSelection {
 /**
  * 按配置选择沙箱后端。
  *
- * `sandbox.enabled = true` 而 Docker 不可用时：
+ * `sandbox.enabled = true` 而 Docker 不可用时，或 `requireIsolation` 无法满足时：
  * - `failIfUnavailable = true`（默认）→ 抛 SANDBOX_UNAVAILABLE，任务拒绝执行高风险动作；
  * - `failIfUnavailable = false` → 回落到受限子进程，并标记 `degraded`，由调用方显式提示。
  */
@@ -418,13 +418,13 @@ export async function selectSandbox(options: {
   }
 
   if (settings.sandbox.failIfUnavailable || settings.sandbox.requireIsolation) {
-    throw new AppError(
-      "SANDBOX_UNAVAILABLE",
-      settings.sandbox.requireIsolation
-        ? "Required OS-level isolation is unavailable because Docker is not available; refusing to run unsandboxed."
-        : "Sandbox is enabled but Docker is not available; refusing to run unsandboxed (fail-closed). " +
+    const message = settings.sandbox.requireIsolation
+      ? "Required OS-level isolation is unavailable because Docker is not available; refusing to run unsandboxed."
+      : [
+          "Sandbox is enabled but Docker is not available; refusing to run unsandboxed (fail-closed).",
           "Set sandbox.enabled=false explicitly if you accept restricted-subprocess execution.",
-    )
+        ].join(" ")
+    throw new AppError("SANDBOX_UNAVAILABLE", message)
   }
   return {
     backend: restricted,
