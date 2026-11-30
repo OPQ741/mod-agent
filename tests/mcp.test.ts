@@ -1073,12 +1073,17 @@ describe("MCP JSON Schema validation", () => {
         "trailing~": { type: "string" },
       },
     }
-    expect(
-      validateAgainstSchema("value", { ...schema, $ref: "#/$defs/bad~2name" }),
-    ).toContain("unresolved or unsupported local JSON Schema reference")
-    expect(
-      validateAgainstSchema("value", { ...schema, $ref: "#/$defs/trailing~" }),
-    ).toContain("unresolved or unsupported local JSON Schema reference")
+    const badEscape = validateAgainstSchema("value", {
+      ...schema,
+      $ref: "#/$defs/bad~2name",
+    })
+    const trailingEscape = validateAgainstSchema("value", {
+      ...schema,
+      $ref: "#/$defs/trailing~",
+    })
+
+    expect(badEscape).toContain("unresolved or unsupported local JSON Schema reference")
+    expect(trailingEscape).toContain("unresolved or unsupported local JSON Schema reference")
   })
 
   it("rejects unresolved and remote references before checking optional properties", () => {
