@@ -694,9 +694,11 @@ function validateSchemaDefinition(
 
 function validateSchemaAtDepth(
   value: unknown,
-  schema: JsonSchemaObject,
+  schema: JsonSchemaObject | boolean,
   depth: number,
 ): string | undefined {
+  if (schema === true) return undefined
+  if (schema === false) return "value is not allowed by boolean schema false"
   if (depth > MAX_JSON_SCHEMA_DEPTH) {
     return `JSON Schema nesting exceeds the supported depth of ${MAX_JSON_SCHEMA_DEPTH}`
   }
@@ -857,6 +859,9 @@ function validateSchemaAtDepth(
     }
     if (schema.maxItems !== undefined && value.length > schema.maxItems) {
       return `array must contain at most ${schema.maxItems} items`
+    }
+    if (schema.items === false && value.length > 0) {
+      return "array items are not allowed by boolean schema false"
     }
     if (schema.items && typeof schema.items === "object") {
       for (let i = 0; i < value.length; i += 1) {
