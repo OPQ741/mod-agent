@@ -30,6 +30,7 @@
 2. **动态规则刷新**：需要设计按工具访问文件的目标目录刷新规则、缓存与去重策略，避免每次读文件都重复注入规则或造成上下文膨胀。
 3. **MCP Schema 子集**：当前策略是“支持的约束严格执行，不支持的 keyword 明确拒绝”，不是完整 JSON Schema Draft 2020-12 实现。需要逐步扩展并用兼容性测试约束。
 4. **TUI 消息模型**：当前先修复 delta 碎片化；更完整的 message-id / role / tool-call 生命周期模型仍需要独立重构和终端性能基准。
+5. **依赖漏洞基线**：最新 CI 的 `npm ci` 报告 25 个漏洞（4 low、16 moderate、3 high、2 critical）。Dependency Review 通过表示本分支未引入新的依赖差异，不代表主分支依赖没有已知漏洞。需要单独执行 `npm audit --json`，逐项评估可升级版本和 breaking change；不要直接运行 `npm audit fix --force`。
 
 ---
 
