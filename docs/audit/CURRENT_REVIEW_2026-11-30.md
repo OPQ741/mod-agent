@@ -10,15 +10,15 @@
 
 ## Findings addressed in open PRs
 
-| PR | Area | Change | Validation / state |
-| --- | --- | --- | --- |
-| #36 | CLI/TUI | Bounded tool progress, per-task progress buffers, structured plan summary / steps / files / validations / approval display | Linux + Windows tests, Build, docs, Offline Eval, Docker, lint, CodeQL, Dependency Review and Secret Scan passed; ready for review |
-| #37 | Model Profiles | Profile-scoped API keys, hidden `models set-key` input, v1 credential compatibility, provider/env precedence | Linux + Windows tests, Build, docs, Offline Eval, Docker, lint and security checks passed; ready for review |
-| #38 | Dependency governance | Production `npm audit` gate, scheduled full audit, Dependabot security update grouping | CI and security checks passed; ready for review |
-| #39 | Toolchain security | Vite 8.4.0, Vitest 5.1.2, VitePress 2 alpha, Mermaid 12.4, patched KaTeX; removes legacy Mermaid plugin | Regenerated lockfile reports 0 vulnerabilities; Linux + Windows tests, Build, docs, Offline Eval, Docker, lint and security checks passed. Draft pending manual Mermaid visual review because VitePress 2 is alpha |
-| #40 | TUI performance | Repeatable 100k-event benchmark workflow and artifact | CI and benchmark passed; first Ubuntu runner baseline: 478,085 events/s |
-| #41 | Code Intelligence | Incremental TypeScript symbol cache, add/change/delete invalidation, deterministic file ordering | Previous commit passed full CI; latest bounded-cache regression is running through CI |
-| #42 | Code Intelligence | `repo.impact` import-graph reverse dependency analysis | CI pending |
+| PR  | Area                  | Change                                                                                                                     | Validation / state                                                                                                                                                                                                 |
+| --- | --------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| #36 | CLI/TUI               | Bounded tool progress, per-task progress buffers, structured plan summary / steps / files / validations / approval display | Linux + Windows tests, Build, docs, Offline Eval, Docker, lint, CodeQL, Dependency Review and Secret Scan passed; ready for review                                                                                 |
+| #37 | Model Profiles        | Profile-scoped API keys, hidden `models set-key` input, v1 credential compatibility, provider/env precedence               | Linux + Windows tests, Build, docs, Offline Eval, Docker, lint and security checks passed; ready for review                                                                                                        |
+| #38 | Dependency governance | Production `npm audit` gate, scheduled full audit, Dependabot security update grouping                                     | CI and security checks passed; ready for review                                                                                                                                                                    |
+| #39 | Toolchain security    | Vite 8.4.0, Vitest 5.1.2, VitePress 2 alpha, Mermaid 12.4, patched KaTeX; removes legacy Mermaid plugin                    | Regenerated lockfile reports 0 vulnerabilities; Linux + Windows tests, Build, docs, Offline Eval, Docker, lint and security checks passed. Draft pending manual Mermaid visual review because VitePress 2 is alpha |
+| #40 | TUI performance       | Repeatable 100k-event benchmark workflow and artifact                                                                      | CI and benchmark passed; first Ubuntu runner baseline: 478,085 events/s                                                                                                                                            |
+| #41 | Code Intelligence     | Incremental TypeScript symbol cache, add/change/delete invalidation, deterministic file ordering                           | Latest bounded-cache regression and full CI passed; ready for review                                                                                                                                               |
+| #42 | Code Intelligence     | `repo.impact` import-graph reverse dependency analysis                                                                     | CI in progress |
 
 ## Security status
 
