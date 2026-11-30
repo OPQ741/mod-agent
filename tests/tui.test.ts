@@ -52,6 +52,26 @@ describe("cli/tui", () => {
     expect(raw.split("\x1b[?1049l")).toHaveLength(2)
   })
 
+  it("把连续的流式 delta 合并到同一行，而不是按 token 碎片换行", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "edit",
+      columns: 80,
+      rows: 16,
+      attachResize: false,
+    })
+
+    tui.out("Hel")
+    tui.out("lo ")
+    tui.out("world")
+    // 等待合并帧完成；验证最终屏幕行是完整消息，而不是多个 token 行。
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+
+    expect(base.stdoutText()).toContain("Hello world")
+  })
+
   it("非 TTY 不做全屏重绘，只把输出原样交回上层", () => {
     const base = createMemoryIo({ isTty: false })
     const tui = createTuiIo(base, {
