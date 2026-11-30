@@ -15,7 +15,7 @@ export interface JsonSchemaObject {
   properties?: Record<string, JsonSchemaObject>
   required?: string[]
   additionalProperties?: boolean | JsonSchemaObject
-  items?: JsonSchemaObject
+  items?: JsonSchemaObject | boolean
   enum?: unknown[]
   const?: unknown
   default?: unknown
