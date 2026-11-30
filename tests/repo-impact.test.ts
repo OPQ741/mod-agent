@@ -22,11 +22,19 @@ describe("repo.impact", () => {
         workspaceRoot: workspace.root,
         excludeDirs: [],
       })
-      const result = await tool.execute({
-        changedPaths: ["src/core.ts"],
-        maxDepth: 3,
-        limit: 10,
-      })
+      const result = (await tool.execute(
+        {
+          changedPaths: ["src/core.ts"],
+          maxDepth: 3,
+          limit: 10,
+        },
+        {} as never,
+      )) as {
+        changedPaths: string[]
+        missingPaths: string[]
+        affected: Array<{ file: string; depth: number }>
+        truncated: boolean
+      }
 
       expect(result.changedPaths).toEqual(["src/core.ts"])
       expect(result.missingPaths).toEqual([])
@@ -49,20 +57,26 @@ describe("repo.impact", () => {
         excludeDirs: [],
       })
 
-      const missing = await tool.execute({
-        changedPaths: ["src/deleted.ts"],
-        maxDepth: 2,
-        limit: 10,
-      })
+      const missing = (await tool.execute(
+        {
+          changedPaths: ["src/deleted.ts"],
+          maxDepth: 2,
+          limit: 10,
+        },
+        {} as never,
+      )) as { missingPaths: string[]; affected: unknown[] }
       expect(missing.missingPaths).toEqual(["src/deleted.ts"])
       expect(missing.affected).toEqual([])
 
       await expect(
-        tool.execute({
-          changedPaths: ["../outside.ts"],
-          maxDepth: 2,
-          limit: 10,
-        }),
+        tool.execute(
+          {
+            changedPaths: ["../outside.ts"],
+            maxDepth: 2,
+            limit: 10,
+          },
+          {} as never,
+        ),
       ).rejects.toThrow(/inside the workspace/)
     } finally {
       await workspace.cleanup()
@@ -85,11 +99,14 @@ describe("repo.impact", () => {
         workspaceRoot: workspace.root,
         excludeDirs: [],
       })
-      const result = await tool.execute({
-        changedPaths: ["src/core.ts", "src/core.ts"],
-        maxDepth: 1,
-        limit: 1,
-      })
+      const result = (await tool.execute(
+        {
+          changedPaths: ["src/core.ts", "src/core.ts"],
+          maxDepth: 1,
+          limit: 1,
+        },
+        {} as never,
+      )) as { changedPaths: string[]; affected: unknown[]; truncated: boolean }
 
       expect(result.changedPaths).toEqual(["src/core.ts"])
       expect(result.affected).toHaveLength(1)
