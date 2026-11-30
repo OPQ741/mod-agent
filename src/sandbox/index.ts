@@ -505,7 +505,7 @@ export async function selectSandbox(options: {
       ? "Required rootless Docker isolation is unavailable; refusing to run on a rootful daemon or the host."
       : settings.sandbox.requireIsolation
         ? "Required OS-level isolation is unavailable because Docker is not available; refusing to run unsandboxed."
-      : [
+        : [
           "Sandbox is enabled but Docker is not available; refusing to run unsandboxed (fail-closed).",
           "Set sandbox.enabled=false explicitly if you accept restricted-subprocess execution.",
         ].join(" ")
