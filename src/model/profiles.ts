@@ -59,7 +59,7 @@ export async function loadModelProfiles(homeDir: string = os.homedir()): Promise
     raw = await fs.readFile(file, "utf8")
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, profiles: [] }
-    throw new Error(`无法读取模型配置 ${file}: ${error instanceof Error ? error.message : String(error)}`)
+    throw new Error(`无法读取模型配置 ${file}: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
   }
   let json: unknown
   try {
