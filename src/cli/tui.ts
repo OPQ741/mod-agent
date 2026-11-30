@@ -74,7 +74,6 @@ const WARN = "\x1b[33m"
 const MAX_LOG_LINE_CHARS = 16_000
 const LINE_TRUNCATION_MARKER = " …[line truncated]"
 
-
 /**
  * Scrollback-first renderer: keep the terminal's native history instead of owning
  * the alternate screen. This is the default interactive experience; it behaves
@@ -232,7 +231,6 @@ function sanitizeTerminalText(text: string): string {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "")
   /* eslint-enable no-control-regex */
 }
-
 
 export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   /**
