@@ -74,6 +74,8 @@ export const SettingsSchema = z.object({
   model: z.string().trim().min(1).optional(),
   provider: z.string().trim().min(1).optional(),
   baseUrl: HttpUrlSchema.optional(),
+  /** Hosted OpenAI-compatible endpoints may require auth; local Ollama/vLLM can opt out. */
+  authRequired: z.boolean().optional(),
   /** overview.md §1.2 任务模式。 */
   mode: z.enum(["ask", "plan", "edit", "autopilot"]).optional(),
   /** 表达风格；与任务模式、权限档位互不影响。 */
