@@ -22,6 +22,17 @@
 | 规则文件按真实编辑目标动态刷新      | 仍有改进空间         | 首轮根据用户请求推断一个规则目标并构建 rules bundle；任务中途实际编辑目标变化时不会按文件重新装配                       |
 | MCP JSON Schema 完整兼容            | 当前是受限子集       | 不应静默忽略未知约束；本分支增加对已支持约束的校验，并对未支持 keyword fail-closed                                      |
 
+### 2026-11-30 · Zod 安全迁移进度
+
+- **Zod 高危漏洞修复候选**：将 `zod` 从 `3.25.76` 升级到 `4.6.7`。GHSA-mrhx-c7xc-m3w5 影响 Zod 3 的受约束大型集合校验，修复版本从 Zod 4.6.6 起；上游没有发布修复后的 Zod 3 版本。当前候选版本高于修复版本。
+- **移除私有 API 依赖**：`src/shared/json-schema.ts` 不再读取 `_def` / `typeName`，改用 Zod 4 官方 `z.toJSONSchema()`，采用 `io: "input"`、`cycles: "throw"`、`reused: "inline"`，不能安全表示的类型明确失败。配置中的对象默认值改用 Zod 4 `prefault({})`，确保默认子字段仍通过 schema 解析。
+- **兼容性约束**：`AgentTool.inputSchema` 的类型参数已迁移到 Zod 4 的两参数 `ZodType`。新增默认值、email format、regex、nullable 和递归 schema 测试。
+- **锁文件验证**：临时 CI 工作流执行 `npm install --package-lock-only` 和 `npm ci --ignore-scripts` 成功；锁文件仅变更 `node_modules/zod` 这一项（3.25.76 → 4.6.7），未顺带升级其它依赖。临时工作流已删除。
+- **审计变化**：CI 的 npm install 审计结果从 13 项降至 12 项（5 low、4 moderate、1 high、2 critical）；Zod 对应的 1 项 high 已消除。剩余 high 来自 Vite 5 工具链，2 项 critical 仍集中在 Vitest/Tinypool，需协调升级 VitePress/Vite 与 Vitest 主版本。
+- **验证状态**：Ubuntu 测试、Build、Offline Eval、Lint/Format 和 VitePress Build 已通过；Windows 测试与 CodeQL 最终状态仍待完成。不能把锁文件安装成功当成全量测试通过。
+
+参考： [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)、[Zod JSON Schema API](https://zod.dev/json-schema)。
+
 ### 2026-11-30 · PR #28 后续改进进度
 
 以下内容是在 PR #27 合并后基于当前 master 完成的改动，优先级与完成范围以此节为准：

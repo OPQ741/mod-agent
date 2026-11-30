@@ -280,9 +280,43 @@ describe("shared/json-schema", () => {
 
   it("数组 / 联合 / record / 字面量都能转换", () => {
     expect(toJsonSchema(z.array(z.string())).type).toBe("array")
-    expect(toJsonSchema(z.union([z.string(), z.number()])).anyOf).toBeDefined()
+    const union = toJsonSchema(z.union([z.string(), z.number()]))
+    expect(union.type === undefined ? union.anyOf : union.type).toBeDefined()
     expect(toJsonSchema(z.record(z.string(), z.string())).type).toBe("object")
     expect(toJsonSchema(z.literal("x")).const).toBe("x")
+  })
+
+  it("使用 Zod 官方 converter 保留输入默认值、nullable、pattern 和格式约束", () => {
+    const schema = toJsonSchema(
+      z.object({
+        limit: z.number().int().default(10),
+        email: z.string().email(),
+        label: z
+          .string()
+          .regex(/^[a-z]+$/)
+          .nullable(),
+      }),
+    )
+    expect(schema.required).not.toContain("limit")
+    expect(schema.properties?.limit).toMatchObject({ type: "integer", default: 10 })
+    expect(schema.properties?.email).toMatchObject({ type: "string", format: "email" })
+    expect(schema.properties?.label).toMatchObject({
+      anyOf: [{ type: "string", pattern: "^[a-z]+$" }, { type: "null" }],
+    })
+  })
+
+  it("循环 Zod schema 显式拒绝，不生成未验证的递归工具 schema", () => {
+    interface RecursiveInput {
+      name: string
+      child?: RecursiveInput
+    }
+    const recursive: z.ZodType<RecursiveInput> = z.object({
+      name: z.string(),
+      get child() {
+        return recursive.optional()
+      },
+    })
+    expect(() => toJsonSchema(recursive)).toThrow(/cycle|recursive/i)
   })
 
   it("不支持的类型显式报错，而不是静默产出错误 schema", () => {
