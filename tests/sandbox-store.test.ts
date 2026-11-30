@@ -519,6 +519,23 @@ describe("sandbox/docker: 加固参数不依赖镜像默认值", () => {
     expect(args.slice(-2)).toEqual(["npm", "test"])
   })
 
+  it("Linux Docker 命令按工作区 owner 设置容器用户与 HOME", () => {
+    const args = buildDockerRunArgs({
+      workspaceRoot: "workspace",
+      cwd: "workspace",
+      image: "node:22-alpine",
+      networkProfile: "none",
+      executable: "node",
+      args: ["-e", "0"],
+      user: { uid: 1001, gid: 1002 },
+    })
+    expect(args.slice(args.indexOf("--user"), args.indexOf("--user") + 2)).toEqual([
+      "--user",
+      "1001:1002",
+    ])
+    expect(args.slice(args.indexOf("-e"), args.indexOf("-e") + 2)).toEqual(["-e", "HOME=/tmp"])
+  })
+
   it("用户提供的镜像名不能注入 docker run 选项", () => {
     const args = buildDockerRunArgs({
       workspaceRoot: "workspace",
