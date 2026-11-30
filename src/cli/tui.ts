@@ -139,30 +139,46 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         case "tool.completed": {
           const duration = numberValue("durationMs")
           const failed = stringValue("status") !== "succeeded"
-          line(`${failed ? "✗" : "✓"} ${stringValue("tool", "tool")} · ${failed ? "失败" : "完成"}${duration === undefined ? "" : ` · ${duration}ms`}${stringValue("errorCode") ? ` · ${stringValue("errorCode")}` : ""}`, failed)
+          line(
+            `${failed ? "✗" : "✓"} ${stringValue("tool", "tool")} · ${failed ? "失败" : "完成"}${duration === undefined ? "" : ` · ${duration}ms`}${stringValue("errorCode") ? ` · ${stringValue("errorCode")}` : ""}`,
+            failed,
+          )
           return
         }
         case "approval.required":
           closeAssistant()
-          line(`⚠ 需要确认：${stringValue("tool", "tool")} · ${stringValue("reason", "请检查操作后决定")}`, true)
+          line(
+            `⚠ 需要确认：${stringValue("tool", "tool")} · ${stringValue("reason", "请检查操作后决定")}`,
+            true,
+          )
           return
         case "approval.decided":
-          line(`${stringValue("decision") === "allowed" ? "✓" : "✗"} 审批：${stringValue("tool", "tool")} · ${stringValue("decision", "已处理")}`)
+          line(
+            `${stringValue("decision") === "allowed" ? "✓" : "✗"} 审批：${stringValue("tool", "tool")} · ${stringValue("decision", "已处理")}`,
+          )
           return
         case "file.changed":
           line(`✎ ${stringValue("path", "文件已修改")}`)
           return
         case "validation.started":
-          line(`◷ 开始验证：${Array.isArray(payload.checks) ? payload.checks.join(", ") : "检查项"}`)
+          line(
+            `◷ 开始验证：${Array.isArray(payload.checks) ? payload.checks.join(", ") : "检查项"}`,
+          )
           return
         case "validation.completed":
-          line(`${stringValue("status") === "passed" ? "✓" : "⚠"} 验证：${stringValue("status", "已完成")}`, stringValue("status") !== "passed")
+          line(
+            `${stringValue("status") === "passed" ? "✓" : "⚠"} 验证：${stringValue("status", "已完成")}`,
+            stringValue("status") !== "passed",
+          )
           return
         case "task.plan_ready":
           line(`▤ 计划已生成：${numberValue("steps") ?? 0} 个步骤`)
           return
         case "retry.api":
-          line(`↻ API 重试：第 ${numberValue("attempt") ?? "?"}/${numberValue("maxRetries") ?? "?"} 次，等待 ${numberValue("retryDelayMs") ?? "?"}ms`, true)
+          line(
+            `↻ API 重试：第 ${numberValue("attempt") ?? "?"}/${numberValue("maxRetries") ?? "?"} 次，等待 ${numberValue("retryDelayMs") ?? "?"}ms`,
+            true,
+          )
           return
         case "task.warning":
           line(`⚠ ${stringValue("message", stringValue("reason", "任务警告"))}`, true)
