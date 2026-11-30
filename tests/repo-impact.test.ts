@@ -87,14 +87,8 @@ describe("repo.impact", () => {
     const workspace = await createTempWorkspace("mod-impact-")
     try {
       await workspace.write("src/core.ts", "export const core = 1\n")
-      await workspace.write(
-        "src/a.ts",
-        'import { core } from "./core"\nexport const a = core\n',
-      )
-      await workspace.write(
-        "src/b.ts",
-        'import { core } from "./core"\nexport const b = core\n',
-      )
+      await workspace.write("src/a.ts", 'import { core } from "./core"\nexport const a = core\n')
+      await workspace.write("src/b.ts", 'import { core } from "./core"\nexport const b = core\n')
       const tool = createRepoImpactTool({
         workspaceRoot: workspace.root,
         excludeDirs: [],
