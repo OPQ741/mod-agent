@@ -21,6 +21,7 @@ import {
 import {
   RestrictedSubprocessBackend,
   buildDockerRunArgs,
+  isRootlessDockerInfo,
   selectSandbox,
 } from "../src/sandbox/index.js"
 import { MemoryStore } from "../src/store/memory.js"
@@ -413,6 +414,51 @@ describe("sandbox/index: fail-closed 选择与能力声明", () => {
           probeDocker: async () => true,
         }),
       ).rejects.toMatchObject({ code: "SANDBOX_UNAVAILABLE" })
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+
+  it("detects rootless Docker only from an explicit SecurityOptions entry", () => {
+    expect(isRootlessDockerInfo('["name=seccomp","name=rootless"]')).toBe(true)
+    expect(isRootlessDockerInfo('["name=seccomp"]')).toBe(false)
+    expect(isRootlessDockerInfo("not-json")).toBe(false)
+  })
+
+  it("requireRootless fails closed for a rootful Docker daemon", async () => {
+    const ws = await createTempWorkspace()
+    try {
+      await expect(
+        selectSandbox({
+          settings: settingsWith({
+            sandbox: { enabled: true, requireIsolation: true, requireRootless: true },
+          }),
+          workspaceRoot: ws.root,
+          assertCwd: (cwd) => new PathGuard({ workspaceRoot: ws.root }).assertCwd(cwd),
+          probeDocker: async () => true,
+          probeRootless: async () => false,
+        }),
+      ).rejects.toMatchObject({ code: "SANDBOX_UNAVAILABLE" })
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it("requireRootless accepts a rootless Docker daemon and stays on Docker", async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const selection = await selectSandbox({
+        settings: settingsWith({
+          sandbox: { enabled: true, requireIsolation: true, requireRootless: true },
+        }),
+        workspaceRoot: ws.root,
+        assertCwd: (cwd) => new PathGuard({ workspaceRoot: ws.root }).assertCwd(cwd),
+        probeDocker: async () => true,
+        probeRootless: async () => true,
+      })
+      expect(selection.backend.id).toBe("docker")
+      expect(selection.coverage.join(" ")).toContain("rootless Docker daemon verified")
     } finally {
       await ws.cleanup()
     }
