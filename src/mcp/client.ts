@@ -1037,6 +1037,9 @@ function resolveLocalJsonSchemaRef(
 
   let current: unknown = root
   for (const rawSegment of pointer.slice(1).split("/")) {
+    // RFC 6901 permits only ~0 (tilde) and ~1 (slash) escapes.
+    // Reject malformed tokens instead of resolving a different property name.
+    if (/~(?:[^01]|$)/.test(rawSegment)) return undefined
     const segment = rawSegment.replace(/~1/g, "/").replace(/~0/g, "~")
     if (Array.isArray(current)) {
       if (!/^(0|[1-9][0-9]*)$/.test(segment)) return undefined
