@@ -63,5 +63,4 @@ export default defineConfig({
       { text: "25 · 测试指南", link: "/testing-guide" },
     ],
     socialLinks: [{ icon: "github", link: "https://github.com/OPQ741/mod-agent" }],
-  },
 })
