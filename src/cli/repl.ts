@@ -31,6 +31,7 @@ export interface ReplOptions {
 
 export const SLASH_HELP = [
   "/help              本帮助",
+  "/paste             逐行输入多行需求；单独输入 . 结束，/cancel 取消",
   "/mode <模式>       切换 ask | plan | edit | autopilot",
   "/model [id]        查看当前模型；给 id 则换模型（同一后端内）",
   "/output-style      查看当前风格；或切换 Default | Proactive | Concise | Explanatory | Learning",
@@ -230,7 +231,28 @@ export async function runRepl(options: ReplOptions): Promise<number> {
     const trimmed = line.trim()
     if (trimmed.length === 0) continue
 
-    if (trimmed.startsWith("/")) {
+    let prompt = trimmed
+    if (trimmed === "/paste") {
+      io.out("多行输入模式：逐行输入需求，单独输入 . 结束，输入 /cancel 取消。\n")
+      const lines: string[] = []
+      let cancelled = false
+      for (;;) {
+        const next = await io.ask("... ")
+        if (next === null) return EXIT_OK
+        if (next.trim() === ".") break
+        if (next.trim() === "/cancel") {
+          cancelled = true
+          break
+        }
+        lines.push(next)
+      }
+      if (cancelled) {
+        io.out("已取消多行输入。\n")
+        continue
+      }
+      prompt = lines.join("\n").trim()
+      if (prompt.length === 0) continue
+    } else if (trimmed.startsWith("/")) {
       if ((await handleSlash(trimmed)) === "exit") return EXIT_OK
       continue
     }
@@ -239,7 +261,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
     let result: DriveResult & { taskId: string }
     try {
       result = await session.runOnce({
-        prompt: trimmed,
+        prompt,
         mode,
         ...(options.signal ? { signal: options.signal } : {}),
         resolveApproval: prompter,

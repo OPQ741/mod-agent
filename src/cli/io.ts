@@ -8,6 +8,7 @@
 
 import readline from "node:readline"
 import { Writable } from "node:stream"
+import type { TaskEvent } from "../shared/contracts.js"
 
 export interface CliIo {
   readonly isTty: boolean
@@ -15,6 +16,8 @@ export interface CliIo {
   out(text: string): void
   /** stderr：人机提示、警告、日志。 */
   err(text: string): void
+  /** 可选结构化事件通道；全屏 TUI 用它维护消息 / 工具调用生命周期。 */
+  event?(event: TaskEvent): void
   /**
    * 问一行。**返回 null 表示输入已结束**（Ctrl-D / 非交互 / 已关闭），
    * 这与"用户直接回车"必须区分开：前者要退出循环，后者只是空输入。

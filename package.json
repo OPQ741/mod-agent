@@ -69,7 +69,8 @@
     "format:check": "prettier . --check",
     "typecheck": "tsc --noEmit",
     "test:math": "vitest run evals/math/tests/index.test.ts",
-    "prepare": "husky"
+    "prepare": "husky",
+    "bench:tui": "npm run build && node scripts/bench-tui.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.3",

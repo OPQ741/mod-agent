@@ -55,7 +55,7 @@ mod --provider openai-compat --base-url https://api.deepseek.com/v1 --model deep
 
 Key 需要轮换、写坏或换槽位时，用 `mod config set-key`：隐藏输入、只写 `~/.mod/credentials`，不改 `settings.json`；`--provider` 只决定写哪个后端槽位（默认取当前生效后端），与 `settings.provider` 不一致时会提示。非交互环境会直接拒绝 —— CI 请用 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`，Key 永远不作为命令行参数传入。
 
-交互模式默认使用全屏 TUI：标题栏显示工作区、模式与状态，正文区滚动展示事件、工具调用、计划、diff 与验证结果，底部固定输入行并就地弹出审批提示。它用 ANSI 备用屏幕实现，不引入第三方 UI 依赖；检测不到 TTY 时自动直通行式输出，不写任何控制符。需要保留传统 REPL 或做终端录制时用 `--no-tui` 关闭。
+交互模式默认使用 scrollback-first transcript：不切换 ANSI 备用屏幕，保留终端原生滚动历史，便于复制模型回复、回看工具调用和使用终端滚动；工具开始/完成、审批、文件修改与验证状态会以简洁事件行呈现，模型正文持续流式输出。该模式不引入第三方 UI 依赖。使用 `--fullscreen` 可切换到实验性的全屏 TUI；使用 `--no-tui` 则关闭终端增强，退回普通行式 REPL。
 
 按 `Ctrl-C` 或 `Ctrl-D` 都可以退出。`Ctrl-C` 会先中断当前任务，再关闭输入并恢复终端；如果进程因任务卡住没有退出，再按一次是强制退出。
 
@@ -75,7 +75,8 @@ $ mod --help
   --bare                     无人值守最小面
   --trust-workspace          信任当前工作区并加载团队/项目设置
   --no-stream                关闭流式（等完整响应再输出；默认流式）
-  --no-tui                   交互模式退回行式 REPL（默认在真实终端用全屏 TUI）
+  --fullscreen               使用全屏 TUI（默认使用保留终端历史的 transcript 界面）
+  --no-tui                   关闭终端增强，退回普通行式 REPL
   --version, -V              版本
   --help, -h                 本帮助
 ```
@@ -151,6 +152,8 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 | `/compact`                           | 手动压缩历史，逼近上下文上限前腾出空间                                                                          | 本文约定（机制见 context-engineering.md §5）                                           |
 | `/resume` `/sessions`                | 找回历史会话                                                                                                    | 本文约定（存储见 data-and-events.md）                                                  |
 | `/help`                              | 全部命令                                                                                                        | 本文约定                                                                               |
+
+`/paste` 可逐行输入多行需求；单独输入 `.` 结束，输入 `/cancel` 取消。
 
 ### 4.2 启动参数（CLI flags）
 

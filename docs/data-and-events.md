@@ -36,6 +36,8 @@ interface TaskEvent<T = unknown> {
 
 事件类型：`task.status_changed`、`task.plan_ready`、`tool.started`、`tool.progress`、`tool.completed`、`agent.message_delta`、`approval.required`、`approval.decided`、`file.changed`、`validation.started`、`validation.completed`、`checkpoint.created`、`task.warning`、`task.completed`、`task.failed`、`task.cancelled`、`retry.api`。
 
+CLI 全屏 TUI 直接消费结构化 `TaskEvent`，而不是先把事件格式化成不可追踪的字符串：assistant 增量按 `taskId + turn` 合并，工具调用按 `taskId + callId` 维护 `started → progress → completed/failed`，审批按 `taskId + approvalId` 从 `pending → resolved` 更新。每条消息保留内部稳定 ID、role 与状态；终端只显示 role / 状态 / 摘要，不回显敏感工具参数。事件条目与普通日志共用 1,000 条上限，每条消息正文仍限制 16,000 字符，避免结构化生命周期引入新的无界内存增长。重绘时从事件尾部逆向收集当前视口所需的行，不再对完整历史做全量 wrap / flatten；历史数组采用延迟压缩，避免每条新事件都移动整个队列。运行 `npm run bench:tui` 可生成 10,000 条混合 assistant/tool 事件并测量事件分发吞吐，使用 `TUI_BENCH_EVENTS` 可调整规模。`stream-json` 和行式 REPL 的输出契约保持不变。
+
 `agent.message_delta` 已随真流式落地：`capabilities.streaming === true` 的后端走 `gateway.stream()`，主循环把文本增量按阈值（160 字符或 8 个 SSE 块）合并成该事件，payload 为 `{ turn, text }`。它是**合并后的增量**而不是逐 token —— 事件要落库，逐 token 会把事件表撑爆。消费端把它拼起来就是本轮正文，与最终 `task.completed` 里的 summary 一致。
 
 `tool.progress` 用于长命令（构建、测试）的增量输出：沙箱每来一块 stdout/stderr 就回调一次，主循环按 `PROGRESS_TICK_MS = 200` 合并成一条事件，payload 为 `{ callId, tool, stream, text }`。三条边界：

@@ -11,11 +11,99 @@
 import { describe, expect, it } from "vitest"
 import { createMemoryIo } from "../src/cli/io.js"
 import { runRepl } from "../src/cli/repl.js"
-import { createTuiIo } from "../src/cli/tui.js"
+import { createScrollbackTuiIo, createTuiIo } from "../src/cli/tui.js"
 import type { CliSession } from "../src/cli/session.js"
 import { AppError } from "../src/shared/errors.js"
 
 describe("cli/tui", () => {
+  it("默认滚动历史界面保留终端输出、展示工具生命周期且不切换备用屏幕", () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "plan",
+    })
+
+    tui.event({
+      eventId: "e1",
+      taskId: "task_1",
+      type: "agent.message_delta",
+      timestamp: new Date().toISOString(),
+      payload: { turn: 1, text: "我先检查项目结构。" },
+    } as never)
+    tui.event({
+      eventId: "e2",
+      taskId: "task_1",
+      type: "tool.started",
+      timestamp: new Date().toISOString(),
+      payload: { callId: "call_1", tool: "glob" },
+    } as never)
+    tui.event({
+      eventId: "e3",
+      taskId: "task_1",
+      type: "tool.completed",
+      timestamp: new Date().toISOString(),
+      payload: { callId: "call_1", tool: "glob", status: "succeeded", durationMs: 12 },
+    } as never)
+    tui.event({
+      eventId: "e4",
+      taskId: "task_1",
+      type: "file.changed",
+      timestamp: new Date().toISOString(),
+      payload: { path: "src/index.ts" },
+    } as never)
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain("mod-agent")
+    expect(output).toContain("我先检查项目结构。")
+    expect(output).toContain("glob")
+    expect(output).toContain("完成")
+    expect(output).toContain("src/index.ts")
+    expect(output).not.toContain("\x1b[?1049h")
+    expect(output).not.toContain("\x1b[?1049l")
+  })
+
+  it("滚动历史界面会清除模型输出中的终端控制序列", () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
+    tui.out("safe\x1b]52;c;clipboard\x07text\x1b[2Jend")
+    tui.close()
+    expect(base.stdoutText()).toContain("safetextend")
+    expect(base.stdoutText()).not.toContain("clipboard")
+    expect(base.stdoutText()).not.toContain("\x1b[2J")
+  })
+
+  it("REPL accepts multiline prompts through /paste", async () => {
+    const base = createMemoryIo({
+      isTty: true,
+      answers: ["/paste", "first requirement", "second requirement", ".", "/exit"],
+    })
+    const tui = createScrollbackTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "edit",
+    })
+    let receivedPrompt = ""
+    const session = {
+      runtime: { workspaceRoot: "C:\\work\\repo" },
+      runOnce: async ({ prompt }: { prompt: string }) => {
+        receivedPrompt = prompt
+        return {
+          taskId: "task_paste",
+          exitCode: 0,
+          outcome: { changedFiles: [] },
+          usage: { rounds: 1, toolCalls: 0, inputTokens: 1, outputTokens: 1, costUsd: 0 },
+          metrics: { counters: {} },
+        }
+      },
+    } as unknown as CliSession
+
+    const code = await runRepl({ session, io: tui, mode: "edit", tui })
+    tui.close()
+
+    expect(code).toBe(0)
+    expect(receivedPrompt).toBe("first requirement\nsecond requirement")
+  })
+
   it("全屏布局包含标题、事件、错误与输入提示，退出时恢复屏幕", async () => {
     const base = createMemoryIo({ isTty: true, answers: ["1"] })
     const tui = createTuiIo(base, {
@@ -70,6 +158,114 @@ describe("cli/tui", () => {
     tui.close()
 
     expect(base.stdoutText()).toContain("Hello world")
+  })
+
+  it("按稳定 message id 合并 assistant delta，并维护 tool call 生命周期", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "edit",
+      columns: 100,
+      rows: 20,
+      attachResize: false,
+    })
+    const event = (eventId: string, type: string, payload: Record<string, unknown>) =>
+      tui.event({
+        eventId,
+        taskId: "task_1",
+        seq: 1,
+        type,
+        timestamp: "2026-11-30T00:00:00.000Z",
+        payload,
+      })
+
+    event("evt-1", "agent.message_delta", { turn: 1, text: "Inspecting " })
+    event("evt-2", "agent.message_delta", { turn: 1, text: "the repository" })
+    event("evt-3", "tool.started", { callId: "call-1", tool: "repo.read_file", risk: "read" })
+    event("evt-4", "tool.progress", {
+      callId: "call-1",
+      tool: "repo.read_file",
+      stream: "stdout",
+      text: "src/index.ts",
+    })
+    event("evt-5", "tool.completed", {
+      callId: "call-1",
+      tool: "repo.read_file",
+      status: "succeeded",
+      durationMs: 12,
+    })
+    event("evt-6", "task.completed", { status: "completed" })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+
+    const raw = base.stdoutText()
+    expect(raw).toContain("[assistant · completed] assistant · turn 1")
+    expect(raw).toContain("Inspecting the repository")
+    expect(raw).toContain("[tool · completed] tool · repo.read_file · running")
+    expect(raw).toContain("src/index.ts")
+    expect(raw).toContain("completed · 12ms")
+    // 两段 delta 复用同一条 turn message，而不是产生两条碎片消息
+    expect(raw.match(/assistant · turn 1/g)).toHaveLength(1)
+  })
+
+  it("重复投递相同 eventId 时不会重复追加 assistant delta", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "edit",
+      columns: 100,
+      rows: 16,
+      attachResize: false,
+    })
+    const duplicate = {
+      eventId: "evt-duplicate",
+      taskId: "task_dedupe",
+      seq: 1,
+      type: "agent.message_delta",
+      timestamp: "2026-11-30T00:00:00.000Z",
+      payload: { turn: 1, text: "once" },
+    } as const
+    tui.event(duplicate)
+    tui.event(duplicate)
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+
+    expect(base.stdoutText()).not.toContain("onceonce")
+  })
+
+  it("审批事件使用同一 approval id 从 pending 更新到 resolved", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "edit",
+      columns: 100,
+      rows: 16,
+      attachResize: false,
+    })
+    const emit = (eventId: string, type: string, payload: Record<string, unknown>) =>
+      tui.event({
+        eventId,
+        taskId: "task_approval",
+        seq: eventId === "approval-1" ? 1 : 2,
+        type,
+        timestamp: "2026-11-30T00:00:00.000Z",
+        payload,
+      })
+    emit("approval-1", "approval.required", {
+      approvalId: "approval-123",
+      tool: "command.run",
+      reason: "Run tests",
+    })
+    emit("approval-2", "approval.decided", {
+      approvalId: "approval-123",
+      tool: "command.run",
+      decision: "allowed",
+    })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+    const raw = base.stdoutText()
+    expect(raw).toContain("[system · resolved] approval · approved · command.run")
+    expect(raw).not.toContain("[system · pending] approval · pending")
   })
 
   it("超长单行流式输出会被截断，避免 TUI 日志无限增长", async () => {
