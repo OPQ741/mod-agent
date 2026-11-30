@@ -10,9 +10,11 @@
 import { z } from "zod"
 
 export interface JsonSchemaObject {
+  $ref?: string
+  $defs?: Record<string, JsonSchemaObject | boolean>
   type?: string | string[]
   description?: string
-  properties?: Record<string, JsonSchemaObject>
+  properties?: Record<string, JsonSchemaObject | boolean>
   required?: string[]
   additionalProperties?: boolean | JsonSchemaObject
   items?: JsonSchemaObject | boolean
