@@ -82,6 +82,14 @@ describe("cli/tui", () => {
       payload: { callId: "call-b", tool: "command.run" },
     } as never)
 
+    tui.event({
+      eventId: "task-b-completed",
+      taskId: "task-b",
+      type: "task.completed",
+      timestamp: "2026-11-30T00:00:00.002Z",
+      payload: {},
+    } as never)
+
     await new Promise((resolve) => setTimeout(resolve, 60))
     tui.close()
     expect(base.stdoutText()).toContain("[assistant · streaming]")
