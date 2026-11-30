@@ -343,6 +343,14 @@ export async function selectSandbox(options: {
     envAllowlist: settings.envAllowlist,
   })
 
+  if (settings.sandbox.requireIsolation && !settings.sandbox.enabled) {
+    throw new AppError(
+      "SANDBOX_UNAVAILABLE",
+      "Required OS-level isolation is enabled, but sandbox.enabled is false. " +
+        "Enable the Docker sandbox; refusing to run on the host.",
+    )
+  }
+
   if (!settings.sandbox.enabled) {
     return {
       backend: restricted,
