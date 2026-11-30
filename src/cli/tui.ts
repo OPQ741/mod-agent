@@ -247,8 +247,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         })
       } else {
         const status = payload.status === "succeeded" ? "completed" : "failed"
-        const duration =
-          typeof payload.durationMs === "number" ? ` · ${payload.durationMs}ms` : ""
+        const duration = typeof payload.durationMs === "number" ? ` · ${payload.durationMs}ms` : ""
         const error = typeof payload.errorCode === "string" ? ` · ${payload.errorCode}` : ""
         upsertMessage({
           kind: "message",
@@ -263,8 +262,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     }
 
     if (item.type === "approval.required" || item.type === "approval.decided") {
-      const approvalId =
-        typeof payload.approvalId === "string" ? payload.approvalId : item.eventId
+      const approvalId = typeof payload.approvalId === "string" ? payload.approvalId : item.eventId
       const id = `approval:${taskPrefix}:${approvalId}`
       const tool = typeof payload.tool === "string" ? payload.tool : "tool"
       const decision =
@@ -322,9 +320,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             "reason",
             "exitCode",
             "summary",
-          ].includes(
-            key,
-          ) && (typeof value === "string" || typeof value === "number"),
+          ].includes(key) &&
+          (typeof value === "string" || typeof value === "number"),
       )
       .map(([key, value]) => `${key}=${value}`)
       .join(" · ")
