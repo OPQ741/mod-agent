@@ -451,10 +451,12 @@ export async function selectSandbox(options: {
     image: imageChoice.image,
   })
   const available = options.probeDocker ? await options.probeDocker() : await docker.isAvailable()
-  const rootless =
-    !settings.sandbox.requireRootless ||
-    (available &&
-      (options.probeRootless ? await options.probeRootless() : await docker.isRootless()))
+  let rootless = true
+  if (settings.sandbox.requireRootless && available) {
+    rootless = options.probeRootless
+      ? await options.probeRootless()
+      : await docker.isRootless()
+  }
   if (available && rootless) {
     if (settings.sandbox.requireIsolation) {
       return {
@@ -499,14 +501,19 @@ export async function selectSandbox(options: {
   }
 
   if (settings.sandbox.failIfUnavailable || settings.sandbox.requireIsolation) {
-    const message = settings.sandbox.requireRootless
-      ? "Required rootless Docker isolation is unavailable; refusing to run on a rootful daemon or the host."
-      : settings.sandbox.requireIsolation
-        ? "Required OS-level isolation is unavailable because Docker is not available; refusing to run unsandboxed."
-        : [
-          "Sandbox is enabled but Docker is not available; refusing to run unsandboxed (fail-closed).",
-          "Set sandbox.enabled=false explicitly if you accept restricted-subprocess execution.",
-        ].join(" ")
+    let message: string
+    if (settings.sandbox.requireRootless) {
+      message =
+        "Required rootless Docker isolation is unavailable; refusing to run on a rootful daemon or the host."
+    } else if (settings.sandbox.requireIsolation) {
+      message =
+        "Required OS-level isolation is unavailable because Docker is not available; refusing to run unsandboxed."
+    } else {
+      message = [
+        "Sandbox is enabled but Docker is not available; refusing to run unsandboxed (fail-closed).",
+        "Set sandbox.enabled=false explicitly if you accept restricted-subprocess execution.",
+      ].join(" ")
+    }
     throw new AppError("SANDBOX_UNAVAILABLE", message)
   }
   return {
