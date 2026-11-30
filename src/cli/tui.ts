@@ -74,6 +74,153 @@ const WARN = "\x1b[33m"
 const MAX_LOG_LINE_CHARS = 16_000
 const LINE_TRUNCATION_MARKER = " …[line truncated]"
 
+
+/**
+ * Scrollback-first renderer: keep the terminal's native history instead of owning
+ * the alternate screen. This is the default interactive experience; it behaves
+ * more like a coding conversation and works naturally with terminal scrollback,
+ * copy/paste, and screen readers. The full-screen renderer remains opt-in.
+ */
+export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
+  let closed = false
+  let status = "就绪"
+  let mode = options.mode
+  let assistantOpen = false
+
+  const write = (text: string, error = false): void => {
+    if (closed || text.length === 0) return
+    const safe = sanitizeTerminalText(text)
+    if (error) base.err(safe)
+    else base.out(safe)
+  }
+  const line = (text: string, error = false): void => {
+    write(`\\n${text}\\n`, error)
+  }
+  const closeAssistant = (): void => {
+    if (!assistantOpen) return
+    write("\\n")
+    assistantOpen = false
+  }
+
+  line(`mod-agent · ${options.workspace} · ${mode} · ${status}`)
+  line("输入需求开始任务；/help 查看命令，Ctrl-C 中断，Ctrl-D 退出。")
+
+  return {
+    isTty: base.isTty,
+    out: (text) => write(text),
+    err: (text) => write(text, true),
+    ask: (question) => base.ask(question),
+    event(item) {
+      const payload = isRecord(item.payload) ? item.payload : {}
+      const stringValue = (key: string, fallback = ""): string =>
+        typeof payload[key] === "string" ? (payload[key] as string) : fallback
+      const numberValue = (key: string): number | undefined =>
+        typeof payload[key] === "number" ? (payload[key] as number) : undefined
+
+      switch (item.type) {
+        case "agent.message_delta": {
+          const delta = stringValue("text")
+          if (delta.length === 0) return
+          if (!assistantOpen) {
+            line("assistant")
+            assistantOpen = true
+          }
+          write(delta)
+          return
+        }
+        case "tool.started":
+          closeAssistant()
+          line(`▶ ${stringValue("tool", "tool")} · 执行中`)
+          return
+        case "tool.progress":
+          // Command output can be arbitrarily noisy. Keep the transcript readable;
+          // the agent still receives the complete tool result in its context.
+          return
+        case "tool.completed": {
+          const duration = numberValue("durationMs")
+          const failed = stringValue("status") !== "succeeded"
+          line(`${failed ? "✗" : "✓"} ${stringValue("tool", "tool")} · ${failed ? "失败" : "完成"}${duration === undefined ? "" : ` · ${duration}ms`}${stringValue("errorCode") ? ` · ${stringValue("errorCode")}` : ""}`, failed)
+          return
+        }
+        case "approval.required":
+          closeAssistant()
+          line(`⚠ 需要确认：${stringValue("tool", "tool")} · ${stringValue("reason", "请检查操作后决定")}`, true)
+          return
+        case "approval.decided":
+          line(`${stringValue("decision") === "allowed" ? "✓" : "✗"} 审批：${stringValue("tool", "tool")} · ${stringValue("decision", "已处理")}`)
+          return
+        case "file.changed":
+          line(`✎ ${stringValue("path", "文件已修改")}`)
+          return
+        case "validation.started":
+          line(`◷ 开始验证：${Array.isArray(payload.checks) ? payload.checks.join(", ") : "检查项"}`)
+          return
+        case "validation.completed":
+          line(`${stringValue("status") === "passed" ? "✓" : "⚠"} 验证：${stringValue("status", "已完成")}`, stringValue("status") !== "passed")
+          return
+        case "task.plan_ready":
+          line(`▤ 计划已生成：${numberValue("steps") ?? 0} 个步骤`)
+          return
+        case "retry.api":
+          line(`↻ API 重试：第 ${numberValue("attempt") ?? "?"}/${numberValue("maxRetries") ?? "?"} 次，等待 ${numberValue("retryDelayMs") ?? "?"}ms`, true)
+          return
+        case "task.warning":
+          line(`⚠ ${stringValue("message", stringValue("reason", "任务警告"))}`, true)
+          return
+        case "task.failed":
+          closeAssistant()
+          line(`✗ 任务失败：${stringValue("message", stringValue("code", "未知错误"))}`, true)
+          return
+        case "task.cancelled":
+          closeAssistant()
+          line(`■ 任务已取消：${stringValue("reason", "用户中断")}`)
+          return
+        case "task.completed":
+          closeAssistant()
+          line("✓ 任务执行完成")
+          return
+        default:
+          return
+      }
+    },
+    setStatus(next) {
+      if (status === next) return
+      status = next
+      line(`状态：${status}`)
+    },
+    setMode(next) {
+      if (mode === next) return
+      mode = next
+      line(`模式：${mode}`)
+    },
+    close() {
+      if (closed) return
+      closeAssistant()
+      closed = true
+      base.close()
+    },
+  }
+}
+
+/** Remove untrusted terminal control sequences before writing transcript text. */
+function sanitizeTerminalText(text: string): string {
+  /* eslint-disable no-control-regex */
+  return text
+    .replace(/\\x1b\\][\\s\\S]*?(?:\\x07|\\x1b\\\\)/g, "")
+    .replace(/\\u009d[\\s\\S]*?(?:\\x07|\\u009c)/g, "")
+    .replace(/\\x1b[P^_X][\\s\\S]*?\\x1b\\\\/g, "")
+    .replace(/[\\u0090\\u0098\\u009e\\u009f][\\s\\S]*?\\u009c/g, "")
+    .replace(/(?:\\x1b\\[|\\u009b)[0-?]*[ -/]*[@-~]/g, "")
+    .replace(/\\x1b[@-_]/g, "")
+    .replace(/\\t/g, " ")
+    .replace(/[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]/g, "")
+  /* eslint-enable no-control-regex */
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+}
+
 export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   /**
    * 非 TTY 一律直通：调用方可能误判，但真正的保护在这里 ——
