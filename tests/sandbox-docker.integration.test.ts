@@ -63,15 +63,17 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       expect(workspaceRead.exitCode).toBe(0)
       expect(workspaceRead.stdout).toBe("workspace-visible")
 
-      const hostRead = await execute(
-        `process.stdout.write(String(require("node:fs").existsSync(${JSON.stringify(hostMarker)})))`,
-      )
+      const hostPathCheck = `process.stdout.write(String(require("node:fs").existsSync(${JSON.stringify(hostMarker)})))`
+      const hostRead = await execute(hostPathCheck)
       expect(hostRead.exitCode).toBe(0)
       expect(hostRead.stdout).toBe("false")
 
-      const networkProbe = await execute(
-        'require("node:https").get("https://1.1.1.1", () => process.exit(0)).on("error", () => process.exit(42)); setTimeout(() => process.exit(43), 3000)',
-      )
+      const networkProbeScript = [
+        'require("node:https").get("https://1.1.1.1", () => process.exit(0))',
+        '.on("error", () => process.exit(42))',
+        "setTimeout(() => process.exit(43), 3000)",
+      ].join("; ")
+      const networkProbe = await execute(networkProbeScript)
       expect(networkProbe.exitCode).toBe(42)
 
       const hardening = await execute(
