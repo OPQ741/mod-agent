@@ -83,7 +83,7 @@ export async function saveModelProfiles(
   await fs.chmod(dir, 0o700).catch(() => undefined)
   const tmp = `${file}.${process.pid}.tmp`
   try {
-    await fs.writeFile(tmp, `${JSON.stringify(checked, null, 2)}\\n`, { mode: 0o600 })
+    await fs.writeFile(tmp, `${JSON.stringify(checked, null, 2)}\n`, { mode: 0o600 })
     await fs.chmod(tmp, 0o600).catch(() => undefined)
     await fs.rename(tmp, file)
     await fs.chmod(file, 0o600).catch(() => undefined)
