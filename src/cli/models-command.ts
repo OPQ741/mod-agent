@@ -7,7 +7,7 @@ import {
   useModelProfile,
   type ModelProfile,
 } from "../model/profiles.js"
-import { loadCredentials } from "./credentials.js"
+import { loadCredentials, saveProfileCredential } from "./credentials.js"
 import type { CliIo } from "./io.js"
 import { getMcpHttp } from "../mcp/http-security.js"
 
@@ -39,17 +39,18 @@ async function testProfile(
 ): Promise<{ ok: boolean; message: string; models?: string[] }> {
   const stored = await loadCredentials(context.homeDir)
   if (stored.error) return { ok: false, message: `凭证文件读取失败：${stored.error}` }
+  const profileKey = stored.values?.profiles?.[profile.credentialRef ?? profile.id]?.apiKey
   const key =
     profile.provider === "anthropic"
-      ? (context.env.ANTHROPIC_API_KEY ?? stored.values?.anthropic?.apiKey)
-      : (context.env.OPENAI_API_KEY ?? stored.values?.openai?.apiKey)
+      ? (context.env.ANTHROPIC_API_KEY ?? profileKey ?? stored.values?.anthropic?.apiKey)
+      : (context.env.OPENAI_API_KEY ?? profileKey ?? stored.values?.openai?.apiKey)
   const authRequired = profile.provider === "anthropic" || profile.authRequired
   if (authRequired && !key) {
     const envName = profile.provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY"
     const credentialPath = profile.provider === "anthropic" ? "anthropic.apiKey" : "openai.apiKey"
     return {
       ok: false,
-      message: `该 Profile 要求认证，但未找到 ${envName} 或 ~/.mod/credentials 中的 ${credentialPath}`,
+      message: `该 Profile 要求认证，但未找到 ${envName}、Profile 凭证（mod models set-key ${profile.id}）或 ~/.mod/credentials 中的 ${credentialPath}`,
     }
   }
   const headers: Record<string, string> = { accept: "application/json" }
@@ -127,7 +128,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           context.io.out("尚无模型档案。使用 mod models add 创建一个。\n")
           return
         }
-        context.io.out("ID                  PROVIDER         MODEL  BASE URL\n")
+        context.io.out("ID                  PROVIDER         MODEL  CREDENTIAL  BASE URL\n")
         for (const profile of file.profiles) context.io.out(profileSummary(profile) + "\n")
       } catch (error) {
         context.io.err(`${error instanceof Error ? error.message : String(error)}\n`)
@@ -143,6 +144,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .option("--model <model>", "上游模型 ID")
     .option("--base-url <url>", "API Base URL")
     .option("--name <name>", "显示名称")
+    .option("--credential-ref <id>", "该 Profile 使用的凭证槽位（默认使用 Profile ID）")
     .option("--auth <mode>", "认证策略：required | optional（默认 optional）", "optional")
     .option("--allow-private-network", "允许 models test 访问本机/私网端点（仅对可信端点使用）")
     .option("--context-window <tokens>", "上下文窗口 token 数")
@@ -157,6 +159,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           model?: string
           baseUrl?: string
           name?: string
+          credentialRef?: string
           contextWindow?: string
           inputPrice?: string
           outputPrice?: string
@@ -182,6 +185,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           }
           const candidate = ModelProfileSchema.parse({
             id: options.id,
+            credentialRef: options.credentialRef ?? options.id,
             provider,
             model,
             baseUrl,
@@ -217,7 +221,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           else next.push(candidate)
           await saveModelProfiles({ version: 1, profiles: next }, context.homeDir)
           context.io.out(
-            `已保存模型档案 ${candidate.id}。API Key 不在档案文件中；请用 mod config set-key 写入对应 Provider 的凭证。\n`,
+            `已保存模型档案 ${candidate.id}（凭证槽位 ${candidate.credentialRef ?? candidate.id}）。使用 mod models set-key ${candidate.id} 安全写入独立 API Key。\n`,
           )
         } catch (error) {
           context.io.err(
@@ -229,12 +233,51 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     )
 
   models
+    .command("set-key <id>")
+    .description("为指定模型档案安全写入独立 API Key（隐藏输入，不接受命令行明文）")
+    .action(async (id: string) => {
+      try {
+        const file = await loadModelProfiles(context.homeDir)
+        const profile = file.profiles.find((item) => item.id === id)
+        if (!profile) {
+          context.io.err(`找不到模型档案：${id}\\n`)
+          context.setExitCode(EXIT_ERROR)
+          return
+        }
+        if (!context.io.isTty || !context.io.askSecret) {
+          context.io.err("当前终端不支持隐藏输入；请在交互式终端运行 mod models set-key。\\n")
+          context.setExitCode(EXIT_ERROR)
+          return
+        }
+        const credentialRef = profile.credentialRef ?? profile.id
+        const secret = await context.io.askSecret(`? 输入 ${id} 的 API Key（隐藏输入） `)
+        context.io.out("\\n")
+        if (secret === null) {
+          context.io.out("已取消，未修改凭证。\\n")
+          return
+        }
+        const apiKey = secret.trim()
+        if (!apiKey) {
+          context.io.err("Key 不能为空，未修改凭证。\\n")
+          context.setExitCode(EXIT_ERROR)
+          return
+        }
+        await saveProfileCredential({ credentialRef, apiKey }, context.homeDir)
+        context.io.out(`✓ 已为模型档案 ${id} 保存独立凭证（槽位 ${credentialRef}）。\\n`)
+      } catch (error) {
+        context.io.err(`写入模型凭证失败：${error instanceof Error ? error.message : String(error)}\\n`)
+        context.setExitCode(EXIT_ERROR)
+      }
+    })
+
+  models
     .command("edit <id>")
     .description("编辑已有模型档案；未提供的字段保持不变")
     .option("--name <name>", "显示名称")
     .option("--provider <provider>", "anthropic | openai-compat")
     .option("--model <model>", "上游模型 ID")
     .option("--base-url <url>", "API Base URL")
+    .option("--credential-ref <id>", "该 Profile 使用的凭证槽位")
     .option("--auth <mode>", "required | optional")
     .option("--allow-private-network", "允许 models test 访问本机/私网端点")
     .option("--public-only", "撤销私网端点访问许可")
@@ -249,6 +292,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           provider?: string
           model?: string
           baseUrl?: string
+          credentialRef?: string
           auth?: string
           allowPrivateNetwork?: boolean
           publicOnly?: boolean
@@ -295,6 +339,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
             ...(provider !== undefined ? { provider } : {}),
             ...(model !== undefined ? { model } : {}),
             ...(baseUrl !== undefined ? { baseUrl } : {}),
+            ...(options.credentialRef !== undefined ? { credentialRef: options.credentialRef } : {}),
             authRequired:
               (provider ?? current.provider) === "anthropic" ||
               (options.auth !== undefined ? options.auth === "required" : current.authRequired),
