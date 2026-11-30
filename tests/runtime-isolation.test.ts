@@ -15,7 +15,7 @@
  * 工具到底有没有执行、第二个循环有没有被拒绝。
  */
 
-import { writeFileSync } from "node:fs"
+import { unlinkSync, writeFileSync } from "node:fs"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
@@ -136,6 +136,33 @@ describe("Runtime · 动态项目规则刷新", () => {
     expect(outcome.status).toBe("completed")
     expect(seen[0]).toContain("SRC_RULE_V1")
     expect(seen[1]).toContain("SRC_RULE_V2")
+  })
+
+  it("任务运行期间规则文件被删除时，下一轮标记旧规则不再适用", async () => {
+    const ws = await workspace()
+    await ws.write("src/a.ts", "export const source = true")
+    await ws.write("src/AGENTS.md", "SRC_RULE_TO_REMOVE")
+
+    const seen: string[] = []
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [toolUse("repo.read_file", { path: ws.abs("src/a.ts") }), final("done")],
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+      onRequest: (request: ModelRequest, stepIndex: number) => {
+        seen.push(JSON.stringify(request.messages))
+        if (stepIndex === 0) unlinkSync(ws.abs("src/AGENTS.md"))
+      },
+    })
+    const taskId = await runtime.createTask({
+      title: "remove stale rules",
+      userRequest: "Update src/a.ts",
+      mode: "edit",
+    })
+    const { outcome } = await collect(runtime.run(taskId))
+
+    expect(outcome.status).toBe("completed")
+    expect(seen[0]).toContain("SRC_RULE_TO_REMOVE")
+    expect(seen[1]).toContain("project rule no longer applies or is unavailable")
   })
 
   it("跨目录读取文件后，在下一轮请求中补充目标目录的 AGENTS.md", async () => {
