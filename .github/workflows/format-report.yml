@@ -1,0 +1,26 @@
+name: Format Report
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "docs/.vitepress/config.mts"
+      - ".github/workflows/format-report.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - name: Format and print exact diff
+        run: |
+          npx prettier docs/.vitepress/config.mts --write
+          git --no-pager diff --no-ext-diff --unified=3 -- docs/.vitepress/config.mts
