@@ -72,6 +72,89 @@ describe("cli/tui", () => {
     expect(base.stdoutText()).toContain("Hello world")
   })
 
+  it("按稳定 message id 合并 assistant delta，并维护 tool call 生命周期", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "edit",
+      columns: 100,
+      rows: 20,
+      attachResize: false,
+    })
+    const event = (eventId: string, type: string, payload: Record<string, unknown>) =>
+      tui.event({
+        eventId,
+        taskId: "task_1",
+        seq: Number(eventId.replace(/\\D/g, "")) || 1,
+        type,
+        timestamp: "2026-11-30T00:00:00.000Z",
+        payload,
+      })
+
+    event("evt-1", "agent.message_delta", { turn: 1, text: "Inspecting " })
+    event("evt-2", "agent.message_delta", { turn: 1, text: "the repository" })
+    event("evt-3", "tool.started", { callId: "call-1", tool: "repo.read_file", risk: "read" })
+    event("evt-4", "tool.progress", {
+      callId: "call-1",
+      tool: "repo.read_file",
+      stream: "stdout",
+      text: "src/index.ts",
+    })
+    event("evt-5", "tool.completed", {
+      callId: "call-1",
+      tool: "repo.read_file",
+      status: "succeeded",
+      durationMs: 12,
+    })
+    event("evt-6", "task.completed", { status: "completed" })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+
+    const raw = base.stdoutText()
+    expect(raw).toContain("[assistant · completed] assistant · turn 1")
+    expect(raw).toContain("Inspecting the repository")
+    expect(raw).toContain("[tool · completed] tool · repo.read_file · running")
+    expect(raw).toContain("src/index.ts")
+    expect(raw).toContain("completed · 12ms")
+    // 两段 delta 复用同一条 turn message，而不是产生两条碎片消息
+    expect(raw.match(/assistant · turn 1/g)).toHaveLength(1)
+  })
+
+  it("审批事件使用同一 approval id 从 pending 更新到 resolved", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: "C:\\work\\repo",
+      mode: "edit",
+      columns: 100,
+      rows: 16,
+      attachResize: false,
+    })
+    const emit = (eventId: string, type: string, payload: Record<string, unknown>) =>
+      tui.event({
+        eventId,
+        taskId: "task_approval",
+        seq: eventId === "approval-1" ? 1 : 2,
+        type,
+        timestamp: "2026-11-30T00:00:00.000Z",
+        payload,
+      })
+    emit("approval-1", "approval.required", {
+      approvalId: "approval-123",
+      tool: "command.run",
+      reason: "Run tests",
+    })
+    emit("approval-2", "approval.decided", {
+      approvalId: "approval-123",
+      tool: "command.run",
+      decision: "allowed",
+    })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+    const raw = base.stdoutText()
+    expect(raw).toContain("[system · resolved] approval · approved · command.run")
+    expect(raw).not.toContain("[system · pending] approval · pending")
+  })
+
   it("超长单行流式输出会被截断，避免 TUI 日志无限增长", async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createTuiIo(base, {
