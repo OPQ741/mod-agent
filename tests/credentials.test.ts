@@ -3,7 +3,12 @@ import { promises as fs } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
-import { credentialsFilePath, loadCredentials, saveCredentials, saveProfileCredential } from "../src/cli/credentials.js"
+import {
+  credentialsFilePath,
+  loadCredentials,
+  saveCredentials,
+  saveProfileCredential,
+} from "../src/cli/credentials.js"
 import { migrateLegacyCredentials } from "../src/cli/config-migration.js"
 import { resolveProvider } from "../src/cli/provider.js"
 import { DEFAULT_SETTINGS, userSettingsPath } from "../src/config/settings.js"
