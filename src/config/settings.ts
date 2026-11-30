@@ -76,6 +76,8 @@ export const SettingsSchema = z.object({
   baseUrl: HttpUrlSchema.optional(),
   /** Hosted OpenAI-compatible endpoints may require auth; local Ollama/vLLM can opt out. */
   authRequired: z.boolean().optional(),
+  /** Name of the profile-scoped credential selected by `mod models use`. */
+  credentialRef: z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/).optional(),
   /** overview.md §1.2 任务模式。 */
   mode: z.enum(["ask", "plan", "edit", "autopilot"]).optional(),
   /** 表达风格；与任务模式、权限档位互不影响。 */
