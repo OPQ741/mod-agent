@@ -21,12 +21,20 @@ export interface JsonSchemaObject {
   default?: unknown
   minimum?: number
   maximum?: number
+  exclusiveMinimum?: number
+  exclusiveMaximum?: number
+  multipleOf?: number
+  minProperties?: number
+  maxProperties?: number
   minLength?: number
   maxLength?: number
   minItems?: number
   maxItems?: number
   pattern?: string
   anyOf?: JsonSchemaObject[]
+  allOf?: JsonSchemaObject[]
+  oneOf?: JsonSchemaObject[]
+  not?: JsonSchemaObject
 }
 
 const UNSUPPORTED = "__unsupported__"
