@@ -124,7 +124,6 @@ describe("cli/tui", () => {
     expect(output).toContain("\x1b[?1049l")
   })
 
-
   it("strips C1 controls and neutralizes unterminated or fragmented escape sequences", async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createTuiIo(base, {
