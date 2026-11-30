@@ -106,7 +106,12 @@ describe("cli/tui", () => {
   it("并发任务使用相同 tool call id 时不会串联进度缓冲区", () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
-    const emit = (eventId: string, taskId: string, type: string, payload: Record<string, unknown>) =>
+    const emit = (
+      eventId: string,
+      taskId: string,
+      type: string,
+      payload: Record<string, unknown>,
+    ) =>
       tui.event({
         eventId,
         taskId,

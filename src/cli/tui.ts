@@ -97,19 +97,14 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const maxProgressLineChars = 240
   const maxProgressBufferChars = 4_096
 
-  const emitProgressLine = (
-    state: ProgressState,
-    value: string,
-  ): void => {
+  const emitProgressLine = (state: ProgressState, value: string): void => {
     if (value.length === 0) return
     if (state.shownLines >= maxProgressLinesPerCall) {
       state.omittedLines += 1
       return
     }
     const truncated =
-      value.length > maxProgressLineChars
-        ? value.slice(0, maxProgressLineChars - 1) + "…"
-        : value
+      value.length > maxProgressLineChars ? value.slice(0, maxProgressLineChars - 1) + "…" : value
     line(`  ${state.stream} │ ${truncated}`, state.stream === "stderr")
     state.shownLines += 1
   }
@@ -124,11 +119,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     progressByCall.delete(callId)
   }
 
-  const consumeProgress = (
-    callId: string,
-    stream: "stdout" | "stderr",
-    chunk: string,
-  ): void => {
+  const consumeProgress = (callId: string, stream: "stdout" | "stderr", chunk: string): void => {
     let state = progressByCall.get(callId)
     if (!state) {
       if (progressByCall.size >= maxProgressCalls) {
