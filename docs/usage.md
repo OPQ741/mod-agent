@@ -151,6 +151,7 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 | `/usage` `/status`                   | 查看当前会话花费、缓存命中、剩余预算                                                                            | 本文约定（成本口径见 [observability-evaluation.md §2](./observability-evaluation.md)） |
 | `/compact`                           | 手动压缩历史，逼近上下文上限前腾出空间                                                                          | 本文约定（机制见 context-engineering.md §5）                                           |
 | `/resume` `/sessions`                | 找回历史会话                                                                                                    | 本文约定（存储见 data-and-events.md）                                                  |
+| `/paste`                             | 逐行输入多行需求；单独输入 `.` 结束，`/cancel` 取消                                                              | 本文约定                                                                               |
 | `/help`                              | 全部命令                                                                                                        | 本文约定                                                                               |
 
 ### 4.2 启动参数（CLI flags）
