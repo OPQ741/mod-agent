@@ -275,6 +275,12 @@ export class CliSession {
       return
     }
     if (this.format === "text") {
+      // 全屏 TUI 消费结构化事件并维护稳定的 message / tool-call 生命周期；
+      // 行式 CLI 没有 event 通道，继续使用原有的人读文本渲染。
+      if (this.io.event) {
+        this.io.event(event)
+        return
+      }
       /**
        * 流式正文写 stdout（它就是结果本身），其余事件写 stderr。
        * 这样 `mod --print "..." > answer.txt` 拿到的是干净的答案，
