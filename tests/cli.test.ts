@@ -913,6 +913,45 @@ describe("CLI · 自定义模型与端点", () => {
  * headless --print
  * ------------------------------------------------------------------ */
 
+describe("CLI · models Profile 管理", () => {
+  it("models add/list/use/remove 完整管理用户级模型档案", async () => {
+    const { cwd, homeDir } = await setup()
+    const add = await run([
+      "models", "add", "--id", "deepseek", "--provider", "openai-compat",
+      "--model", "deepseek-chat", "--base-url", "https://api.deepseek.com/v1",
+      "--context-window", "64000",
+    ], { cwd, homeDir })
+    expect(add.code).toBe(EXIT_OK)
+    expect(add.stdout).toContain("已保存模型档案 deepseek")
+
+    const list = await run(["models", "list"], { cwd, homeDir })
+    expect(list.code).toBe(EXIT_OK)
+    expect(list.stdout).toContain("deepseek-chat")
+
+    const use = await run(["models", "use", "deepseek"], { cwd, homeDir })
+    expect(use.code).toBe(EXIT_OK)
+    const settings = JSON.parse(await fs.readFile(path.join(homeDir, ".mod", "settings.json"), "utf8")) as Record<string, unknown>
+    expect(settings.model).toBe("deepseek-chat")
+    expect(settings.provider).toBe("openai-compat")
+
+    const remove = await run(["models", "remove", "deepseek"], { cwd, homeDir })
+    expect(remove.code).toBe(EXIT_OK)
+    const after = await run(["models", "list"], { cwd, homeDir })
+    expect(after.stdout).toContain("尚无模型档案")
+  })
+
+  it("models add 重复 ID 需要 --force，非法端点拒绝保存", async () => {
+    const { cwd, homeDir } = await setup()
+    const args = ["models", "add", "--id", "local", "--provider", "openai-compat", "--model", "qwen", "--base-url", "http://127.0.0.1:11434/v1"]
+    expect((await run(args, { cwd, homeDir })).code).toBe(EXIT_OK)
+    const duplicate = await run(args, { cwd, homeDir })
+    expect(duplicate.code).toBe(EXIT_ERROR)
+    expect(duplicate.stderr).toContain("--force")
+    const invalid = await run([...args.slice(0, -1), "ftp://example.com"], { cwd, homeDir })
+    expect(invalid.code).toBe(EXIT_ERROR)
+  })
+})
+
 describe("CLI · headless --print", () => {
   it("text 格式：结果进 stdout，事件与提示进 stderr", async () => {
     const { cwd, homeDir, workspace } = await setup()
