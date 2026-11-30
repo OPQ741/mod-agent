@@ -10,11 +10,11 @@
 
 ## Findings addressed in open PRs
 
-- **PR #36 — CLI/TUI:** bounded tool progress, per-task progress buffers, and structured plan display. Linux/Windows tests, Build, docs, Offline Eval, Docker, lint, CodeQL, Dependency Review, and Secret Scan passed; ready for review.
-- **PR #37 — Model Profiles:** Profile-scoped API keys, hidden `models set-key` input, v1 credential compatibility, and provider/environment precedence. Full CI and security checks passed; ready for review.
+- **PR #36 — CLI/TUI:** bounded tool progress, per-task progress buffers, structured plan display, and isolation of concurrent task lifecycle events. Linux/Windows tests, Build, docs, Offline Eval, Docker, lint, CodeQL, Dependency Review, and Secret Scan passed; ready for review.
+- **PR #37 — Model Profiles:** Profile-scoped API keys, hidden `models set-key` input, v1 credential compatibility, provider/environment precedence, and `/models` in-session cross-provider switching. The earlier credential-only change passed full CI; the latest REPL switching follow-up is awaiting its new CI run.
 - **PR #38 — Dependency governance:** production `npm audit` gate, scheduled full audit, and Dependabot security update grouping. CI and security checks passed; ready for review.
 - **PR #39 — Toolchain security:** Vite 8.4.0, Vitest 5.1.2, VitePress 2 alpha, Mermaid 12.4, patched KaTeX, and removal of the legacy Mermaid plugin. Regenerated lockfile reports zero vulnerabilities; full CI passed. Draft pending manual Mermaid visual review because VitePress 2 is alpha.
-- **PR #40 — TUI performance:** repeatable 100k-event benchmark workflow and artifact. CI and benchmark passed; first Ubuntu runner baseline is 478,085 events/s.
+- **PR #40 — TUI performance:** repeatable 100k-event benchmark of the default scrollback renderer, with an artifact and heap/RSS measurements. Latest Ubuntu run: 1,000,000 events in 96.16 ms (~1.04M events/s), 2.44 MB captured output, +4.24 MB heap and +18.83 MB RSS. This is a single-run baseline, not an SLO.
 - **PR #41 — Code Intelligence:** incremental TypeScript symbol cache, add/change/delete invalidation, deterministic file ordering, bounded cache, and stable-handle file reads. Full CI passed on the latest cache changes and the stable-handle security follow-up.
 - **PR #42 — Code Intelligence:** `repo.impact` import-graph reverse dependency analysis. Linux/Windows tests, Build, docs, Offline Eval, Docker, lint, and security checks passed; ready for review.
 
