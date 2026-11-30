@@ -272,7 +272,9 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         await saveProfileCredential({ credentialRef, apiKey }, context.homeDir)
         context.io.out(`✓ 已为模型档案 ${id} 保存独立凭证（槽位 ${credentialRef}）。\n`)
       } catch (error) {
-        context.io.err(`写入模型凭证失败：${error instanceof Error ? error.message : String(error)}\n`)
+        context.io.err(
+          `写入模型凭证失败：${error instanceof Error ? error.message : String(error)}\n`,
+        )
         context.setExitCode(EXIT_ERROR)
       }
     })
