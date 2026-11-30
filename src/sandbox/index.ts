@@ -262,13 +262,15 @@ export class DockerBackend implements SandboxBackend {
  * 加固基线**不能依赖镜像的隐式默认值**：
  * - `--cap-drop=ALL`：不放任镜像自带 capabilities（`chown`/`setuid`/`mknod` 等）；
  * - `--security-opt=no-new-privileges`：禁止 setuid 程序提权；
+ * - `--read-only`：容器镜像根文件系统不可写；
+ * - `/tmp`、`/var/tmp`、`/run` 使用有容量上限的 tmpfs，满足 npm / Node 临时文件需求；
  * - 网络按档位映射：`none` 真的断出口，其他档位给 `bridge`。
  *
  * 仍有两项**刻意不做**，因为会改变用户命令的可行性、且无法在本仓库离线验证：
  * - Linux 上按工作区目录的实际 uid/gid 设置 `--user`，避免容器 root 在 drop ALL capabilities 后
  *   无权访问宿主机权限为 0700 的工作区；Windows / 无法读取 owner 时不设置该参数；
- * - 不写 `--read-only`：`npm` / `pip` 等会在根文件系统或 `$HOME` 落缓存，只读根文件系统需要
- *   额外规划 tmpfs 与 HOME。这项仍需在真实 Docker 环境验证后再加，而不是先猜。
+ * - 根文件系统只读；容器临时写入限定在有容量上限的 tmpfs，HOME 指向 /tmp；
+ * - 授权工作区仍然是唯一的持久化读写挂载（这是执行代码修改所必需的写权限）。
  */
 export function buildDockerRunArgs(spec: {
   workspaceRoot: string
@@ -287,6 +289,15 @@ export function buildDockerRunArgs(spec: {
     spec.networkProfile === "none" ? "none" : "bridge",
     "--cap-drop=ALL",
     "--security-opt=no-new-privileges",
+    "--read-only",
+    "--tmpfs",
+    "/tmp:rw,nosuid,nodev,size=512m",
+    "--tmpfs",
+    "/var/tmp:rw,nosuid,nodev,size=128m",
+    "--tmpfs",
+    "/run:rw,nosuid,nodev,size=64m",
+    "--tmpfs",
+    "/var/run:rw,nosuid,nodev,size=16m",
     "--pids-limit",
     "256",
     "--memory",
