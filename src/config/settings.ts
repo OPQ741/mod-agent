@@ -284,6 +284,7 @@ export const DEFAULT_SETTINGS: Settings = {
   sandbox: {
     enabled: false,
     requireIsolation: false,
+    requireRootless: false,
     failIfUnavailable: true,
     allowedDomains: [],
     deniedDomains: [],
