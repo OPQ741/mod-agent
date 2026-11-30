@@ -44,6 +44,7 @@ export const ModelProfilesFileSchema = z.object({
 
 export type ModelProfile = z.infer<typeof ModelProfileSchema>
 export type ModelProfilesFile = z.infer<typeof ModelProfilesFileSchema>
+export type ModelProfilesFileInput = z.input<typeof ModelProfilesFileSchema>
 
 export function modelProfilesPath(homeDir: string = os.homedir()): string {
   return path.join(homeDir, ".mod", "models.json")
@@ -73,7 +74,7 @@ export async function loadModelProfiles(homeDir: string = os.homedir()): Promise
 }
 
 export async function saveModelProfiles(
-  profiles: ModelProfilesFile,
+  profiles: ModelProfilesFileInput,
   homeDir: string = os.homedir(),
 ): Promise<string> {
   const checked = ModelProfilesFileSchema.parse(profiles)
