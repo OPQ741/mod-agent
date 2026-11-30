@@ -129,8 +129,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           provider: options.provider,
           model: options.model,
           baseUrl: options.baseUrl,
-          authRequired: (options.provider ?? current.provider) === "anthropic"
-            || (options.auth !== undefined ? options.auth === "required" : current.authRequired),
+          authRequired: options.provider === "anthropic" || options.auth === "required",
           allowPrivateNetwork: Boolean(options.allowPrivateNetwork),
           ...(options.auth !== "required" && options.auth !== "optional"
             ? (() => { throw new Error("--auth 只能是 required 或 optional") })()
