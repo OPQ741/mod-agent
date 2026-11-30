@@ -486,6 +486,12 @@ export interface LoadedSettings {
  */
 const CREDENTIAL_LIKE_KEY = /^(api[-_]?key|apikey|token|secret|password|credential|credentials)$/i
 
+function unknownSettingsKeys(values: SettingsInput): string[] {
+  if (!isPlainObject(values)) return []
+  const known = new Set(Object.keys(SettingsSchema.shape))
+  return Object.keys(values).filter((key) => !known.has(key) && !CREDENTIAL_LIKE_KEY.test(key))
+}
+
 function credentialLikeKeys(values: SettingsInput): string[] {
   if (!isPlainObject(values)) return []
   return Object.keys(values).filter((key) => CREDENTIAL_LIKE_KEY.test(key))
@@ -528,6 +534,8 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     const parsed = await readSettingsInput(options.cliSettings)
     if (parsed.ok) {
       warnCredentialKeys(parsed.value, "--settings")
+      const unknown = unknownSettingsKeys(parsed.value)
+      if (unknown.length) warnings.push("--settings 包含未知配置字段：" + unknown.join(", ") + "。字段已忽略，请检查拼写或版本。")
       layers.push({ name: "cli", source: "--settings", values: parsed.value })
     } else warnings.push(`--settings could not be parsed: ${parsed.error}`)
   }
@@ -548,6 +556,8 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     const parsed = await readSettingsFile(file)
     if (parsed.ok) {
       warnCredentialKeys(parsed.value, file)
+      const unknown = unknownSettingsKeys(parsed.value)
+      if (unknown.length) warnings.push(file + " 包含未知配置字段：" + unknown.join(", ") + "。字段已忽略，请检查拼写或版本。")
       layers.push({ name, source: file, values: parsed.value })
     } else warnings.push(`Skipped ${file}: ${parsed.error}`)
   }
