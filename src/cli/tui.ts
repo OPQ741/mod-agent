@@ -279,14 +279,20 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const bodyRows = rows - 4
     const header = fit(` mod-agent  ${options.workspace} · ${mode} · ${status} `, columns)
     const divider = "─".repeat(columns)
-    const wrapped = entries.flatMap((entry) => {
-      const text = entry.kind === "message" ? `[${entry.role} · ${entry.status}] ${entry.text}` : entry.text
-      return wrapPlain(text.length === 0 ? " " : text, columns).map((lineText) => ({
-        text: lineText,
-        tone: entry.tone,
-      }))
-    })
-    const visible = wrapped.slice(Math.max(0, wrapped.length - bodyRows))
+    // 只从尾部收集当前视口需要的行，避免每次 token / resize 都重排全部历史。
+    // 历史条目仍受 MAX_TUI_ENTRIES 限制；视口渲染成本进一步收敛到 O(可见行)。
+    const visible: Array<{ text: string; tone: LogLine["tone"] }> = []
+    for (let index = entries.length - 1; index >= 0 && visible.length < bodyRows; index -= 1) {
+      const entry = entries[index]
+      if (!entry) continue
+      const text =
+        entry.kind === "message" ? `[${entry.role} · ${entry.status}] ${entry.text}` : entry.text
+      const lines = wrapPlain(text.length === 0 ? " " : text, columns)
+      for (let lineIndex = lines.length - 1; lineIndex >= 0 && visible.length < bodyRows; lineIndex -= 1) {
+        visible.push({ text: lines[lineIndex] ?? "", tone: entry.tone })
+      }
+    }
+    visible.reverse()
     const body: string[] = new Array(Math.max(0, bodyRows - visible.length)).fill("")
     for (const line of visible) {
       const fitted = fit(line.text, columns)
