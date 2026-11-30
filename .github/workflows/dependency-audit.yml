@@ -1,6 +1,8 @@
 name: Dependency Audit
 
 on:
+  pull_request:
+    branches: [master]
   schedule:
     - cron: "23 2 * * 1"
   workflow_dispatch:
@@ -25,12 +27,26 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Audit all dependencies
-        run: npm audit --audit-level=high
-
-      - name: Upload machine-readable audit report
-        if: always()
+      - name: Generate machine-readable audit report
         run: npm audit --json > npm-audit.json || true
+
+      - name: Summarize dependency advisories
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs"
+          const report = JSON.parse(readFileSync("npm-audit.json", "utf8"))
+          const counts = report.metadata?.vulnerabilities ?? {}
+          console.log("Vulnerability totals:", JSON.stringify(counts))
+          for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+            console.log(
+              `${name}: severity=${item.severity}; range=${item.range}; fixAvailable=${JSON.stringify(item.fixAvailable)}`,
+            )
+          }
+          NODE
+
+      - name: Enforce high/critical findings outside pull requests
+        if: github.event_name != 'pull_request'
+        run: npm audit --audit-level=high
 
       - name: Preserve audit report
         if: always()
