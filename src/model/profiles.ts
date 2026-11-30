@@ -33,7 +33,11 @@ export const ModelProfileSchema = z
       .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/),
     name: z.string().trim().min(1).max(100).optional(),
     /** Credential slot in ~/.mod/credentials; defaults to this profile id when activated. */
-    credentialRef: z.string().trim().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/).optional(),
+    credentialRef: z
+      .string()
+      .trim()
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/)
+      .optional(),
     provider: ModelProtocolSchema,
     model: z.string().trim().min(1).max(200),
     baseUrl: ModelBaseUrlSchema,
