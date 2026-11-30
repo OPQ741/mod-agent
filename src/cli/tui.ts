@@ -56,6 +56,9 @@ const CLEAR = "\x1b[2J\x1b[H"
 const RESET = "\x1b[0m"
 const REVERSE = "\x1b[7m"
 const WARN = "\x1b[33m"
+const MAX_LOG_LINES = 1_000
+const MAX_LOG_LINE_CHARS = 16_000
+const LINE_TRUNCATION_MARKER = " …[line truncated]"
 
 export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   /**
@@ -122,16 +125,24 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     for (const [index, part] of parts.entries()) {
       const isFirst = index === 0
       const previous = log[log.length - 1]
+      const incoming = isFirst && lineOpen && previous?.tone === tone
+        ? previous.text + part
+        : part
+      const bounded =
+        incoming.length > MAX_LOG_LINE_CHARS
+          ? incoming.slice(0, MAX_LOG_LINE_CHARS - LINE_TRUNCATION_MARKER.length) +
+            LINE_TRUNCATION_MARKER
+          : incoming
       if (isFirst && lineOpen && previous?.tone === tone) {
-        previous.text += part
+        previous.text = bounded
       } else {
-        log.push({ text: part, tone })
+        log.push({ text: bounded, tone })
       }
     }
 
     // 空字符串/单独换行仍然需要正确结束当前行。
     lineOpen = !endsWithNewline && parts.length > 0
-    if (log.length > 1_000) log.splice(0, log.length - 1_000)
+    if (log.length > MAX_LOG_LINES) log.splice(0, log.length - MAX_LOG_LINES)
     schedule()
   }
 
