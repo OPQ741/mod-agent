@@ -122,8 +122,8 @@ describe("Runtime · 动态项目规则刷新", () => {
     const runtime = await createTestRuntime({
       workspace: ws,
       script: [
-        toolUse("repo.read_file", { path: "src/a.ts" }),
-        toolUse("repo.read_file", { path: "docs/b.ts" }),
+        toolUse("repo.read_file", { path: ws.abs("src/a.ts") }),
+        toolUse("repo.read_file", { path: ws.abs("docs/b.ts") }),
         final("done"),
       ],
       settings: settingsWith({ permissionMode: "acceptEdits" }),
