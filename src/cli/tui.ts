@@ -85,6 +85,70 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let status = "就绪"
   let mode = options.mode
   let assistantOpen = false
+  const progressByCall = new Map<
+    string,
+    { stream: "stdout" | "stderr"; buffer: string; shownLines: number; omittedLines: number }
+  >()
+  const maxProgressCalls = 128
+  const maxProgressLinesPerCall = 5
+  const maxProgressLineChars = 240
+  const maxProgressBufferChars = 4_096
+
+  const emitProgressLine = (
+    state: { stream: "stdout" | "stderr"; shownLines: number; omittedLines: number },
+    value: string,
+  ): void => {
+    if (value.length === 0) return
+    if (state.shownLines >= maxProgressLinesPerCall) {
+      state.omittedLines += 1
+      return
+    }
+    const truncated =
+      value.length > maxProgressLineChars
+        ? value.slice(0, maxProgressLineChars - 1) + "…"
+        : value
+    line(`  ${state.stream} │ ${truncated}`, state.stream === "stderr")
+    state.shownLines += 1
+  }
+
+  const flushProgress = (callId: string): void => {
+    const state = progressByCall.get(callId)
+    if (!state) return
+    if (state.buffer.length > 0) emitProgressLine(state, state.buffer)
+    if (state.omittedLines > 0) {
+      line(`  … ${state.omittedLines} additional output lines omitted`, state.stream === "stderr")
+    }
+    progressByCall.delete(callId)
+  }
+
+  const consumeProgress = (callId: string, stream: "stdout" | "stderr", chunk: string): void => {
+    let state = progressByCall.get(callId)
+    if (!state) {
+      if (progressByCall.size >= maxProgressCalls) {
+        const oldest = progressByCall.keys().next().value
+        if (oldest !== undefined) flushProgress(oldest)
+      }
+      state = { stream, buffer: "", shownLines: 0, omittedLines: 0 }
+      progressByCall.set(callId, state)
+    } else if (state.stream !== stream) {
+      if (state.buffer.length > 0) emitProgressLine(state, state.buffer)
+      state.buffer = ""
+      state.stream = stream
+    }
+
+    state.buffer += chunk
+    if (state.buffer.length > maxProgressBufferChars) {
+      state.buffer = state.buffer.slice(-maxProgressBufferChars)
+      state.omittedLines += 1
+    }
+    const parts = state.buffer.split(/[\\r\\n]/)
+    state.buffer = parts.pop() ?? ""
+    for (const part of parts) emitProgressLine(state, part)
+  }
+
+  const flushAllProgress = (): void => {
+    for (const callId of [...progressByCall.keys()]) flushProgress(callId)
+  }
 
   const write = (text: string, error = false): void => {
     if (closed || text.length === 0) return
@@ -127,15 +191,22 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           write(delta)
           return
         }
-        case "tool.started":
+        case "tool.started": {
           closeAssistant()
+          const callId = stringValue("callId", item.eventId)
+          progressByCall.delete(callId)
           line(`▶ ${stringValue("tool", "tool")} · 执行中`)
           return
-        case "tool.progress":
-          // Command output can be arbitrarily noisy. Keep the transcript readable;
-          // the agent still receives the complete tool result in its context.
+        }
+        case "tool.progress": {
+          const callId = stringValue("callId", item.eventId)
+          const stream = stringValue("stream") === "stderr" ? "stderr" : "stdout"
+          consumeProgress(callId, stream, stringValue("text"))
           return
+        }
         case "tool.completed": {
+          const callId = stringValue("callId", item.eventId)
+          flushProgress(callId)
           const duration = numberValue("durationMs")
           const failed = stringValue("status") !== "succeeded"
           line(
@@ -210,6 +281,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     },
     close() {
       if (closed) return
+      flushAllProgress()
       closeAssistant()
       closed = true
       base.close()
