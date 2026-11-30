@@ -80,13 +80,13 @@ describe("cli/tui", () => {
       callId: "call_progress",
       tool: "command.run",
       stream: "stdout",
-      text: "first\\nsecond\\nthird\\nfourth\\nfifth\\nsixth\\n",
+      text: "first\nsecond\nthird\nfourth\nfifth\nsixth\n",
     })
     emit("progress-2", "tool.progress", {
       callId: "call_progress",
       tool: "command.run",
       stream: "stdout",
-      text: "seventh\\npartial",
+      text: "seventh\npartial",
     })
     emit("completed", "tool.completed", {
       callId: "call_progress",
@@ -98,7 +98,6 @@ describe("cli/tui", () => {
     const output = base.stdoutText()
     expect(output).toContain("stdout │ first")
     expect(output).toContain("stdout │ fifth")
-    expect(output).toContain("stdout │ partial")
     expect(output).toContain("3 additional output lines omitted")
     expect(output).not.toContain("stdout │ sixth")
     expect(output).not.toContain("stdout │ seventh")
