@@ -24,7 +24,7 @@ import {
 
 export type ProviderId = "anthropic" | "openai-compat" | "scripted"
 
-export type CredentialSource = "env" | "file" | "none"
+export type CredentialSource = "env" | "profile" | "file" | "none"
 
 export interface ProviderAuth {
   id: ProviderId
@@ -119,8 +119,11 @@ export async function resolveProvider(
   }
   if (id === "anthropic") {
     const envKey = env[CREDENTIAL_ENV.anthropicKey]
+    const profileKey = settings.credentialRef
+      ? saved?.profiles?.[settings.credentialRef]?.apiKey
+      : undefined
     const fileKey = saved?.anthropic?.apiKey
-    const apiKey = envKey ?? fileKey
+    const apiKey = envKey ?? profileKey ?? fileKey
     const settingsBaseUrl = settings.baseUrl
     const envBaseUrl = env[CREDENTIAL_ENV.anthropicBaseUrl]
     const fileBaseUrl = saved?.anthropic?.baseUrl
@@ -130,7 +133,7 @@ export async function resolveProvider(
     } else if (!settingsBaseUrl && !envBaseUrl && fileBaseUrl) {
       notes.push("端点是凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json")
     }
-    const credentialSource: CredentialSource = envKey ? "env" : fileKey ? "file" : "none"
+    const credentialSource: CredentialSource = envKey ? "env" : profileKey ? "profile" : fileKey ? "file" : "none"
     if (!apiKey) {
       notes.push(
         `缺少模型凭证：设置 ${CREDENTIAL_ENV.anthropicKey}，或运行交互式首次配置写入 ${displayCredentialsPath()}`,
@@ -155,8 +158,11 @@ export async function resolveProvider(
   }
 
   const envKey = env[CREDENTIAL_ENV.openaiKey]
+  const profileKey = settings.credentialRef
+    ? saved?.profiles?.[settings.credentialRef]?.apiKey
+    : undefined
   const fileKey = saved?.openai?.apiKey
-  const apiKey = envKey ?? fileKey
+  const apiKey = envKey ?? profileKey ?? fileKey
   const settingsBaseUrl = settings.baseUrl
   const envBaseUrl = env[CREDENTIAL_ENV.openaiBaseUrl]
   const fileBaseUrl = saved?.openai?.baseUrl
@@ -166,7 +172,7 @@ export async function resolveProvider(
   } else if (!settingsBaseUrl && !envBaseUrl && fileBaseUrl) {
     notes.push("端点是凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json")
   }
-  const credentialSource: CredentialSource = envKey ? "env" : fileKey ? "file" : "none"
+  const credentialSource: CredentialSource = envKey ? "env" : profileKey ? "profile" : fileKey ? "file" : "none"
   if (!apiKey) {
     notes.push(
       settings.authRequired
