@@ -238,7 +238,10 @@ describe("Runtime · 动态项目规则刷新", () => {
       },
     ])
 
-    await runtime.pause(taskId)
+    // 通过 Store 构造一个已暂停的持久化任务，模拟进程退出后再次恢复。
+    const beforePause = await runtime.store.getTask(taskId)
+    if (!beforePause) throw new Error("task fixture missing")
+    await runtime.store.updateTask(taskId, { status: "paused" }, beforePause.stateVersion)
     const resumed = await runtime.resume(taskId)
     expect(resumed.resumed).toBe(true)
 
