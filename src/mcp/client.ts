@@ -655,10 +655,10 @@ export function validateAgainstSchema(
     if (!types.some(typeMatches)) return `expected ${types.join(" or ")}, got ${describeType(value)}`
   }
 
-  if (Object.prototype.hasOwnProperty.call(schema, "const") && value !== schema.const) {
+  if (Object.prototype.hasOwnProperty.call(schema, "const") && !schemaValueEquals(value, schema.const)) {
     return "value does not match the required constant"
   }
-  if (Array.isArray(schema.enum) && !schema.enum.some((item) => item === value)) {
+  if (Array.isArray(schema.enum) && !schema.enum.some((item) => schemaValueEquals(item, value))) {
     return "value is not one of the allowed enum values"
   }
 
@@ -668,10 +668,11 @@ export function validateAgainstSchema(
   }
 
   if (typeof value === "string") {
-    if (schema.minLength !== undefined && value.length < schema.minLength) {
+    const length = Array.from(value).length
+    if (schema.minLength !== undefined && length < schema.minLength) {
       return `string must contain at least ${schema.minLength} characters`
     }
-    if (schema.maxLength !== undefined && value.length > schema.maxLength) {
+    if (schema.maxLength !== undefined && length > schema.maxLength) {
       return `string must contain at most ${schema.maxLength} characters`
     }
   }
@@ -695,12 +696,12 @@ export function validateAgainstSchema(
     const record = value as Record<string, unknown>
     if (Array.isArray(schema.required)) {
       for (const key of schema.required) {
-        if (typeof key === "string" && !(key in record)) return `missing required property "${key}"`
+        if (typeof key === "string" && !Object.prototype.hasOwnProperty.call(record, key)) return `missing required property "${key}"`
       }
     }
     const properties = schema.properties ?? {}
     for (const [key, child] of Object.entries(properties)) {
-      if (!(key in record)) continue
+      if (!Object.prototype.hasOwnProperty.call(record, key)) continue
       const problem = validateAgainstSchema(record[key], child)
       if (problem) return `${key}: ${problem}`
     }
@@ -756,6 +757,28 @@ function slug(value: string): string {
   return out.length > 0 ? out : "tool"
 }
 
+
+function schemaValueEquals(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left)
+      && Array.isArray(right)
+      && left.length === right.length
+      && left.every((value, index) => schemaValueEquals(value, right[index]))
+  }
+  if (typeof left !== "object" || left === null || typeof right !== "object" || right === null) {
+    return false
+  }
+  const leftRecord = left as Record<string, unknown>
+  const rightRecord = right as Record<string, unknown>
+  const leftKeys = Object.keys(leftRecord)
+  const rightKeys = Object.keys(rightRecord)
+  return leftKeys.length === rightKeys.length
+    && leftKeys.every((key) =>
+      Object.prototype.hasOwnProperty.call(rightRecord, key)
+      && schemaValueEquals(leftRecord[key], rightRecord[key]),
+    )
+}
 
 function describeType(value: unknown): string {
   if (value === null) return "null"
