@@ -448,7 +448,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
   settings = applyWorkspaceSandboxPolicy(modelOverrides.settings, workspaceTrusted)
   if (!workspaceTrusted && settings.sandbox.requireIsolationForUntrustedWorkspace) {
     io.err(
-      "[安全] 当前工作区未信任，已强制启用 Docker 隔离；Docker 不可用时将拒绝执行。\\n",
+      "[安全] 当前工作区未信任，已强制启用 Docker 隔离；Docker 不可用时将拒绝执行。\n",
     )
   }
   if (options.permissionMode) {
