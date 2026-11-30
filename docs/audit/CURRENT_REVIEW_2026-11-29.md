@@ -28,7 +28,8 @@
 - **移除私有 API 依赖**：`src/shared/json-schema.ts` 不再读取 `_def` / `typeName`，改用 Zod 4 官方 `z.toJSONSchema()`，采用 `io: "input"`、`cycles: "throw"`、`reused: "inline"`，不能安全表示的类型明确失败。配置中的对象默认值改用 Zod 4 `prefault({})`，确保默认子字段仍通过 schema 解析。
 - **兼容性约束**：`AgentTool.inputSchema` 的类型参数已迁移到 Zod 4 的两参数 `ZodType`。新增默认值、email format、regex、nullable 和递归 schema 测试。
 - **锁文件验证**：临时 CI 工作流执行 `npm install --package-lock-only` 和 `npm ci --ignore-scripts` 成功；锁文件仅变更 `node_modules/zod` 这一项（3.25.76 → 4.6.7），未顺带升级其它依赖。临时工作流已删除。
-- **验证状态**：本 PR 的完整 CI 仍待完成；不能把锁文件安装成功当成全量测试通过。
+- **审计变化**：CI 的 npm install 审计结果从 13 项降至 12 项（5 low、4 moderate、1 high、2 critical）；Zod 对应的 1 项 high 已消除。剩余 high 来自 Vite 5 工具链，2 项 critical 仍集中在 Vitest/Tinypool，需协调升级 VitePress/Vite 与 Vitest 主版本。
+- **验证状态**：Ubuntu 测试、Build、Offline Eval、Lint/Format 和 VitePress Build 已通过；Windows 测试与 CodeQL 最终状态仍待完成。不能把锁文件安装成功当成全量测试通过。
 
 参考： [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5)、[Zod JSON Schema API](https://zod.dev/json-schema)。
 
