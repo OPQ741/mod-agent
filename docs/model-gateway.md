@@ -79,6 +79,7 @@ mod models use deepseek
 凭证文件仍位于 `~/.mod/credentials`，Profile Key 单独存放在 `profiles` 映射中；`models.json` 和 `settings.json` 只保存凭证引用，不保存 Key。文件目录权限为 `0700`，凭证文件为 `0600`（Windows 按平台权限语义处理）。
 
 优先级为：对应 Provider 的环境变量 > 当前 Profile 的 `credentialRef` > 旧版 Provider 级 Key。旧版 `anthropic` / `openai` 槽位继续兼容，因此已有用户无需立即迁移；但多个兼容网关应分别配置 Profile Key。删除 Profile 不会自动删除凭证，以避免误删被其它 Profile 共享的凭证引用。
+
 ## 2. 模型路由策略
 
 初期固定默认模型，之后按自己的评测数据考虑：
