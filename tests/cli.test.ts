@@ -927,6 +927,19 @@ describe("CLI · config validate/path", () => {
     expect(paths.stdout).not.toContain(homeDir)
   })
 
+  it("validate 对 settings 顶层拼写错误返回失败退出码", async () => {
+    const { cwd, homeDir } = await setup()
+    await fs.mkdir(path.join(homeDir, ".mod"), { recursive: true })
+    await fs.writeFile(
+      path.join(homeDir, ".mod", "settings.json"),
+      JSON.stringify({ model: "gpt-4o-mini", baseURL: "https://api.example.com/v1" }),
+      "utf8",
+    )
+    const result = await run(["config", "validate"], { cwd, homeDir })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stderr).toContain("配置校验未通过")
+    expect(result.stderr).toContain("baseURL")
+  })
   it("validate 检测损坏的模型档案并返回失败退出码", async () => {
     const { cwd, homeDir } = await setup()
     await fs.mkdir(path.join(homeDir, ".mod"), { recursive: true })
