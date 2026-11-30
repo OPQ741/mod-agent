@@ -1,0 +1,399 @@
+import { Command } from "commander"
+import { EXIT_ERROR } from "../runtime/driver.js"
+import {
+  ModelProfileSchema,
+  loadModelProfiles,
+  saveModelProfiles,
+  useModelProfile,
+  type ModelProfile,
+} from "../model/profiles.js"
+import { loadCredentials } from "./credentials.js"
+import type { CliIo } from "./io.js"
+import { getMcpHttp } from "../mcp/http-security.js"
+
+export interface ModelCommandContext {
+  io: CliIo
+  env: NodeJS.ProcessEnv
+  homeDir?: string
+  setExitCode: (code: number) => void
+}
+
+function profileSummary(profile: ModelProfile): string {
+  return [profile.id.padEnd(18), profile.provider.padEnd(15), profile.model, profile.baseUrl].join(
+    "  ",
+  )
+}
+
+function modelListEndpoint(profile: ModelProfile): string {
+  const url = new URL(profile.baseUrl)
+  const pathname = url.pathname.replace(/\/+$/, "")
+  url.pathname = pathname.endsWith("/v1") ? `${pathname}/models` : `${pathname}/v1/models`
+  url.search = ""
+  url.hash = ""
+  return url.toString()
+}
+
+async function testProfile(
+  profile: ModelProfile,
+  context: ModelCommandContext,
+): Promise<{ ok: boolean; message: string; models?: string[] }> {
+  const stored = await loadCredentials(context.homeDir)
+  if (stored.error) return { ok: false, message: `凭证文件读取失败：${stored.error}` }
+  const key =
+    profile.provider === "anthropic"
+      ? (context.env.ANTHROPIC_API_KEY ?? stored.values?.anthropic?.apiKey)
+      : (context.env.OPENAI_API_KEY ?? stored.values?.openai?.apiKey)
+  const authRequired = profile.provider === "anthropic" || profile.authRequired
+  if (authRequired && !key) {
+    const envName = profile.provider === "anthropic" ? "ANTHROPIC_API_KEY" : "OPENAI_API_KEY"
+    const credentialPath = profile.provider === "anthropic" ? "anthropic.apiKey" : "openai.apiKey"
+    return {
+      ok: false,
+      message: `该 Profile 要求认证，但未找到 ${envName} 或 ~/.mod/credentials 中的 ${credentialPath}`,
+    }
+  }
+  const headers: Record<string, string> = { accept: "application/json" }
+  if (profile.provider === "anthropic") {
+    headers["x-api-key"] = key as string
+    headers["anthropic-version"] = "2023-06-01"
+  } else if (key) headers.authorization = `Bearer ${key}`
+
+  const endpoint = modelListEndpoint(profile)
+  try {
+    const response = await getMcpHttp(
+      endpoint,
+      headers,
+      AbortSignal.timeout(10_000),
+      profile.allowPrivateNetwork,
+    )
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403)
+        return { ok: false, message: `HTTP ${response.status}：鉴权失败，请检查 Key 和账号权限` }
+      if (response.status === 404 || response.status === 405)
+        return {
+          ok: false,
+          message: `HTTP ${response.status}：端点未提供标准 /models 列表接口；这不代表实际推理接口不可用`,
+        }
+      return { ok: false, message: `HTTP ${response.status}：模型列表请求失败` }
+    }
+    let models: string[] | undefined
+    try {
+      const body: unknown = JSON.parse(response.text)
+      if (typeof body === "object" && body !== null && "data" in body && Array.isArray(body.data)) {
+        models = body.data.flatMap((item) =>
+          typeof item === "object" && item !== null && "id" in item && typeof item.id === "string"
+            ? [item.id]
+            : [],
+        )
+      }
+    } catch {
+      // 连接成功但没有可解析列表也不等同于模型推理成功。
+    }
+    if (models && !models.includes(profile.model)) {
+      return {
+        ok: true,
+        message: `HTTP 连接成功，但列表中未发现模型 ${profile.model}（可能是服务商自定义别名）`,
+        models,
+      }
+    }
+    return {
+      ok: true,
+      message: "模型列表接口连接成功；尚未验证实际推理、流式输出或工具调用",
+      ...(models ? { models } : {}),
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof Error && error.name === "TimeoutError"
+          ? "连接超时（10 秒），检查网络、DNS、代理和服务端状态"
+          : `连接失败：${error instanceof Error ? error.message : String(error)}`,
+    }
+  }
+}
+
+export function registerModelCommands(program: Command, context: ModelCommandContext): void {
+  const models = program
+    .command("models")
+    .description("管理可复用的模型连接档案（API Key 独立保存在 ~/.mod/credentials）")
+
+  models
+    .command("list")
+    .description("列出已保存的模型档案")
+    .action(async () => {
+      try {
+        const file = await loadModelProfiles(context.homeDir)
+        if (file.profiles.length === 0) {
+          context.io.out("尚无模型档案。使用 mod models add 创建一个。\n")
+          return
+        }
+        context.io.out("ID                  PROVIDER         MODEL  BASE URL\n")
+        for (const profile of file.profiles) context.io.out(profileSummary(profile) + "\n")
+      } catch (error) {
+        context.io.err(`${error instanceof Error ? error.message : String(error)}\n`)
+        context.setExitCode(EXIT_ERROR)
+      }
+    })
+
+  models
+    .command("add")
+    .description("新增或更新模型档案（更新已有 ID 需要 --force）")
+    .requiredOption("--id <id>", "档案唯一 ID")
+    .option("--provider <provider>", "anthropic | openai-compat")
+    .option("--model <model>", "上游模型 ID")
+    .option("--base-url <url>", "API Base URL")
+    .option("--name <name>", "显示名称")
+    .option("--auth <mode>", "认证策略：required | optional（默认 optional）", "optional")
+    .option("--allow-private-network", "允许 models test 访问本机/私网端点（仅对可信端点使用）")
+    .option("--context-window <tokens>", "上下文窗口 token 数")
+    .option("--input-price <usd>", "每百万输入 token 价格")
+    .option("--output-price <usd>", "每百万输出 token 价格")
+    .option("--force", "覆盖同 ID 档案")
+    .action(
+      async (
+        options: {
+          id: string
+          provider?: string
+          model?: string
+          baseUrl?: string
+          name?: string
+          contextWindow?: string
+          inputPrice?: string
+          outputPrice?: string
+          auth?: string
+          allowPrivateNetwork?: boolean
+          force?: boolean
+        },
+        command: Command,
+      ) => {
+        try {
+          const globalOptions = command.optsWithGlobals() as {
+            provider?: string
+            model?: string
+            baseUrl?: string
+          }
+          const provider = options.provider ?? globalOptions.provider
+          const model = options.model ?? globalOptions.model
+          const baseUrl = options.baseUrl ?? globalOptions.baseUrl
+          if (!provider || !model || !baseUrl)
+            throw new Error("必须提供 --provider、--model 和 --base-url")
+          if ((options.inputPrice === undefined) !== (options.outputPrice === undefined)) {
+            throw new Error("--input-price 与 --output-price 必须同时提供；未知价格请不要伪填为 0")
+          }
+          const candidate = ModelProfileSchema.parse({
+            id: options.id,
+            provider,
+            model,
+            baseUrl,
+            authRequired: provider === "anthropic" || options.auth === "required",
+            allowPrivateNetwork: Boolean(options.allowPrivateNetwork),
+            ...(options.auth !== "required" && options.auth !== "optional"
+              ? (() => {
+                  throw new Error("--auth 只能是 required 或 optional")
+                })()
+              : {}),
+            ...(options.name ? { name: options.name } : {}),
+            ...(options.contextWindow
+              ? { contextWindowTokens: Number(options.contextWindow) }
+              : {}),
+            ...(options.inputPrice !== undefined || options.outputPrice !== undefined
+              ? {
+                  pricing: {
+                    inputUsdPerMTok: Number(options.inputPrice ?? 0),
+                    outputUsdPerMTok: Number(options.outputPrice ?? 0),
+                  },
+                }
+              : {}),
+          })
+          const file = await loadModelProfiles(context.homeDir)
+          const existing = file.profiles.findIndex((profile) => profile.id === candidate.id)
+          if (existing >= 0 && !options.force) {
+            context.io.err(`档案 ${candidate.id} 已存在；更新请加 --force\n`)
+            context.setExitCode(EXIT_ERROR)
+            return
+          }
+          const next = [...file.profiles]
+          if (existing >= 0) next[existing] = candidate
+          else next.push(candidate)
+          await saveModelProfiles({ version: 1, profiles: next }, context.homeDir)
+          context.io.out(
+            `已保存模型档案 ${candidate.id}。API Key 不在档案文件中；请用 mod config set-key 写入对应 Provider 的凭证。\n`,
+          )
+        } catch (error) {
+          context.io.err(
+            `模型档案无效或保存失败：${error instanceof Error ? error.message : String(error)}\n`,
+          )
+          context.setExitCode(EXIT_ERROR)
+        }
+      },
+    )
+
+  models
+    .command("edit <id>")
+    .description("编辑已有模型档案；未提供的字段保持不变")
+    .option("--name <name>", "显示名称")
+    .option("--provider <provider>", "anthropic | openai-compat")
+    .option("--model <model>", "上游模型 ID")
+    .option("--base-url <url>", "API Base URL")
+    .option("--auth <mode>", "required | optional")
+    .option("--allow-private-network", "允许 models test 访问本机/私网端点")
+    .option("--public-only", "撤销私网端点访问许可")
+    .option("--context-window <tokens>", "上下文窗口 token 数")
+    .option("--input-price <usd>", "每百万输入 token 价格")
+    .option("--output-price <usd>", "每百万输出 token 价格")
+    .action(
+      async (
+        id: string,
+        options: {
+          name?: string
+          provider?: string
+          model?: string
+          baseUrl?: string
+          auth?: string
+          allowPrivateNetwork?: boolean
+          publicOnly?: boolean
+          contextWindow?: string
+          inputPrice?: string
+          outputPrice?: string
+        },
+        command: Command,
+      ) => {
+        try {
+          const globalOptions = command.optsWithGlobals() as {
+            provider?: string
+            model?: string
+            baseUrl?: string
+          }
+          const provider = options.provider ?? globalOptions.provider
+          const model = options.model ?? globalOptions.model
+          const baseUrl = options.baseUrl ?? globalOptions.baseUrl
+          const file = await loadModelProfiles(context.homeDir)
+          const index = file.profiles.findIndex((profile) => profile.id === id)
+          if (index < 0) {
+            context.io.err("找不到模型档案：" + id + "\n")
+            context.setExitCode(EXIT_ERROR)
+            return
+          }
+          const current = file.profiles[index]
+          if (!current) return
+          if (
+            options.auth !== undefined &&
+            options.auth !== "required" &&
+            options.auth !== "optional"
+          ) {
+            throw new Error("--auth 只能是 required 或 optional")
+          }
+          if (
+            (options.inputPrice === undefined) !== (options.outputPrice === undefined) &&
+            current.pricing === undefined
+          ) {
+            throw new Error("当前档案没有完整价格信息；请同时提供 --input-price 和 --output-price")
+          }
+          const updated = ModelProfileSchema.parse({
+            ...current,
+            ...(options.name !== undefined ? { name: options.name } : {}),
+            ...(provider !== undefined ? { provider } : {}),
+            ...(model !== undefined ? { model } : {}),
+            ...(baseUrl !== undefined ? { baseUrl } : {}),
+            authRequired:
+              (provider ?? current.provider) === "anthropic" ||
+              (options.auth !== undefined ? options.auth === "required" : current.authRequired),
+            ...(options.allowPrivateNetwork ? { allowPrivateNetwork: true } : {}),
+            ...(options.publicOnly ? { allowPrivateNetwork: false } : {}),
+            ...(options.contextWindow !== undefined
+              ? { contextWindowTokens: Number(options.contextWindow) }
+              : {}),
+            ...(options.inputPrice !== undefined || options.outputPrice !== undefined
+              ? {
+                  pricing: {
+                    inputUsdPerMTok: Number(
+                      options.inputPrice ?? current.pricing?.inputUsdPerMTok ?? 0,
+                    ),
+                    outputUsdPerMTok: Number(
+                      options.outputPrice ?? current.pricing?.outputUsdPerMTok ?? 0,
+                    ),
+                  },
+                }
+              : {}),
+          })
+          const next = [...file.profiles]
+          next[index] = updated
+          await saveModelProfiles({ version: 1, profiles: next }, context.homeDir)
+          context.io.out("已更新模型档案 " + id + "\n")
+        } catch (error) {
+          context.io.err(
+            "编辑模型档案失败：" + (error instanceof Error ? error.message : String(error)) + "\n",
+          )
+          context.setExitCode(EXIT_ERROR)
+        }
+      },
+    )
+
+  models
+    .command("remove <id>")
+    .description("删除模型档案")
+    .action(async (id: string) => {
+      try {
+        const file = await loadModelProfiles(context.homeDir)
+        const next = file.profiles.filter((profile) => profile.id !== id)
+        if (next.length === file.profiles.length) {
+          context.io.err(`找不到模型档案：${id}\n`)
+          context.setExitCode(EXIT_ERROR)
+          return
+        }
+        await saveModelProfiles({ version: 1, profiles: next }, context.homeDir)
+        context.io.out(`已删除模型档案 ${id}。不会删除 API Key。\n`)
+      } catch (error) {
+        context.io.err(`${error instanceof Error ? error.message : String(error)}\n`)
+        context.setExitCode(EXIT_ERROR)
+      }
+    })
+
+  models
+    .command("use <id>")
+    .description("将模型档案设为用户级默认配置")
+    .action(async (id: string) => {
+      try {
+        const file = await loadModelProfiles(context.homeDir)
+        const profile = file.profiles.find((item) => item.id === id)
+        if (!profile) {
+          context.io.err(`找不到模型档案：${id}\n`)
+          context.setExitCode(EXIT_ERROR)
+          return
+        }
+        const filePath = await useModelProfile(profile, context.homeDir)
+        context.io.out(
+          `已启用 ${id}：${profile.provider} / ${profile.model}\n用户配置已更新：${filePath}\n`,
+        )
+      } catch (error) {
+        context.io.err(`启用模型失败：${error instanceof Error ? error.message : String(error)}\n`)
+        context.setExitCode(EXIT_ERROR)
+      }
+    })
+
+  models
+    .command("test <id>")
+    .alias("discover")
+    .description("测试模型服务的标准 /models 连通性并发现可用模型（不产生推理费用）")
+    .action(async (id: string) => {
+      try {
+        const file = await loadModelProfiles(context.homeDir)
+        const profile = file.profiles.find((item) => item.id === id)
+        if (!profile) {
+          context.io.err(`找不到模型档案：${id}\n`)
+          context.setExitCode(EXIT_ERROR)
+          return
+        }
+        const result = await testProfile(profile, context)
+        context.io.out(
+          `档案：${id}\n端点：${modelListEndpoint(profile)}\n结果：${result.message}\n`,
+        )
+        if (result.models)
+          context.io.out(`模型列表：\n${result.models.map((model) => `  - ${model}`).join("\n")}\n`)
+        if (!result.ok) context.setExitCode(EXIT_ERROR)
+      } catch (error) {
+        context.io.err(`连接测试失败：${error instanceof Error ? error.message : String(error)}\n`)
+        context.setExitCode(EXIT_ERROR)
+      }
+    })
+}

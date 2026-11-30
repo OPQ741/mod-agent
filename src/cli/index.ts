@@ -41,6 +41,9 @@ import { createTuiIo, restoreTerminal, type TuiIo } from "./tui.js"
 import { formatDoctorReport } from "./doctor.js"
 import { runFirstRunSetup } from "./setup.js"
 import { executeConfigSetKey } from "./set-key.js"
+import { registerModelCommands } from "./models-command.js"
+import { loadModelProfiles } from "../model/profiles.js"
+import { loadCredentials } from "./credentials.js"
 import { SqliteStore } from "../store/sqlite.js"
 import { TrustStore } from "../mcp/trust.js"
 import { resolveContextWindowTokens, resolveModelProfile } from "../model/catalog.js"
@@ -244,6 +247,16 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       })
     })
   config
+    .command("path")
+    .description("显示用户级配置、模型档案和凭证文件路径")
+    .action(() => {
+      io.out("settings     ~/.mod/settings.json\n")
+      io.out("models       ~/.mod/models.json\n")
+      io.out("credentials  ~/.mod/credentials（仅 API Key）\n")
+      io.out("state        ~/.mod/state.sqlite\n")
+    })
+
+  config
     .command("set-key")
     .description("交互式写入本地凭证文件里的 API Key（不回显，不进命令行参数）")
     .option(
@@ -267,6 +280,52 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         trustWorkspace: Boolean(global.trustWorkspace),
       })
     })
+
+  config
+    .command("validate")
+    .description("校验当前可见配置层并报告字段错误")
+    .action(async () => {
+      const global = program.opts() as GlobalOptions
+      const workspaceRoot = path.resolve(resolveCwd({}, program, cwd))
+      const trusted = await resolveWorkspaceTrust(io, {
+        workspaceRoot,
+        ...(context.homeDir ? { homeDir: context.homeDir } : {}),
+        explicitTrust: Boolean(global.trustWorkspace),
+      })
+      try {
+        const loaded = await loadSettings({
+          cwd: workspaceRoot,
+          workspaceTrusted: trusted,
+          ...(global.settings ? { cliSettings: global.settings } : {}),
+          ...(context.homeDir ? { homeDir: context.homeDir } : {}),
+        })
+        const modelProfiles = await loadModelProfiles(context.homeDir)
+        const credentials = await loadCredentials(context.homeDir)
+        if (credentials.error) throw new Error("凭证文件校验失败：" + credentials.error)
+        io.out("模型档案：通过（" + modelProfiles.profiles.length + " 个）\n")
+        io.out("凭证文件：通过\n")
+        for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
+        if (loaded.warnings.length > 0) {
+          io.err(`配置校验未通过：发现 ${loaded.warnings.length} 条警告或未验证配置层。\n`)
+          io.out("请修复配置问题；若项目配置因工作区未信任而跳过，请先显式信任工作区后重新运行。\n")
+          exitCode = EXIT_ERROR
+        } else {
+          io.out(`配置校验通过：已加载 ${loaded.layers.length} 个配置层。\n`)
+        }
+      } catch (error) {
+        io.err(`配置校验失败：${error instanceof Error ? error.message : String(error)}\n`)
+        exitCode = EXIT_ERROR
+      }
+    })
+
+  registerModelCommands(program, {
+    io,
+    env,
+    ...(context.homeDir ? { homeDir: context.homeDir } : {}),
+    setExitCode: (code) => {
+      exitCode = code
+    },
+  })
 
   const worktree = program
     .command("worktree")
@@ -345,6 +404,13 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
   /** 用户所在的主检出：配置、状态文件、worktree 的基准都以它为准。 */
   const baseWorkspaceRoot = path.resolve(options.cwd ?? input.cwd)
   const format = parseOutputFormat(options.outputFormat)
+  let startupStageAt = Date.now()
+  const logStartupStage = (stage: string): void => {
+    if (!options.verbose) return
+    const now = Date.now()
+    io.err("[启动] " + stage + ": " + (now - startupStageAt) + "ms\n")
+    startupStageAt = now
+  }
   const workspaceTrusted = await resolveWorkspaceTrust(io, {
     workspaceRoot: baseWorkspaceRoot,
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
@@ -366,6 +432,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
   for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
+  logStartupStage("信任检查、旧配置迁移与配置加载")
 
   let settings = loaded.settings
   const modelOverrides = applyModelOverrides(settings, {
@@ -477,6 +544,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
   let missingRequiredCredentials = resolution.authRequired && !resolution.credentialsPresent
+  logStartupStage("Provider 与凭证解析")
 
   /**
    * 首次运行引导只发生在“真实 TTY + 交互模式 + 必需凭证缺失”三者同时成立时。
@@ -575,6 +643,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     tui?.close()
     throw err
   }
+  logStartupStage("Runtime、SQLite 与 MCP 初始化完成")
 
   try {
     const budget = buildBudgetOverride(options)

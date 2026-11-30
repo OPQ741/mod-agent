@@ -51,6 +51,38 @@ describe("配置：端点协议与模型名", () => {
     expect(SettingsSchema.safeParse({ model: "   " }).success).toBe(false)
   })
 
+  it("未知配置字段会告警并忽略拼写错误", async () => {
+    const home = await tempDir("mod-home-")
+    const cwd = await tempDir("mod-ws-")
+    await fs.mkdir(path.join(home, ".mod"), { recursive: true })
+    await fs.writeFile(
+      path.join(home, ".mod", "settings.json"),
+      JSON.stringify({ model: "gpt-4o-mini", baseURL: "https://api.example.com/v1" }),
+      "utf8",
+    )
+
+    const loaded = await loadSettings({ cwd, homeDir: home })
+    expect(loaded.settings.model).toBe("gpt-4o-mini")
+    expect(loaded.settings.baseUrl).toBeUndefined()
+    expect(loaded.warnings.join("\n")).toContain("未知配置字段")
+    expect(loaded.warnings.join("\n")).toContain("baseURL")
+  })
+
+  it("嵌套对象中的未知字段会使该配置层失败并指出字段路径", async () => {
+    const home = await tempDir("mod-home-")
+    const cwd = await tempDir("mod-ws-")
+    await fs.mkdir(path.join(home, ".mod"), { recursive: true })
+    await fs.writeFile(
+      path.join(home, ".mod", "settings.json"),
+      JSON.stringify({ permissions: { allow: [], allowAll: true } }),
+      "utf8",
+    )
+    const loaded = await loadSettings({ cwd, homeDir: home })
+    expect(loaded.settings.permissions.allow).toEqual([])
+    expect(loaded.warnings.join("\n")).toContain("permissions")
+    expect(loaded.warnings.join("\n")).toContain("Unrecognized key")
+  })
+
   it("坏 baseUrl 的整个配置层被跳过并给原因，而不是半截生效", async () => {
     const home = await tempDir("mod-home-")
     const cwd = await tempDir("mod-ws-")

@@ -42,7 +42,6 @@ jobs:
 
       - name: Prettier check
         run: npm run format:check
-
   # 测试与构建必须是独立 job：lint 只证明"能读"，这里才证明"能跑"。
   # 之前 ci.yml 只有 lint 与 docs-build，`npm test` 从未被任何 workflow 或
   # Git 钩子调用过 —— 417 条用例是仓库最大的资产，却没有一道门禁。

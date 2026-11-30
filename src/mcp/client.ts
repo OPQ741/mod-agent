@@ -619,53 +619,135 @@ export function validateAgainstSchema(
   value: unknown,
   schema: JsonSchemaObject,
 ): string | undefined {
-  const type = schema.type
-  if (typeof type === "string") {
-    if (
-      type === "object" &&
-      (typeof value !== "object" || value === null || Array.isArray(value))
-    ) {
-      return `expected object, got ${describeType(value)}`
-    }
-    if (type === "array" && !Array.isArray(value))
-      return `expected array, got ${describeType(value)}`
-    if (type === "string" && typeof value !== "string") {
-      return `expected string, got ${describeType(value)}`
-    }
-    if (type === "number" && typeof value !== "number") {
-      return `expected number, got ${describeType(value)}`
-    }
-    if (type === "integer" && (typeof value !== "number" || !Number.isInteger(value))) {
-      return `expected integer, got ${describeType(value)}`
-    }
-    if (type === "boolean" && typeof value !== "boolean") {
-      return `expected boolean, got ${describeType(value)}`
+  // Never silently ignore constraints from a remote MCP server. This validator
+  // deliberately supports a bounded JSON Schema subset; unsupported keywords
+  // fail closed until their semantics are implemented and tested.
+  const supportedKeywords = new Set([
+    "$schema",
+    "$id",
+    "$comment",
+    "title",
+    "description",
+    "default",
+    "examples",
+    "deprecated",
+    "readOnly",
+    "writeOnly",
+    "type",
+    "properties",
+    "required",
+    "additionalProperties",
+    "items",
+    "enum",
+    "const",
+    "minimum",
+    "maximum",
+    "minLength",
+    "maxLength",
+    "minItems",
+    "maxItems",
+    "anyOf",
+  ])
+  for (const key of Object.keys(schema)) {
+    if (!supportedKeywords.has(key)) return `unsupported JSON Schema keyword "${key}"`
+  }
+
+  if (Array.isArray(schema.anyOf)) {
+    const branches = schema.anyOf.map((branch) => validateAgainstSchema(value, branch))
+    if (branches.every((problem) => problem !== undefined)) {
+      return "value does not match any allowed schema branch"
     }
   }
-  if (Array.isArray(schema.enum) && !schema.enum.some((item) => item === value)) {
-    return `value is not one of the allowed enum values`
+
+  const typeMatches = (type: string): boolean => {
+    switch (type) {
+      case "object":
+        return typeof value === "object" && value !== null && !Array.isArray(value)
+      case "array":
+        return Array.isArray(value)
+      case "string":
+        return typeof value === "string"
+      case "number":
+        return typeof value === "number" && Number.isFinite(value)
+      case "integer":
+        return typeof value === "number" && Number.isInteger(value)
+      case "boolean":
+        return typeof value === "boolean"
+      case "null":
+        return value === null
+      default:
+        return false
+    }
   }
+  if (schema.type !== undefined) {
+    const types = Array.isArray(schema.type) ? schema.type : [schema.type]
+    if (!types.some(typeMatches))
+      return `expected ${types.join(" or ")}, got ${describeType(value)}`
+  }
+
+  if (
+    Object.prototype.hasOwnProperty.call(schema, "const") &&
+    !schemaValueEquals(value, schema.const)
+  ) {
+    return "value does not match the required constant"
+  }
+  if (Array.isArray(schema.enum) && !schema.enum.some((item) => schemaValueEquals(item, value))) {
+    return "value is not one of the allowed enum values"
+  }
+
+  if (typeof value === "number") {
+    if (schema.minimum !== undefined && value < schema.minimum)
+      return `number must be >= ${schema.minimum}`
+    if (schema.maximum !== undefined && value > schema.maximum)
+      return `number must be <= ${schema.maximum}`
+  }
+
+  if (typeof value === "string") {
+    const length = Array.from(value).length
+    if (schema.minLength !== undefined && length < schema.minLength) {
+      return `string must contain at least ${schema.minLength} characters`
+    }
+    if (schema.maxLength !== undefined && length > schema.maxLength) {
+      return `string must contain at most ${schema.maxLength} characters`
+    }
+  }
+
+  if (Array.isArray(value)) {
+    if (schema.minItems !== undefined && value.length < schema.minItems) {
+      return `array must contain at least ${schema.minItems} items`
+    }
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) {
+      return `array must contain at most ${schema.maxItems} items`
+    }
+    if (schema.items && typeof schema.items === "object") {
+      for (let i = 0; i < value.length; i += 1) {
+        const problem = validateAgainstSchema(value[i], schema.items)
+        if (problem) return `[${i}]: ${problem}`
+      }
+    }
+  }
+
   if (typeof value === "object" && value !== null && !Array.isArray(value)) {
     const record = value as Record<string, unknown>
     if (Array.isArray(schema.required)) {
       for (const key of schema.required) {
-        if (typeof key === "string" && !(key in record)) return `missing required property "${key}"`
+        if (typeof key === "string" && !Object.prototype.hasOwnProperty.call(record, key))
+          return `missing required property "${key}"`
       }
     }
-    const properties = schema.properties
-    if (properties && typeof properties === "object" && !Array.isArray(properties)) {
-      for (const [key, child] of Object.entries(properties)) {
-        if (!(key in record)) continue
-        const childSchema = child as JsonSchemaObject
-        const problem = validateAgainstSchema(record[key], childSchema)
+    const properties = schema.properties ?? {}
+    for (const [key, child] of Object.entries(properties)) {
+      if (!Object.prototype.hasOwnProperty.call(record, key)) continue
+      const problem = validateAgainstSchema(record[key], child)
+      if (problem) return `${key}: ${problem}`
+    }
+    for (const [key, childValue] of Object.entries(record)) {
+      if (Object.prototype.hasOwnProperty.call(properties, key)) continue
+      if (schema.additionalProperties === false) return `unexpected property "${key}"`
+      if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
+        const problem = validateAgainstSchema(childValue, schema.additionalProperties)
         if (problem) return `${key}: ${problem}`
       }
-    }
-  }
-  if (Array.isArray(value) && schema.items && typeof schema.items === "object") {
-    for (let i = 0; i < value.length; i += 1) {
-      const problem = validateAgainstSchema(value[i], schema.items as JsonSchemaObject)
-      if (problem) return `[${i}]: ${problem}`
     }
   }
   return undefined
@@ -709,6 +791,33 @@ function slug(value: string): string {
     .replace(/-+/g, "-")
     .replace(/^-|-$/g, "")
   return out.length > 0 ? out : "tool"
+}
+
+function schemaValueEquals(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return (
+      Array.isArray(left) &&
+      Array.isArray(right) &&
+      left.length === right.length &&
+      left.every((value, index) => schemaValueEquals(value, right[index]))
+    )
+  }
+  if (typeof left !== "object" || left === null || typeof right !== "object" || right === null) {
+    return false
+  }
+  const leftRecord = left as Record<string, unknown>
+  const rightRecord = right as Record<string, unknown>
+  const leftKeys = Object.keys(leftRecord)
+  const rightKeys = Object.keys(rightRecord)
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every(
+      (key) =>
+        Object.prototype.hasOwnProperty.call(rightRecord, key) &&
+        schemaValueEquals(leftRecord[key], rightRecord[key]),
+    )
+  )
 }
 
 function describeType(value: unknown): string {

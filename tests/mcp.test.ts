@@ -13,6 +13,7 @@ import { createServer } from "node:http"
 import { promises as fs } from "node:fs"
 import type { AddressInfo } from "node:net"
 import type { ModelRequest } from "../src/model/types.js"
+import { validateAgainstSchema } from "../src/mcp/client.js"
 import { once } from "node:events"
 
 import { PolicyEngine } from "../src/policy/engine.js"
@@ -918,5 +919,77 @@ describe("MCP · 工具说明进入 schema 前净化", () => {
       client: {} as never,
     })
     expect(tool.description).toContain('Calls the "echo" tool exposed by this MCP server.')
+  })
+})
+
+describe("MCP JSON Schema validation", () => {
+  it("enforces required/properties, numeric bounds, array bounds and additionalProperties", () => {
+    const schema = {
+      type: "object",
+      required: ["name", "count", "tags"],
+      properties: {
+        name: { type: "string", minLength: 2, maxLength: 8 },
+        count: { type: "integer", minimum: 1, maximum: 5 },
+        tags: { type: "array", minItems: 1, maxItems: 2, items: { type: "string" } },
+      },
+      additionalProperties: false,
+    }
+    expect(
+      validateAgainstSchema({ name: "mod", count: 3, tags: ["agent"] }, schema),
+    ).toBeUndefined()
+    expect(validateAgainstSchema({ name: "x", count: 3, tags: ["agent"] }, schema)).toContain(
+      "at least 2",
+    )
+    expect(validateAgainstSchema({ name: "mod", count: 8, tags: ["agent"] }, schema)).toContain(
+      "<= 5",
+    )
+    expect(
+      validateAgainstSchema({ name: "mod", count: 3, tags: [], extra: true }, schema),
+    ).toContain("at least 1")
+    expect(
+      validateAgainstSchema({ name: "mod", count: 3, tags: ["agent"], extra: true }, schema),
+    ).toContain("unexpected property")
+  })
+
+  it("compares object enum/const values structurally and counts Unicode code points", () => {
+    expect(validateAgainstSchema({ a: 1, b: 2 }, { const: { b: 2, a: 1 } })).toBeUndefined()
+    expect(validateAgainstSchema({ a: 1 }, { enum: [{ a: 1 }, { a: 2 }] })).toBeUndefined()
+    expect(validateAgainstSchema("😀", { type: "string", minLength: 2 })).toContain("at least 2")
+    expect(validateAgainstSchema({}, { type: "object", required: ["toString"] })).toContain(
+      'missing required property "toString"',
+    )
+  })
+
+  it("accepts standard annotation keywords without treating them as constraints", () => {
+    expect(
+      validateAgainstSchema("ready", {
+        type: "string",
+        title: "Readiness",
+        description: "A short state",
+        $schema: "https://json-schema.org/draft/2020-12/schema",
+        examples: ["ready"],
+        deprecated: false,
+      } as never),
+    ).toBeUndefined()
+  })
+
+  it("validates anyOf and refuses unsupported keywords instead of silently skipping them", () => {
+    expect(
+      validateAgainstSchema("ready", {
+        anyOf: [{ type: "string", enum: ["ready"] }, { type: "number" }],
+      }),
+    ).toBeUndefined()
+    expect(
+      validateAgainstSchema("ready", {
+        type: "string",
+        format: "email",
+      } as never),
+    ).toContain('unsupported JSON Schema keyword "format"')
+    expect(
+      validateAgainstSchema("x", {
+        type: "string",
+        pattern: "^x$",
+      }),
+    ).toContain('unsupported JSON Schema keyword "pattern"')
   })
 })

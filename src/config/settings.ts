@@ -74,6 +74,8 @@ export const SettingsSchema = z.object({
   model: z.string().trim().min(1).optional(),
   provider: z.string().trim().min(1).optional(),
   baseUrl: HttpUrlSchema.optional(),
+  /** Hosted OpenAI-compatible endpoints may require auth; local Ollama/vLLM can opt out. */
+  authRequired: z.boolean().optional(),
   /** overview.md §1.2 任务模式。 */
   mode: z.enum(["ask", "plan", "edit", "autopilot"]).optional(),
   /** 表达风格；与任务模式、权限档位互不影响。 */
@@ -101,23 +103,27 @@ export const SettingsSchema = z.object({
     .record(
       z.string(),
       z.union([
-        z.object({
-          transport: z.literal("stdio").optional(),
-          command: z.string().min(1),
-          args: z.array(z.string()).default([]),
-          env: z.record(z.string(), z.string()).default({}),
-          /** 单次 initialize / tools/call 的超时；默认 10s。 */
-          timeoutMs: z.number().int().positive().default(10_000),
-        }),
-        z.object({
-          transport: z.literal("http"),
-          /** Streamable HTTP endpoint（POST JSON-RPC）。 */
-          url: z.string().url(),
-          headers: z.record(z.string(), z.string()).default({}),
-          /** 明确允许连接 loopback / 私网 / 链路本地地址；默认拒绝。 */
-          allowPrivateNetwork: z.boolean().default(false),
-          timeoutMs: z.number().int().positive().default(10_000),
-        }),
+        z
+          .object({
+            transport: z.literal("stdio").optional(),
+            command: z.string().min(1),
+            args: z.array(z.string()).default([]),
+            env: z.record(z.string(), z.string()).default({}),
+            /** 单次 initialize / tools/call 的超时；默认 10s。 */
+            timeoutMs: z.number().int().positive().default(10_000),
+          })
+          .strict(),
+        z
+          .object({
+            transport: z.literal("http"),
+            /** Streamable HTTP endpoint（POST JSON-RPC）。 */
+            url: z.string().url(),
+            headers: z.record(z.string(), z.string()).default({}),
+            /** 明确允许连接 loopback / 私网 / 链路本地地址；默认拒绝。 */
+            allowPrivateNetwork: z.boolean().default(false),
+            timeoutMs: z.number().int().positive().default(10_000),
+          })
+          .strict(),
       ]),
     )
     .default({}),
@@ -134,6 +140,7 @@ export const SettingsSchema = z.object({
       ask: z.array(PermissionRuleSchema).default([]),
       deny: z.array(PermissionRuleSchema).default([]),
     })
+    .strict()
     .default({ allow: [], ask: [], deny: [] }),
   budget: z
     .object({
@@ -144,6 +151,7 @@ export const SettingsSchema = z.object({
       maxRepairRounds: z.number().int().nonnegative().optional(),
       maxNoProgressRounds: z.number().int().nonnegative().optional(),
     })
+    .strict()
     .default({}),
   /** 命令执行相关硬阈值（tools-and-extensions.md §2.5 要求可查可改、一处定义）。 */
   limits: z
@@ -182,6 +190,7 @@ export const SettingsSchema = z.object({
       maxChangedFiles: z.number().int().positive().optional(),
       maxChangedLines: z.number().int().positive().optional(),
     })
+    .strict()
     .default({}),
   /** 沙箱：默认 fail-closed（security.md §3.1）。 */
   sandbox: z
@@ -197,6 +206,7 @@ export const SettingsSchema = z.object({
        */
       image: z.string().optional(),
     })
+    .strict()
     .default({}),
   /**
    * 费用估算用的单价（每百万 token）。
@@ -211,6 +221,7 @@ export const SettingsSchema = z.object({
       cacheReadUsdPerMTok: z.number().nonnegative().optional(),
       cacheWriteUsdPerMTok: z.number().nonnegative().optional(),
     })
+    .strict()
     .optional(),
   excludeDirs: z
     .array(z.string())
@@ -486,6 +497,12 @@ export interface LoadedSettings {
  */
 const CREDENTIAL_LIKE_KEY = /^(api[-_]?key|apikey|token|secret|password|credential|credentials)$/i
 
+function unknownSettingsKeys(values: SettingsInput): string[] {
+  if (!isPlainObject(values)) return []
+  const known = new Set(Object.keys(SettingsSchema.shape))
+  return Object.keys(values).filter((key) => !known.has(key) && !CREDENTIAL_LIKE_KEY.test(key))
+}
+
 function credentialLikeKeys(values: SettingsInput): string[] {
   if (!isPlainObject(values)) return []
   return Object.keys(values).filter((key) => CREDENTIAL_LIKE_KEY.test(key))
@@ -528,6 +545,12 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     const parsed = await readSettingsInput(options.cliSettings)
     if (parsed.ok) {
       warnCredentialKeys(parsed.value, "--settings")
+      const unknown = unknownSettingsKeys(parsed.value)
+      if (unknown.length > 0) {
+        warnings.push(
+          `--settings 包含未知配置字段：${unknown.join(", ")}。字段已忽略，请检查拼写或版本。`,
+        )
+      }
       layers.push({ name: "cli", source: "--settings", values: parsed.value })
     } else warnings.push(`--settings could not be parsed: ${parsed.error}`)
   }
@@ -548,6 +571,12 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     const parsed = await readSettingsFile(file)
     if (parsed.ok) {
       warnCredentialKeys(parsed.value, file)
+      const unknown = unknownSettingsKeys(parsed.value)
+      if (unknown.length > 0) {
+        warnings.push(
+          `${file} 包含未知配置字段：${unknown.join(", ")}。字段已忽略，请检查拼写或版本。`,
+        )
+      }
       layers.push({ name, source: file, values: parsed.value })
     } else warnings.push(`Skipped ${file}: ${parsed.error}`)
   }
@@ -613,6 +642,7 @@ export function applyScalarSettingsPatch(base: Settings, patch: SettingsInput): 
   if (patch.model !== undefined) next.model = patch.model
   if (patch.provider !== undefined) next.provider = patch.provider
   if (patch.baseUrl !== undefined) next.baseUrl = patch.baseUrl
+  if (patch.authRequired !== undefined) next.authRequired = patch.authRequired
   return next
 }
 

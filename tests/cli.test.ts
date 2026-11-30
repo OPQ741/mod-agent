@@ -913,6 +913,240 @@ describe("CLI · 自定义模型与端点", () => {
  * headless --print
  * ------------------------------------------------------------------ */
 
+describe("CLI · config validate/path", () => {
+  it("validate 同时校验 settings、models 和 credentials；path 不暴露 HOME", async () => {
+    const { cwd, homeDir } = await setup()
+    const valid = await run(["config", "validate"], { cwd, homeDir })
+    expect(valid.code).toBe(EXIT_OK)
+    expect(valid.stdout).toContain("模型档案：通过")
+    expect(valid.stdout).toContain("凭证文件：通过")
+
+    const paths = await run(["config", "path"], { cwd, homeDir })
+    expect(paths.code).toBe(EXIT_OK)
+    expect(paths.stdout).toContain("~/.mod/models.json")
+    expect(paths.stdout).not.toContain(homeDir)
+  })
+
+  it("validate 对 settings 顶层拼写错误返回失败退出码", async () => {
+    const { cwd, homeDir } = await setup()
+    await fs.mkdir(path.join(homeDir, ".mod"), { recursive: true })
+    await fs.writeFile(
+      path.join(homeDir, ".mod", "settings.json"),
+      JSON.stringify({ model: "gpt-4o-mini", baseURL: "https://api.example.com/v1" }),
+      "utf8",
+    )
+    const result = await run(["config", "validate"], { cwd, homeDir })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stderr).toContain("配置校验未通过")
+    expect(result.stderr).toContain("baseURL")
+  })
+  it("validate 检测损坏的模型档案并返回失败退出码", async () => {
+    const { cwd, homeDir } = await setup()
+    await fs.mkdir(path.join(homeDir, ".mod"), { recursive: true })
+    await fs.writeFile(path.join(homeDir, ".mod", "models.json"), "{broken", "utf8")
+    const result = await run(["config", "validate"], { cwd, homeDir })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stderr).toContain("不是合法 JSON")
+  })
+})
+
+describe("CLI · 未知模型画像诊断", () => {
+  it("未知模型显式标注上下文窗口和价格均为默认回退估算", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(["--model", "my-local-qwen", "doctor"], { cwd, homeDir })
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain("未知模型默认回退")
+    expect(result.stdout).toContain("未知模型默认估算，不代表真实价格")
+  })
+})
+
+describe("CLI · 启动诊断", () => {
+  it("--verbose 输出启动阶段耗时，普通模式不输出", async () => {
+    const { cwd, homeDir } = await setup()
+    const verbose = await run(["--print", "hello", "--verbose"], { cwd, homeDir })
+    expect(verbose.stderr).toContain("[启动]")
+    expect(verbose.stderr).toContain("Provider 与凭证解析")
+    const normal = await run(["--print", "hello"], { cwd, homeDir })
+    expect(normal.stderr).not.toContain("[启动]")
+  })
+})
+
+describe("CLI · models Profile 管理", () => {
+  it("models add/list/use/remove 完整管理用户级模型档案", async () => {
+    const { cwd, homeDir } = await setup()
+    const add = await run(
+      [
+        "models",
+        "add",
+        "--id",
+        "deepseek",
+        "--provider",
+        "openai-compat",
+        "--model",
+        "deepseek-chat",
+        "--base-url",
+        "https://api.deepseek.com/v1",
+        "--context-window",
+        "64000",
+      ],
+      { cwd, homeDir },
+    )
+    expect(add.code, add.stderr).toBe(EXIT_OK)
+    expect(add.stdout).toContain("已保存模型档案 deepseek")
+
+    const list = await run(["models", "list"], { cwd, homeDir })
+    expect(list.code).toBe(EXIT_OK)
+    expect(list.stdout).toContain("deepseek-chat")
+
+    const use = await run(["models", "use", "deepseek"], { cwd, homeDir })
+    expect(use.code).toBe(EXIT_OK)
+    const settings = JSON.parse(
+      await fs.readFile(path.join(homeDir, ".mod", "settings.json"), "utf8"),
+    ) as Record<string, unknown>
+    expect(settings.model).toBe("deepseek-chat")
+    expect(settings.provider).toBe("openai-compat")
+
+    const remove = await run(["models", "remove", "deepseek"], { cwd, homeDir })
+    expect(remove.code).toBe(EXIT_OK)
+    const after = await run(["models", "list"], { cwd, homeDir })
+    expect(after.stdout).toContain("尚无模型档案")
+  })
+
+  it("models edit 更新已有档案且保留未指定字段", async () => {
+    const { cwd, homeDir } = await setup()
+    const add = await run(
+      [
+        "models",
+        "add",
+        "--id",
+        "local",
+        "--provider",
+        "openai-compat",
+        "--model",
+        "qwen2.5-coder",
+        "--base-url",
+        "http://127.0.0.1:11434/v1",
+        "--name",
+        "Local Qwen",
+      ],
+      { cwd, homeDir },
+    )
+    expect(add.code, add.stderr).toBe(EXIT_OK)
+    const edit = await run(
+      ["models", "edit", "local", "--model", "qwen3-coder", "--auth", "required"],
+      { cwd, homeDir },
+    )
+    expect(edit.code).toBe(EXIT_OK)
+    const list = await run(["models", "list"], { cwd, homeDir })
+    expect(list.stdout).toContain("qwen3-coder")
+    expect(list.stdout).toContain("http://127.0.0.1:11434/v1")
+  })
+
+  it("models test 对 required 的 OpenAI-compatible Profile 在联网前检查凭证", async () => {
+    const { cwd, homeDir } = await setup()
+    const add = await run(
+      [
+        "models",
+        "add",
+        "--id",
+        "hosted-test",
+        "--provider",
+        "openai-compat",
+        "--model",
+        "deepseek-chat",
+        "--base-url",
+        "https://127.0.0.1:1/v1",
+        "--auth",
+        "required",
+      ],
+      { cwd, homeDir },
+    )
+    expect(add.code, add.stderr).toBe(EXIT_OK)
+
+    const result = await run(["models", "test", "hosted-test"], { cwd, homeDir, env: {} })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stdout).toContain("该 Profile 要求认证")
+    expect(result.stdout).toContain("OPENAI_API_KEY")
+    expect(result.stdout).not.toContain("连接失败")
+  })
+
+  it("Anthropic Profile 始终要求认证，即使用户传入 --auth optional", async () => {
+    const { cwd, homeDir } = await setup()
+    const add = await run(
+      [
+        "models",
+        "add",
+        "--id",
+        "anthropic-test",
+        "--provider",
+        "anthropic",
+        "--model",
+        "claude-sonnet",
+        "--base-url",
+        "https://127.0.0.1:1",
+        "--auth",
+        "optional",
+      ],
+      { cwd, homeDir },
+    )
+    expect(add.code, add.stderr).toBe(EXIT_OK)
+
+    const result = await run(["models", "test", "anthropic-test"], { cwd, homeDir, env: {} })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stdout).toContain("ANTHROPIC_API_KEY")
+    expect(result.stdout).not.toContain("连接失败")
+  })
+
+  it("托管兼容端点可声明必须认证，缺 Key 时在创建任务前失败", async () => {
+    const { cwd, homeDir } = await setup()
+    const add = await run(
+      [
+        "models",
+        "add",
+        "--id",
+        "hosted",
+        "--provider",
+        "openai-compat",
+        "--model",
+        "deepseek-chat",
+        "--base-url",
+        "https://api.deepseek.com/v1",
+        "--auth",
+        "required",
+      ],
+      { cwd, homeDir },
+    )
+    expect(add.code, add.stderr).toBe(EXIT_OK)
+    expect((await run(["models", "use", "hosted"], { cwd, homeDir })).code).toBe(EXIT_OK)
+    const request = await run(["--print", "hello"], { cwd, homeDir })
+    expect(request.code).toBe(EXIT_ERROR)
+    expect(request.stderr).toContain("[未配置模型凭证]")
+    expect(request.stderr).toContain("OPENAI_API_KEY")
+  })
+
+  it("models add 重复 ID 需要 --force，非法端点拒绝保存", async () => {
+    const { cwd, homeDir } = await setup()
+    const args = [
+      "models",
+      "add",
+      "--id",
+      "local",
+      "--provider",
+      "openai-compat",
+      "--model",
+      "qwen",
+      "--base-url",
+      "http://127.0.0.1:11434/v1",
+    ]
+    expect((await run(args, { cwd, homeDir })).code).toBe(EXIT_OK)
+    const duplicate = await run(args, { cwd, homeDir })
+    expect(duplicate.code).toBe(EXIT_ERROR)
+    expect(duplicate.stderr).toContain("--force")
+    const invalid = await run([...args.slice(0, -1), "ftp://example.com"], { cwd, homeDir })
+    expect(invalid.code).toBe(EXIT_ERROR)
+  })
+})
+
 describe("CLI · headless --print", () => {
   it("text 格式：结果进 stdout，事件与提示进 stderr", async () => {
     const { cwd, homeDir, workspace } = await setup()

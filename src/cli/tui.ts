@@ -81,6 +81,9 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let closed = false
   let timer: NodeJS.Timeout | undefined
   const log: LogLine[] = []
+  // 模型流式 delta 通常按 token/小片段到达；把同一行的连续片段合并，
+  // 避免每个 delta 都变成一条 LogLine，造成视觉碎片和 O(delta × log) 重排。
+  let lineOpen = false
   let onResize: (() => void) | undefined
 
   const size = (): { columns: number; rows: number } => ({
@@ -113,8 +116,21 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const append = (text: string, tone: LogLine["tone"]): void => {
     const clean = text.replace(/\r/g, "")
     const parts = clean.split("\n")
-    if (parts.length > 0 && parts[parts.length - 1] === "") parts.pop()
-    for (const part of parts) log.push({ text: part, tone })
+    const endsWithNewline = clean.endsWith("\n")
+    if (endsWithNewline) parts.pop()
+
+    for (const [index, part] of parts.entries()) {
+      const isFirst = index === 0
+      const previous = log[log.length - 1]
+      if (isFirst && lineOpen && previous?.tone === tone) {
+        previous.text += part
+      } else {
+        log.push({ text: part, tone })
+      }
+    }
+
+    // 空字符串/单独换行仍然需要正确结束当前行。
+    lineOpen = !endsWithNewline && parts.length > 0
     if (log.length > 1_000) log.splice(0, log.length - 1_000)
     schedule()
   }

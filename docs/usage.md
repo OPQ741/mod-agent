@@ -51,6 +51,8 @@ mod --provider openai-compat --base-url https://api.deepseek.com/v1 --model deep
 
 三个参数只覆盖本次进程：`--provider` 接受 `anthropic` 与 `openai-compat`（OpenAI / DeepSeek / Moonshot / 本地 vLLM / Ollama 等一切 chat-completions 兼容端点），`--base-url` 只接受 http(s) 地址，`--model` 不写则用配置或后端默认模型。Key 仍然只从环境变量或 `~/.mod/credentials` 读取。`mod doctor` 与 `mod config show` 会带上这三个覆盖项，方便确认"我传的参数到底生效了没有"。
 
+配置文件使用固定字段名：例如端点字段是 `baseUrl`，不是 `baseURL`。加载配置时，未知的顶层字段会给出明确警告并被忽略，避免拼写错误看似保存成功、实际没有生效。凭证字段（如 `apiKey` / `token`）不会作为 settings 生效值读取，请使用 `mod config set-key` 或环境变量。当前配置文件位置为工作区 `.mod/settings.json`、用户 `~/.mod/settings.json`；项目配置可能影响权限与 MCP，只有信任工作区后才会加载。
+
 Key 需要轮换、写坏或换槽位时，用 `mod config set-key`：隐藏输入、只写 `~/.mod/credentials`，不改 `settings.json`；`--provider` 只决定写哪个后端槽位（默认取当前生效后端），与 `settings.provider` 不一致时会提示。非交互环境会直接拒绝 —— CI 请用 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`，Key 永远不作为命令行参数传入。
 
 交互模式默认使用全屏 TUI：标题栏显示工作区、模式与状态，正文区滚动展示事件、工具调用、计划、diff 与验证结果，底部固定输入行并就地弹出审批提示。它用 ANSI 备用屏幕实现，不引入第三方 UI 依赖；检测不到 TTY 时自动直通行式输出，不写任何控制符。需要保留传统 REPL 或做终端录制时用 `--no-tui` 关闭。
@@ -328,7 +330,51 @@ $ mod --continue
 - **它会不会读走我的密钥**：工作区之外的任意文件读不到，`.env*`、`~/.ssh/**`、云凭证目录默认拒读或每次问你；密钥也从不写进命令行参数（[security.md §3](./security.md)、[security.md §5](./security.md)）。
 - **为什么第一次进目录要我点"信任"**：团队提交在仓库里的 `allow` 规则，得你确认这个目录可信后才生效，防止陌生仓库里一份配置就给自己开后门；但 `deny` 不受此限，立即生效（[security.md §4.1](./security.md)）。
 
-## 11. 延伸阅读
+## 11. 模型档案与配置校验
+
+需要同时使用多个模型端点时，不要反复覆盖同一份 settings。使用用户级模型档案：
+
+```bash
+mod models add --id deepseek --name "DeepSeek Chat" --provider openai-compat --model deepseek-chat --base-url https://api.deepseek.com/v1 --auth required
+mod models add --id ollama --name "Local Qwen" --provider openai-compat --model qwen2.5-coder --base-url http://127.0.0.1:11434/v1 --allow-private-network
+mod models list
+mod models test deepseek
+mod models use deepseek
+```
+
+`--auth required` 用于 DeepSeek、Moonshot 等需要 Key 的托管兼容端点；
+本地 Ollama / vLLM 通常使用默认的 `optional`。由于 `models test` 会主动访问档案中的地址，访问 loopback/私网还必须显式加 `--allow-private-network`；修改档案可用 `mod models edit ollama --allow-private-network`，撤销许可用 `--public-only`。该选项只用于你明确控制的本地模型端点。凭证仍写入独立文件：
+
+```bash
+mod config set-key --provider openai-compat
+```
+
+模型档案保存在 `~/.mod/models.json`，只包含模型 ID、协议、Base URL、
+认证策略及可选上下文/价格信息，不保存 API Key。凭证只保存在
+`~/.mod/credentials`。使用 `mod models edit <id>` 修改档案，
+`mod models remove <id>` 删除档案；删除档案不会删除凭证。
+`mod models test <id>`（别名 `discover`）只探测标准 `/models` 接口，
+不会产生推理费用。部分服务商不支持模型列表接口，404/405 不代表
+聊天推理接口一定不可用；真实推理、流式与工具调用仍需单独验证。
+
+配置检查：
+
+```bash
+mod config validate
+mod config show
+mod doctor
+mod --verbose --print "只读检查项目结构"
+```
+
+`config validate` 会检查当前可见配置层；嵌套对象采用严格字段校验，
+未知字段、损坏配置或因工作区未信任而跳过的配置层都会使命令返回失败，并说明原因。注意项目配置仍受工作区
+信任机制约束。未知模型的窗口和价格会使用默认估算，`doctor` 会明确标注
+回退状态；预算敏感任务应在 Profile 或 settings 中显式填写上下文窗口与价格。
+
+`--verbose` 会输出配置加载、Provider/凭证解析和 Runtime/SQLite/MCP
+初始化阶段耗时，不会输出 API Key。
+
+## 12. 延伸阅读
 
 | 想搞清楚什么                 | 去读                                |
 | ---------------------------- | ----------------------------------- |

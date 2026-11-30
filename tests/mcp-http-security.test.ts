@@ -5,6 +5,7 @@ import { once } from "node:events"
 
 import {
   isRestrictedMcpAddress,
+  getMcpHttp,
   postMcpHttp,
   resolveMcpHttpTarget,
 } from "../src/mcp/http-security.js"
@@ -75,6 +76,31 @@ describe("MCP HTTP outbound target security", () => {
       { address: "8.8.8.8", family: 4 },
       { address: "2606:4700:4700::1111", family: 6 },
     ])
+  })
+
+  it("GET also validates and pins DNS; private model endpoints require explicit opt-in", async () => {
+    let requests = 0
+    const server = createServer((_req, res) => {
+      requests += 1
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(JSON.stringify({ data: [{ id: "local-model" }] }))
+    })
+    server.listen(0, "127.0.0.1")
+    await once(server, "listening")
+    const port = (server.address() as AddressInfo).port
+    const endpoint = `http://127.0.0.1:${port}/v1/models`
+    try {
+      await expect(getMcpHttp(endpoint, {}, AbortSignal.timeout(2_000))).rejects.toThrow(
+        /private, link-local, or reserved/,
+      )
+      expect(requests).toBe(0)
+      const response = await getMcpHttp(endpoint, {}, AbortSignal.timeout(2_000), true)
+      expect(response.ok).toBe(true)
+      expect(JSON.parse(response.text).data[0].id).toBe("local-model")
+      expect(requests).toBe(1)
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+    }
   })
 
   it("aborts a response after the 4 MiB body limit instead of buffering it all", async () => {
