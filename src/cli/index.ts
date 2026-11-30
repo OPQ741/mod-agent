@@ -306,7 +306,9 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         io.out("凭证文件：通过\n")
         for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
         if (loaded.warnings.length > 0) {
-          io.out(`配置解析完成，但有 ${loaded.warnings.length} 条警告；请按提示修复后重新验证。\n`)
+          io.err(`配置校验未通过：发现 ${loaded.warnings.length} 条警告或未验证配置层。\n`)
+          io.out("请修复配置问题；若项目配置因工作区未信任而跳过，请先显式信任工作区后重新运行。\n")
+          exitCode = EXIT_ERROR
         } else {
           io.out(`配置校验通过：已加载 ${loaded.layers.length} 个配置层。\n`)
         }
