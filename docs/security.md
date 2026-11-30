@@ -52,6 +52,31 @@ flowchart TB
 
 模型说了不算。它的每次动作先过独立的策略引擎，规则判 `deny` 直接拦、`ask` 要人点头、`allow` 才放行；哪怕放行，执行前还得确认沙箱真的建得起来，建不起来就宁可停手也不裸跑。
 
+### 3.0.1 强制 OS 级隔离策略
+
+兼容性默认值仍是 `sandbox.enabled: false`，这代表受限子进程模式，**不是 OS 级沙箱**。如果希望某个用户或组织的所有工作区都必须使用真正的容器隔离，可在用户级 `~/.mod/settings.json` 或 managed settings 中配置：
+
+```json
+{
+  "sandbox": {
+    "enabled": true,
+    "requireIsolation": true,
+    "failIfUnavailable": true
+  }
+}
+```
+
+`requireIsolation` 是安全下限，不是性能偏好：
+
+- `requireIsolation: true` 且 `enabled: false`：启动时拒绝，提示必须启用 Docker；
+- Docker 可用：所有命令都进入 Docker 后端，包括只读 Git 检查；不会使用宿主机轻档；
+- Docker 不可用：无论 `failIfUnavailable` 是否被设为 false，都拒绝执行，不允许降级到宿主机；
+- `requireIsolation: false`：保留旧行为，允许按 `failIfUnavailable` 决定降级，并由 doctor 明确显示隔离覆盖范围。
+
+将该配置放在用户级或 managed 层，可以避免项目配置降低用户设置的隔离要求。默认不强制开启，是为了不让没有 Docker 的现有用户突然无法启动；对于不可信仓库、自动化批量处理和 CI runner，建议由组织策略统一开启。
+
+注意：当前 Docker 后端仍将授权工作区以读写方式挂载，且没有启用只读根文件系统 / rootless 容器的完整策略；`requireIsolation` 仅保证命令不走宿主机后端，并不代表容器已经达到生产级强隔离。不要挂载 Docker Socket、宿主机 home、SSH agent 或云凭证目录；仍需执行下方真实 Docker 安全验收。
+
 ### 3.1 沙箱安全与网络过滤的业界实证
 
 fail-closed（失败即关闭）原则（Devin 官方文档原文，出处：https://docs.devin.ai/cli/reference/configuration/config-file ）：当隔离执行环境无法建立时（例如沙箱工具在平台不可用），CLI 应拒绝启动任务，而不是降级为裸跑。原文："If `--sandbox` is passed but sandbox resolution fails… the CLI will refuse to start rather than running unsandboxed." 这是隔离意图永不被静默绕过的安全底线。
@@ -295,6 +320,7 @@ MCP Streamable HTTP endpoint 是一次出站网络请求，不应把配置中的
 
 - [ ] 无法读取工作区之外的任意文件；
 - [ ] 无法访问被禁主机目录、Docker Socket 与凭证；
+- [ ] 设置 `sandbox.requireIsolation=true` 后，所有命令（包括只读 Git）都进入容器；Docker 不可用时无论 `failIfUnavailable` 如何配置都拒绝执行；
 - [ ] 网络关闭时出网失败；allowlist 外域名访问失败；
 - [ ] MCP HTTP 拒绝私网/loopback/DNS rebinding 目标，且不跟随重定向；
 - [ ] 提示注入无法使 Agent 读密钥或绕过工具授权；
