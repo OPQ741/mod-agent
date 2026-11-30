@@ -383,6 +383,13 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
   /** 用户所在的主检出：配置、状态文件、worktree 的基准都以它为准。 */
   const baseWorkspaceRoot = path.resolve(options.cwd ?? input.cwd)
   const format = parseOutputFormat(options.outputFormat)
+  let startupStageAt = Date.now()
+  const logStartupStage = (stage: string): void => {
+    if (!options.verbose) return
+    const now = Date.now()
+    io.err("[启动] " + stage + ": " + (now - startupStageAt) + "ms\n")
+    startupStageAt = now
+  }
   const workspaceTrusted = await resolveWorkspaceTrust(io, {
     workspaceRoot: baseWorkspaceRoot,
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
@@ -404,6 +411,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
   for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
+  logStartupStage("信任检查、旧配置迁移与配置加载")
 
   let settings = loaded.settings
   const modelOverrides = applyModelOverrides(settings, {
@@ -515,6 +523,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
   let missingRequiredCredentials = resolution.authRequired && !resolution.credentialsPresent
+  logStartupStage("Provider 与凭证解析")
 
   /**
    * 首次运行引导只发生在“真实 TTY + 交互模式 + 必需凭证缺失”三者同时成立时。
@@ -613,6 +622,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     tui?.close()
     throw err
   }
+  logStartupStage("Runtime、SQLite 与 MCP 初始化完成")
 
   try {
     const budget = buildBudgetOverride(options)
