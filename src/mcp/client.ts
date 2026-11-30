@@ -648,8 +648,6 @@ function validateSchemaDefinition(
     "$comment",
     "$ref",
     "$defs",
-    "$ref",
-    "$defs",
     "title",
     "description",
     "default",
@@ -736,7 +734,7 @@ function validateSchemaDefinition(
   }
   if (schema.$ref !== undefined) {
     if (typeof schema.$ref !== "string") return "invalid JSON Schema: $ref must be a string"
-    if (!resolveLocalJsonSchemaRef(rootSchema, schema.$ref)) {
+    if (resolveLocalJsonSchemaRef(rootSchema, schema.$ref) === undefined) {
       return `unresolved or unsupported local JSON Schema reference "${schema.$ref}"`
     }
   }
@@ -777,7 +775,7 @@ function validateSchemaDefinition(
       return `invalid JSON Schema: ${keyword} must be a non-empty array`
     }
     for (const branch of branches) {
-      const problem = validateSchemaDefinition(branch, depth + 1, visited)
+      const problem = validateSchemaDefinition(branch, depth + 1, visited, rootSchema)
       if (problem) return problem
     }
   }
@@ -811,6 +809,8 @@ function validateSchemaAtDepth(
     "$schema",
     "$id",
     "$comment",
+    "$ref",
+    "$defs",
     "title",
     "description",
     "default",
@@ -849,7 +849,7 @@ function validateSchemaAtDepth(
   if (schema.$ref !== undefined) {
     if (typeof schema.$ref !== "string") return "invalid JSON Schema: $ref must be a string"
     const target = resolveLocalJsonSchemaRef(rootSchema, schema.$ref)
-    if (!target) {
+    if (target === undefined) {
       return `unresolved or unsupported local JSON Schema reference "${schema.$ref}"`
     }
     const problem = validateSchemaAtDepth(value, target, nextDepth, rootSchema)
