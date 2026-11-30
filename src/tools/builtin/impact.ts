@@ -30,8 +30,8 @@ function normalizeChangedPath(value: string): string {
   const portable = value.replace(/\\/gu, "/")
   if (
     portable.startsWith("/") ||
-    /^[a-zA-Z]:\\//u.test(portable) ||
-    portable.includes("\\0") ||
+    /^[a-zA-Z]:/u.test(portable) ||
+    portable.includes(String.fromCharCode(0)) ||
     portable.split("/").includes("..")
   ) {
     throw new Error(`changed path must stay inside the workspace: ${value}`)
