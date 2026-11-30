@@ -621,7 +621,75 @@ export function validateAgainstSchema(
   value: unknown,
   schema: JsonSchemaObject,
 ): string | undefined {
+  const schemaProblem = validateSchemaDefinition(schema, 0, new WeakSet())
+  if (schemaProblem) return schemaProblem
   return validateSchemaAtDepth(value, schema, 0)
+}
+
+function validateSchemaDefinition(
+  schema: JsonSchemaObject,
+  depth: number,
+  visited: WeakSet<object>,
+): string | undefined {
+  if (depth > MAX_JSON_SCHEMA_DEPTH) {
+    return `JSON Schema nesting exceeds the supported depth of ${MAX_JSON_SCHEMA_DEPTH}`
+  }
+  if (typeof schema !== "object" || schema === null || Array.isArray(schema)) {
+    return "invalid JSON Schema: expected an object"
+  }
+  if (visited.has(schema)) return "invalid JSON Schema: cyclic schema reference"
+  visited.add(schema)
+
+  const supportedKeywords = new Set([
+    "$schema", "$id", "$comment", "title", "description", "default", "examples",
+    "deprecated", "readOnly", "writeOnly", "type", "properties", "required",
+    "additionalProperties", "items", "enum", "const", "minimum", "maximum",
+    "exclusiveMinimum", "exclusiveMaximum", "multipleOf", "minLength", "maxLength",
+    "minItems", "maxItems", "minProperties", "maxProperties", "anyOf", "allOf",
+    "oneOf", "not",
+  ])
+  for (const key of Object.keys(schema)) {
+    if (!supportedKeywords.has(key)) return `unsupported JSON Schema keyword "${key}"`
+  }
+
+  const checkChild = (child: unknown): string | undefined =>
+    typeof child === "boolean"
+      ? undefined
+      : validateSchemaDefinition(child as JsonSchemaObject, depth + 1, visited)
+  if (schema.properties !== undefined) {
+    if (typeof schema.properties !== "object" || schema.properties === null || Array.isArray(schema.properties)) {
+      return "invalid JSON Schema: properties must be an object"
+    }
+    for (const child of Object.values(schema.properties)) {
+      const problem = checkChild(child)
+      if (problem) return problem
+    }
+  }
+  if (schema.items !== undefined) {
+    const problem = checkChild(schema.items)
+    if (problem) return problem
+  }
+  if (schema.additionalProperties !== undefined) {
+    const problem = checkChild(schema.additionalProperties)
+    if (problem) return problem
+  }
+  for (const keyword of ["anyOf", "allOf", "oneOf"] as const) {
+    const branches = schema[keyword]
+    if (branches === undefined) continue
+    if (!Array.isArray(branches) || branches.length === 0) {
+      return `invalid JSON Schema: ${keyword} must be a non-empty array`
+    }
+    for (const branch of branches) {
+      const problem = validateSchemaDefinition(branch, depth + 1, visited)
+      if (problem) return problem
+    }
+  }
+  if (schema.not !== undefined) {
+    const problem = validateSchemaDefinition(schema.not, depth + 1, visited)
+    if (problem) return problem
+  }
+  visited.delete(schema)
+  return undefined
 }
 
 function validateSchemaAtDepth(
