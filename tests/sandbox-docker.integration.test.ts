@@ -73,7 +73,7 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       expect(tempWrite.stdout).toBe("ok")
 
       const rootWrite = await execute(
-        'try { require("node:fs").writeFileSync("/etc/mod-agent-rootfs-probe","no"); process.exit(1) } catch { process.stdout.write("read-only") }',
+        'const lines=require("node:fs").readFileSync("/proc/mounts","utf8").trim().split("\\n");const root=lines.find(line=>line.split(" ")[1]==="/");const tmp=lines.find(line=>line.split(" ")[1]==="/tmp");if(!root||!root.split(" ")[3].split(",").includes("ro")||!tmp||tmp.split(" ")[2]!=="tmpfs")process.exit(1);process.stdout.write("read-only")',
       )
       expect(rootWrite.exitCode).toBe(0)
       expect(rootWrite.stdout).toBe("read-only")
