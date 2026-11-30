@@ -15,7 +15,7 @@
 - **PR #38 — Dependency governance:** production `npm audit` gate, scheduled full audit, and Dependabot security update grouping. CI and security checks passed; ready for review.
 - **PR #39 — Toolchain security:** Vite 8.4.0, Vitest 5.1.2, VitePress 2 alpha, Mermaid 12.4, patched KaTeX, and removal of the legacy Mermaid plugin. Regenerated lockfile reports zero vulnerabilities; full CI passed. Draft pending manual Mermaid visual review because VitePress 2 is alpha.
 - **PR #40 — TUI performance:** repeatable 100k-event benchmark workflow and artifact. CI and benchmark passed; first Ubuntu runner baseline is 478,085 events/s.
-- **PR #41 — Code Intelligence:** incremental TypeScript symbol cache, add/change/delete invalidation, deterministic file ordering, bounded cache, and stable-handle file reads. Full CI passed on the latest cache changes; a follow-up security commit is under validation.
+- **PR #41 — Code Intelligence:** incremental TypeScript symbol cache, add/change/delete invalidation, deterministic file ordering, bounded cache, and stable-handle file reads. Full CI passed on the latest cache changes and the stable-handle security follow-up.
 - **PR #42 — Code Intelligence:** `repo.impact` import-graph reverse dependency analysis. Linux/Windows tests, Build, docs, Offline Eval, Docker, lint, and security checks passed; ready for review.
 
 ## Security status
