@@ -103,6 +103,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let timer: NodeJS.Timeout | undefined
   const entries: TuiEntry[] = []
   const messages = new Map<string, TuiMessage>()
+  let entryOffset = 0
   // 模型流式 delta 通常按 token/小片段到达；把同一行的连续片段合并，
   // 避免每个 delta 都变成一条 LogLine，造成视觉碎片和 O(delta × log) 重排。
   let lineOpen = false
@@ -167,10 +168,20 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   }
 
   const trimEntries = (): void => {
-    if (entries.length <= MAX_TUI_ENTRIES) return
-    const removed = entries.splice(0, entries.length - MAX_TUI_ENTRIES)
-    for (const entry of removed) {
-      if (entry.kind === "message") messages.delete(entry.id)
+    const activeCount = entries.length - entryOffset
+    if (activeCount <= MAX_TUI_ENTRIES) return
+
+    const removeCount = activeCount - MAX_TUI_ENTRIES
+    for (let index = entryOffset; index < entryOffset + removeCount; index += 1) {
+      const entry = entries[index]
+      if (entry?.kind === "message") messages.delete(entry.id)
+    }
+    entryOffset += removeCount
+
+    // 延迟压缩数组，避免高频事件下每次都 shift / splice 整个历史队列。
+    if (entryOffset >= MAX_TUI_ENTRIES) {
+      entries.splice(0, entryOffset)
+      entryOffset = 0
     }
   }
 
