@@ -913,6 +913,17 @@ describe("CLI · 自定义模型与端点", () => {
  * headless --print
  * ------------------------------------------------------------------ */
 
+describe("CLI · 启动诊断", () => {
+  it("--verbose 输出启动阶段耗时，普通模式不输出", async () => {
+    const { cwd, homeDir } = await setup()
+    const verbose = await run(["--print", "hello", "--verbose"], { cwd, homeDir })
+    expect(verbose.stderr).toContain("[启动]")
+    expect(verbose.stderr).toContain("Provider 与凭证解析")
+    const normal = await run(["--print", "hello"], { cwd, homeDir })
+    expect(normal.stderr).not.toContain("[启动]")
+  })
+})
+
 describe("CLI · models Profile 管理", () => {
   it("models add/list/use/remove 完整管理用户级模型档案", async () => {
     const { cwd, homeDir } = await setup()
