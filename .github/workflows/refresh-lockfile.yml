@@ -1,0 +1,35 @@
+name: Refresh Lockfile
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - "package.json"
+      - ".github/workflows/refresh-lockfile.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    name: Regenerate npm lockfile
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+          cache: npm
+
+      - name: Regenerate package-lock.json
+        run: npm install --package-lock-only --ignore-scripts
+
+      - name: Upload regenerated lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: regenerated-package-lock
+          path: package-lock.json
+          retention-days: 7
