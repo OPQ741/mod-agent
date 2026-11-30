@@ -123,7 +123,7 @@ describe("cli/tui", () => {
   it("重复投递相同 eventId 时不会重复追加 assistant delta", async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createTuiIo(base, {
-      workspace: "C:\\\\work\\\\repo",
+      workspace: "C:\\work\\repo",
       mode: "edit",
       columns: 100,
       rows: 16,
