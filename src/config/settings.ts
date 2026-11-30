@@ -108,7 +108,7 @@ export const SettingsSchema = z.object({
           env: z.record(z.string(), z.string()).default({}),
           /** 单次 initialize / tools/call 的超时；默认 10s。 */
           timeoutMs: z.number().int().positive().default(10_000),
-        }),
+        }).strict(),
         z.object({
           transport: z.literal("http"),
           /** Streamable HTTP endpoint（POST JSON-RPC）。 */
@@ -117,7 +117,7 @@ export const SettingsSchema = z.object({
           /** 明确允许连接 loopback / 私网 / 链路本地地址；默认拒绝。 */
           allowPrivateNetwork: z.boolean().default(false),
           timeoutMs: z.number().int().positive().default(10_000),
-        }),
+        }).strict(),
       ]),
     )
     .default({}),
@@ -133,7 +133,7 @@ export const SettingsSchema = z.object({
       allow: z.array(PermissionRuleSchema).default([]),
       ask: z.array(PermissionRuleSchema).default([]),
       deny: z.array(PermissionRuleSchema).default([]),
-    })
+    }).strict()
     .default({ allow: [], ask: [], deny: [] }),
   budget: z
     .object({
@@ -143,7 +143,7 @@ export const SettingsSchema = z.object({
       maxWallClockMs: z.number().int().positive().optional(),
       maxRepairRounds: z.number().int().nonnegative().optional(),
       maxNoProgressRounds: z.number().int().nonnegative().optional(),
-    })
+    }).strict()
     .default({}),
   /** 命令执行相关硬阈值（tools-and-extensions.md §2.5 要求可查可改、一处定义）。 */
   limits: z
@@ -181,7 +181,7 @@ export const SettingsSchema = z.object({
        */
       maxChangedFiles: z.number().int().positive().optional(),
       maxChangedLines: z.number().int().positive().optional(),
-    })
+    }).strict()
     .default({}),
   /** 沙箱：默认 fail-closed（security.md §3.1）。 */
   sandbox: z
@@ -196,7 +196,7 @@ export const SettingsSchema = z.object({
        * 探测不出退回 `node:22-alpine`。
        */
       image: z.string().optional(),
-    })
+    }).strict()
     .default({}),
   /**
    * 费用估算用的单价（每百万 token）。
@@ -210,7 +210,7 @@ export const SettingsSchema = z.object({
       outputUsdPerMTok: z.number().nonnegative(),
       cacheReadUsdPerMTok: z.number().nonnegative().optional(),
       cacheWriteUsdPerMTok: z.number().nonnegative().optional(),
-    })
+    }).strict()
     .optional(),
   excludeDirs: z
     .array(z.string())
