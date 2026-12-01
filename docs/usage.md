@@ -51,7 +51,7 @@ mod --provider openai-compat --base-url https://api.deepseek.com/v1 --model deep
 
 三个参数只覆盖本次进程：`--provider` 接受 `anthropic` 与 `openai-compat`（OpenAI / DeepSeek / Moonshot / 本地 vLLM / Ollama 等一切 chat-completions 兼容端点），`--base-url` 只接受 http(s) 地址，`--model` 不写则用配置或后端默认模型。Key 仍然只从环境变量或 `~/.mod/credentials` 读取。`mod doctor` 与 `mod config show` 会带上这三个覆盖项，方便确认"我传的参数到底生效了没有"。
 
-配置文件使用固定字段名：例如端点字段是 `baseUrl`，不是 `baseURL`。加载配置时，未知的顶层字段会给出明确警告并被忽略，避免拼写错误看似保存成功、实际没有生效。凭证字段（如 `apiKey` / `token`）不会作为 settings 生效值读取，请使用 `mod config set-key` 或环境变量。当前配置文件位置为工作区 `.mod/settings.json`、用户 `~/.mod/settings.json`；项目配置可能影响权限与 MCP，只有信任工作区后才会加载。
+配置文件使用固定字段名：例如端点字段是 `baseUrl`，不是 `baseURL`。加载配置时，未知的顶层字段会给出明确警告并被忽略，避免拼写错误看似保存成功、实际没有生效。凭证字段（如 `apiKey` / `token`）不会作为 settings 生效值读取；Provider 级凭证使用 `mod config set-key`，模型档案独立凭证使用 `mod models set-key <id>`，也可使用环境变量。当前配置文件位置为工作区 `.mod/settings.json`、用户 `~/.mod/settings.json`；项目配置可能影响权限与 MCP，只有信任工作区后才会加载。
 
 Key 需要轮换、写坏或换槽位时，用 `mod config set-key`：隐藏输入、只写 `~/.mod/credentials`，不改 `settings.json`；`--provider` 只决定写哪个后端槽位（默认取当前生效后端），与 `settings.provider` 不一致时会提示。非交互环境会直接拒绝 —— CI 请用 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`，Key 永远不作为命令行参数传入。
 
@@ -341,21 +341,27 @@ $ mod --continue
 mod models add --id deepseek --name "DeepSeek Chat" --provider openai-compat --model deepseek-chat --base-url https://api.deepseek.com/v1 --auth required
 mod models add --id ollama --name "Local Qwen" --provider openai-compat --model qwen2.5-coder --base-url http://127.0.0.1:11434/v1 --allow-private-network
 mod models list
+mod models set-key deepseek
 mod models test deepseek
 mod models use deepseek
 ```
 
 `--auth required` 用于 DeepSeek、Moonshot 等需要 Key 的托管兼容端点；
-本地 Ollama / vLLM 通常使用默认的 `optional`。由于 `models test` 会主动访问档案中的地址，访问 loopback/私网还必须显式加 `--allow-private-network`；修改档案可用 `mod models edit ollama --allow-private-network`，撤销许可用 `--public-only`。该选项只用于你明确控制的本地模型端点。凭证仍写入独立文件：
+本地 Ollama / vLLM 通常使用默认的 `optional`。由于 `models test` 会主动访问档案中的地址，访问 loopback/私网还必须显式加 `--allow-private-network`；修改档案可用 `mod models edit ollama --allow-private-network`，撤销许可用 `--public-only`。该选项只用于你明确控制的本地模型端点。每个档案默认使用自己的 ID 作为凭证槽位，也可以通过 `--credential-ref <id>` 共享一个明确命名的凭证槽位。使用 `mod models set-key <id>` 隐藏输入该档案的 Key；它不会把 Key 放进进程参数或 shell history。旧的 Provider 级凭证仍兼容：
 
 ```bash
+# 给当前模型档案写独立 Key（推荐）
+mod models set-key deepseek
+
+# 仅在需要兼容旧版 Provider 级 Key 时使用
 mod config set-key --provider openai-compat
 ```
 
 模型档案保存在 `~/.mod/models.json`，只包含模型 ID、协议、Base URL、
-认证策略及可选上下文/价格信息，不保存 API Key。凭证只保存在
-`~/.mod/credentials`。使用 `mod models edit <id>` 修改档案，
-`mod models remove <id>` 删除档案；删除档案不会删除凭证。
+认证策略、凭证引用及可选上下文/价格信息，不保存 API Key。独立 Key 只保存在
+`~/.mod/credentials` 的 `profiles` 映射中；环境变量仍优先于 Profile Key，
+Profile Key 优先于旧版 Provider 级 Key。使用 `mod models edit <id>` 修改档案，
+`mod models remove <id>` 删除档案；删除档案不会自动删除凭证。
 `mod models test <id>`（别名 `discover`）只探测标准 `/models` 接口，
 不会产生推理费用。部分服务商不支持模型列表接口，404/405 不代表
 聊天推理接口一定不可用；真实推理、流式与工具调用仍需单独验证。

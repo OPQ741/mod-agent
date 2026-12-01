@@ -30,12 +30,22 @@ const StoredProviderSchema = z.object({
   baseUrl: HttpUrlSchema.optional(),
 })
 
+const ProfileCredentialSchema = z
+  .object({
+    apiKey: z.string().trim().min(1).max(4_096),
+  })
+  .strict()
+
 export const StoredCredentialsSchema = z.object({
-  version: z.literal(1).default(1),
+  version: z.union([z.literal(1), z.literal(2)]).default(1),
   /** @deprecated provider 已迁移到 settings.provider；保留仅为读取旧文件。 */
   provider: z.enum(["anthropic", "openai-compat"]).optional(),
   anthropic: StoredProviderSchema.optional(),
   openai: StoredProviderSchema.optional(),
+  /** 按 Model Profile 独立保存的凭证，避免多个 OpenAI-compatible 网关共用一个 Key。 */
+  profiles: z
+    .record(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/), ProfileCredentialSchema)
+    .optional(),
 })
 
 export type StoredCredentials = z.infer<typeof StoredCredentialsSchema>
@@ -89,11 +99,41 @@ export interface SaveCredentialsInput {
   apiKey: string
 }
 
+export interface SaveProfileCredentialInput {
+  credentialRef: string
+  apiKey: string
+}
+
+/** Save one profile-scoped key without replacing provider-wide or other profile credentials. */
+export async function saveProfileCredential(
+  input: SaveProfileCredentialInput,
+  homeDir: string = os.homedir(),
+): Promise<string> {
+  const credentialRef = input.credentialRef.trim()
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(credentialRef)) {
+    throw new Error("credentialRef 必须是 1-64 位字母、数字、点、下划线或连字符")
+  }
+  const apiKey = input.apiKey.trim()
+  if (apiKey.length === 0 || apiKey.length > 4_096) {
+    throw new Error("API Key 不能为空且不能超过 4096 个字符")
+  }
+  const existing = await loadCredentials(homeDir)
+  if (existing.error) {
+    throw new Error(`凭证文件无法安全更新：${existing.error}`)
+  }
+  const next = withoutLegacyFields(existing.values)
+  next.version = 2
+  next.profiles = { ...(next.profiles ?? {}), [credentialRef]: { apiKey } }
+  return writeCredentials(next, homeDir)
+}
+
 /** 只保留 API Key 槽位：任何废弃字段（provider/baseUrl）都不再写回文件。 */
 function withoutLegacyFields(values: StoredCredentials | undefined): StoredCredentials {
-  const next: StoredCredentials = { version: 1 }
+  const profiles = values?.profiles ? structuredClone(values.profiles) : undefined
+  const next: StoredCredentials = { version: profiles ? 2 : 1 }
   if (values?.anthropic?.apiKey) next.anthropic = { apiKey: values.anthropic.apiKey }
   if (values?.openai?.apiKey) next.openai = { apiKey: values.openai.apiKey }
+  if (profiles && Object.keys(profiles).length > 0) next.profiles = profiles
   return next
 }
 
@@ -132,6 +172,9 @@ export async function saveCredentials(
   homeDir: string = os.homedir(),
 ): Promise<string> {
   const existing = await loadCredentials(homeDir)
+  if (existing.error) {
+    throw new Error(`凭证文件无法安全更新：${existing.error}`)
+  }
   const next = withoutLegacyFields(existing.values)
   if (input.provider === "anthropic") next.anthropic = { apiKey: input.apiKey }
   else next.openai = { apiKey: input.apiKey }

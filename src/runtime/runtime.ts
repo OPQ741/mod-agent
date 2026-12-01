@@ -64,6 +64,7 @@ import {
   type PlanController,
 } from "../tools/builtin/plan.js"
 import { createDefinitionTool, createSymbolsTool } from "../tools/builtin/symbols.js"
+import { createRepoImpactTool } from "../tools/builtin/impact.js"
 import {
   createSubagentTool,
   SUBAGENT_READ_ONLY_TOOLS,
@@ -380,6 +381,12 @@ export class AgentRuntime {
     this.registry.register(createSearchTextTool(repoCtx))
     this.registry.register(createSymbolsTool({ workspaceRoot: this.workspaceRoot, ...repoCtx }))
     this.registry.register(createDefinitionTool({ workspaceRoot: this.workspaceRoot, ...repoCtx }))
+    this.registry.register(
+      createRepoImpactTool({
+        workspaceRoot: this.workspaceRoot,
+        excludeDirs: this.settings.excludeDirs,
+      }),
+    )
     this.registry.register(createGitStatusTool(repoCtx))
     this.registry.register(createReadDiffTool(repoCtx))
     this.registry.register(createGitCommitTool(repoCtx))
@@ -688,7 +695,8 @@ export class AgentRuntime {
    * 计价器）。只改 `settings.model` 会让下一轮请求继续打到旧端点，却报"模型不存在"，
    * 排查方向会被彻底带偏。
    */
-  setProvider(provider: ModelProvider, model: string): void {
+  setProvider(provider: ModelProvider, model: string, settings?: Settings): void {
+    if (settings) Object.assign(this.settings, settings)
     this.settings.model = model
     this.gatewayInstance = new ModelGateway({
       provider,

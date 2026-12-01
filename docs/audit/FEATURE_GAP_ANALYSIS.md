@@ -1,6 +1,6 @@
 # FEATURE_GAP_ANALYSIS · 功能差距分析
 
-> 历史快照：本报告最后同步于 2026-09-08（commit [`a509201`](https://github.com/OPQ741/mod-agent/commit/a5092017933437beafeb638f2a46cf9c93c5de9d)）。表格中的 MISSING / PARTIAL 等状态仅对应当时的源码；MCP、Skills、Hooks、Subagents 和 CI 相关结论已经过时。当前代码审查见 [CURRENT_REVIEW_2026-11-30.md](./CURRENT_REVIEW_2026-11-30.md)。
+> 历史快照：本报告最后同步于 2026-09-08（commit [`a509201`](https://github.com/OPQ741/mod-agent/commit/a5092017933437beafeb638f2a46cf9c93c5de9d)）。表格中的 MISSING / PARTIAL 等状态仅对应当时的源码；MCP、Skills、Hooks、Subagents 和 CI 相关结论已经过时。当前代码审查见 [CURRENT_REVIEW_2026-11-29.md](./CURRENT_REVIEW_2026-11-29.md)。
 
 > 判定标准：**只有代码存在且有测试验证**才记 IMPLEMENTED。
 > 文档里规划过但代码里没有的，一律记 MISSING —— 这是本次审计最重要的纪律。

@@ -8,7 +8,7 @@
 
 **A. 内部核心工具（由 Node 进程直接执行，高可信）**
 
-- `repo.list_files` / `repo.read_file` / `repo.search_text`
+- `repo.list_files` / `repo.read_file` / `repo.search_text` / `repo.impact`
 - `repo.find_symbol` / `repo.find_references`
 - `repo.git_status` / `repo.read_diff` / `repo.apply_patch`
 - `command.run` / `test.run`
@@ -119,7 +119,7 @@ Client 侧兼容清单（落到实现）：
 - 子 Agent 不能再调用 `agent.spawn`（深度上限 1），不加载 MCP，不能写文件或跑命令；
 - 子预算独立：默认 8 轮、40 次工具调用、0.25 美元、5 分钟；父层取消会向下传递。
 
-**`repo.symbols` / `repo.definition`（P4-4 MVP）**：用 TypeScript AST 在授权工作区内建符号索引，支持按名称/种类搜索声明，以及按 `Class.method` 查定义。索引是内存缓存（5 分钟），最多 2000 文件 / 2000 符号；TypeScript 是可选运行时能力，缺失时返回 `SYMBOL_INDEX_UNAVAILABLE`，不影响其余工具。两个工具都是 `read` 风险、只读、可并发。
+**`repo.symbols` / `repo.definition`（P4-4 MVP）**：用 TypeScript AST 在授权工作区内建符号索引，支持按名称/种类搜索声明，以及按 `Class.method` 查定义。索引是进程内短时缓存（2 秒 TTL），最多 2000 文件 / 2000 符号；TypeScript 是可选运行时能力，缺失时返回 `SYMBOL_INDEX_UNAVAILABLE`，不影响其余工具。两个工具都是 `read` 风险、只读、可并发。\n\n**`repo.impact`**：根据 Repo Map 的相对 import 图反向遍历，列出变更文件的直接 / 间接依赖者，默认最多 3 层、30 个结果。适合帮助 Agent 缩小回归测试与审查范围；它分析的是模块依赖，不声称能识别函数级调用点。不存在或未纳入索引的路径会放在 `missingPaths` 中；绝对路径和 `..` 路径穿越会被拒绝。工具是 `read` 风险、只读、可并发。
 
 ## 2. 工具描述契约（ACI）
 
