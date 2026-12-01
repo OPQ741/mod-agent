@@ -41,7 +41,7 @@ function createSender(
       url,
       headers,
       body,
-      allowPrivateNetwork,
+      allowPrivateNetwork: allowPrivateNetwork ?? false,
     })
     return result
   }
@@ -80,7 +80,11 @@ describe("models probe: actual inference", () => {
         requests,
         response(200, { choices: [{ message: { content: "OK" } }] }),
       )
-      const result = await probeProfileInference(openAiProfile, context(ws.root), send)
+      const result = await probeProfileInference(
+        openAiProfile,
+        context(ws.root),
+        send,
+      )
 
       expect(result.ok).toBe(true)
       expect(result.message).toContain("实际推理成功")
@@ -111,7 +115,11 @@ describe("models probe: actual inference", () => {
         requests,
         response(200, { content: [{ type: "text", text: "OK" }] }),
       )
-      const result = await probeProfileInference(anthropicProfile, context(ws.root), send)
+      const result = await probeProfileInference(
+        anthropicProfile,
+        context(ws.root),
+        send,
+      )
 
       expect(result.ok).toBe(true)
       expect(requests[0]).toMatchObject({
