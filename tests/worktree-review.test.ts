@@ -35,11 +35,12 @@ async function fixture(): Promise<{ root: string; info: WorktreeInfo }> {
   await git(root, ["init", "-b", "main"])
   await git(root, ["config", "user.email", "test@example.com"])
   await git(root, ["config", "user.name", "Test"])
-  const original = [
-    "const first = 1",
-    ...Array.from({ length: 16 }, (_, index) => `const keep${index} = ${index}`),
-    "const second = 2",
-  ].join("\n") + "\n"
+  const original =
+    [
+      "const first = 1",
+      ...Array.from({ length: 16 }, (_, index) => `const keep${index} = ${index}`),
+      "const second = 2",
+    ].join("\n") + "\n"
   await fs.writeFile(path.join(root, "sample.ts"), original, "utf8")
   await git(root, ["add", "."])
   await git(root, ["commit", "-m", "fixture"])
@@ -88,3 +89,4 @@ describe("worktree review CLI", () => {
     expect(content).toContain("const second = 20")
   })
 })
+2026-12-01T05:35:48.0970329Z
