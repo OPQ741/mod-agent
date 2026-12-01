@@ -63,6 +63,158 @@ describe("cli/tui", () => {
     expect(output).not.toContain("\x1b[?1049l")
   })
 
+  it("并发任务的工具启动不会结束另一个任务的 assistant 流", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, { workspace: ".", mode: "edit", attachResize: false })
+
+    tui.event({
+      eventId: "task-a-delta",
+      taskId: "task-a",
+      type: "agent.message_delta",
+      timestamp: "2026-11-30T00:00:00.000Z",
+      payload: { turn: 1, text: "task A is still streaming" },
+    } as never)
+    tui.event({
+      eventId: "task-b-tool",
+      taskId: "task-b",
+      type: "tool.started",
+      timestamp: "2026-11-30T00:00:00.001Z",
+      payload: { callId: "call-b", tool: "command.run" },
+    } as never)
+
+    tui.event({
+      eventId: "task-b-completed",
+      taskId: "task-b",
+      type: "task.completed",
+      timestamp: "2026-11-30T00:00:00.002Z",
+      payload: {},
+    } as never)
+
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+    expect(base.stdoutText()).toContain("[assistant · streaming]")
+  })
+
+  it("滚动历史界面显示有界工具进度，并对超量输出做截断和汇总", () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
+    const emit = (eventId: string, type: string, payload: Record<string, unknown>) =>
+      tui.event({
+        eventId,
+        taskId: "task_progress",
+        type,
+        timestamp: "2026-11-30T00:00:00.000Z",
+        payload,
+      } as never)
+
+    emit("started", "tool.started", { callId: "call_progress", tool: "command.run" })
+    emit("progress-1", "tool.progress", {
+      callId: "call_progress",
+      tool: "command.run",
+      stream: "stdout",
+      text: "first\nsecond\nthird\nfourth\nfifth\nsixth\n",
+    })
+    emit("progress-2", "tool.progress", {
+      callId: "call_progress",
+      tool: "command.run",
+      stream: "stdout",
+      text: "seventh\npartial",
+    })
+    emit("completed", "tool.completed", {
+      callId: "call_progress",
+      tool: "command.run",
+      status: "succeeded",
+    })
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain("stdout │ first")
+    expect(output).toContain("stdout │ fifth")
+    expect(output).toContain("3 additional output lines omitted")
+    expect(output).not.toContain("stdout │ sixth")
+    expect(output).not.toContain("stdout │ seventh")
+  })
+
+  it("滚动历史界面展示计划摘要、步骤、受影响文件和验证命令", () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
+
+    tui.event({
+      eventId: "plan-ready",
+      taskId: "task-plan",
+      type: "task.plan_ready",
+      timestamp: "2026-11-30T00:00:00.000Z",
+      payload: {
+        steps: 2,
+        plan: {
+          summary: "修复用户列表筛选和分页",
+          steps: [
+            {
+              id: "inspect",
+              objective: "定位筛选状态与请求参数",
+              filesLikelyAffected: ["src/pages/users/index.tsx", "src/api/users.ts"],
+              risk: "low",
+            },
+            {
+              id: "fix",
+              objective: "修复筛选条件变化后的分页重置",
+              filesLikelyAffected: ["src/pages/users/index.tsx"],
+              risk: "medium",
+            },
+          ],
+          validation: [{ command: ["npm", "test"], purpose: "运行回归测试", required: true }],
+          requiresApproval: true,
+        },
+      },
+    } as never)
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain("修复用户列表筛选和分页")
+    expect(output).toContain("定位筛选状态与请求参数")
+    expect(output).toContain("src/pages/users/index.tsx")
+    expect(output).toContain("npm test")
+    expect(output).toContain("该计划需要审批")
+  })
+
+  it("并发任务使用相同 tool call id 时不会串联进度缓冲区", () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
+    const emit = (
+      eventId: string,
+      taskId: string,
+      type: string,
+      payload: Record<string, unknown>,
+    ) =>
+      tui.event({
+        eventId,
+        taskId,
+        type,
+        timestamp: "2026-11-30T00:00:00.000Z",
+        payload,
+      } as never)
+
+    emit("a-start", "task-a", "tool.started", { callId: "shared-call", tool: "command.run" })
+    emit("b-start", "task-b", "tool.started", { callId: "shared-call", tool: "command.run" })
+    emit("a-progress", "task-a", "tool.progress", {
+      callId: "shared-call",
+      stream: "stdout",
+      text: "output-from-task-a\n",
+    })
+    emit("b-progress", "task-b", "tool.progress", {
+      callId: "shared-call",
+      stream: "stdout",
+      text: "output-from-task-b\n",
+    })
+    emit("a-complete", "task-a", "tool.completed", { callId: "shared-call", status: "succeeded" })
+    emit("b-complete", "task-b", "tool.completed", { callId: "shared-call", status: "succeeded" })
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain("output-from-task-a")
+    expect(output).toContain("output-from-task-b")
+  })
+
   it("滚动历史界面会清除模型输出中的终端控制序列", () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })

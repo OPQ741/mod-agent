@@ -85,6 +85,69 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let status = "就绪"
   let mode = options.mode
   let assistantOpen = false
+  type ProgressState = {
+    stream: "stdout" | "stderr"
+    buffer: string
+    shownLines: number
+    omittedLines: number
+  }
+  const progressByCall = new Map<string, ProgressState>()
+  const maxProgressCalls = 128
+  const maxProgressLinesPerCall = 5
+  const maxProgressLineChars = 240
+  const maxProgressBufferChars = 4_096
+
+  const emitProgressLine = (state: ProgressState, value: string): void => {
+    if (value.length === 0) return
+    if (state.shownLines >= maxProgressLinesPerCall) {
+      state.omittedLines += 1
+      return
+    }
+    const truncated =
+      value.length > maxProgressLineChars ? value.slice(0, maxProgressLineChars - 1) + "…" : value
+    line(`  ${state.stream} │ ${truncated}`, state.stream === "stderr")
+    state.shownLines += 1
+  }
+
+  const flushProgress = (callId: string): void => {
+    const state = progressByCall.get(callId)
+    if (!state) return
+    if (state.buffer.length > 0) emitProgressLine(state, state.buffer)
+    if (state.omittedLines > 0) {
+      line(`  … ${state.omittedLines} additional output lines omitted`, state.stream === "stderr")
+    }
+    progressByCall.delete(callId)
+  }
+
+  const consumeProgress = (callId: string, stream: "stdout" | "stderr", chunk: string): void => {
+    let state = progressByCall.get(callId)
+    if (!state) {
+      if (progressByCall.size >= maxProgressCalls) {
+        const oldest = progressByCall.keys().next().value
+        if (oldest !== undefined) flushProgress(oldest)
+      }
+      state = { stream, buffer: "", shownLines: 0, omittedLines: 0 }
+      progressByCall.set(callId, state)
+    } else if (state.stream !== stream) {
+      if (state.buffer.length > 0) emitProgressLine(state, state.buffer)
+      state.buffer = ""
+      state.stream = stream
+    }
+
+    const boundedChunk =
+      chunk.length > maxProgressBufferChars ? chunk.slice(-maxProgressBufferChars) : chunk
+    if (chunk.length > maxProgressBufferChars) state.omittedLines += 1
+    const combined = state.buffer + boundedChunk
+    if (combined.length > maxProgressBufferChars) state.omittedLines += 1
+    state.buffer = combined.slice(-maxProgressBufferChars)
+    const parts = state.buffer.split(/\r\n|\n|\r/)
+    state.buffer = parts.pop() ?? ""
+    for (const part of parts) emitProgressLine(state, part)
+  }
+
+  const flushAllProgress = (): void => {
+    for (const callId of [...progressByCall.keys()]) flushProgress(callId)
+  }
 
   const write = (text: string, error = false): void => {
     if (closed || text.length === 0) return
@@ -127,15 +190,22 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           write(delta)
           return
         }
-        case "tool.started":
+        case "tool.started": {
           closeAssistant()
+          const callId = `${item.taskId}:${stringValue("callId", item.eventId)}`
+          progressByCall.delete(callId)
           line(`▶ ${stringValue("tool", "tool")} · 执行中`)
           return
-        case "tool.progress":
-          // Command output can be arbitrarily noisy. Keep the transcript readable;
-          // the agent still receives the complete tool result in its context.
+        }
+        case "tool.progress": {
+          const callId = `${item.taskId}:${stringValue("callId", item.eventId)}`
+          const stream = stringValue("stream") === "stderr" ? "stderr" : "stdout"
+          consumeProgress(callId, stream, stringValue("text"))
           return
+        }
         case "tool.completed": {
+          const callId = `${item.taskId}:${stringValue("callId", item.eventId)}`
+          flushProgress(callId)
           const duration = numberValue("durationMs")
           const failed = stringValue("status") !== "succeeded"
           line(
@@ -170,9 +240,50 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             stringValue("status") !== "passed",
           )
           return
-        case "task.plan_ready":
-          line(`▤ 计划已生成：${numberValue("steps") ?? 0} 个步骤`)
+        case "task.plan_ready": {
+          const plan = isRecord(payload.plan) ? payload.plan : undefined
+          const steps = Array.isArray(plan?.steps) ? plan.steps : []
+          const summary = typeof plan?.summary === "string" ? plan.summary : ""
+          const truncate = (value: string): string =>
+            value.length > 180 ? value.slice(0, 179) + "…" : value
+
+          line(`▤ 计划：${truncate(summary || `${numberValue("steps") ?? steps.length} 个步骤`)}`)
+          for (const [index, rawStep] of steps.slice(0, 20).entries()) {
+            if (!isRecord(rawStep)) continue
+            const objective =
+              typeof rawStep.objective === "string"
+                ? rawStep.objective
+                : typeof rawStep.id === "string"
+                  ? rawStep.id
+                  : "未命名步骤"
+            const risk =
+              rawStep.risk === "high" || rawStep.risk === "medium" || rawStep.risk === "low"
+                ? rawStep.risk
+                : "low"
+            line(`  ${index + 1}. ${truncate(objective)} · ${risk}`)
+
+            const files = Array.isArray(rawStep.filesLikelyAffected)
+              ? rawStep.filesLikelyAffected.filter(
+                  (file): file is string => typeof file === "string",
+                )
+              : []
+            if (files.length > 0) {
+              line(`     文件：${files.slice(0, 3).map(truncate).join(", ")}`)
+            }
+          }
+          if (steps.length > 20) line(`  … 还有 ${steps.length - 20} 个步骤未展开`)
+
+          const validations = Array.isArray(plan?.validation) ? plan.validation : []
+          for (const rawValidation of validations.slice(0, 5)) {
+            if (!isRecord(rawValidation) || !Array.isArray(rawValidation.command)) continue
+            const command = rawValidation.command.filter(
+              (part): part is string => typeof part === "string",
+            )
+            if (command.length > 0) line(`  验证：${truncate(command.join(" "))}`)
+          }
+          if (plan?.requiresApproval === true) line("  ⚠ 该计划需要审批")
           return
+        }
         case "retry.api":
           line(
             `↻ API 重试：第 ${numberValue("attempt") ?? "?"}/${numberValue("maxRetries") ?? "?"} 次，等待 ${numberValue("retryDelayMs") ?? "?"}ms`,
@@ -210,6 +321,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     },
     close() {
       if (closed) return
+      flushAllProgress()
       closeAssistant()
       closed = true
       base.close()
@@ -412,7 +524,11 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 
       if (item.type === "tool.started") {
         for (const message of messages.values()) {
-          if (message.role === "assistant" && message.status === "streaming") {
+          if (
+            message.id.startsWith(`assistant:${taskPrefix}:`) &&
+            message.role === "assistant" &&
+            message.status === "streaming"
+          ) {
             message.status = "completed"
           }
         }
@@ -479,7 +595,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       item.type === "task.cancelled"
     ) {
       for (const message of messages.values()) {
-        if (message.status === "streaming" || message.status === "running") {
+        const belongsToTask =
+          message.id.startsWith(`assistant:${taskPrefix}:`) ||
+          message.id.startsWith(`tool:${taskPrefix}:`)
+        if (belongsToTask && (message.status === "streaming" || message.status === "running")) {
           message.status = item.type === "task.completed" ? "completed" : "failed"
         }
       }
