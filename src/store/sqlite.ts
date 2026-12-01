@@ -527,20 +527,19 @@ export class SqliteStore implements Store {
     let maxSeq = 0
     this.db.exec("BEGIN IMMEDIATE")
     try {
+      const insertEvent = this.db.prepare(
+        `INSERT INTO task_events (task_id, seq, event_type, payload_json, parent_call_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
       for (const event of events) {
-        this.db
-          .prepare(
-            `INSERT INTO task_events (task_id, seq, event_type, payload_json, parent_call_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            taskId,
-            event.seq,
-            event.type,
-            JSON.stringify(event.payload ?? {}),
-            event.parentCallId ?? null,
-            event.timestamp,
-          )
+        insertEvent.run(
+          taskId,
+          event.seq,
+          event.type,
+          JSON.stringify(event.payload ?? {}),
+          event.parentCallId ?? null,
+          event.timestamp,
+        )
         maxSeq = Math.max(maxSeq, event.seq)
       }
       this.db.exec("COMMIT")
