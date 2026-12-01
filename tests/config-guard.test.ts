@@ -51,6 +51,15 @@ describe("配置：端点协议与模型名", () => {
     expect(SettingsSchema.safeParse({ model: "   " }).success).toBe(false)
   })
 
+  it("交互式模型请求默认使用有限超时与重试预算", () => {
+    const limits = SettingsSchema.parse({}).limits
+    expect(limits.modelTimeoutMs).toBe(300_000)
+    expect(limits.modelMaxRetries).toBe(2)
+    // 用户仍可针对慢速模型 / 特殊网关显式延长等待。
+    expect(SettingsSchema.parse({ limits: { modelTimeoutMs: 900_000, modelMaxRetries: 5 } }).limits)
+      .toMatchObject({ modelTimeoutMs: 900_000, modelMaxRetries: 5 })
+  })
+
   it("未知配置字段会告警并忽略拼写错误", async () => {
     const home = await tempDir("mod-home-")
     const cwd = await tempDir("mod-ws-")
