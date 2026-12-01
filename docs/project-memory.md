@@ -14,14 +14,17 @@ Example:
 # Project Memory
 
 ## Architecture
+
 - The web application uses React and TypeScript.
 - API contracts are defined by the backend OpenAPI document.
 
 ## Decisions
+
 - Local development uses MySQL.
 - Prefer the existing request client over direct fetch calls.
 
 ## Verification notes
+
 - Run `npm test` before submitting changes.
 - Confirm environment-specific behavior against the current configuration.
 ```

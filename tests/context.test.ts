@@ -258,7 +258,10 @@ describe("context/rules: AGENTS.md 就近拼接（非覆盖）", () => {
   it("从 .mod/MEMORY.md 单独加载用户管理的项目记忆，不混入规则", async () => {
     const ws = await createTempWorkspace()
     try {
-      await ws.write(".mod/MEMORY.md", "Use MySQL for local development. Verify before relying on this note.")
+      await ws.write(
+        ".mod/MEMORY.md",
+        "Use MySQL for local development. Verify before relying on this note.",
+      )
       await ws.write("AGENTS.md", "Use strict TypeScript.")
       const bundle = await bundleRules(ws.root)
 

@@ -1084,9 +1084,7 @@ export class AgentRuntime {
       ...(options.signal ? { signal: options.signal } : {}),
       ...(validationChecks.length > 0 ? { validationChecks } : {}),
       ...(rules.combined.length > 0 ? { projectRules: rules.combined } : {}),
-      ...(rules.memory
-        ? { projectMemory: buildProjectMemoryReminder(rules.memory) }
-        : {}),
+      ...(rules.memory ? { projectMemory: buildProjectMemoryReminder(rules.memory) } : {}),
       dynamicProjectRules: async () => {
         const targetDirs = new Set(
           [...resumedReadPaths, ...editEngine.trackedFiles].map((file) =>
