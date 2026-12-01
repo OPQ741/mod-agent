@@ -417,6 +417,7 @@ describe("model/gateway: 流式重试语义", () => {
   it("provider 忽略 AbortSignal 时，网关超时仍会及时结束", async () => {
     const provider = new FakeStreamProvider(async function* () {
       await new Promise<void>(() => {})
+      yield { type: "text", text: "unreachable" }
     })
     const gateway = new ModelGateway({
       provider,
@@ -438,6 +439,7 @@ describe("model/gateway: 流式重试语义", () => {
     const controller = new AbortController()
     const provider = new FakeStreamProvider(async function* () {
       await new Promise<void>(() => {})
+      yield { type: "text", text: "unreachable" }
     })
     const gateway = new ModelGateway({
       provider,
