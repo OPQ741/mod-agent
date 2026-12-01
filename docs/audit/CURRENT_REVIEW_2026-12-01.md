@@ -30,7 +30,7 @@ The repository already has a substantial baseline: Agent Runtime and task state 
 | #44 | Open, Dependabot | Scorecard action 2.6.0 | Review independently; not part of this implementation |
 | #45 | Draft | Interactive model timeout/retry defaults and Node.js docs correction | Linux/Windows tests, build, lint/format, offline eval, docs, and security checks passed |
 | #46 | Draft | Recover crashed active tasks only after obtaining the task lease; preserve unknown side-effect outcomes | Linux/Windows tests, build, lint/format, offline eval, Docker, and docs passed; remaining security scan was still running at review time |
-| #47 | Draft | End-to-end offline Agent benchmark through CLI, Runtime, tools, and persistence | Linux/Windows tests, build, lint/format, offline eval, Docker, docs, dependency/security checks, and benchmark passed; CodeQL / Analyze were still running |\n| #48 | Draft | Stream timeout and cancellation races for non-cooperative providers | Linux/Windows tests, build, lint/format, offline eval, Docker, docs, and security checks passed |
+| #47 | Draft | End-to-end offline Agent benchmark through CLI, Runtime, tools, and persistence | All CI checks passed; benchmark artifact inspected |\n| #48 | Draft | Stream timeout and cancellation races for non-cooperative providers | All CI checks passed |\n| #49 | Draft | Structured worktree diff JSON with per-file / per-hunk patches | All CI checks passed |\n| #50 | Draft | User-managed `.mod/MEMORY.md` project context | All CI checks passed |\n| #51 | Draft | Optional writable Subagents in isolated Git worktrees | Linux tests, build, lint/format, offline eval, Docker, docs, and dependency checks passed; Windows / CodeQL were still running at last status check |
 
 All implementation PRs created in this iteration remain Draft and are not merged.
 
@@ -45,14 +45,14 @@ All implementation PRs created in this iteration remain Draft and are not merged
 ### P1 — CLI performance and review workflow
 
 1. **End-to-end performance:** the existing TUI benchmark measures the renderer/event layer only. PR #47 adds an offline full-CLI benchmark with real file-list/read tool calls, latency percentiles, and RSS. It does not measure live-provider first-token latency or 30–60 minute soak behavior. Add those only with repeatable fixtures and clear thresholds.
-2. **Interactive Diff Review:** `mod worktree diff` can display tracked and untracked changes, but it is not a hunk review workflow. Missing pieces are file/hunk navigation, per-file and per-hunk accept/reject, safe application, revert, and a clear mapping from changes to task steps.
+2. **Interactive Diff Review:** PR #49 adds `mod worktree diff <task> --json`, with file status, hunk line ranges, add/delete counts, and single-hunk patch payloads. It is a structured foundation only; missing pieces are interactive file/hunk navigation, per-file and per-hunk accept/reject, safe application, revert, and a clear mapping from changes to task steps.
 3. **Task-oriented TUI:** the current scrollback-first UI is bounded and readable, but it is not yet a persistent dashboard for plan progress, approvals, changed files, background tasks, and recovery.
 
 ### P2 — deepen existing capabilities
 
 1. **Code Intelligence:** current symbol indexing covers TS/JS declarations and import-graph dependency impact. It does not yet provide reliable semantic cross-file references, call hierarchy, automatic test mapping, or multi-language indexing. Add these incrementally; do not introduce a vector database before AST/reference coverage and large-repository benchmarks justify it.
-2. **Subagents:** `agent.spawn` is intentionally read-only and non-recursive. Writable Subagents should wait for isolated worktrees, bounded concurrency/token budgets, parent-child cancellation, conflict detection, and an explicit merge/review step.
-3. **Project memory:** the existing `MemoryStore` is an in-memory implementation of the persistence interface, not a durable project-knowledge feature. Project memory still needs a provenance-aware schema for conventions, architecture decisions, and verified task outcomes, plus user inspection/editing and expiry/confidence controls. Model guesses must never be silently stored as facts.
+2. **Subagents:** PR #51 adds opt-in `mode: "worktree"` while keeping read-only as the default. Writable children receive a dedicated Git worktree and only repository read/write tools; they cannot run shell commands, tests, MCP, browser, git commit, or nested Subagents. The worktree is retained for parent review and never auto-merged. Remaining work is better conflict detection, configurable concurrency/token budgets, and a safe parent-controlled merge/review workflow.
+3. **Project memory:** PR #50 adds a user-managed `.mod/MEMORY.md` that is loaded separately from repository rules, labeled as potentially stale, bounded to 16 KiB, and read-only to the model. This provides durable project notes without silently persisting guesses. A later phase can add structured entries with provenance/confidence, expiry, and explicit user-approved memory suggestions.
 4. **Provider compatibility:** keep a conformance matrix for streaming, tool calling, JSON schema, usage accounting, cancellation, Retry-After, and provider-specific errors. ScriptedProvider validates deterministic runtime behavior, not real vendor compatibility.
 
 ## Recommended acceptance criteria
@@ -69,5 +69,8 @@ All implementation PRs created in this iteration remain Draft and are not merged
 
 - PR #45 CI is green across Linux and Windows tests, TypeScript build, lint/format, offline eval, docs build, and security checks.
 - PR #46's Linux/Windows tests, build, lint/format, offline eval, Docker, docs, CodeQL, dependency audit, and secret scan all passed.
-- PR #47's Agent/TUI benchmark artifact was inspected. Linux/Windows tests, build, lint/format, offline eval, Docker, docs, dependency and secret checks passed; CodeQL / Analyze were still running at the last status check.
+- PR #47's Agent/TUI benchmark artifact was inspected. All CI checks passed.
+- PR #48 and #49 passed all CI checks.
+- PR #50 passed all CI checks.
+- PR #51's Linux tests, build, lint/format, offline eval, Docker, docs, and dependency checks passed; Windows / CodeQL were still running at the last status check.
 - No PR in this review has been merged by this audit pass.
