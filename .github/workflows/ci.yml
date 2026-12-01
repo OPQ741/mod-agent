@@ -27,6 +27,8 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+      - name: Print formatted project memory files
+        run: npx prettier docs/project-memory.md src/runtime/runtime.ts tests/context.test.ts
 
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
