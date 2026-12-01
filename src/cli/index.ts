@@ -867,7 +867,9 @@ async function executeWorktreeRejectHunk(input: {
       return EXIT_ERROR
     }
     if (hunk.patchHash !== input.patchHash) {
-      input.io.err("Hunk 已变化或 patch hash 不匹配；为避免误撤销，请重新查看 worktree diff --json。\n")
+      input.io.err(
+        "Hunk 已变化或 patch hash 不匹配；为避免误撤销，请重新查看 worktree diff --json。\n",
+      )
       return EXIT_ERROR
     }
     await rejectWorktreeHunk(info, {

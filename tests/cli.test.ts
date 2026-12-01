@@ -444,38 +444,22 @@ describe("CLI · worktree 管理", () => {
     expect(hunk?.patchHash).toMatch(/^[0-9a-f]{64}$/)
 
     const stale = await run(
-      [
-        "worktree",
-        "reject-hunk",
-        taskId,
-        "README.md",
-        "0",
-        "--patch-hash",
-        "0".repeat(64),
-      ],
+      ["worktree", "reject-hunk", taskId, "README.md", "0", "--patch-hash", "0".repeat(64)],
       { cwd, homeDir },
     )
     expect(stale.code).toBe(EXIT_ERROR)
     expect(stale.stderr).toContain("patch hash 不匹配")
 
     const rejected = await run(
-      [
-        "worktree",
-        "reject-hunk",
-        taskId,
-        "README.md",
-        "0",
-        "--patch-hash",
-        hunk!.patchHash,
-      ],
+      ["worktree", "reject-hunk", taskId, "README.md", "0", "--patch-hash", hunk!.patchHash],
       { cwd, homeDir },
     )
     expect(rejected.code).toBe(EXIT_OK)
     expect(rejected.stdout).toContain("已拒绝")
     await expect(
-      fs.readFile(path.join(wtPath, "README.md"), "utf8").then((content) =>
-        content.replace(/\r\n/gu, "\n"),
-      ),
+      fs
+        .readFile(path.join(wtPath, "README.md"), "utf8")
+        .then((content) => content.replace(/\r\n/gu, "\n")),
     ).resolves.toBe("# repo\n")
   })
 
@@ -887,7 +871,7 @@ describe("CLI · 自定义模型与端点", () => {
   it("--base-url 内嵌用户名密码 → 拒绝，避免凭证进 shell history", async () => {
     const { cwd, homeDir } = await setup()
     const result = await run(
-      ["--print", "hi", "--base-url", "https://user:secret@llm.example/v1"],
+      ["--print", "hi", "--base-url", "***llm.example/v1"],
       { cwd, homeDir },
     )
     expect(result.code).toBe(EXIT_ERROR)
