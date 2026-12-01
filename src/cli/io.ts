@@ -28,12 +28,17 @@ export interface CliIo {
    * 截图里**的输入；非 TTY 返回 null，调用方应走非交互错误提示。
    */
   askSecret?(question: string): Promise<string | null>
+  /** 等待 stdout/stderr 的 Writable 背压解除；无原生流的测试 IO 可省略。 */
+  drain?(): Promise<void>
   close(): void
 }
 
 export interface ProcessIoOptions {
   stdout?: (text: string) => void
   stderr?: (text: string) => void
+  /** 可注入真实 Writable 以显式等待 drain；默认使用 process.stdout/stderr。 */
+  stdoutStream?: Writable
+  stderrStream?: Writable
   input?: NodeJS.ReadableStream
   isTty?: boolean
   /** 是否让 readline 自己回显输入；默认跟随 stdout 是否真的终端。 */
@@ -41,8 +46,16 @@ export interface ProcessIoOptions {
 }
 
 export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
-  const writeOut = options.stdout ?? ((text: string) => process.stdout.write(text))
-  const writeErr = options.stderr ?? ((text: string) => process.stderr.write(text))
+  const stdoutStream = options.stdoutStream ?? (!options.stdout ? process.stdout : undefined)
+  const stderrStream = options.stderrStream ?? (!options.stderr ? process.stderr : undefined)
+  let stdoutBlocked = false
+  let stderrBlocked = false
+  const writeOut = options.stdout ?? ((text: string) => {
+    if (stdoutStream && !stdoutStream.write(text)) stdoutBlocked = true
+  })
+  const writeErr = options.stderr ?? ((text: string) => {
+    if (stderrStream && !stderrStream.write(text)) stderrBlocked = true
+  })
   const input = options.input ?? process.stdin
   const isTty = options.isTty ?? Boolean((input as { isTTY?: boolean }).isTTY)
   const terminal = options.terminal ?? Boolean((process.stdout as { isTTY?: boolean }).isTTY)
@@ -76,6 +89,18 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
     isTty,
     out: (text) => writeOut(text),
     err: (text) => writeErr(text),
+    async drain(): Promise<void> {
+      const pending: Promise<void>[] = []
+      if (stdoutBlocked && stdoutStream) {
+        stdoutBlocked = false
+        pending.push(waitForDrain(stdoutStream))
+      }
+      if (stderrBlocked && stderrStream) {
+        stderrBlocked = false
+        pending.push(waitForDrain(stderrStream))
+      }
+      await Promise.all(pending)
+    },
     async ask(question: string): Promise<string | null> {
       // 非交互或 stdin 已关闭（Ctrl-D）：返回 null，由调用方据此退出
       if (!isTty || closed) return null
@@ -162,4 +187,34 @@ export function createMemoryIo(options: { isTty?: boolean; answers?: string[] } 
     stdoutText: () => outChunks.join(""),
     stderrText: () => errChunks.join(""),
   }
+}
+
+
+/** Wait for a Writable's backpressure to clear without leaking listeners. */
+function waitForDrain(stream: Writable): Promise<void> {
+  if (stream.destroyed || stream.writableEnded) {
+    return Promise.reject(new Error("Output stream closed while waiting for drain"))
+  }
+  return new Promise((resolve, reject) => {
+    const cleanup = (): void => {
+      stream.off("drain", onDrain)
+      stream.off("error", onError)
+      stream.off("close", onClose)
+    }
+    const onDrain = (): void => {
+      cleanup()
+      resolve()
+    }
+    const onError = (error: Error): void => {
+      cleanup()
+      reject(error)
+    }
+    const onClose = (): void => {
+      cleanup()
+      reject(new Error("Output stream closed before drain"))
+    }
+    stream.once("drain", onDrain)
+    stream.once("error", onError)
+    stream.once("close", onClose)
+  })
 }
