@@ -32,10 +32,7 @@ function context(homeDir: string, env: NodeJS.ProcessEnv = {}): ModelCommandCont
   }
 }
 
-function createSender(
-  requests: CapturedRequest[],
-  result: McpHttpResponse,
-): typeof postMcpHttp {
+function createSender(requests: CapturedRequest[], result: McpHttpResponse): typeof postMcpHttp {
   return async (url, headers, body, _signal, allowPrivateNetwork) => {
     requests.push({
       url,
@@ -80,11 +77,7 @@ describe("models probe: actual inference", () => {
         requests,
         response(200, { choices: [{ message: { content: "OK" } }] }),
       )
-      const result = await probeProfileInference(
-        openAiProfile,
-        context(ws.root),
-        send,
-      )
+      const result = await probeProfileInference(openAiProfile, context(ws.root), send)
 
       expect(result.ok).toBe(true)
       expect(result.message).toContain("实际推理成功")
@@ -115,11 +108,7 @@ describe("models probe: actual inference", () => {
         requests,
         response(200, { content: [{ type: "text", text: "OK" }] }),
       )
-      const result = await probeProfileInference(
-        anthropicProfile,
-        context(ws.root),
-        send,
-      )
+      const result = await probeProfileInference(anthropicProfile, context(ws.root), send)
 
       expect(result.ok).toBe(true)
       expect(requests[0]).toMatchObject({
@@ -160,15 +149,9 @@ describe("models probe: actual inference", () => {
   it("rejects a 2xx response without text output", async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
-      await saveProfileCredential(
-        { credentialRef: "local-openai", apiKey: "sk-test" },
-        ws.root,
-      )
-      const result = await probeProfileInference(
-        openAiProfile,
-        context(ws.root),
-        (async () => response(200, { choices: [] })) as typeof postMcpHttp,
-      )
+      await saveProfileCredential({ credentialRef: "local-openai", apiKey: "sk-test" }, ws.root)
+      const result = await probeProfileInference(openAiProfile, context(ws.root), (async () =>
+        response(200, { choices: [] })) as typeof postMcpHttp)
 
       expect(result).toMatchObject({ ok: false })
       expect(result.message).toContain("没有可识别的文本推理结果")
@@ -180,15 +163,9 @@ describe("models probe: actual inference", () => {
   it("returns a clear auth failure without leaking the key", async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
-      await saveProfileCredential(
-        { credentialRef: "local-openai", apiKey: "sk-secret" },
-        ws.root,
-      )
-      const result = await probeProfileInference(
-        openAiProfile,
-        context(ws.root),
-        (async () => response(401, { error: "unauthorized" })) as typeof postMcpHttp,
-      )
+      await saveProfileCredential({ credentialRef: "local-openai", apiKey: "sk-secret" }, ws.root)
+      const result = await probeProfileInference(openAiProfile, context(ws.root), (async () =>
+        response(401, { error: "unauthorized" })) as typeof postMcpHttp)
 
       expect(result.ok).toBe(false)
       expect(result.message).toContain("鉴权失败")
@@ -201,10 +178,7 @@ describe("models probe: actual inference", () => {
   it("uses the explicit private-network opt-in from the profile", async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
-      await saveProfileCredential(
-        { credentialRef: "local-openai", apiKey: "sk-test" },
-        ws.root,
-      )
+      await saveProfileCredential({ credentialRef: "local-openai", apiKey: "sk-test" }, ws.root)
       const requests: CapturedRequest[] = []
       const send = createSender(
         requests,
