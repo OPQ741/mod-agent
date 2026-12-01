@@ -40,7 +40,6 @@ The repository already has a substantial baseline: Agent Runtime and task state 
 
 All implementation PRs created in this iteration remain Draft and are not merged.
 
-
 ## Findings and roadmap
 
 ### P0 — reliability and responsiveness
