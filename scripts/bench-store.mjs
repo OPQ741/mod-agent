@@ -66,7 +66,7 @@ function createEvents(taskId, startSeq, count) {
   })
 }
 
-async function benchmarkStore(name, store, batchSize, batchCount, peak) {
+async function benchmarkStore(name, store, batchSize, batchCount, peak, budget, createUsage) {
   const taskId = `store-benchmark-${name}`
   await store.createTask({
     id: taskId,
@@ -75,8 +75,8 @@ async function benchmarkStore(name, store, batchSize, batchCount, peak) {
     mode: "edit",
     status: "executing",
     workspaceRoot: process.cwd(),
-    budget: { ...globalThis.__benchmarkBudget },
-    usage: globalThis.__benchmarkCreateUsage(0),
+    budget: { ...budget },
+    usage: createUsage(0),
   })
 
   const latencies = []
@@ -129,9 +129,6 @@ async function main() {
     import(pathToFileURL(path.join(distStore, "memory.js")).href),
     import(pathToFileURL(distContracts).href),
   ])
-  globalThis.__benchmarkBudget = contracts.DEFAULT_BUDGET
-  globalThis.__benchmarkCreateUsage = contracts.createUsage
-
   const batchSize = boundedInt("STORE_BENCH_BATCH_SIZE", 250, 2_000)
   const batchCount = boundedInt("STORE_BENCH_BATCHES", 20, 100)
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "mod-agent-store-bench-"))
@@ -144,8 +141,8 @@ async function main() {
   const peak = { rssBytes: process.memoryUsage().rss }
 
   try {
-    const sqliteResult = await benchmarkStore("sqlite", sqlite, batchSize, batchCount, peak)
-    const memoryResult = await benchmarkStore("memory", memory, batchSize, batchCount, peak)
+    const sqliteResult = await benchmarkStore(\n      "sqlite",\n      sqlite,\n      batchSize,\n      batchCount,\n      peak,\n      contracts.DEFAULT_BUDGET,\n      contracts.createUsage,\n    )
+    const memoryResult = await benchmarkStore(\n      "memory",\n      memory,\n      batchSize,\n      batchCount,\n      peak,\n      contracts.DEFAULT_BUDGET,\n      contracts.createUsage,\n    )
     process.stdout.write(
       JSON.stringify(
         {
