@@ -236,6 +236,18 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         io.out(`${last.taskId} · ${state?.status ?? "unknown"}\n`)
         return "continue"
       }
+      case "permissions": {
+        const settings = session.runtime.settings
+        const rules = settings.permissions
+        const sandbox = settings.sandbox
+        io.out(
+          `权限档位：${settings.permissionMode ?? "default"}\n` +
+            `规则数量：allow ${rules.allow.length} · ask ${rules.ask.length} · deny ${rules.deny.length}\n` +
+            `沙箱：${sandbox.enabled ? "enabled" : "disabled"} · 网络 ${sandbox.networkMode}\n` +
+            `强制隔离：${sandbox.requireIsolation ? "是" : "否"} · rootless：${sandbox.requireRootless ? "是" : "否"} · 不可用时失败：${sandbox.failIfUnavailable ? "是" : "否"}\n`,
+        )
+        return "continue"
+      }
       case "doctor": {
         const text = await session.doctorText()
         io.out(text.endsWith("\n") ? text : `${text}\n`)
