@@ -965,7 +965,7 @@ export class AgentRuntime {
       : undefined
     const rules = wantRules
       ? await bundleRules(this.workspaceRoot, ruleTarget)
-      : { combined: "", files: [] }
+      : { combined: "", files: [], memory: undefined }
     if (wantRules) await this.loadProjectSkills()
     if (options.skipMcp !== true) await this.loadMcpServers()
     const assembled = this.registry.assemble({
