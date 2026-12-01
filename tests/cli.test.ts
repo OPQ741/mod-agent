@@ -958,9 +958,9 @@ describe("CLI · 自定义模型与端点", () => {
         deny: ["repo.write_file"],
       },
       sandbox: {
-        enabled: true,
-        requireIsolation: true,
-        requireRootless: true,
+        enabled: false,
+        requireIsolation: false,
+        requireRootless: false,
         failIfUnavailable: true,
         networkMode: "limited",
       },
@@ -978,7 +978,8 @@ describe("CLI · 自定义模型与端点", () => {
     expect(result.code).toBe(EXIT_OK)
     expect(result.stdout).toContain("权限档位：acceptEdits")
     expect(result.stdout).toContain("allow 1 · ask 1 · deny 1")
-    expect(result.stdout).toContain("强制隔离：是 · rootless：是")
+    expect(result.stdout).toContain("沙箱：disabled · 网络 limited")
+    expect(result.stdout).toContain("强制隔离：否 · rootless：否")
     expect(result.stdout).toContain("不可用时失败：是")
   })
 
