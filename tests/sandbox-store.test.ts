@@ -767,6 +767,42 @@ function storeTests(
       }
     })
 
+    it("批量追加事件遇到重复 seq 时整体回滚，不留下部分事件", async () => {
+      const { store, cleanup } = await create()
+      try {
+        await store.createTask({
+          id: "task_batch",
+          title: "batch",
+          userRequest: "r",
+          mode: "edit",
+          status: "queued",
+          workspaceRoot: "D:/w",
+          budget: { ...DEFAULT_BUDGET },
+          usage: createUsage(0),
+        })
+        const event = (seq: number) => ({
+          eventId: `task_batch:${seq}`,
+          taskId: "task_batch",
+          seq,
+          type: "tool.progress",
+          timestamp: new Date().toISOString(),
+          payload: { chunk: seq },
+          parentCallId: null,
+        })
+
+        expect((await store.appendEvents("task_batch", [event(1), event(2)])).seq).toBe(2)
+        await expect(store.appendEvents("task_batch", [event(3), event(2)])).rejects.toThrow()
+        await expect(store.appendEvents("task_batch", [event(3), event(3)])).rejects.toThrow()
+        expect((await store.readAllEvents("task_batch")).map((item) => item.seq)).toEqual([1, 2])
+
+        // A failed batch must not poison the next valid append.
+        expect((await store.appendEvents("task_batch", [event(3)])).seq).toBe(3)
+        expect((await store.readAllEvents("task_batch")).map((item) => item.seq)).toEqual([1, 2, 3])
+      } finally {
+        await cleanup()
+      }
+    })
+
     it("transition 把状态变更与事件放在同一个事务里", async () => {
       const { store, cleanup } = await create()
       try {
