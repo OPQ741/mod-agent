@@ -472,7 +472,11 @@ describe("CLI · worktree 管理", () => {
     )
     expect(rejected.code).toBe(EXIT_OK)
     expect(rejected.stdout).toContain("已拒绝")
-    await expect(fs.readFile(path.join(wtPath, "README.md"), "utf8")).resolves.toBe("# repo\n")
+    await expect(
+      fs.readFile(path.join(wtPath, "README.md"), "utf8").then((content) =>
+        content.replace(/\r\n/gu, "\n"),
+      ),
+    ).resolves.toBe("# repo\n")
   })
 
   it("clean 默认不删有未提交改动的检出，--force 才丢工作", async () => {
