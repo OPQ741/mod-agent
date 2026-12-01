@@ -136,17 +136,17 @@ The review snapshot previously recorded in `docs/audit/CURRENT_REVIEW_2026-12-01
 
 ## 4. Suggested delivery batches
 
-| Batch | Focus | Output |
-| --- | --- | --- |
-| A | P0 observability, queue/backpressure audit and stress fixtures | Baseline metrics, bounded queues, regression tests |
-| B | SQLite durability and cancellation/recovery stress | Failure-injection tests and recovery guarantees |
-| C | Task dashboard and approval workflow | Task-first TUI with accessible controls |
-| D | Diff review integration and session commands | End-to-end inspect/accept/reject/undo workflow |
-| E | Provider conformance and probe redesign | Reliable custom-provider diagnostics |
-| F | Subagent scheduler and safe integration | Budgets, cancellation, conflict detection, parent review |
-| G | Code Intelligence references and test mapping | Explainable symbol-level context |
-| H | Memory provenance and lifecycle | Typed, auditable project memory |
-| I | Security/productization pass | Adversarial tests, docs, release readiness |
+| Batch | Focus                                                          | Output                                                   |
+| ----- | -------------------------------------------------------------- | -------------------------------------------------------- |
+| A     | P0 observability, queue/backpressure audit and stress fixtures | Baseline metrics, bounded queues, regression tests       |
+| B     | SQLite durability and cancellation/recovery stress             | Failure-injection tests and recovery guarantees          |
+| C     | Task dashboard and approval workflow                           | Task-first TUI with accessible controls                  |
+| D     | Diff review integration and session commands                   | End-to-end inspect/accept/reject/undo workflow           |
+| E     | Provider conformance and probe redesign                        | Reliable custom-provider diagnostics                     |
+| F     | Subagent scheduler and safe integration                        | Budgets, cancellation, conflict detection, parent review |
+| G     | Code Intelligence references and test mapping                  | Explainable symbol-level context                         |
+| H     | Memory provenance and lifecycle                                | Typed, auditable project memory                          |
+| I     | Security/productization pass                                   | Adversarial tests, docs, release readiness               |
 
 Each batch may be split into multiple Draft PRs when the change is too large for safe review.
 
@@ -179,11 +179,11 @@ Do not optimize a single metric at the expense of task correctness, user control
 
 ## 7. Execution log
 
-| Date | Change | Status |
-| --- | --- | --- |
+| Date       | Change                                                                                                        | Status                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------- |
 | 2026-12-01 | Create this consolidated productization roadmap and correct the baseline interpretation of merged PRs #45–#53 | In progress: documentation PR |
-| 2026-12-01 | P0 performance and reliability implementation | Not started in this roadmap |
-| 2026-12-01 | Task-first TUI, provider conformance, Subagent orchestration, Code Intelligence and memory provenance | Backlog |
+| 2026-12-01 | P0 performance and reliability implementation                                                                 | Not started in this roadmap   |
+| 2026-12-01 | Task-first TUI, provider conformance, Subagent orchestration, Code Intelligence and memory provenance         | Backlog                       |
 
 ## 8. Definition of done
 
