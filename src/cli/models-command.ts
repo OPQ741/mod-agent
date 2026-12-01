@@ -9,7 +9,8 @@ import {
 } from "../model/profiles.js"
 import { loadCredentials, saveProfileCredential } from "./credentials.js"
 import type { CliIo } from "./io.js"
-import { getMcpHttp, postMcpHttp, type McpHttpResponse } from "../mcp/http-security.js"
+import { getMcpHttp, postMcpHttp } from "../mcp/http-security.js"
+import type { McpHttpResponse } from "../mcp/http-security.js"
 
 export interface ModelCommandContext {
   io: CliIo
@@ -121,8 +122,7 @@ async function testProfile(
 
 /**
  * Run one real, non-streaming inference request through the profile's configured
- * protocol. This is intentionally separate from /models discovery: a model-list
- * endpoint can be available while chat inference is not.
+ * protocol. This is intentionally separate from /models discovery.
  */
 export async function probeProfileInference(
   profile: ModelProfile,
@@ -130,15 +130,18 @@ export async function probeProfileInference(
   send: typeof postMcpHttp = postMcpHttp,
 ): Promise<{ ok: boolean; message: string }> {
   const stored = await loadCredentials(context.homeDir)
-  if (stored.error) return { ok: false, message: `凭证文件读取失败：${stored.error}` }
+  if (stored.error) {
+    return { ok: false, message: `凭证文件读取失败：${stored.error}` }
+  }
+
   const credentialRef = profile.credentialRef ?? profile.id
   const profileKey = stored.values?.profiles?.[credentialRef]?.apiKey
   const key =
     profile.provider === "anthropic"
       ? (context.env.ANTHROPIC_API_KEY ?? profileKey ?? stored.values?.anthropic?.apiKey)
       : (context.env.OPENAI_API_KEY ?? profileKey ?? stored.values?.openai?.apiKey)
-  const authRequired = profile.provider === "anthropic" || profile.authRequired
-  if (authRequired && !key) {
+
+  if ((profile.provider === "anthropic" || profile.authRequired) && !key) {
     return {
       ok: false,
       message: "该 Profile 要求认证，但未找到 API Key（环境变量、Profile 凭证或 ~/.mod/credentials）",
@@ -146,31 +149,27 @@ export async function probeProfileInference(
   }
 
   const base = new URL(profile.baseUrl)
-  const path = base.pathname.replace(/\/+$/, "")
-  base.pathname =
-    profile.provider === "anthropic"
-      ? `${path}/v1/messages`
-      : `${path}/chat/completions`
+  const path = base.pathname.replace(/\\/+$/, "")
+  if (profile.provider === "anthropic") {
+    base.pathname = `${path}/v1/messages`
+  } else {
+    base.pathname = `${path}/chat/completions`
+  }
   base.search = ""
   base.hash = ""
 
   const headers: Record<string, string> = { "content-type": "application/json" }
-  let body: Record<string, unknown>
   if (profile.provider === "anthropic") {
     headers["x-api-key"] = key as string
     headers["anthropic-version"] = "2023-06-01"
-    body = {
-      model: profile.model,
-      max_tokens: 16,
-      messages: [{ role: "user", content: "Reply with the single word OK." }],
-    }
-  } else {
-    if (key) headers.authorization = `Bearer ${key}`
-    body = {
-      model: profile.model,
-      max_tokens: 16,
-      messages: [{ role: "user", content: "Reply with the single word OK." }],
-    }
+  } else if (key) {
+    headers.authorization = `Bearer ${key}`
+  }
+
+  const body = {
+    model: profile.model,
+    ...(profile.provider === "anthropic" ? { max_tokens: 16 } : { max_tokens: 16 }),
+    messages: [{ role: "user", content: "Reply with the single word OK." }],
   }
 
   try {
@@ -197,24 +196,25 @@ export async function probeProfileInference(
     } catch {
       return { ok: false, message: "推理接口返回的不是合法 JSON" }
     }
-    let text = ""
+
+    let completion = ""
     if (typeof payload === "object" && payload !== null) {
       if (
         profile.provider === "anthropic" &&
         "content" in payload &&
         Array.isArray(payload.content)
       ) {
-        text = payload.content
-          .flatMap((block) =>
-            typeof block === "object" &&
-            block !== null &&
-            "type" in block &&
-            block.type === "text" &&
-            "text" in block &&
-            typeof block.text === "string"
-              ? [block.text]
-              : [],
+        completion = payload.content
+          .filter(
+            (block): block is { type: "text"; text: string } =>
+              typeof block === "object" &&
+              block !== null &&
+              "type" in block &&
+              block.type === "text" &&
+              "text" in block &&
+              typeof block.text === "string",
           )
+          .map((block) => block.text)
           .join("")
       } else if ("choices" in payload && Array.isArray(payload.choices)) {
         const first = payload.choices[0]
@@ -226,23 +226,28 @@ export async function probeProfileInference(
             "content" in message &&
             typeof message.content === "string"
           ) {
-            text = message.content
+            completion = message.content
           }
         }
       }
     }
-    if (!text.trim()) {
-      return { ok: false, message: "请求已返回 2xx，但响应中没有可识别的文本推理结果" }
+
+    if (!completion.trim()) {
+      return {
+        ok: false,
+        message: "请求已返回 2xx，但响应中没有可识别的文本推理结果",
+      }
     }
-    return { ok: true, message: `实际推理成功（模型 ${profile.model}，响应 ${text.length} 字符）` }
-  } catch (error) {
     return {
-      ok: false,
-      message:
-        error instanceof Error && error.name === "TimeoutError"
-          ? "推理超时（15 秒）；检查网络、DNS、代理和服务端状态"
-          : `推理连接失败：${error instanceof Error ? error.message : String(error)}`,
+      ok: true,
+      message: `实际推理成功（模型 ${profile.model}，响应 ${completion.length} 字符）`,
     }
+  } catch (error) {
+    const message =
+      error instanceof Error && error.name === "TimeoutError"
+        ? "推理超时（15 秒）；检查网络、DNS、代理和服务端状态"
+        : `推理连接失败：${error instanceof Error ? error.message : String(error)}`
+    return { ok: false, message }
   }
 }
 
