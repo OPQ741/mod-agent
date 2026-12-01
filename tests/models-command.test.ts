@@ -123,6 +123,16 @@ describe("models probe: actual inference", () => {
         max_tokens: 16,
         messages: [{ role: "user" }],
       })
+      const v1Requests: CapturedRequest[] = []
+      await probeProfileInference(
+        { ...anthropicProfile, baseUrl: "https://api.anthropic.com/v1" },
+        context(ws.root),
+        createSender(
+          v1Requests,
+          response(200, { content: [{ type: "text", text: "OK" }] }),
+        ),
+      )
+      expect(v1Requests[0]?.url).toBe("https://api.anthropic.com/v1/messages")
     } finally {
       await ws.cleanup()
     }
