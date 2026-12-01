@@ -262,6 +262,26 @@ describe("model/openai-compat: 请求与响应映射", () => {
     ).toBeUndefined()
   })
 
+  it("Retry-After HTTP-date 形式按当前时间换算为毫秒", () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-12-01T12:00:00.000Z"))
+    try {
+      const response = new Response("", {
+        status: 429,
+        headers: { "retry-after": "Tue, 01 Dec 2026 12:00:05 GMT" },
+      })
+      expect(parseRetryAfter(response)).toBe(5_000)
+
+      const past = new Response("", {
+        status: 429,
+        headers: { "retry-after": "Tue, 01 Dec 2026 11:59:55 GMT" },
+      })
+      expect(parseRetryAfter(past)).toBe(0)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("鉴权头带上 API key 时不记录明文（脱敏发生在日志层，这里只验证形状）", async () => {
     const fetchImpl = vi.fn(async () => okResponse({ choices: [{ message: { content: "ok" } }] }))
     const provider = new OpenAICompatProvider({
