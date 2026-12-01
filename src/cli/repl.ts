@@ -40,6 +40,7 @@ export const SLASH_HELP = [
   "/files             上一次任务改动的文件",
   "/cost              上一次任务的用量与花费",
   "/status            上一次任务的状态",
+  "/tasks [数量]      最近任务列表（默认 10，最多 50）",
   "/doctor            环境与配置诊断（含模型凭证）",
   "/resume <任务 id>  从检查点继续跑",
   "/exit              退出（Ctrl-D 同效）",
@@ -234,6 +235,26 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         }
         const state = await session.runtime.store.getTask(last.taskId)
         io.out(`${last.taskId} · ${state?.status ?? "unknown"}\n`)
+        return "continue"
+      }
+      case "tasks": {
+        const limit = argument ? Number(argument) : 10
+        if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+          io.err("用法：/tasks [数量]（1–50，默认 10）\\n")
+          return "continue"
+        }
+        const tasks = (await session.runtime.store.listTasks())
+          .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
+          .slice(0, limit)
+        if (tasks.length === 0) {
+          io.out("(暂无任务)\\n")
+          return "continue"
+        }
+        io.out(`最近 ${tasks.length} 个任务：\\n`)
+        for (const task of tasks) {
+          const title = task.title.replace(/\\s+/g, " ").slice(0, 80)
+          io.out(`  ${task.id} · ${task.status} · ${task.mode} · ${title}\\n`)
+        }
         return "continue"
       }
       case "doctor": {
