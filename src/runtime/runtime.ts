@@ -68,6 +68,7 @@ import { createRepoImpactTool } from "../tools/builtin/impact.js"
 import {
   createSubagentTool,
   SUBAGENT_READ_ONLY_TOOLS,
+  SUBAGENT_WORKTREE_TOOLS,
   type SubagentResult,
   type SpawnInput,
 } from "../tools/builtin/subagent.js"
@@ -92,6 +93,8 @@ import { createUsage, type OutputStyle, type ToolExecutionContext } from "../sha
 import { canTransition, isResumable } from "./state-machine.js"
 import { updateTaskWithRetry } from "./task-write.js"
 import { redactSecrets, stripInvisibleCharacters } from "../shared/sanitize.js"
+import { createWorktree, removeWorktree } from "../worktree/index.js"
+import { SubagentConcurrencyGate } from "./subagent-concurrency.js"
 
 const TASK_LEASE_TTL_MS = 30_000
 const TASK_LEASE_HEARTBEAT_MS = 10_000
@@ -221,6 +224,7 @@ export class AgentRuntime {
   readonly logger: Logger
   readonly metrics: Metrics
   readonly workspaceRoot: string
+  private readonly providerForSubagents: ModelProvider
 
   /**
    * 模型网关可被会话内换模型替换（`/model`），所以不是 readonly 字段。
@@ -267,6 +271,8 @@ export class AgentRuntime {
   private readonly leaseOwnerId = randomUUID()
   /** taskId → 子 Agent 深度；父任务是 0，子 Agent 是 1，首版不允许更深。 */
   private readonly subagentDepth = new Map<string, number>()
+  /** Bound concurrent children across tasks sharing this Runtime instance. */
+  private readonly subagentGate = new SubagentConcurrencyGate(2)
   private readonly storeDegradedReason: string | undefined
   private readonly now: () => Date
 
@@ -280,6 +286,7 @@ export class AgentRuntime {
     },
   ) {
     this.workspaceRoot = path.resolve(options.workspaceRoot)
+    this.providerForSubagents = options.provider
     this.settings = assembled.settings
     this.outputStyle = this.settings.outputStyle
     this.store = assembled.store
@@ -760,6 +767,15 @@ export class AgentRuntime {
     input: SpawnInput,
     ctx: ToolExecutionContext,
   ): Promise<SubagentResult> {
+    const release = this.subagentGate.acquire()
+    try {
+      return await this.runSubagent(input, ctx)
+    } finally {
+      release()
+    }
+  }
+
+  private async runSubagent(input: SpawnInput, ctx: ToolExecutionContext): Promise<SubagentResult> {
     const parentDepth = this.subagentDepth.get(ctx.taskId) ?? 0
     if (parentDepth >= 1) {
       throw new AppError(
@@ -769,6 +785,10 @@ export class AgentRuntime {
     }
     if (ctx.signal.aborted)
       throw new AppError("TOOL_CANCELLED", "sub-agent was cancelled before it started")
+
+    if (input.mode === "worktree") {
+      return this.spawnWorktreeSubagent(input, ctx, parentDepth)
+    }
 
     const childTaskId = await this.createTask({
       title: `subagent: ${input.task.slice(0, 80)}`,
@@ -839,6 +859,116 @@ export class AgentRuntime {
       })
     } finally {
       this.subagentDepth.delete(childTaskId)
+    }
+  }
+
+  /**
+   * Run a writable Subagent in a dedicated Git worktree. The worktree is retained
+   * after completion so the parent/user can inspect the diff; it is never merged.
+   */
+  private async spawnWorktreeSubagent(
+    input: SpawnInput,
+    ctx: ToolExecutionContext,
+    parentDepth: number,
+  ): Promise<SubagentResult> {
+    const worktree = await createWorktree({
+      cwd: this.workspaceRoot,
+      taskId: `subagent-${ctx.taskId}-${newTaskId().slice(0, 8)}`,
+    })
+    let childRuntime: AgentRuntime | undefined
+    let childTaskCreated = false
+    try {
+      if (ctx.signal.aborted) {
+        throw new AppError("TOOL_CANCELLED", "sub-agent was cancelled before it started")
+      }
+      childRuntime = await AgentRuntime.create({
+        workspaceRoot: worktree.path,
+        settings: this.settings,
+        provider: this.providerForSubagents,
+        store: this.store,
+        logger: this.logger,
+        metrics: this.metrics,
+        streaming: this.streamingEnabled,
+      })
+      const childTaskId = await childRuntime.createTask({
+        title: `subagent: ${input.task.slice(0, 80)}`,
+        userRequest: input.task,
+        mode: "edit",
+        budget: {
+          maxRounds: input.maxRounds,
+          maxToolCalls: 40,
+          maxCostUsd: 0.25,
+          maxWallClockMs: 5 * 60_000,
+          maxNoProgressRounds: 2,
+          maxRepairRounds: 0,
+        },
+      })
+      childTaskCreated = true
+      this.subagentDepth.set(childTaskId, parentDepth + 1)
+      this.logger.info("subagent.worktree_started", {
+        parentTaskId: ctx.taskId,
+        childTaskId,
+        worktreePath: worktree.path,
+        branch: worktree.branch,
+        baseCommit: worktree.baseCommit,
+      })
+      childRuntime.subagentDepth.set(childTaskId, parentDepth + 1)
+
+      const run = childRuntime.run(childTaskId, {
+        signal: ctx.signal,
+        validationChecks: [],
+        skipMcp: true,
+        allowedTools: new Set(SUBAGENT_WORKTREE_TOOLS),
+        policy: childRuntime.policy.fork(),
+      })
+      let outcome: LoopOutcome
+      for (;;) {
+        const next = await run.next()
+        if (next.done) {
+          outcome = next.value
+          break
+        }
+      }
+
+      const state = await this.store.getTask(childTaskId)
+      const status: SubagentResult["status"] =
+        outcome.status === "completed"
+          ? "completed"
+          : outcome.status === "failed"
+            ? "failed"
+            : "blocked"
+      this.logger.info("subagent.worktree_finished", {
+        childTaskId,
+        status,
+        changedFiles: outcome.changedFiles.length,
+        worktreePath: worktree.path,
+      })
+      return {
+        childTaskId,
+        status,
+        summary: outcome.summary ?? "",
+        changedFiles: outcome.changedFiles,
+        turns: outcome.turns,
+        worktree: {
+          path: worktree.path,
+          branch: worktree.branch,
+          baseCommit: worktree.baseCommit,
+        },
+        ...(state?.usage
+          ? {
+              usage: {
+                inputTokens: state.usage.inputTokens,
+                outputTokens: state.usage.outputTokens,
+                costUsd: state.usage.costUsd,
+              },
+            }
+          : {}),
+      }
+    } catch (error) {
+      if (!childTaskCreated) await removeWorktree(worktree).catch(() => undefined)
+      throw error
+    } finally {
+      if (childRuntime) await childRuntime.close({ closeStore: false })
     }
   }
 
@@ -1473,10 +1603,10 @@ export class AgentRuntime {
     ])
   }
 
-  async close(): Promise<void> {
+  async close(options: { closeStore?: boolean } = {}): Promise<void> {
     for (const client of this.mcpClients) await client.close()
     this.mcpClients.length = 0
-    await this.store.close()
+    if (options.closeStore !== false) await this.store.close()
   }
 }
 
