@@ -7,11 +7,22 @@ import {
   settingsWith,
   type TempWorkspace,
 } from "./helpers.js"
+import { execFile } from "node:child_process"
+import { promisify } from "node:util"
+
+import { listWorktrees, removeWorktree, type WorktreeInfo } from "../src/worktree/index.js"
 import { final, toolUse } from "../src/model/scripted.js"
+
+const execFileAsync = promisify(execFile)
+const createdWorktrees: WorktreeInfo[] = []
 
 const workspaces: TempWorkspace[] = []
 
 afterEach(async () => {
+  while (createdWorktrees.length > 0) {
+    const worktree = createdWorktrees.pop()
+    if (worktree) await removeWorktree(worktree).catch(() => undefined)
+  }
   while (workspaces.length > 0) await workspaces.pop()?.cleanup()
 })
 
@@ -89,6 +100,65 @@ describe("agent.spawn 子 Agent", () => {
     const childMessages = JSON.stringify(await runtime.store.getMessages(child!.id))
     expect(childMessages).toContain("not available in the current task mode")
     expect(await runtime.store.listTasks()).toHaveLength(2)
+    await runtime.close()
+  })
+
+  it("worktree 模式给可写子 Agent 独立检出，改动留给父任务审查", async () => {
+    const ws = await createTempWorkspace()
+    workspaces.push(ws)
+    await ws.write("README.md", "# repo\n")
+    await execFileAsync("git", ["init", "-b", "main"], { cwd: ws.root, windowsHide: true })
+    await execFileAsync("git", ["config", "user.email", "test@example.com"], {
+      cwd: ws.root,
+      windowsHide: true,
+    })
+    await execFileAsync("git", ["config", "user.name", "Test"], {
+      cwd: ws.root,
+      windowsHide: true,
+    })
+    await execFileAsync("git", ["add", "."], { cwd: ws.root, windowsHide: true })
+    await execFileAsync("git", ["commit", "-m", "init"], {
+      cwd: ws.root,
+      windowsHide: true,
+    })
+
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      settings: settingsWith({
+        mode: "edit",
+        permissionMode: "bypassPermissions",
+        permissions: { allow: ["agent.spawn"], ask: [], deny: [] },
+      }),
+      script: [
+        toolUse("agent.spawn", {
+          task: "implement the isolated change",
+          mode: "worktree",
+          maxRounds: 2,
+        }),
+        final("child implementation summary"),
+        final("parent will review the child worktree"),
+      ],
+    })
+    const taskId = await runtime.createTask({
+      title: "parent",
+      userRequest: "delegate an isolated implementation",
+      mode: "edit",
+    })
+    const { outcome } = await collect(runtime.run(taskId))
+
+    expect(outcome.status).toBe("completed")
+    const tasks = await runtime.store.listTasks()
+    const child = tasks.find((task) => task.title.startsWith("subagent:"))
+    expect(child).toMatchObject({ mode: "edit", status: "completed" })
+    expect(child?.workspaceRoot).not.toBe(ws.root)
+    expect(child?.workspaceRoot).toContain(".mod-worktrees")
+
+    const worktrees = await listWorktrees(ws.root)
+    expect(worktrees).toHaveLength(1)
+    createdWorktrees.push(worktrees[0]!)
+    const parentMessages = JSON.stringify(await runtime.store.getMessages(taskId))
+    expect(parentMessages).toContain("worktree")
+    expect(parentMessages).toContain(worktrees[0]!.branch)
     await runtime.close()
   })
 
