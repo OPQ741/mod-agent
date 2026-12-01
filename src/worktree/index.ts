@@ -238,6 +238,155 @@ export async function worktreeDiff(
   return [tracked, ...patches].filter((part) => part.trim().length > 0).join("\n")
 }
 
+export interface WorktreeDiffHunk {
+  index: number
+  header: string
+  oldStart: number
+  oldLines: number
+  newStart: number
+  newLines: number
+  additions: number
+  deletions: number
+  lines: string[]
+  /** Complete, single-hunk unified patch for a later review/apply workflow. */
+  patch: string
+}
+
+export interface WorktreeDiffFile {
+  path: string
+  oldPath: string | null
+  newPath: string | null
+  status: "added" | "deleted" | "renamed" | "modified"
+  binary: boolean
+  additions: number
+  deletions: number
+  hunks: WorktreeDiffHunk[]
+  patch: string
+}
+
+export interface WorktreeDiffDocument {
+  files: WorktreeDiffFile[]
+  additions: number
+  deletions: number
+  hunkCount: number
+}
+
+/** Convert unified diff text into stable file/hunk records for review UIs and CLI output. */
+export function parseUnifiedDiff(diff: string): WorktreeDiffDocument {
+  const sections = diff
+    .split(/(?=^diff --git )/mu)
+    .filter((section) => section.startsWith("diff --git "))
+  const files: WorktreeDiffFile[] = []
+
+  for (const section of sections) {
+    const lines = section.replace(/\n$/u, "").split("\n")
+    const firstHunk = lines.findIndex((line) => line.startsWith("@@ "))
+    const headerLines = firstHunk < 0 ? lines : lines.slice(0, firstHunk)
+    const oldMarker = headerLines.find((line) => line.startsWith("--- "))?.slice(4)
+    const newMarker = headerLines.find((line) => line.startsWith("+++ "))?.slice(4)
+    const oldPath = oldMarker ? normalizeDiffPath(oldMarker, "a/") : null
+    const newPath = newMarker ? normalizeDiffPath(newMarker, "b/") : null
+    const pathName = newPath ?? oldPath ?? "(unknown)"
+    const status = headerLines.some((line) => line.startsWith("new file mode "))
+      ? "added"
+      : headerLines.some((line) => line.startsWith("deleted file mode "))
+        ? "deleted"
+        : headerLines.some((line) => line.startsWith("rename from "))
+          ? "renamed"
+          : "modified"
+
+    const hunks: WorktreeDiffHunk[] = []
+    let current:
+      | {
+          header: string
+          lines: string[]
+          oldStart: number
+          oldLines: number
+          newStart: number
+          newLines: number
+        }
+      | undefined
+    const finishHunk = (): void => {
+      if (!current) return
+      const additions = current.lines.filter(
+        (line) => line.startsWith("+") && !line.startsWith("+++"),
+      ).length
+      const deletions = current.lines.filter(
+        (line) => line.startsWith("-") && !line.startsWith("---"),
+      ).length
+      const patch = [...headerLines, current.header, ...current.lines].join("\n") + "\n"
+      hunks.push({
+        index: hunks.length,
+        header: current.header,
+        oldStart: current.oldStart,
+        oldLines: current.oldLines,
+        newStart: current.newStart,
+        newLines: current.newLines,
+        additions,
+        deletions,
+        lines: current.lines,
+        patch,
+      })
+      current = undefined
+    }
+
+    for (const line of lines.slice(firstHunk < 0 ? lines.length : firstHunk)) {
+      const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u.exec(line)
+      if (match) {
+        finishHunk()
+        current = {
+          header: line,
+          lines: [],
+          oldStart: Number(match[1]),
+          oldLines: Number(match[2] ?? 1),
+          newStart: Number(match[3]),
+          newLines: Number(match[4] ?? 1),
+        }
+      } else if (current) {
+        current.lines.push(line)
+      }
+    }
+    finishHunk()
+
+    files.push({
+      path: pathName,
+      oldPath,
+      newPath,
+      status,
+      binary: headerLines.some((line) => line.startsWith("Binary files ")),
+      additions: hunks.reduce((total, hunk) => total + hunk.additions, 0),
+      deletions: hunks.reduce((total, hunk) => total + hunk.deletions, 0),
+      hunks,
+      patch: lines.join("\n") + "\n",
+    })
+  }
+
+  return {
+    files,
+    additions: files.reduce((total, file) => total + file.additions, 0),
+    deletions: files.reduce((total, file) => total + file.deletions, 0),
+    hunkCount: files.reduce((total, file) => total + file.hunks.length, 0),
+  }
+}
+
+function normalizeDiffPath(marker: string, prefix: string): string | null {
+  if (marker === "/dev/null") return null
+  let value = marker
+  if (value.startsWith('"')) {
+    try {
+      value = JSON.parse(value) as string
+    } catch {
+      // Keep the original marker if Git uses an unfamiliar quoting sequence.
+    }
+  }
+  return value.startsWith(prefix) ? value.slice(prefix.length) : value
+}
+
+/** Structured, read-only view of pending worktree changes. */
+export async function worktreeDiffStructured(info: WorktreeInfo): Promise<WorktreeDiffDocument> {
+  return parseUnifiedDiff(await worktreeDiff(info))
+}
+
 /** `git ls-files -z` 的输出按 NUL 切分，能安全处理带空格 / 中文的文件名。 */
 async function listUntracked(cwd: string): Promise<string[]> {
   const { stdout } = await execFileAsync(

@@ -97,6 +97,57 @@ describe("worktree: 创建与隔离", () => {
   })
 })
 
+describe("worktree: structured diff", () => {
+  it("把 unified diff 解析为文件与独立 hunk，并统计增删行", async () => {
+    const { parseUnifiedDiff } = await import("../src/worktree/index.js")
+    const document = parseUnifiedDiff(
+      [
+        "diff --git a/src/a.ts b/src/a.ts",
+        "index 1234567..7654321 100644",
+        "--- a/src/a.ts",
+        "+++ b/src/a.ts",
+        "@@ -1,2 +1,3 @@ function example",
+        " const before = true",
+        "+const added = true",
+        "-const removed = true",
+        " const after = true",
+        "",
+        "diff --git a/new.ts b/new.ts",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/new.ts",
+        "@@ -0,0 +1,2 @@",
+        "+export const value = 1",
+        "+export const next = 2",
+      ].join("\n"),
+    )
+
+    expect(document).toMatchObject({
+      additions: 3,
+      deletions: 1,
+      hunkCount: 2,
+      files: [
+        {
+          path: "src/a.ts",
+          status: "modified",
+          additions: 1,
+          deletions: 1,
+          hunks: [{ index: 0, oldStart: 1, oldLines: 2, newStart: 1, newLines: 3 }],
+        },
+        {
+          path: "new.ts",
+          status: "added",
+          oldPath: null,
+          newPath: "new.ts",
+          additions: 2,
+          deletions: 0,
+        },
+      ],
+    })
+    expect(document.files[0]?.hunks[0]?.patch).toContain("@@ -1,2 +1,3 @@")
+  })
+})
+
 describe("worktree: 失败与清理", () => {
   it("非 Git 目录明确报错，并告诉用户两个可行做法", async () => {
     const dir = await tempDir("mod-wt-nogit-")

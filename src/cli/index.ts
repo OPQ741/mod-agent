@@ -54,6 +54,7 @@ import {
   listWorktrees,
   removeWorktree,
   worktreeDiff,
+  worktreeDiffStructured,
   worktreeStatus,
   type WorktreeInfo,
 } from "../worktree/index.js"
@@ -337,13 +338,15 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     .command("diff <task>")
     .description("查看某个托管检出里的未提交改动（任务 id / 分支名 / 目录名任选其一）")
     .option("--stat", "只看改动统计，不输出完整 diff")
+    .option("--json", "输出文件 / Hunk 结构化 JSON，供审查工具使用")
     .option("-C, --cwd <dir>", "工作区目录")
-    .action(async (task: string, options: { stat?: boolean; cwd?: string }) => {
+    .action(async (task: string, options: { stat?: boolean; json?: boolean; cwd?: string }) => {
       exitCode = await executeWorktreeDiff({
         io,
         cwd: resolveCwd(options, program, cwd),
         target: task,
         stat: Boolean(options.stat),
+        asJson: Boolean(options.json),
       })
     })
   worktree
@@ -760,6 +763,7 @@ async function executeWorktreeDiff(input: {
   cwd: string
   target: string
   stat: boolean
+  asJson?: boolean
 }): Promise<number> {
   let repoRoot: string
   try {
@@ -782,6 +786,15 @@ async function executeWorktreeDiff(input: {
       return EXIT_ERROR
     }
     const info = candidates[0] as WorktreeInfo
+    if (input.asJson && input.stat) {
+      input.io.err("--json 与 --stat 不能同时使用。\n")
+      return EXIT_ERROR
+    }
+    if (input.asJson) {
+      const document = await worktreeDiffStructured(info)
+      input.io.out(JSON.stringify(document, null, 2) + "\n")
+      return EXIT_OK
+    }
     const diff = await worktreeDiff(info, { stat: input.stat })
     input.io.out(diff.length > 0 ? `${diff}\n` : "(没有未提交改动)\n")
     return EXIT_OK
