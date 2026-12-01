@@ -65,12 +65,12 @@ describe("models probe: actual inference", () => {
 
       const [url, headers, rawBody, _signal, allowPrivateNetwork] =
         send.mock.calls[0] as unknown as [
-        string,
-        Record<string, string>,
-        string,
-        AbortSignal,
-        boolean,
-      ]
+          string,
+          Record<string, string>,
+          string,
+          AbortSignal,
+          boolean,
+        ]
       expect(url).toBe("https://gateway.example/v1/chat/completions")
       expect(headers.authorization).toBe("Bearer sk-profile-secret")
       expect(JSON.parse(rawBody)).toMatchObject({
