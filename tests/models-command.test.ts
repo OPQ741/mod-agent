@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest"
-import { probeProfileInference, type ModelCommandContext } from "../src/cli/models-command.js"
+import {
+  probeProfileInference,
+  type ModelCommandContext,
+} from "../src/cli/models-command.js"
 import type { ModelProfile } from "../src/model/profiles.js"
 import type { McpHttpResponse } from "../src/mcp/http-security.js"
 import { saveModelProfiles } from "../src/model/profiles.js"
@@ -50,7 +53,10 @@ describe("models probe: actual inference", () => {
   it("OpenAI-compatible profile sends a real chat-completions request with its own key", async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
-      await saveProfileCredential({ credentialRef: "local-openai", apiKey: "sk-profile-secret" }, ws.root)
+      await saveProfileCredential(
+        { credentialRef: "local-openai", apiKey: "sk-profile-secret" },
+        ws.root,
+      )
       const send = vi.fn(async () =>
         response(200, { choices: [{ message: { content: "OK" } }] }),
       )
@@ -81,7 +87,10 @@ describe("models probe: actual inference", () => {
   it("Anthropic profile uses the Messages endpoint and Anthropic authentication headers", async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
-      await saveProfileCredential({ credentialRef: "local-anthropic", apiKey: "anthropic-secret" }, ws.root)
+      await saveProfileCredential(
+        { credentialRef: "local-anthropic", apiKey: "anthropic-secret" },
+        ws.root,
+      )
       const send = vi.fn(async () =>
         response(200, { content: [{ type: "text", text: "OK" }] }),
       )
@@ -166,7 +175,13 @@ describe("models probe: actual inference", () => {
         context(ws.root),
         send as never,
       )
-      const call = send.mock.calls[0] as unknown as [string, Record<string, string>, string, AbortSignal, boolean]
+      const call = send.mock.calls[0] as unknown as [
+        string,
+        Record<string, string>,
+        string,
+        AbortSignal,
+        boolean,
+      ]
       expect(call[4]).toBe(true)
     } finally {
       await ws.cleanup()
