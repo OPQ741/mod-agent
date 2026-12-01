@@ -17,6 +17,8 @@ import {
   createWorktree,
   findRepoRoot,
   removeWorktree,
+  rejectWorktreeHunk,
+  worktreeDiffStructured,
   type WorktreeInfo,
 } from "../src/worktree/index.js"
 
@@ -145,6 +147,65 @@ describe("worktree: structured diff", () => {
       ],
     })
     expect(document.files[0]?.hunks[0]?.patch).toContain("@@ -1,2 +1,3 @@")
+  })
+})
+
+describe("worktree: hunk review", () => {
+  it("只拒绝被选中的 hunk，保留同一文件中的其它改动", async () => {
+    const repo = await initRepo()
+    const info = await createWorktree({ cwd: repo, taskId: "hunk-review" })
+    created.push(info)
+    const original = [
+      "const first = 1",
+      "const keep1 = 1",
+      "const keep2 = 2",
+      "const keep3 = 3",
+      "const keep4 = 4",
+      "const keep5 = 5",
+      "const keep6 = 6",
+      "const second = 2",
+    ].join("\n") + "\n"
+    await fs.writeFile(path.join(info.path, "README.md"), original)
+    const changed = original.replace("const first = 1", "const first = 10").replace(
+      "const second = 2",
+      "const second = 20",
+    )
+    await fs.writeFile(path.join(info.path, "README.md"), changed)
+
+    const before = await worktreeDiffStructured(info)
+    const file = before.files.find((candidate) => candidate.path === "README.md")
+    expect(file?.hunks).toHaveLength(2)
+    await rejectWorktreeHunk(info, {
+      filePath: "README.md",
+      hunkIndex: 0,
+      expectedPatch: file!.hunks[0]!.patch,
+    })
+
+    const actual = await fs.readFile(path.join(info.path, "README.md"), "utf8")
+    expect(actual).toContain("const first = 1")
+    expect(actual).toContain("const second = 20")
+    expect((await worktreeDiffStructured(info)).hunkCount).toBe(1)
+  })
+
+  it("拒绝过期的 Hunk 快照，不覆盖并发产生的新改动", async () => {
+    const repo = await initRepo()
+    const info = await createWorktree({ cwd: repo, taskId: "stale-hunk" })
+    created.push(info)
+    await fs.writeFile(path.join(info.path, "README.md"), "# changed\n")
+    const before = await worktreeDiffStructured(info)
+    const hunk = before.files[0]!.hunks[0]!
+    await fs.writeFile(path.join(info.path, "README.md"), "# changed again\n")
+
+    await expect(
+      rejectWorktreeHunk(info, {
+        filePath: "README.md",
+        hunkIndex: 0,
+        expectedPatch: hunk.patch,
+      }),
+    ).rejects.toThrow(/changed after it was displayed/)
+    await expect(fs.readFile(path.join(info.path, "README.md"), "utf8")).resolves.toBe(
+      "# changed again\n",
+    )
   })
 })
 

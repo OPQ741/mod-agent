@@ -21,6 +21,7 @@
 
 import { execFile } from "node:child_process"
 import { promises as fs } from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { promisify } from "node:util"
 
@@ -385,6 +386,64 @@ function normalizeDiffPath(marker: string, prefix: string): string | null {
 /** Structured, read-only view of pending worktree changes. */
 export async function worktreeDiffStructured(info: WorktreeInfo): Promise<WorktreeDiffDocument> {
   return parseUnifiedDiff(await worktreeDiff(info))
+}
+
+/**
+ * Reject one reviewed hunk by applying its inverse patch.
+ *
+ * The caller must pass the exact patch returned by the review snapshot. We
+ * re-read the diff and compare it before touching files, preventing a stale
+ * UI selection from reverting a different hunk after concurrent edits.
+ */
+export async function rejectWorktreeHunk(
+  info: WorktreeInfo,
+  input: { filePath: string; hunkIndex: number; expectedPatch: string },
+): Promise<void> {
+  if (!Number.isInteger(input.hunkIndex) || input.hunkIndex < 0) {
+    throw new AppError("INVALID_INPUT", "Hunk index must be a non-negative integer.")
+  }
+  const document = await worktreeDiffStructured(info)
+  const file = document.files.find((candidate) => candidate.path === input.filePath)
+  if (!file) {
+    throw new AppError("WORKSPACE_CONFLICT", `Diff file not found: ${input.filePath}`)
+  }
+  if (file.binary) {
+    throw new AppError("WORKSPACE_CONFLICT", "Binary file hunks cannot be reviewed individually.")
+  }
+  const hunk = file.hunks[input.hunkIndex]
+  if (!hunk) {
+    throw new AppError("WORKSPACE_CONFLICT", `Hunk ${input.hunkIndex} does not exist in ${input.filePath}.`)
+  }
+  if (hunk.patch !== input.expectedPatch) {
+    throw new AppError(
+      "WORKSPACE_CONFLICT",
+      "The selected hunk changed after it was displayed. Refresh the diff before rejecting it.",
+    )
+  }
+
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mod-agent-review-"))
+  const patchFile = path.join(tempDir, "reject.patch")
+  try {
+    await fs.writeFile(patchFile, hunk.patch, { encoding: "utf8", flag: "wx" })
+    const gitOptions = {
+      cwd: info.path,
+      timeout: 30_000,
+      maxBuffer: 4 * 1024 * 1024,
+      windowsHide: true,
+      shell: false,
+    } as const
+    // Check first so a stale / conflicting patch never partially edits a file.
+    await execFileAsync("git", ["apply", "--reverse", "--check", "--whitespace=nowarn", patchFile], gitOptions)
+    await execFileAsync("git", ["apply", "--reverse", "--whitespace=nowarn", patchFile], gitOptions)
+  } catch (err) {
+    throw new AppError(
+      "WORKSPACE_CONFLICT",
+      `Unable to reject the selected hunk safely: ${messageOf(err)}`,
+      { cause: err },
+    )
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
+  }
 }
 
 /** `git ls-files -z` 的输出按 NUL 切分，能安全处理带空格 / 中文的文件名。 */
