@@ -44,7 +44,6 @@ async function main() {
   const readCount = boundedInt("AGENT_BENCH_READS", 30, 100)
   const runCount = boundedInt("AGENT_BENCH_RUNS", 3, 10)
   const durations = []
-  const firstToolLatencies = []
   const runs = []
   let peakRssBytes = process.memoryUsage().rss
 
@@ -92,18 +91,14 @@ async function main() {
 
       const baseIo = createMemoryIo()
       const startedAt = performance.now()
-      let firstToolStartedMs
-      const io = {
-        ...baseIo,
-        event(event) {
-          peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss)
-          if (event.type === "tool.started" && firstToolStartedMs === undefined) {
-            firstToolStartedMs = performance.now() - startedAt
-          }
-        },
-      }
+      const memorySampler = setInterval(() => {
+        peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss)
+      }, 10)
+      memorySampler.unref?.()
 
-      const exitCode = await runCli(
+      let exitCode
+      try {
+        exitCode = await runCli(
         [
           "--trust-workspace",
           "-p",
@@ -120,8 +115,11 @@ async function main() {
           "--max-rounds",
           String(readCount + 5),
         ],
-        { cwd: workspace, homeDir, env: {}, io },
-      )
+          { cwd: workspace, homeDir, env: {}, io: baseIo },
+        )
+      } finally {
+        clearInterval(memorySampler)
+      }
       const durationMs = performance.now() - startedAt
       peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss)
       const output = JSON.parse(baseIo.stdoutText())
@@ -134,12 +132,9 @@ async function main() {
       }
 
       durations.push(durationMs)
-      if (firstToolStartedMs !== undefined) firstToolLatencies.push(firstToolStartedMs)
       runs.push({
         run: run + 1,
         durationMs: Number(durationMs.toFixed(2)),
-        firstToolStartedMs:
-          firstToolStartedMs === undefined ? null : Number(firstToolStartedMs.toFixed(2)),
         turns: output.num_turns ?? null,
         toolCalls: output.usage?.toolCalls ?? null,
         exitCode,
@@ -162,13 +157,6 @@ async function main() {
           p95: Number(percentile(durations, 0.95).toFixed(2)),
           max: Number(Math.max(...durations).toFixed(2)),
         },
-        firstToolStartedMs:
-          firstToolLatencies.length === 0
-            ? null
-            : {
-                median: Number(percentile(firstToolLatencies, 0.5).toFixed(2)),
-                p95: Number(percentile(firstToolLatencies, 0.95).toFixed(2)),
-              },
         peakRssBytes,
         finalHeapUsedBytes: process.memoryUsage().heapUsed,
         runs,

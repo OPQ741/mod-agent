@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   benchmark:
-    name: 100k event benchmark
+    name: Agent and TUI performance benchmark
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
