@@ -762,10 +762,7 @@ export class AgentRuntime {
     }
   }
 
-  private async runSubagent(
-    input: SpawnInput,
-    ctx: ToolExecutionContext,
-  ): Promise<SubagentResult> {
+  private async runSubagent(input: SpawnInput, ctx: ToolExecutionContext): Promise<SubagentResult> {
     const parentDepth = this.subagentDepth.get(ctx.taskId) ?? 0
     if (parentDepth >= 1) {
       throw new AppError(
