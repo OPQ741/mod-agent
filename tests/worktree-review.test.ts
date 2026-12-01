@@ -89,4 +89,3 @@ describe("worktree review CLI", () => {
     expect(content).toContain("const second = 20")
   })
 })
-2026-12-01T05:35:48.0970329Z
