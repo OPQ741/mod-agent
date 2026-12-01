@@ -1,12 +1,18 @@
-name: TUI Performance Benchmark
+name: Agent and TUI Performance Benchmark
 
 on:
   pull_request:
     branches: [master]
     paths:
-      - "src/cli/tui.ts"
+      - "src/cli/**"
+      - "src/runtime/**"
+      - "src/model/**"
+      - "src/store/**"
+      - "src/tools/**"
+      - "src/context/**"
       - "tests/tui.test.ts"
       - "scripts/bench-tui.mjs"
+      - "scripts/bench-agent.mjs"
       - "package.json"
       - ".github/workflows/tui-benchmark.yml"
   schedule:
@@ -37,9 +43,17 @@ jobs:
           npm run build
           node scripts/bench-tui.mjs > tui-benchmark.json
           cat tui-benchmark.json
-      - name: Preserve benchmark result
+      - name: Run end-to-end Agent benchmark
+        env:
+          AGENT_BENCH_FILES: "1000"
+          AGENT_BENCH_READS: "30"
+          AGENT_BENCH_RUNS: "3"
+        run: node scripts/bench-agent.mjs > agent-benchmark.json
+      - name: Preserve benchmark results
         uses: actions/upload-artifact@v4
         with:
-          name: tui-performance-benchmark
-          path: tui-benchmark.json
+          name: agent-and-tui-performance-benchmarks
+          path: |
+            tui-benchmark.json
+            agent-benchmark.json
           retention-days: 30
