@@ -1,14 +1,20 @@
-import { describe, expect, it, vi } from "vitest"
+import { describe, expect, it } from "vitest"
 import {
   probeProfileInference,
   type ModelCommandContext,
 } from "../src/cli/models-command.js"
 import type { ModelProfile } from "../src/model/profiles.js"
 import type { McpHttpResponse } from "../src/mcp/http-security.js"
-import { saveModelProfiles } from "../src/model/profiles.js"
 import { saveProfileCredential } from "../src/cli/credentials.js"
 import { createTempWorkspace } from "./helpers.js"
 import type { CliIo } from "../src/cli/io.js"
+
+interface CapturedRequest {
+  url: string
+  headers: Record<string, string>
+  body: string
+  allowPrivateNetwork: boolean
+}
 
 function response(status: number, payload: unknown): McpHttpResponse {
   return {
@@ -27,6 +33,22 @@ function context(homeDir: string, env: NodeJS.ProcessEnv = {}): ModelCommandCont
     io: { out: () => undefined, err: () => undefined } as unknown as CliIo,
     setExitCode: () => undefined,
   }
+}
+
+function createSender(
+  requests: CapturedRequest[],
+  result: McpHttpResponse,
+): (...args: never[]) => Promise<McpHttpResponse> {
+  return (async (
+    url: string,
+    headers: Record<string, string>,
+    body: string,
+    _signal: AbortSignal,
+    allowPrivateNetwork: boolean,
+  ) => {
+    requests.push({ url, headers, body, allowPrivateNetwork })
+    return result
+  }) as (...args: never[]) => Promise<McpHttpResponse>
 }
 
 const openAiProfile: ModelProfile = {
@@ -53,28 +75,29 @@ describe("models probe: actual inference", () => {
   it("OpenAI-compatible probe sends a chat request", async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
-      await saveProfileCredential({ credentialRef: "local-openai", apiKey: "sk-profile-secret" }, ws.root)
-      const send = vi.fn(async () => response(200, { choices: [{ message: { content: "OK" } }] }))
+      await saveProfileCredential(
+        { credentialRef: "local-openai", apiKey: "sk-profile-secret" },
+        ws.root,
+      )
+      const requests: CapturedRequest[] = []
+      const send = createSender(
+        requests,
+        response(200, { choices: [{ message: { content: "OK" } }] }),
+      )
       const result = await probeProfileInference(openAiProfile, context(ws.root), send as never)
+
       expect(result.ok).toBe(true)
       expect(result.message).toContain("实际推理成功")
       expect(result.message).not.toContain("sk-profile-secret")
-
-      const [url, headers, rawBody, _signal, allowPrivateNetwork] =
-        send.mock.calls[0] as unknown as [
-          string,
-          Record<string, string>,
-          string,
-          AbortSignal,
-          boolean,
-        ]
-      expect(url).toBe("https://gateway.example/v1/chat/completions")
-      expect(headers.authorization).toBe("Bearer sk-profile-secret")
-      expect(JSON.parse(rawBody)).toMatchObject({
+      expect(requests[0]).toMatchObject({
+        url: "https://gateway.example/v1/chat/completions",
+        headers: { authorization: "Bearer sk-profile-secret" },
+        allowPrivateNetwork: false,
+      })
+      expect(JSON.parse(requests[0]!.body)).toMatchObject({
         model: "test-model",
         messages: [{ role: "user" }],
       })
-      expect(allowPrivateNetwork).toBe(false)
     } finally {
       await ws.cleanup()
     }
@@ -83,20 +106,26 @@ describe("models probe: actual inference", () => {
   it("Anthropic probe uses the Messages endpoint and auth headers", async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
-      await saveProfileCredential({ credentialRef: "local-anthropic", apiKey: "anthropic-secret" }, ws.root)
-      const send = vi.fn(async () => response(200, { content: [{ type: "text", text: "OK" }] }))
+      await saveProfileCredential(
+        { credentialRef: "local-anthropic", apiKey: "anthropic-secret" },
+        ws.root,
+      )
+      const requests: CapturedRequest[] = []
+      const send = createSender(
+        requests,
+        response(200, { content: [{ type: "text", text: "OK" }] }),
+      )
       const result = await probeProfileInference(anthropicProfile, context(ws.root), send as never)
-      expect(result.ok).toBe(true)
 
-      const [url, headers, rawBody] = send.mock.calls[0] as unknown as [
-        string,
-        Record<string, string>,
-        string,
-      ]
-      expect(url).toBe("https://api.anthropic.com/v1/messages")
-      expect(headers["x-api-key"]).toBe("anthropic-secret")
-      expect(headers["anthropic-version"]).toBe("2023-06-01")
-      expect(JSON.parse(rawBody)).toMatchObject({
+      expect(result.ok).toBe(true)
+      expect(requests[0]).toMatchObject({
+        url: "https://api.anthropic.com/v1/messages",
+        headers: {
+          "x-api-key": "anthropic-secret",
+          "anthropic-version": "2023-06-01",
+        },
+      })
+      expect(JSON.parse(requests[0]!.body)).toMatchObject({
         model: "claude-test",
         max_tokens: 16,
         messages: [{ role: "user" }],
@@ -109,11 +138,16 @@ describe("models probe: actual inference", () => {
   it("fails before network access when a required key is missing", async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
-      const send = vi.fn()
-      const result = await probeProfileInference(openAiProfile, context(ws.root), send as never)
+      let calls = 0
+      const send = (async () => {
+        calls += 1
+        return response(200, {})
+      }) as never
+      const result = await probeProfileInference(openAiProfile, context(ws.root), send)
+
       expect(result.ok).toBe(false)
       expect(result.message).toContain("要求认证")
-      expect(send).not.toHaveBeenCalled()
+      expect(calls).toBe(0)
     } finally {
       await ws.cleanup()
     }
@@ -122,12 +156,16 @@ describe("models probe: actual inference", () => {
   it("rejects a 2xx response without text output", async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
-      await saveProfileCredential({ credentialRef: "local-openai", apiKey: "sk-test" }, ws.root)
+      await saveProfileCredential(
+        { credentialRef: "local-openai", apiKey: "sk-test" },
+        ws.root,
+      )
       const result = await probeProfileInference(
         openAiProfile,
         context(ws.root),
         (async () => response(200, { choices: [] })) as never,
       )
+
       expect(result).toMatchObject({ ok: false })
       expect(result.message).toContain("没有可识别的文本推理结果")
     } finally {
@@ -135,15 +173,19 @@ describe("models probe: actual inference", () => {
     }
   })
 
-  it("returns a clear auth failure for 401/403 without leaking the key", async () => {
+  it("returns a clear auth failure without leaking the key", async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
-      await saveProfileCredential({ credentialRef: "local-openai", apiKey: "sk-secret" }, ws.root)
+      await saveProfileCredential(
+        { credentialRef: "local-openai", apiKey: "sk-secret" },
+        ws.root,
+      )
       const result = await probeProfileInference(
         openAiProfile,
         context(ws.root),
         (async () => response(401, { error: "unauthorized" })) as never,
       )
+
       expect(result.ok).toBe(false)
       expect(result.message).toContain("鉴权失败")
       expect(result.message).not.toContain("sk-secret")
@@ -155,25 +197,22 @@ describe("models probe: actual inference", () => {
   it("uses the explicit private-network opt-in from the profile", async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
-      await saveProfileCredential({ credentialRef: "local-openai", apiKey: "sk-test" }, ws.root)
-      await saveModelProfiles(
-        { version: 1, profiles: [{ ...openAiProfile, allowPrivateNetwork: true }] },
+      await saveProfileCredential(
+        { credentialRef: "local-openai", apiKey: "sk-test" },
         ws.root,
       )
-      const send = vi.fn(async () => response(200, { choices: [{ message: { content: "OK" } }] }))
+      const requests: CapturedRequest[] = []
+      const send = createSender(
+        requests,
+        response(200, { choices: [{ message: { content: "OK" } }] }),
+      )
       await probeProfileInference(
         { ...openAiProfile, allowPrivateNetwork: true },
         context(ws.root),
         send as never,
       )
-      const call = send.mock.calls[0] as unknown as [
-        string,
-        Record<string, string>,
-        string,
-        AbortSignal,
-        boolean,
-      ]
-      expect(call[4]).toBe(true)
+
+      expect(requests[0]?.allowPrivateNetwork).toBe(true)
     } finally {
       await ws.cleanup()
     }
