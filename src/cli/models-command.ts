@@ -141,7 +141,7 @@ export async function probeProfileInference(
   if (authRequired && !key) {
     return {
       ok: false,
-      message: `该 Profile 要求认证，但未找到 API Key（环境变量、Profile 凭证或 ~/.mod/credentials）`,
+      message: "该 Profile 要求认证，但未找到 API Key（环境变量、Profile 凭证或 ~/.mod/credentials）",
     }
   }
 
