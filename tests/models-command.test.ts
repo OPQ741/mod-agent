@@ -50,7 +50,9 @@ const anthropicProfile: ModelProfile = {
 }
 
 describe("models probe: actual inference", () => {
-  it("OpenAI-compatible profile sends a real chat-completions request with its own key", async () => {
+  it(
+    "OpenAI-compatible profile sends a real chat-completions request with its own key",
+    async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
       await saveProfileCredential(
@@ -66,6 +68,7 @@ describe("models probe: actual inference", () => {
       expect(result.message).not.toContain("sk-profile-secret")
 
       const [url, headers, rawBody, _signal, allowPrivateNetwork] = send.mock.calls[0] as unknown as [
+
         string,
         Record<string, string>,
         string,
@@ -84,7 +87,9 @@ describe("models probe: actual inference", () => {
     }
   })
 
-  it("Anthropic profile uses the Messages endpoint and Anthropic authentication headers", async () => {
+  it(
+    "Anthropic profile uses the Messages endpoint and Anthropic authentication headers",
+    async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
       await saveProfileCredential(
@@ -128,7 +133,9 @@ describe("models probe: actual inference", () => {
     }
   })
 
-  it("does not report success for a 2xx response without a recognized text completion", async () => {
+  it(
+    "does not report success for a 2xx response without a recognized text completion",
+    async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
       await saveProfileCredential({ credentialRef: "local-openai", apiKey: "sk-test" }, ws.root)
