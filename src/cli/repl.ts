@@ -240,20 +240,20 @@ export async function runRepl(options: ReplOptions): Promise<number> {
       case "tasks": {
         const limit = argument ? Number(argument) : 10
         if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
-          io.err("用法：/tasks [数量]（1–50，默认 10）\\n")
+          io.err("用法：/tasks [数量]（1–50，默认 10）\n")
           return "continue"
         }
         const tasks = (await session.runtime.store.listTasks())
           .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
           .slice(0, limit)
         if (tasks.length === 0) {
-          io.out("(暂无任务)\\n")
+          io.out("(暂无任务)\n")
           return "continue"
         }
-        io.out(`最近 ${tasks.length} 个任务：\\n`)
+        io.out(`最近 ${tasks.length} 个任务：\n`)
         for (const task of tasks) {
-          const title = task.title.replace(/\\s+/g, " ").slice(0, 80)
-          io.out(`  ${task.id} · ${task.status} · ${task.mode} · ${title}\\n`)
+          const title = task.title.replace(/\s+/g, " ").slice(0, 80)
+          io.out(`  ${task.id} · ${task.status} · ${task.mode} · ${title}\n`)
         }
         return "continue"
       }
