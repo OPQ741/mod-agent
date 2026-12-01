@@ -43,6 +43,7 @@ import { formatDoctorReport } from "./doctor.js"
 import { runFirstRunSetup } from "./setup.js"
 import { executeConfigSetKey } from "./set-key.js"
 import { registerModelCommands } from "./models-command.js"
+import { runWorktreeReview } from "./worktree-review.js"
 import { loadModelProfiles } from "../model/profiles.js"
 import { loadCredentials } from "./credentials.js"
 import { SqliteStore } from "../store/sqlite.js"
@@ -372,6 +373,17 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         })
       },
     )
+  worktree
+    .command("review <task>")
+    .description("交互式逐个审查托管检出中的 Diff Hunk")
+    .option("-C, --cwd <dir>", "工作区目录")
+    .action(async (task: string, options: { cwd?: string }) => {
+      exitCode = await runWorktreeReview({
+        io,
+        cwd: resolveCwd(options, program, cwd),
+        target: task,
+      })
+    })
   worktree
     .command("list")
     .description("列出当前仓库托管的所有 worktree")
