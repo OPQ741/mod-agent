@@ -234,10 +234,7 @@ export async function probeProfileInference(
     if (!text.trim()) {
       return { ok: false, message: "请求已返回 2xx，但响应中没有可识别的文本推理结果" }
     }
-    return {
-      ok: true,
-      message: `实际推理成功（模型 ${profile.model}，响应 ${text.length} 字符）`,
-    }
+    return { ok: true, message: `实际推理成功（模型 ${profile.model}，响应 ${text.length} 字符）` }
   } catch (error) {
     return {
       ok: false,
