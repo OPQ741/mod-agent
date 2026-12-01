@@ -95,6 +95,15 @@ import { redactSecrets, stripInvisibleCharacters } from "../shared/sanitize.js"
 
 const TASK_LEASE_TTL_MS = 30_000
 const TASK_LEASE_HEARTBEAT_MS = 10_000
+/** A process may die without changing its last active task status. */
+const INTERRUPTED_TASK_STATUSES = new Set([
+  "initializing",
+  "exploring",
+  "planning",
+  "executing",
+  "validating",
+  "repairing",
+])
 
 /**
  * 从已持久化的 transcript 恢复曾读取过的文件路径，仅用于动态规则发现。
@@ -1204,94 +1213,115 @@ export class AgentRuntime {
     taskId: string,
   ): Promise<{ resumed: boolean; openCalls: number; unknownOutcomes: string[] }> {
     this.assertModelConfigured()
-    const state = await this.store.getTask(taskId)
-    if (!state) throw new AppError("INVALID_INPUT", `Task not found: ${taskId}`)
-    /**
-     * 任务必须回到**它自己的**工作区里继续。
-     *
-     * `--resume` 用的是当前进程的工作区根；任务如果不是在这里创建的（例如
-     * 上一个会话用了 `--worktree`，或者用 `-C` 在别的目录建的），直接续跑会让
-     * 所有工具对着错误的目录读写 —— 改动落在主检出、diff 和验证也全错位。
-     * 这种"静默跑错地方"比报错危险得多，所以一律拒绝并告诉用户该去哪。
-     */
-    if (!sameWorkspace(state.workspaceRoot, this.workspaceRoot)) {
+    const initial = await this.store.getTask(taskId)
+    if (!initial) throw new AppError("INVALID_INPUT", `Task not found: ${taskId}`)
+    if (!sameWorkspace(initial.workspaceRoot, this.workspaceRoot)) {
       throw new AppError(
         "INVALID_INPUT",
-        `Task ${taskId} belongs to workspace ${state.workspaceRoot}, not ${this.workspaceRoot}. ` +
-          `Resume it from that directory (for example \`mod -C "${state.workspaceRoot}" --resume ${taskId}\`).`,
+        `Task ${taskId} belongs to workspace ${initial.workspaceRoot}, not ${this.workspaceRoot}. ` +
+          `Resume it from that directory (for example \`mod -C "${initial.workspaceRoot}" --resume ${taskId}\`).`,
       )
     }
+
     /**
-     * 停在 `cancelling` 的任务不该可恢复。
+     * A stale status is not proof that the previous process is gone. Acquire the
+     * same lease used by run() before mutating anything; this prevents a second
+     * runtime from re-queueing a task whose original executor is still alive.
      *
-     * 这通常意味着"取消请求已经落库、但收口没来得及执行"（进程在中间被杀）。
-     * 以前这里会抛"不可恢复"，任务就永远卡在 `cancelling` —— 既不能续跑，
-     * 也不能被 `--continue` 清理。这里顺手把终态补上，再如实告诉调用方。
+     * Keep the lease after a successful resume. run() uses this runtime's owner
+     * id, so it can adopt the lease without opening a race between resume and run.
      */
-    if (state.status === "cancelling") {
-      await updateTaskWithRetry(
+    const acquired = await this.store.acquireTaskLease(
+      taskId,
+      this.leaseOwnerId,
+      TASK_LEASE_TTL_MS,
+      this.now(),
+    )
+    if (!acquired) {
+      throw new AppError(
+        "INVALID_INPUT",
+        `Task ${taskId} is still leased by another Runtime. Wait for it to finish or its lease to expire before resuming.`,
+        { details: { taskId, reason: "active_task_lease" } },
+      )
+    }
+
+    let keepLease = false
+    try {
+      const state = await this.store.getTask(taskId)
+      if (!state) throw new AppError("INVALID_INPUT", `Task not found: ${taskId}`)
+
+      /**
+       * A killed process leaves the task in an active state. The lease above
+       * proves no live Runtime owns it, so these states can now safely re-enter
+       * the queue. Terminal states remain non-resumable.
+       */
+      const interrupted = INTERRUPTED_TASK_STATUSES.has(state.status)
+      if (state.status === "cancelling") {
+        await updateTaskWithRetry(
+          this.store,
+          taskId,
+          { status: "cancelled" },
+          { stopIf: (current) => isTerminalStatus(current.status) },
+        )
+        await this.appendEvent(taskId, "task.status_changed", {
+          from: "cancelling",
+          to: "cancelled",
+          reason: "closed_dangling_cancelling",
+        })
+        throw new AppError(
+          "INVALID_INPUT",
+          `Task ${taskId} had a pending cancel request; it is now closed as cancelled`,
+        )
+      }
+      if (!isResumable(state.status) && !interrupted) {
+        throw new AppError(
+          "INVALID_INPUT",
+          `Task ${taskId} is in status "${state.status}" and cannot be resumed`,
+        )
+      }
+
+      await this.store.expireApprovals(this.now())
+      const openCalls = await this.store.openToolCalls(taskId)
+      const unknownOutcomes: string[] = []
+      for (const call of openCalls) {
+        if (call.idempotency === "safe") {
+          // Read-only tools may be replayed safely after the process restart.
+          continue
+        }
+        // Never replay an external side effect whose outcome cannot be established.
+        await this.store.finishToolCall(call.id, {
+          status: "outcome_unknown",
+          finishedAt: this.now().toISOString(),
+          errorCode: "PROCESS_INTERRUPTED",
+        })
+        unknownOutcomes.push(call.id)
+      }
+
+      const requeued = await updateTaskWithRetry(
         this.store,
         taskId,
-        { status: "cancelled" },
-        { stopIf: (current) => isTerminalStatus(current.status) },
+        { status: "queued" },
+        {
+          stopIf: (current) =>
+            isTerminalStatus(current.status) ||
+            current.status === "cancelling" ||
+            (!isResumable(current.status) && !INTERRUPTED_TASK_STATUSES.has(current.status)),
+        },
       )
       await this.appendEvent(taskId, "task.status_changed", {
-        from: "cancelling",
-        to: "cancelled",
-        reason: "closed_dangling_cancelling",
+        from: state.status,
+        to: "queued",
+        reason: interrupted ? "recovered_after_process_exit" : "resume_requested",
+        openCalls: openCalls.length,
+        unknownOutcomes,
       })
-      throw new AppError(
-        "INVALID_INPUT",
-        `Task ${taskId} had a pending cancel request; it is now closed as cancelled`,
-      )
-    }
-    if (!isResumable(state.status)) {
-      throw new AppError(
-        "INVALID_INPUT",
-        `Task ${taskId} is in status "${state.status}" and cannot be resumed`,
-      )
-    }
-
-    /**
-     * 恢复时顺手清掉过期审批：不然一个三天前停在审批点的任务，重新跑起来时
-     * 那条 `pending` 记录还在，看起来"还等着批"，实际早已失效。
-     * 清理是全局的（store 接口按时间批量过期），这里不针对单任务计数。
-     */
-    await this.store.expireApprovals(this.now())
-
-    const openCalls = await this.store.openToolCalls(taskId)
-    const unknownOutcomes: string[] = []
-    for (const call of openCalls) {
-      if (call.idempotency === "safe") {
-        // 只读工具：重跑无害
-        continue
+      keepLease = requeued.applied
+      return { resumed: requeued.applied, openCalls: openCalls.length, unknownOutcomes }
+    } finally {
+      if (!keepLease) {
+        await this.store.releaseTaskLease(taskId, this.leaseOwnerId).catch(() => false)
       }
-      // 非幂等且结果未知：进终态、问人，不自动重放（development-guide.md §5 第四件）
-      await this.store.finishToolCall(call.id, { status: "outcome_unknown" })
-      unknownOutcomes.push(call.id)
     }
-
-    const requeued = await updateTaskWithRetry(
-      this.store,
-      taskId,
-      { status: "queued" },
-      /**
-       * 守卫只看终态与 `cancelling`。
-       *
-       * 恢复的真实路径是 `awaiting_approval → queued`（审批后重新排队），
-       * 而这一条不在迁移表里 —— 套用 `canTransition` 会把所有"审批后续跑"挡成 `resumed: false`。
-       */
-      {
-        stopIf: (current) => isTerminalStatus(current.status) || current.status === "cancelling",
-      },
-    )
-    await this.appendEvent(taskId, "task.status_changed", {
-      from: state.status,
-      to: "queued",
-      openCalls: openCalls.length,
-      unknownOutcomes,
-    })
-    return { resumed: requeued.applied, openCalls: openCalls.length, unknownOutcomes }
   }
 
   /**

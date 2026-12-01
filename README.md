@@ -3,7 +3,7 @@
 [![CI](https://github.com/OPQ741/mod-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/OPQ741/mod-agent/actions/workflows/ci.yml)
 [![Docs](https://github.com/OPQ741/mod-agent/actions/workflows/deploy-docs.yml/badge.svg)](https://opq741.github.io/mod-agent/)
 [![License: ISC](https://img.shields.io/badge/License-ISC-blue.svg)](./LICENSE)
-[![Node](https://img.shields.io/badge/Node.js-%3E%3D22.5-brightgreen.svg)](./.nvmrc)
+[![Node](https://img.shields.io/badge/Node.js-%3E%3D22.12.0-brightgreen.svg)](./.nvmrc)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/OPQ741/mod-agent/badge)](https://api.securityscorecards.dev/projects/github.com/OPQ741/mod-agent)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-yellow.svg)](https://conventionalcommits.org)
 
@@ -47,7 +47,7 @@ npm run build     # 编译到 dist/
 
 ## 环境要求
 
-- Node.js >= 22.5（`node:sqlite` 自 22.5 提供；见 `.nvmrc` 与 `package.json` 的 `engines`）
+- Node.js >= 22.12.0（以 `package.json` 的 `engines.node` 为准；`.nvmrc` 固定 Node.js 22 主版本）
 - npm >= 10
 
 ## 文档站

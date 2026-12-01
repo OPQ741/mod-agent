@@ -414,6 +414,44 @@ describe("model/gateway: 流式重试语义", () => {
     expect(events).toEqual([{ type: "done", response: emptyResponse({ text: "plain" }) }])
   })
 
+  it("provider 忽略 AbortSignal 时，网关超时仍会及时结束", async () => {
+    const provider = new FakeStreamProvider(async function* () {
+      await new Promise<void>(() => {})
+      yield { type: "text", text: "unreachable" }
+    })
+    const gateway = new ModelGateway({
+      provider,
+      timeoutMs: 25,
+      maxRetries: 0,
+    })
+    const startedAt = Date.now()
+
+    await expect(async () => {
+      for await (const _event of gateway.stream(baseRequest())) {
+        // The provider never yields; the gateway timeout must still settle.
+      }
+    }).rejects.toMatchObject({ code: "MODEL_TIMEOUT" })
+
+    expect(Date.now() - startedAt).toBeLessThan(500)
+  })
+
+  it("provider 忽略 AbortSignal 时，用户取消仍会及时结束", async () => {
+    const controller = new AbortController()
+    const provider = new FakeStreamProvider(async function* () {
+      await new Promise<void>(() => {})
+      yield { type: "text", text: "unreachable" }
+    })
+    const gateway = new ModelGateway({
+      provider,
+      timeoutMs: 10_000,
+      maxRetries: 0,
+    })
+    const pending = gateway.stream(baseRequest(), controller.signal).next()
+
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ code: "CANCELLED" })
+  })
+
   it("流式中途取消抛 CANCELLED，而不是超时或网络错误", async () => {
     const controller = new AbortController()
     const provider = new FakeStreamProvider(async function* (_call, signal) {
