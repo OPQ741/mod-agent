@@ -111,11 +111,15 @@ async function benchmarkStore(name, store, batchSize, batchCount, peak, budget, 
     elapsedMs: Number(elapsedMs.toFixed(3)),
     eventsPerSecond: Number((totalEvents / (elapsedMs / 1_000)).toFixed(1)),
     ...summarize(latencies),
-    eventLoopDelayMs: {
-      p50: delayMs(loopDelay.percentile(50)),
-      p95: delayMs(loopDelay.percentile(95)),
-      max: delayMs(loopDelay.max),
-    },
+    eventLoopDelaySamples: loopDelay.count,
+    eventLoopDelayMs:
+      loopDelay.count > 0
+        ? {
+            p50: delayMs(loopDelay.percentile(50)),
+            p95: delayMs(loopDelay.percentile(95)),
+            max: delayMs(loopDelay.max),
+          }
+        : null,
   }
 }
 
