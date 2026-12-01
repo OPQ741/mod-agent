@@ -27,6 +27,7 @@ export class MemoryStore implements Store {
   private readonly taskLeases = new Map<string, TaskLease>()
   private readonly events = new Map<string, TaskEvent[]>()
   private readonly seqs = new Map<string, number>()
+  private readonly eventSeqs = new Map<string, Set<number>>()
   private readonly messages = new Map<string, ModelMessage[]>()
   private readonly checkpoints = new Map<string, Checkpoint[]>()
   private readonly approvals = new Map<string, ApprovalRecord>()
@@ -47,6 +48,7 @@ export class MemoryStore implements Store {
     this.tasks.set(state.id, state)
     this.events.set(state.id, [])
     this.seqs.set(state.id, 0)
+    this.eventSeqs.set(state.id, new Set())
     this.messages.set(state.id, [])
     this.checkpoints.set(state.id, [])
     this.artifacts.set(state.id, [])
@@ -149,11 +151,13 @@ export class MemoryStore implements Store {
 
     // Validate the whole batch before mutating state. This mirrors SQLite's
     // transaction semantics: a duplicate late in the batch must not leave
-    // earlier events partially appended. Sets also avoid repeated O(n) scans.
-    const existingSeqs = new Set(list.map((event) => event.seq))
+    // earlier events partially appended. Keep the sequence index alongside the
+    // event list so normal monotonic appends remain O(batch size), not O(history).
+    const knownSeqs = this.eventSeqs.get(taskId)
+    if (!knownSeqs) throw new Error(`Event sequence index missing for task ${taskId}`)
     const batchSeqs = new Set<number>()
     for (const event of events) {
-      if (existingSeqs.has(event.seq) || batchSeqs.has(event.seq)) {
+      if (knownSeqs.has(event.seq) || batchSeqs.has(event.seq)) {
         throw new Error(`Duplicate event seq ${event.seq} for task ${taskId}`)
       }
       batchSeqs.add(event.seq)
@@ -162,6 +166,7 @@ export class MemoryStore implements Store {
     let maxSeq = this.seqs.get(taskId) ?? 0
     for (const event of events) {
       list.push({ ...event })
+      knownSeqs.add(event.seq)
       maxSeq = Math.max(maxSeq, event.seq)
     }
     this.seqs.set(taskId, maxSeq)
