@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest"
 
 import { createMemoryIo } from "../src/cli/io.js"
 import { runWorktreeReview } from "../src/cli/worktree-review.js"
+import { safeTerminalText } from "../src/cli/worktree-review.js"
 import { createWorktree, removeWorktree, type WorktreeInfo } from "../src/worktree/index.js"
 
 const execFileAsync = promisify(execFile)
@@ -57,6 +58,13 @@ async function fixture(): Promise<{ root: string; info: WorktreeInfo }> {
 }
 
 describe("worktree review CLI", () => {
+  it("strips terminal control sequences with a linear scan", () => {
+    const input =
+      "\u001b]title\u0007safe\u001b[31mred\u001b[0m\u001bPignored\u001b\\end\u0085"
+    expect(safeTerminalText(input)).toBe("saferedend")
+    expect(safeTerminalText(`\u001b]`.repeat(10_000) + "\u0007ok")).toBe("ok")
+  })
+
   it("requires a TTY rather than silently skipping the review", async () => {
     const { info } = await fixture()
     const io = createMemoryIo()
