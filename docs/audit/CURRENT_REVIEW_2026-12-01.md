@@ -29,7 +29,7 @@ The current architecture already includes a persistent task state machine, SQLit
 - **#54 — Draft:** productization roadmap and this review refresh; CI running after the latest documentation update.
 - **#55 — Draft:** event-loop delay/utilization in the Agent benchmark; all CI checks passed.
 - **#56 — Draft:** 40ms scrollback assistant-delta batching with a bounded buffer; all CI checks passed.
-- **#57 — Draft:** atomic MemoryStore event batches and reusable SQLite insert statement; the previous commit passed, and the latest sequence-index optimization is under CI.
+- **#57 — Draft:** atomic MemoryStore event batches and reusable SQLite insert statement; the latest sequence-index optimization also passed all CI checks.
 - **#58 — Draft:** SQLite/MemoryStore event persistence benchmark and CI artifact; benchmark and all reported CI checks passed.
 
 All five PRs remain Draft. None has been merged or marked Ready by this review.
@@ -41,7 +41,7 @@ Other open PRs (including #16 Release 1.0.0 and dependency/action updates such a
 ### P0 — Responsiveness and persistence
 
 1. **Scrollback stream writes:** the scrollback TUI documentation described a 40ms merge interval, but the implementation wrote every assistant delta directly to the base I/O. PR #56 adds an actual 40ms coalescing timer, an 8 KiB pending-buffer threshold, and flushes on non-delta events, explicit output, and close. The regression test checks both write reduction and ordering.
-2. **Event batch consistency:** MemoryStore previously appended events as it validated them. A duplicate sequence late in a batch could leave earlier events partially appended, unlike SQLite's transaction. PR #57 validates the entire batch before mutation and maintains a per-task sequence Set for O(1) duplicate lookup. SQLite now prepares its INSERT statement once per transaction rather than once per event. The shared regression test runs against both implementations. The latest Set-index commit is still awaiting its full CI result.
+2. **Event batch consistency:** MemoryStore previously appended events as it validated them. A duplicate sequence late in a batch could leave earlier events partially appended, unlike SQLite's transaction. PR #57 validates the entire batch before mutation and maintains a per-task sequence Set for O(1) duplicate lookup. SQLite now prepares its INSERT statement once per transaction rather than once per event. The shared regression test runs against both implementations. The latest Set-index commit passed Linux/Windows tests, build, lint/format, offline eval, sandbox, CodeQL, dependency, and secret checks.
 3. **Event-loop observability:** PR #55 extends the end-to-end offline benchmark with event-loop delay P50/P95/max and utilization. This is benchmark-only instrumentation and does not add production runtime overhead.
 4. **Store performance evidence:** PR #58 adds an offline SQLite/MemoryStore append benchmark and preserves JSON output as a CI artifact. A first Linux runner snapshot measured 5,000 events per store in 20 batches of 250:
    - SQLite: about 60,377 events/second; batch P50 2.966 ms, P95 3.395 ms, max 20.799 ms.
@@ -88,7 +88,7 @@ Retain fail-closed sandbox behavior, workspace trust, MCP SSRF protections, work
 
 - PR #55: CI passed, including the Agent/TUI benchmark.
 - PR #56: CI passed on Linux and Windows, including the new TUI regression test.
-- PR #57: the initial implementation passed CI; the latest change replaces repeated history scans with a per-task sequence index and is being revalidated.
+- PR #57: the initial implementation passed CI; the per-task sequence-index optimization passed all CI checks.
 - PR #58: benchmark execution, Linux/Windows tests, build, lint/format, offline eval, sandbox, CodeQL, dependency audit, and secret checks passed for the current benchmark implementation.
 - PR #54: documentation CI is being rerun after the execution log was changed to a Markdown list to satisfy table-style linting.
 - This review pass does not merge PRs or change their Draft state.
