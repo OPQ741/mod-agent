@@ -155,18 +155,18 @@ describe("worktree: hunk review", () => {
     const repo = await initRepo()
     const info = await createWorktree({ cwd: repo, taskId: "hunk-review" })
     created.push(info)
-    const original = [
-      "const first = 1",
-      ...Array.from({ length: 16 }, (_, index) => `const keep${index} = ${index}`),
-      "const second = 2",
-    ].join("\n") + "\n"
+    const original =
+      [
+        "const first = 1",
+        ...Array.from({ length: 16 }, (_, index) => `const keep${index} = ${index}`),
+        "const second = 2",
+      ].join("\n") + "\n"
     await fs.writeFile(path.join(info.path, "README.md"), original)
     await git(info.path, ["add", "README.md"])
     await git(info.path, ["commit", "-m", "prepare hunk fixture"])
-    const changed = original.replace("const first = 1", "const first = 10").replace(
-      "const second = 2",
-      "const second = 20",
-    )
+    const changed = original
+      .replace("const first = 1", "const first = 10")
+      .replace("const second = 2", "const second = 20")
     await fs.writeFile(path.join(info.path, "README.md"), changed)
 
     const before = await worktreeDiffStructured(info)

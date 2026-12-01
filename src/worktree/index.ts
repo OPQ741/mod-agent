@@ -412,7 +412,10 @@ export async function rejectWorktreeHunk(
   }
   const hunk = file.hunks[input.hunkIndex]
   if (!hunk) {
-    throw new AppError("WORKSPACE_CONFLICT", `Hunk ${input.hunkIndex} does not exist in ${input.filePath}.`)
+    throw new AppError(
+      "WORKSPACE_CONFLICT",
+      `Hunk ${input.hunkIndex} does not exist in ${input.filePath}.`,
+    )
   }
   if (hunk.patch !== input.expectedPatch) {
     throw new AppError(
@@ -433,7 +436,11 @@ export async function rejectWorktreeHunk(
       shell: false,
     } as const
     // Check first so a stale / conflicting patch never partially edits a file.
-    await execFileAsync("git", ["apply", "--reverse", "--check", "--whitespace=nowarn", patchFile], gitOptions)
+    await execFileAsync(
+      "git",
+      ["apply", "--reverse", "--check", "--whitespace=nowarn", patchFile],
+      gitOptions,
+    )
     await execFileAsync("git", ["apply", "--reverse", "--whitespace=nowarn", patchFile], gitOptions)
   } catch (err) {
     throw new AppError(
