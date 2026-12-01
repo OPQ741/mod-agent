@@ -250,8 +250,7 @@ export async function probeProfileInference(
     }
     return {
       ok: true,
-      message:
-        "实际推理成功（模型 " + profile.model + "，响应 " + completion.length + " 字符）",
+      message: "实际推理成功（模型 " + profile.model + "，响应 " + completion.length + " 字符）",
     }
   } catch (error) {
     const message =
@@ -295,7 +294,10 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .option("--name <name>", "显示名称")
     .option("--credential-ref <id>", "该 Profile 使用的凭证槽位（默认使用 Profile ID）")
     .option("--auth <mode>", "认证策略：required | optional（默认 optional）", "optional")
-    .option("--allow-private-network", "允许 models test/probe 访问本机/私网端点（仅对可信端点使用）")
+    .option(
+      "--allow-private-network",
+      "允许 models test/probe 访问本机/私网端点（仅对可信端点使用）",
+    )
     .option("--context-window <tokens>", "上下文窗口 token 数")
     .option("--input-price <usd>", "每百万输入 token 价格")
     .option("--output-price <usd>", "每百万输出 token 价格")
@@ -586,9 +588,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         context.io.out(`档案：${id}\n结果：${result.message}\n`)
         if (!result.ok) context.setExitCode(EXIT_ERROR)
       } catch (error) {
-        context.io.err(
-          `推理测试失败：${error instanceof Error ? error.message : String(error)}\n`,
-        )
+        context.io.err(`推理测试失败：${error instanceof Error ? error.message : String(error)}\n`)
         context.setExitCode(EXIT_ERROR)
       }
     })
