@@ -79,7 +79,11 @@ import { createStore } from "../store/sqlite.js"
 import type { Store, TaskState } from "../store/types.js"
 import { Logger, Metrics } from "../observability/logger.js"
 import { bundleRules } from "../context/rules.js"
-import { buildDynamicContext, buildStaticSystemPrompt } from "../context/system-prompt.js"
+import {
+  buildDynamicContext,
+  buildProjectMemoryReminder,
+  buildStaticSystemPrompt,
+} from "../context/system-prompt.js"
 import { loadRepoMap } from "../context/repo-map.js"
 import type { ValidationCheck } from "../validation/runner.js"
 import { discoverChecks } from "../tools/builtin/command.js"
@@ -1080,6 +1084,9 @@ export class AgentRuntime {
       ...(options.signal ? { signal: options.signal } : {}),
       ...(validationChecks.length > 0 ? { validationChecks } : {}),
       ...(rules.combined.length > 0 ? { projectRules: rules.combined } : {}),
+      ...(rules.memory
+        ? { projectMemory: buildProjectMemoryReminder(rules.memory) }
+        : {}),
       dynamicProjectRules: async () => {
         const targetDirs = new Set(
           [...resumedReadPaths, ...editEngine.trackedFiles].map((file) =>
