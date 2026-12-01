@@ -168,7 +168,7 @@ export async function probeProfileInference(
 
   const body = {
     model: profile.model,
-    ...(profile.provider === "anthropic" ? { max_tokens: 16 } : { max_tokens: 16 }),
+    max_tokens: 16,
     messages: [{ role: "user", content: "Reply with the single word OK." }],
   }
 
