@@ -27,6 +27,8 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+      - name: Print formatted worktree review files
+        run: npx prettier src/worktree/index.ts tests/worktree.test.ts
 
       - name: Audit production dependencies
         run: npm audit --omit=dev --audit-level=high
