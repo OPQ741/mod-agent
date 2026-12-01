@@ -138,10 +138,13 @@ describe("agent.spawn 子 Agent", () => {
           maxRounds: 2,
         }),
         (request) => {
-          const prompt = request.messages
-            .map((message) => (typeof message.content === "string" ? message.content : ""))
-            .join("\n")
-          const workspace = /<environment>[\\s\\S]*?workspace: ([^\\r\\n]+)/u.exec(prompt)?.[1]
+          const prompt = [
+            request.system ?? "",
+            ...request.messages.map((message) =>
+              typeof message.content === "string" ? message.content : "",
+            ),
+          ].join("\n")
+          const workspace = /<environment>[\s\S]*?workspace: ([^\r\n]+)/u.exec(prompt)?.[1]
           if (!workspace) throw new Error("child worktree root missing from dynamic context")
           return toolUse("repo.write_file", {
             path: path.join(workspace, "child-output.txt"),
