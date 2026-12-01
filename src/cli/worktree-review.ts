@@ -114,8 +114,9 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
       return 0
     }
 
+    const branchLabel = safeTerminalText(info.branch)
     input.io.out(
-      `审查 ${safeTerminalText(info.branch)}：${initial.files.length} 个文件，${initial.hunkCount} 个 Hunk` +
+      `审查 ${branchLabel}：${initial.files.length} 个文件，${initial.hunkCount} 个 Hunk` +
         `（+${initial.additions}/-${initial.deletions}）。\n`,
     )
     let accepted = 0
