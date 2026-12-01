@@ -1249,7 +1249,7 @@ function applyModelOverrides(
 function parseBaseUrl(raw: string): { ok: true; value: string } | { ok: false; error: string } {
   const trimmed = raw.trim()
   if (trimmed.length === 0) return { ok: false, error: "--base-url 不能为空" }
-  const authority = /^[a-z][a-z\\d+.-]*:\\/\\/([^/?#]*)/iu.exec(trimmed)?.[1]
+  const authority = /^[a-z][a-z\d+.-]*:\/\/([^/?#]*)/iu.exec(trimmed)?.[1]
   if (authority?.includes("@")) {
     return {
       ok: false,
