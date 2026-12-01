@@ -174,6 +174,7 @@ describe("cli/tui", () => {
     expect(output).toContain("定位筛选状态与请求参数")
     expect(output).toContain("src/pages/users/index.tsx")
     expect(output).toContain("npm test")
+    expect(output).toContain("该计划需要审批")
   })
 
   it("并发任务使用相同 tool call id 时不会串联进度缓冲区", () => {
