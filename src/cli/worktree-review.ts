@@ -13,14 +13,63 @@ interface WorktreeReviewInput {
   target: string
 }
 
-function safeTerminalText(value: string): string {
-  /* eslint-disable no-control-regex */
-  return value
-    .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/gu, "")
-    .replace(/\x1b[P^_X][\s\S]*?\x1b\\/gu, "")
-    .replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, "")
-    .replace(/[\u0000-\u001f\u007f-\u009f]/gu, "")
-  /* eslint-enable no-control-regex */
+export function safeTerminalText(value: string): string {
+  let output = ""
+  let index = 0
+
+  while (index < value.length) {
+    const code = value.charCodeAt(index)
+    if (code === 0x1b) {
+      const kind = value.charCodeAt(index + 1)
+      index += 2
+
+      if (kind === 0x5d) {
+        // OSC: terminate at BEL or the two-character ST sequence.
+        while (index < value.length) {
+          const current = value.charCodeAt(index)
+          if (current === 0x07) {
+            index += 1
+            break
+          }
+          if (current === 0x1b && value.charCodeAt(index + 1) === 0x5c) {
+            index += 2
+            break
+          }
+          index += 1
+        }
+      } else if (kind === 0x5b) {
+        // CSI: consume parameter/intermediate bytes through the final byte.
+        while (index < value.length) {
+          const current = value.charCodeAt(index)
+          index += 1
+          if (current >= 0x40 && current <= 0x7e) break
+        }
+      } else if (kind === 0x50 || kind === 0x5e || kind === 0x5f || kind === 0x58) {
+        // DCS, PM, APC and SOS: terminate at ST.
+        while (index < value.length) {
+          if (
+            value.charCodeAt(index) === 0x1b &&
+            value.charCodeAt(index + 1) === 0x5c
+          ) {
+            index += 2
+            break
+          }
+          index += 1
+        }
+      }
+      continue
+    }
+
+    if (code < 0x20 || (code >= 0x7f && code <= 0x9f)) {
+      index += 1
+      continue
+    }
+
+    output += value[index]
+    index += 1
+  }
+
+  return output
 }
 
 function findTarget(infos: WorktreeInfo[], cwd: string, target: string): WorktreeInfo[] {
