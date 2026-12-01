@@ -39,7 +39,7 @@ async function fixture(): Promise<{ root: string; info: WorktreeInfo }> {
     "const first = 1",
     ...Array.from({ length: 16 }, (_, index) => `const keep${index} = ${index}`),
     "const second = 2",
-  ].join("\\n") + "\\n"
+  ].join("\n") + "\n"
   await fs.writeFile(path.join(root, "sample.ts"), original, "utf8")
   await git(root, ["add", "."])
   await git(root, ["commit", "-m", "fixture"])
@@ -69,10 +69,10 @@ describe("worktree review CLI", () => {
     expect(code).toBe(0)
     expect(io.stdoutText()).toContain("拒绝 1")
     expect(
-      (await fs.readFile(path.join(info.path, "sample.ts"), "utf8")).replace(/\\r\\n/gu, "\\n"),
+      (await fs.readFile(path.join(info.path, "sample.ts"), "utf8")).replace(/\r\n/gu, "\n"),
     ).toContain("const first = 1")
     expect(
-      (await fs.readFile(path.join(info.path, "sample.ts"), "utf8")).replace(/\\r\\n/gu, "\\n"),
+      (await fs.readFile(path.join(info.path, "sample.ts"), "utf8")).replace(/\r\n/gu, "\n"),
     ).toContain("const second = 20")
   })
 
