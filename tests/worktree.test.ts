@@ -157,12 +157,7 @@ describe("worktree: hunk review", () => {
     created.push(info)
     const original = [
       "const first = 1",
-      "const keep1 = 1",
-      "const keep2 = 2",
-      "const keep3 = 3",
-      "const keep4 = 4",
-      "const keep5 = 5",
-      "const keep6 = 6",
+      ...Array.from({ length: 16 }, (_, index) => `const keep${index} = ${index}`),
       "const second = 2",
     ].join("\n") + "\n"
     await fs.writeFile(path.join(info.path, "README.md"), original)
