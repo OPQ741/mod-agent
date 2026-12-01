@@ -63,6 +63,61 @@ describe("cli/tui", () => {
     expect(output).not.toContain("\x1b[?1049l")
   })
 
+  it("滚动历史界面按 40ms 合并流式 delta，并在工具事件前保持输出顺序", async () => {
+    const base = createMemoryIo({ isTty: true })
+    const originalOut = base.out.bind(base)
+    const writes: string[] = []
+    base.out = (text) => {
+      writes.push(text)
+      originalOut(text)
+    }
+    const tui = createScrollbackTuiIo(base, { workspace: ".", mode: "edit" })
+
+    tui.event({
+      eventId: "delta-start",
+      taskId: "task-batch",
+      type: "agent.message_delta",
+      timestamp: "2026-12-01T00:00:00.000Z",
+      payload: { turn: 1, text: "start" },
+    } as never)
+    // Ignore the one-time "assistant" label; subsequent deltas should be coalesced.
+    writes.length = 0
+
+    for (let index = 0; index < 100; index += 1) {
+      tui.event({
+        eventId: `delta-${index}`,
+        taskId: "task-batch",
+        type: "agent.message_delta",
+        timestamp: "2026-12-01T00:00:00.000Z",
+        payload: { turn: 1, text: "x" },
+      } as never)
+    }
+
+    expect(writes).toHaveLength(0)
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toBe("start" + "x".repeat(100))
+
+    tui.event({
+      eventId: "delta-tail",
+      taskId: "task-batch",
+      type: "agent.message_delta",
+      timestamp: "2026-12-01T00:00:00.000Z",
+      payload: { turn: 1, text: "tail" },
+    } as never)
+    tui.event({
+      eventId: "tool-started",
+      taskId: "task-batch",
+      type: "tool.started",
+      timestamp: "2026-12-01T00:00:00.001Z",
+      payload: { callId: "call-1", tool: "repo.read_file" },
+    } as never)
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain("start" + "x".repeat(100) + "tail\n\n▶ repo.read_file")
+  })
+
   it("并发任务的工具启动不会结束另一个任务的 assistant 流", async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createTuiIo(base, { workspace: ".", mode: "edit", attachResize: false })
