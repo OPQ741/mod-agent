@@ -13,6 +13,7 @@ on:
       - "tests/tui.test.ts"
       - "scripts/bench-tui.mjs"
       - "scripts/bench-agent.mjs"
+      - "scripts/bench-store.mjs"
       - "package.json"
       - ".github/workflows/tui-benchmark.yml"
   schedule:
@@ -49,6 +50,13 @@ jobs:
           AGENT_BENCH_READS: "30"
           AGENT_BENCH_RUNS: "3"
         run: node scripts/bench-agent.mjs > agent-benchmark.json
+      - name: Run store event persistence benchmark
+        env:
+          STORE_BENCH_BATCH_SIZE: "250"
+          STORE_BENCH_BATCHES: "20"
+        run: |
+          node scripts/bench-store.mjs > store-benchmark.json
+          cat store-benchmark.json
       - name: Preserve benchmark results
         uses: actions/upload-artifact@v4
         with:
@@ -56,4 +64,5 @@ jobs:
           path: |
             tui-benchmark.json
             agent-benchmark.json
+            store-benchmark.json
           retention-days: 30
