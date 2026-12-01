@@ -102,8 +102,9 @@ export class ModelGateway {
 
   constructor(options: GatewayOptions) {
     this.provider = options.provider
-    this.timeoutMs = options.timeoutMs ?? 600_000
-    this.maxRetries = Math.min(options.maxRetries ?? 10, 15)
+    // Interactive defaults fail promptly; users can raise either limit in settings.
+    this.timeoutMs = options.timeoutMs ?? 300_000
+    this.maxRetries = Math.min(options.maxRetries ?? 2, 15)
     this.maxBackoffMs = options.maxBackoffMs ?? 30_000
     this.baseBackoffMs = options.baseBackoffMs ?? 500
     this.random = options.random ?? Math.random
