@@ -3,6 +3,20 @@ import { useData, useRoute, type Theme } from "vitepress"
 import { nextTick, onMounted, watch } from "vue"
 import "./mermaid-zoom.css"
 
+/**
+ * 读取 config.mts 写进属性的 URIs 编码源码。
+ * 直接读 textContent 不可靠：模板编译会把换行折成空格，Mermaid 就会按一行解析失败。
+ */
+function mermaidSource(node: HTMLElement): string {
+  const encoded = node.dataset.mermaidSource
+  if (encoded === undefined) return node.textContent ?? ""
+  try {
+    return decodeURIComponent(encoded)
+  } catch {
+    return node.textContent ?? ""
+  }
+}
+
 async function renderMermaid(isDark: boolean): Promise<void> {
   await nextTick()
   const nodes = Array.from(document.querySelectorAll<HTMLElement>(".mermaid"))
@@ -10,11 +24,8 @@ async function renderMermaid(isDark: boolean): Promise<void> {
 
   const { default: mermaid } = await import("mermaid")
   for (const node of nodes) {
-    if (node.dataset.mermaidSource === undefined) {
-      node.dataset.mermaidSource = node.textContent ?? ""
-    }
     node.removeAttribute("data-processed")
-    node.textContent = node.dataset.mermaidSource
+    node.textContent = mermaidSource(node)
   }
 
   mermaid.initialize({

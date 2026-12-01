@@ -17,7 +17,11 @@ export default defineConfig({
       md.renderer.rules.fence = (tokens, idx, options, env, self) => {
         const token = tokens[idx]
         if (token?.info.trim() === "mermaid") {
-          return `<div class="mermaid">${md.utils.escapeHtml(token.content)}</div>\n`
+          // VitePress 会把 markdown 编译成 Vue 模板，模板编译器折叠文本节点里的换行，
+          // 而 Mermaid 语法依赖换行分隔语句，折叠后整段图会变成一行并解析失败。
+          // 因此把原始源码做 URI 编码后放进属性：属性值不参与空白折叠，主题再解码还原。
+          const source = encodeURIComponent(token.content.trim())
+          return `<div class="mermaid" data-mermaid-source="${source}">${md.utils.escapeHtml(token.content)}</div>\n`
         }
         return defaultFence
           ? defaultFence(tokens, idx, options, env, self)
