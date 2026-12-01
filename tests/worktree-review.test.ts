@@ -47,7 +47,9 @@ async function fixture(): Promise<{ root: string; info: WorktreeInfo }> {
   worktrees.push(info)
   await fs.writeFile(
     path.join(info.path, "sample.ts"),
-    original.replace("const first = 1", "const first = 10").replace("const second = 2", "const second = 20"),
+    original
+      .replace("const first = 1", "const first = 10")
+      .replace("const second = 2", "const second = 20"),
     "utf8",
   )
   return { root, info }
