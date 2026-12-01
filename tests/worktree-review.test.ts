@@ -7,8 +7,7 @@ import { promisify } from "node:util"
 import { afterEach, describe, expect, it } from "vitest"
 
 import { createMemoryIo } from "../src/cli/io.js"
-import { runWorktreeReview } from "../src/cli/worktree-review.js"
-import { safeTerminalText } from "../src/cli/worktree-review.js"
+import { runWorktreeReview, safeTerminalText } from "../src/cli/worktree-review.js"
 import { createWorktree, removeWorktree, type WorktreeInfo } from "../src/worktree/index.js"
 
 const execFileAsync = promisify(execFile)
