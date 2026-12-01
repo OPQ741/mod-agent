@@ -68,6 +68,7 @@ import { createRepoImpactTool } from "../tools/builtin/impact.js"
 import {
   createSubagentTool,
   SUBAGENT_READ_ONLY_TOOLS,
+  SUBAGENT_WORKTREE_TOOLS,
   type SubagentResult,
   type SpawnInput,
 } from "../tools/builtin/subagent.js"
@@ -79,7 +80,11 @@ import { createStore } from "../store/sqlite.js"
 import type { Store, TaskState } from "../store/types.js"
 import { Logger, Metrics } from "../observability/logger.js"
 import { bundleRules } from "../context/rules.js"
-import { buildDynamicContext, buildStaticSystemPrompt } from "../context/system-prompt.js"
+import {
+  buildDynamicContext,
+  buildProjectMemoryReminder,
+  buildStaticSystemPrompt,
+} from "../context/system-prompt.js"
 import { loadRepoMap } from "../context/repo-map.js"
 import type { ValidationCheck } from "../validation/runner.js"
 import { discoverChecks } from "../tools/builtin/command.js"
@@ -88,9 +93,20 @@ import { createUsage, type OutputStyle, type ToolExecutionContext } from "../sha
 import { canTransition, isResumable } from "./state-machine.js"
 import { updateTaskWithRetry } from "./task-write.js"
 import { redactSecrets, stripInvisibleCharacters } from "../shared/sanitize.js"
+import { createWorktree, removeWorktree } from "../worktree/index.js"
+import { SubagentConcurrencyGate } from "./subagent-concurrency.js"
 
 const TASK_LEASE_TTL_MS = 30_000
 const TASK_LEASE_HEARTBEAT_MS = 10_000
+/** A process may die without changing its last active task status. */
+const INTERRUPTED_TASK_STATUSES = new Set([
+  "initializing",
+  "exploring",
+  "planning",
+  "executing",
+  "validating",
+  "repairing",
+])
 
 /**
  * 从已持久化的 transcript 恢复曾读取过的文件路径，仅用于动态规则发现。
@@ -208,6 +224,7 @@ export class AgentRuntime {
   readonly logger: Logger
   readonly metrics: Metrics
   readonly workspaceRoot: string
+  private readonly providerForSubagents: ModelProvider
 
   /**
    * 模型网关可被会话内换模型替换（`/model`），所以不是 readonly 字段。
@@ -254,6 +271,8 @@ export class AgentRuntime {
   private readonly leaseOwnerId = randomUUID()
   /** taskId → 子 Agent 深度；父任务是 0，子 Agent 是 1，首版不允许更深。 */
   private readonly subagentDepth = new Map<string, number>()
+  /** Bound concurrent children across tasks sharing this Runtime instance. */
+  private readonly subagentGate = new SubagentConcurrencyGate(2)
   private readonly storeDegradedReason: string | undefined
   private readonly now: () => Date
 
@@ -267,6 +286,7 @@ export class AgentRuntime {
     },
   ) {
     this.workspaceRoot = path.resolve(options.workspaceRoot)
+    this.providerForSubagents = options.provider
     this.settings = assembled.settings
     this.outputStyle = this.settings.outputStyle
     this.store = assembled.store
@@ -747,6 +767,15 @@ export class AgentRuntime {
     input: SpawnInput,
     ctx: ToolExecutionContext,
   ): Promise<SubagentResult> {
+    const release = this.subagentGate.acquire()
+    try {
+      return await this.runSubagent(input, ctx)
+    } finally {
+      release()
+    }
+  }
+
+  private async runSubagent(input: SpawnInput, ctx: ToolExecutionContext): Promise<SubagentResult> {
     const parentDepth = this.subagentDepth.get(ctx.taskId) ?? 0
     if (parentDepth >= 1) {
       throw new AppError(
@@ -756,6 +785,10 @@ export class AgentRuntime {
     }
     if (ctx.signal.aborted)
       throw new AppError("TOOL_CANCELLED", "sub-agent was cancelled before it started")
+
+    if (input.mode === "worktree") {
+      return this.spawnWorktreeSubagent(input, ctx, parentDepth)
+    }
 
     const childTaskId = await this.createTask({
       title: `subagent: ${input.task.slice(0, 80)}`,
@@ -826,6 +859,116 @@ export class AgentRuntime {
       })
     } finally {
       this.subagentDepth.delete(childTaskId)
+    }
+  }
+
+  /**
+   * Run a writable Subagent in a dedicated Git worktree. The worktree is retained
+   * after completion so the parent/user can inspect the diff; it is never merged.
+   */
+  private async spawnWorktreeSubagent(
+    input: SpawnInput,
+    ctx: ToolExecutionContext,
+    parentDepth: number,
+  ): Promise<SubagentResult> {
+    const worktree = await createWorktree({
+      cwd: this.workspaceRoot,
+      taskId: `subagent-${ctx.taskId}-${newTaskId().slice(0, 8)}`,
+    })
+    let childRuntime: AgentRuntime | undefined
+    let childTaskCreated = false
+    try {
+      if (ctx.signal.aborted) {
+        throw new AppError("TOOL_CANCELLED", "sub-agent was cancelled before it started")
+      }
+      childRuntime = await AgentRuntime.create({
+        workspaceRoot: worktree.path,
+        settings: this.settings,
+        provider: this.providerForSubagents,
+        store: this.store,
+        logger: this.logger,
+        metrics: this.metrics,
+        streaming: this.streamingEnabled,
+      })
+      const childTaskId = await childRuntime.createTask({
+        title: `subagent: ${input.task.slice(0, 80)}`,
+        userRequest: input.task,
+        mode: "edit",
+        budget: {
+          maxRounds: input.maxRounds,
+          maxToolCalls: 40,
+          maxCostUsd: 0.25,
+          maxWallClockMs: 5 * 60_000,
+          maxNoProgressRounds: 2,
+          maxRepairRounds: 0,
+        },
+      })
+      childTaskCreated = true
+      this.subagentDepth.set(childTaskId, parentDepth + 1)
+      this.logger.info("subagent.worktree_started", {
+        parentTaskId: ctx.taskId,
+        childTaskId,
+        worktreePath: worktree.path,
+        branch: worktree.branch,
+        baseCommit: worktree.baseCommit,
+      })
+      childRuntime.subagentDepth.set(childTaskId, parentDepth + 1)
+
+      const run = childRuntime.run(childTaskId, {
+        signal: ctx.signal,
+        validationChecks: [],
+        skipMcp: true,
+        allowedTools: new Set(SUBAGENT_WORKTREE_TOOLS),
+        policy: childRuntime.policy.fork(),
+      })
+      let outcome: LoopOutcome
+      for (;;) {
+        const next = await run.next()
+        if (next.done) {
+          outcome = next.value
+          break
+        }
+      }
+
+      const state = await this.store.getTask(childTaskId)
+      const status: SubagentResult["status"] =
+        outcome.status === "completed"
+          ? "completed"
+          : outcome.status === "failed"
+            ? "failed"
+            : "blocked"
+      this.logger.info("subagent.worktree_finished", {
+        childTaskId,
+        status,
+        changedFiles: outcome.changedFiles.length,
+        worktreePath: worktree.path,
+      })
+      return {
+        childTaskId,
+        status,
+        summary: outcome.summary ?? "",
+        changedFiles: outcome.changedFiles,
+        turns: outcome.turns,
+        worktree: {
+          path: worktree.path,
+          branch: worktree.branch,
+          baseCommit: worktree.baseCommit,
+        },
+        ...(state?.usage
+          ? {
+              usage: {
+                inputTokens: state.usage.inputTokens,
+                outputTokens: state.usage.outputTokens,
+                costUsd: state.usage.costUsd,
+              },
+            }
+          : {}),
+      }
+    } catch (error) {
+      if (!childTaskCreated) await removeWorktree(worktree).catch(() => undefined)
+      throw error
+    } finally {
+      if (childRuntime) await childRuntime.close({ closeStore: false })
     }
   }
 
@@ -961,7 +1104,7 @@ export class AgentRuntime {
       : undefined
     const rules = wantRules
       ? await bundleRules(this.workspaceRoot, ruleTarget)
-      : { combined: "", files: [] }
+      : { combined: "", files: [], memory: undefined }
     if (wantRules) await this.loadProjectSkills()
     if (options.skipMcp !== true) await this.loadMcpServers()
     const assembled = this.registry.assemble({
@@ -1080,6 +1223,7 @@ export class AgentRuntime {
       ...(options.signal ? { signal: options.signal } : {}),
       ...(validationChecks.length > 0 ? { validationChecks } : {}),
       ...(rules.combined.length > 0 ? { projectRules: rules.combined } : {}),
+      ...(rules.memory ? { projectMemory: buildProjectMemoryReminder(rules.memory) } : {}),
       dynamicProjectRules: async () => {
         const targetDirs = new Set(
           [...resumedReadPaths, ...editEngine.trackedFiles].map((file) =>
@@ -1199,94 +1343,115 @@ export class AgentRuntime {
     taskId: string,
   ): Promise<{ resumed: boolean; openCalls: number; unknownOutcomes: string[] }> {
     this.assertModelConfigured()
-    const state = await this.store.getTask(taskId)
-    if (!state) throw new AppError("INVALID_INPUT", `Task not found: ${taskId}`)
-    /**
-     * 任务必须回到**它自己的**工作区里继续。
-     *
-     * `--resume` 用的是当前进程的工作区根；任务如果不是在这里创建的（例如
-     * 上一个会话用了 `--worktree`，或者用 `-C` 在别的目录建的），直接续跑会让
-     * 所有工具对着错误的目录读写 —— 改动落在主检出、diff 和验证也全错位。
-     * 这种"静默跑错地方"比报错危险得多，所以一律拒绝并告诉用户该去哪。
-     */
-    if (!sameWorkspace(state.workspaceRoot, this.workspaceRoot)) {
+    const initial = await this.store.getTask(taskId)
+    if (!initial) throw new AppError("INVALID_INPUT", `Task not found: ${taskId}`)
+    if (!sameWorkspace(initial.workspaceRoot, this.workspaceRoot)) {
       throw new AppError(
         "INVALID_INPUT",
-        `Task ${taskId} belongs to workspace ${state.workspaceRoot}, not ${this.workspaceRoot}. ` +
-          `Resume it from that directory (for example \`mod -C "${state.workspaceRoot}" --resume ${taskId}\`).`,
+        `Task ${taskId} belongs to workspace ${initial.workspaceRoot}, not ${this.workspaceRoot}. ` +
+          `Resume it from that directory (for example \`mod -C "${initial.workspaceRoot}" --resume ${taskId}\`).`,
       )
     }
+
     /**
-     * 停在 `cancelling` 的任务不该可恢复。
+     * A stale status is not proof that the previous process is gone. Acquire the
+     * same lease used by run() before mutating anything; this prevents a second
+     * runtime from re-queueing a task whose original executor is still alive.
      *
-     * 这通常意味着"取消请求已经落库、但收口没来得及执行"（进程在中间被杀）。
-     * 以前这里会抛"不可恢复"，任务就永远卡在 `cancelling` —— 既不能续跑，
-     * 也不能被 `--continue` 清理。这里顺手把终态补上，再如实告诉调用方。
+     * Keep the lease after a successful resume. run() uses this runtime's owner
+     * id, so it can adopt the lease without opening a race between resume and run.
      */
-    if (state.status === "cancelling") {
-      await updateTaskWithRetry(
+    const acquired = await this.store.acquireTaskLease(
+      taskId,
+      this.leaseOwnerId,
+      TASK_LEASE_TTL_MS,
+      this.now(),
+    )
+    if (!acquired) {
+      throw new AppError(
+        "INVALID_INPUT",
+        `Task ${taskId} is still leased by another Runtime. Wait for it to finish or its lease to expire before resuming.`,
+        { details: { taskId, reason: "active_task_lease" } },
+      )
+    }
+
+    let keepLease = false
+    try {
+      const state = await this.store.getTask(taskId)
+      if (!state) throw new AppError("INVALID_INPUT", `Task not found: ${taskId}`)
+
+      /**
+       * A killed process leaves the task in an active state. The lease above
+       * proves no live Runtime owns it, so these states can now safely re-enter
+       * the queue. Terminal states remain non-resumable.
+       */
+      const interrupted = INTERRUPTED_TASK_STATUSES.has(state.status)
+      if (state.status === "cancelling") {
+        await updateTaskWithRetry(
+          this.store,
+          taskId,
+          { status: "cancelled" },
+          { stopIf: (current) => isTerminalStatus(current.status) },
+        )
+        await this.appendEvent(taskId, "task.status_changed", {
+          from: "cancelling",
+          to: "cancelled",
+          reason: "closed_dangling_cancelling",
+        })
+        throw new AppError(
+          "INVALID_INPUT",
+          `Task ${taskId} had a pending cancel request; it is now closed as cancelled`,
+        )
+      }
+      if (!isResumable(state.status) && !interrupted) {
+        throw new AppError(
+          "INVALID_INPUT",
+          `Task ${taskId} is in status "${state.status}" and cannot be resumed`,
+        )
+      }
+
+      await this.store.expireApprovals(this.now())
+      const openCalls = await this.store.openToolCalls(taskId)
+      const unknownOutcomes: string[] = []
+      for (const call of openCalls) {
+        if (call.idempotency === "safe") {
+          // Read-only tools may be replayed safely after the process restart.
+          continue
+        }
+        // Never replay an external side effect whose outcome cannot be established.
+        await this.store.finishToolCall(call.id, {
+          status: "outcome_unknown",
+          finishedAt: this.now().toISOString(),
+          errorCode: "PROCESS_INTERRUPTED",
+        })
+        unknownOutcomes.push(call.id)
+      }
+
+      const requeued = await updateTaskWithRetry(
         this.store,
         taskId,
-        { status: "cancelled" },
-        { stopIf: (current) => isTerminalStatus(current.status) },
+        { status: "queued" },
+        {
+          stopIf: (current) =>
+            isTerminalStatus(current.status) ||
+            current.status === "cancelling" ||
+            (!isResumable(current.status) && !INTERRUPTED_TASK_STATUSES.has(current.status)),
+        },
       )
       await this.appendEvent(taskId, "task.status_changed", {
-        from: "cancelling",
-        to: "cancelled",
-        reason: "closed_dangling_cancelling",
+        from: state.status,
+        to: "queued",
+        reason: interrupted ? "recovered_after_process_exit" : "resume_requested",
+        openCalls: openCalls.length,
+        unknownOutcomes,
       })
-      throw new AppError(
-        "INVALID_INPUT",
-        `Task ${taskId} had a pending cancel request; it is now closed as cancelled`,
-      )
-    }
-    if (!isResumable(state.status)) {
-      throw new AppError(
-        "INVALID_INPUT",
-        `Task ${taskId} is in status "${state.status}" and cannot be resumed`,
-      )
-    }
-
-    /**
-     * 恢复时顺手清掉过期审批：不然一个三天前停在审批点的任务，重新跑起来时
-     * 那条 `pending` 记录还在，看起来"还等着批"，实际早已失效。
-     * 清理是全局的（store 接口按时间批量过期），这里不针对单任务计数。
-     */
-    await this.store.expireApprovals(this.now())
-
-    const openCalls = await this.store.openToolCalls(taskId)
-    const unknownOutcomes: string[] = []
-    for (const call of openCalls) {
-      if (call.idempotency === "safe") {
-        // 只读工具：重跑无害
-        continue
+      keepLease = requeued.applied
+      return { resumed: requeued.applied, openCalls: openCalls.length, unknownOutcomes }
+    } finally {
+      if (!keepLease) {
+        await this.store.releaseTaskLease(taskId, this.leaseOwnerId).catch(() => false)
       }
-      // 非幂等且结果未知：进终态、问人，不自动重放（development-guide.md §5 第四件）
-      await this.store.finishToolCall(call.id, { status: "outcome_unknown" })
-      unknownOutcomes.push(call.id)
     }
-
-    const requeued = await updateTaskWithRetry(
-      this.store,
-      taskId,
-      { status: "queued" },
-      /**
-       * 守卫只看终态与 `cancelling`。
-       *
-       * 恢复的真实路径是 `awaiting_approval → queued`（审批后重新排队），
-       * 而这一条不在迁移表里 —— 套用 `canTransition` 会把所有"审批后续跑"挡成 `resumed: false`。
-       */
-      {
-        stopIf: (current) => isTerminalStatus(current.status) || current.status === "cancelling",
-      },
-    )
-    await this.appendEvent(taskId, "task.status_changed", {
-      from: state.status,
-      to: "queued",
-      openCalls: openCalls.length,
-      unknownOutcomes,
-    })
-    return { resumed: requeued.applied, openCalls: openCalls.length, unknownOutcomes }
   }
 
   /**
@@ -1438,10 +1603,10 @@ export class AgentRuntime {
     ])
   }
 
-  async close(): Promise<void> {
+  async close(options: { closeStore?: boolean } = {}): Promise<void> {
     for (const client of this.mcpClients) await client.close()
     this.mcpClients.length = 0
-    await this.store.close()
+    if (options.closeStore !== false) await this.store.close()
   }
 }
 
