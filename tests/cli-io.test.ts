@@ -40,6 +40,7 @@ describe("createProcessIo 的关闭语义", () => {
 
     expect(output.join("")).not.toContain("sk-next-secret")
   })
+
   it("stdout 达到 highWaterMark 时 drain() 会等待下游消费", async () => {
     const output = new PassThrough({ highWaterMark: 1 })
     const io = createProcessIo({ stdoutStream: output })
@@ -60,5 +61,4 @@ describe("createProcessIo 的关闭语义", () => {
     io.close()
     output.destroy()
   })
-
 })
