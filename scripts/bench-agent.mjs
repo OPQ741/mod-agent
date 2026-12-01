@@ -107,7 +107,7 @@ async function main() {
         [
           "--trust-workspace",
           "-p",
-          "List the source files and inspect the requested benchmark files.",
+          "Inspect the requested benchmark files.",
           "--script",
           scriptPath,
           "--output-format",
@@ -117,6 +117,8 @@ async function main() {
           "--permission-mode",
           "bypassPermissions",
           "--no-validation",
+          "--max-rounds",
+          String(readCount + 5),
         ],
         { cwd: workspace, homeDir, env: {}, io },
       )
@@ -178,8 +180,8 @@ async function main() {
 }
 
 main().catch((error) => {
-  process.stderr.write(
-    `Agent benchmark failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`,
-  )
+  const message =
+    error instanceof Error ? (error.stack ?? error.message) : String(error)
+  process.stderr.write(`Agent benchmark failed: ${message}\n`)
   process.exitCode = 1
 })
