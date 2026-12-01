@@ -34,7 +34,7 @@ The repository already has a substantial baseline: Agent Runtime and task state 
 | #48 | Draft | Stream timeout and cancellation races for non-cooperative providers | All CI checks passed |
 | #49 | Draft | Structured worktree diff JSON with per-file / per-hunk patches | All CI checks passed |
 | #50 | Draft | User-managed `.mod/MEMORY.md` project context | All CI checks passed |
-| #51 | Draft | Optional writable Subagents in isolated Git worktrees | All CI checks passed |
+| #51 | Draft | Optional writable Subagents in isolated Git worktrees | All CI checks passed |\n| #52 | Draft | Identify test files in the reverse import-graph impact results | CI queued; results pending |
 
 All implementation PRs created in this iteration remain Draft and are not merged.
 
@@ -54,7 +54,7 @@ All implementation PRs created in this iteration remain Draft and are not merged
 
 ### P2 — deepen existing capabilities
 
-1. **Code Intelligence:** current symbol indexing covers TS/JS declarations and import-graph dependency impact. It does not yet provide reliable semantic cross-file references, call hierarchy, automatic test mapping, or multi-language indexing. Add these incrementally; do not introduce a vector database before AST/reference coverage and large-repository benchmarks justify it.
+1. **Code Intelligence:** current symbol indexing covers TS/JS declarations and import-graph dependency impact. PR #52 adds deterministic affected-test discovery from reverse imports; it does not claim semantic coverage. Reliable cross-file symbol references, call hierarchy, automatic coverage mapping, and multi-language indexing remain open. Add these incrementally; do not introduce a vector database before AST/reference coverage and large-repository benchmarks justify it.
 2. **Subagents:** PR #51 adds opt-in `mode: "worktree"` while keeping read-only as the default. Writable children receive a dedicated Git worktree and only repository read/write tools; they cannot run shell commands, tests, MCP, browser, git commit, or nested Subagents. The worktree is retained for parent review and never auto-merged. Remaining work is better conflict detection, configurable concurrency/token budgets, and a safe parent-controlled merge/review workflow.
 3. **Project memory:** PR #50 adds a user-managed `.mod/MEMORY.md` that is loaded separately from repository rules, labeled as potentially stale, bounded to 16 KiB, and read-only to the model. This provides durable project notes without silently persisting guesses. A later phase can add structured entries with provenance/confidence, expiry, and explicit user-approved memory suggestions.
 4. **Provider compatibility:** keep a conformance matrix for streaming, tool calling, JSON schema, usage accounting, cancellation, Retry-After, and provider-specific errors. ScriptedProvider validates deterministic runtime behavior, not real vendor compatibility.
@@ -76,5 +76,6 @@ All implementation PRs created in this iteration remain Draft and are not merged
 - PR #47's Agent/TUI benchmark artifact was inspected. All CI checks passed.
 - PR #48 and #49 passed all CI checks.
 - PR #50 passed all CI checks.
-- PR #51's Linux tests, build, lint/format, offline eval, Docker, docs, and dependency checks passed; Windows / CodeQL were still running at the last status check.
+- PR #51 passed all CI checks.
+- PR #52 CI was queued at the last status check.
 - No PR in this review has been merged by this audit pass.
