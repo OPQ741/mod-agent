@@ -99,22 +99,22 @@ async function main() {
       let exitCode
       try {
         exitCode = await runCli(
-        [
-          "--trust-workspace",
-          "-p",
-          "Inspect the requested benchmark files.",
-          "--script",
-          scriptPath,
-          "--output-format",
-          "json",
-          "--mode",
-          "edit",
-          "--permission-mode",
-          "bypassPermissions",
-          "--no-validation",
-          "--max-rounds",
-          String(readCount + 5),
-        ],
+          [
+            "--trust-workspace",
+            "-p",
+            "Inspect the requested benchmark files.",
+            "--script",
+            scriptPath,
+            "--output-format",
+            "json",
+            "--mode",
+            "edit",
+            "--permission-mode",
+            "bypassPermissions",
+            "--no-validation",
+            "--max-rounds",
+            String(readCount + 5),
+          ],
           { cwd: workspace, homeDir, env: {}, io: baseIo },
         )
       } finally {
