@@ -155,10 +155,46 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     if (error) base.err(safe)
     else base.out(safe)
   }
+
+  // Scrollback mode writes to the terminal directly. Model providers may emit
+  // dozens of tiny deltas per second, so coalesce them into bounded 40ms chunks.
+  // This keeps the public CliIo contract synchronous while avoiding one syscall
+  // per token. Non-delta events and explicit output flush first to preserve order.
+  const assistantFlushIntervalMs = 40
+  const maxAssistantBufferChars = 8_192
+  let assistantBuffer = ""
+  let assistantFlushTimer: ReturnType<typeof setTimeout> | undefined
+
+  const flushAssistantBuffer = (): void => {
+    if (assistantFlushTimer) {
+      clearTimeout(assistantFlushTimer)
+      assistantFlushTimer = undefined
+    }
+    if (assistantBuffer.length === 0) return
+    const buffered = assistantBuffer
+    assistantBuffer = ""
+    write(buffered)
+  }
+
+  const queueAssistantDelta = (delta: string): void => {
+    if (closed || delta.length === 0) return
+    assistantBuffer += delta
+    if (assistantBuffer.length >= maxAssistantBufferChars) {
+      flushAssistantBuffer()
+      return
+    }
+    if (!assistantFlushTimer) {
+      assistantFlushTimer = setTimeout(flushAssistantBuffer, assistantFlushIntervalMs)
+      assistantFlushTimer.unref?.()
+    }
+  }
+
   const line = (text: string, error = false): void => {
+    flushAssistantBuffer()
     write(`\n${text}\n`, error)
   }
   const closeAssistant = (): void => {
+    flushAssistantBuffer()
     if (!assistantOpen) return
     write("\n")
     assistantOpen = false
@@ -169,10 +205,17 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 
   return {
     isTty: base.isTty,
-    out: (text) => write(text),
-    err: (text) => write(text, true),
+    out: (text) => {
+      flushAssistantBuffer()
+      write(text)
+    },
+    err: (text) => {
+      flushAssistantBuffer()
+      write(text, true)
+    },
     ask: (question) => base.ask(question),
     event(item) {
+      if (item.type !== "agent.message_delta") flushAssistantBuffer()
       const payload = isRecord(item.payload) ? item.payload : {}
       const stringValue = (key: string, fallback = ""): string =>
         typeof payload[key] === "string" ? (payload[key] as string) : fallback
@@ -187,7 +230,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             line("assistant")
             assistantOpen = true
           }
-          write(delta)
+          queueAssistantDelta(delta)
           return
         }
         case "tool.started": {
@@ -321,8 +364,11 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     },
     close() {
       if (closed) return
+      flushAssistantBuffer()
       flushAllProgress()
       closeAssistant()
+      if (assistantFlushTimer) clearTimeout(assistantFlushTimer)
+      assistantFlushTimer = undefined
       closed = true
       base.close()
     },
