@@ -1282,6 +1282,88 @@ async function rawDb(file: string): Promise<{
   return new mod.DatabaseSync(file)
 }
 
+describe("store/sqlite: 写入故障与事务恢复", () => {
+  it("batch 中途发生约束错误时整批回滚，修复后可以重试", async () => {
+    const ws = await createTempWorkspace("mod-sqlite-fault-")
+    const file = path.join(ws.root, "state.sqlite")
+    const store = (await SqliteStore.open(file)).store
+    const db = await rawDb(file)
+    const event = (seq: number) => ({
+      eventId: `task_fault:${seq}`,
+      taskId: "task_fault",
+      seq,
+      type: "tool.started" as const,
+      timestamp: new Date().toISOString(),
+      payload: {},
+      parentCallId: null,
+    })
+
+    try {
+      expect(store).toBeDefined()
+      await db.exec(`
+        CREATE TRIGGER reject_second_event
+        BEFORE INSERT ON task_events
+        WHEN NEW.seq = 2
+        BEGIN
+          SELECT RAISE(ABORT, 'injected write failure');
+        END;
+      `)
+
+      await expect(store!.appendEvents("task_fault", [event(1), event(2)])).rejects.toThrow(
+        /injected write failure/,
+      )
+      expect(await store!.readAllEvents("task_fault")).toEqual([])
+
+      db.exec("DROP TRIGGER reject_second_event")
+      const appended = await store!.appendEvents("task_fault", [event(1), event(2)])
+      expect(appended.seq).toBe(2)
+      expect((await store!.readAllEvents("task_fault")).map((item) => item.seq)).toEqual([1, 2])
+    } finally {
+      try {
+        db.close()
+      } finally {
+        await store?.close()
+        await ws.cleanup()
+      }
+    }
+  })
+
+  it("数据库被其他连接持有写锁时明确失败，释放锁后可安全重试", async () => {
+    const ws = await createTempWorkspace("mod-sqlite-locked-")
+    const file = path.join(ws.root, "state.sqlite")
+    const store = (await SqliteStore.open(file)).store
+    const lock = await rawDb(file)
+    const event = {
+      eventId: "task_locked:1",
+      taskId: "task_locked",
+      seq: 1,
+      type: "tool.started" as const,
+      timestamp: new Date().toISOString(),
+      payload: {},
+      parentCallId: null,
+    }
+
+    try {
+      expect(store).toBeDefined()
+      lock.exec("BEGIN IMMEDIATE")
+      await expect(store!.appendEvents("task_locked", [event])).rejects.toThrow()
+      expect(await store!.readAllEvents("task_locked")).toEqual([])
+
+      lock.exec("ROLLBACK")
+      const appended = await store!.appendEvents("task_locked", [event])
+      expect(appended.seq).toBe(1)
+      expect((await store!.readAllEvents("task_locked")).map((item) => item.seq)).toEqual([1])
+    } finally {
+      try {
+        lock.close()
+      } finally {
+        await store?.close()
+        await ws.cleanup()
+      }
+    }
+  })
+})
+
 describe("store/sqlite: 版本化迁移", () => {
   it("新库记录全部迁移版本；重开同一文件不会重复执行", async () => {
     const ws = await createTempWorkspace("mod-sqlite-")
