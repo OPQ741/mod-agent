@@ -6,7 +6,7 @@
  * 默认控制在 ~800 token 内，让模型"知道有这么个入口"，正文再按需 read_file。
  *
  * 三条纪律：
- * 1. **只做相对导入的解析**。路径别名（tsconfig paths）不猜，猜错会连出错误依赖；
+ * 1. **相对导入 + TypeScript paths**。路径别名按 tsconfig 的正式解析规则处理，不猜；
  * 2. **增量**。按 (mtime, size) 复用上次解析结果，避免每次任务都全量重扫；
  * 3. **确定性**。同样的文件树产出同样的地图（排序按分数后按路径），
  *    否则动态上下文每轮抖动，前缀缓存全废。
@@ -108,6 +108,7 @@ export class RepoMapIndex {
     const stats: RepoMapStats = { scanned: 0, parsed: 0, reused: 0 }
 
     const discovered = await walk(absRoot, excludes, maxFiles, options.signal, stats)
+    const resolveTsModule = await createTsModuleResolver(absRoot)
     const seen = new Set(discovered.map((file) => file.rel))
 
     // 删掉已不存在的文件
@@ -136,7 +137,7 @@ export class RepoMapIndex {
       files.push({
         path: rel,
         symbols: entry.symbols,
-        imports: resolveImports(rel, entry.rawImports, this.cache.files),
+        imports: resolveImports(rel, entry.rawImports, this.cache.files, resolveTsModule),
       })
     }
     files.sort((a, b) => comparePath(a.path, b.path))
@@ -300,22 +301,65 @@ async function parseFile(
 }
 
 /** 把相对导入解析成索引内存在的文件；解析不到就当没有这条边。 */
+type TsModuleResolver = (fromRel: string, specifier: string) => string | undefined
+
+/**
+ * Read the nearest tsconfig once per refresh and delegate alias semantics to
+ * TypeScript itself (extends, baseUrl, paths, moduleResolution and extensions).
+ * Resolved paths are still constrained to indexed files inside this workspace.
+ */
+async function createTsModuleResolver(root: string): Promise<TsModuleResolver | undefined> {
+  const tsconfigPath = await import("typescript").then(({ findConfigFile, sys }) =>
+    findConfigFile(root, sys.fileExists, "tsconfig.json"),
+  )
+  if (!tsconfigPath) return undefined
+
+  const ts = await import("typescript")
+  const config = ts.readConfigFile(tsconfigPath, ts.sys.readFile)
+  if (config.error) return undefined
+  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, path.dirname(tsconfigPath))
+  return (fromRel, specifier) => {
+    const resolved = ts.resolveModuleName(
+      specifier,
+      path.join(root, fromRel),
+      parsed.options,
+      ts.sys,
+    ).resolvedModule?.resolvedFileName
+    if (!resolved) return undefined
+    const relative = path.relative(root, resolved)
+    if (
+      relative === ".." ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    ) {
+      return undefined
+    }
+    return relative.split(path.sep).join("/")
+  }
+}
+
+/** Resolve relative imports directly, then use tsconfig for non-relative aliases. */
 function resolveImports(
   fromRel: string,
   rawImports: readonly string[],
   files: ReadonlyMap<string, CachedFile>,
+  resolveTsModule?: TsModuleResolver,
 ): string[] {
   const out = new Set<string>()
   for (const spec of rawImports) {
-    if (!spec.startsWith("./") && !spec.startsWith("../")) continue
-    const dir = path.posix.dirname(fromRel)
-    const joined = normalizePosix(path.posix.join(dir, spec))
-    for (const candidate of candidatesOf(joined)) {
-      if (files.has(candidate)) {
-        out.add(candidate)
-        break
+    if (spec.startsWith("./") || spec.startsWith("../")) {
+      const dir = path.posix.dirname(fromRel)
+      const joined = normalizePosix(path.posix.join(dir, spec))
+      for (const candidate of candidatesOf(joined)) {
+        if (files.has(candidate)) {
+          out.add(candidate)
+          break
+        }
       }
+      continue
     }
+    const resolved = resolveTsModule?.(fromRel, spec)
+    if (resolved && files.has(resolved)) out.add(resolved)
   }
   return [...out]
 }

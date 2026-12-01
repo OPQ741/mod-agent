@@ -3,7 +3,7 @@
  *
  * 要钉死的不变量：
  * 1. **排序来自引用关系**——被 import 最多的文件排第一（这是"召回"的来源，不是装饰）；
- * 2. **只解析相对导入**——`node:fs` / 包名 / 路径别名不猜，猜错会连出错误依赖；
+ * 2. **别名按 tsconfig 解析**——包名 / `node:` 前缀不猜，避免错误依赖边；
  * 3. **增量**——第二次 refresh 不重读未变文件，改过的文件单独重读；
  * 4. **预算与确定性**——超出 token 预算就截断并明说，同样文件树产出逐字节一致的地图。
  */
@@ -45,10 +45,14 @@ describe("context/repo-map: 引用图排序", () => {
     }
   })
 
-  it("只认相对导入：包名 / node: 前缀 / 路径别名都不产生依赖边", async () => {
+  it("解析 tsconfig paths 别名，同时忽略包名与 node: 前缀", async () => {
     const ws = await createTempWorkspace("mod-repomap-")
     try {
       await ws.write("src/core.ts", `export const x = 1\n`)
+      await ws.write("src/y.ts", `export const y = 1\n`)
+      await ws.write("tsconfig.json", JSON.stringify({
+        compilerOptions: { baseUrl: ".", paths: { "@/*": ["src/*"] } },
+      }))
       await ws.write(
         "src/consumer.ts",
         `import { x } from "./core"\nimport fs from "node:fs"\nimport z from "zod"\nimport { y } from "@/y"\n`,
@@ -56,7 +60,7 @@ describe("context/repo-map: 引用图排序", () => {
       const index = new RepoMapIndex(ws.root)
       const result = await index.refresh({ minFiles: 1 })
       const consumer = result.files.find((file) => file.path === "src/consumer.ts")
-      expect(consumer?.imports).toEqual(["src/core.ts"])
+      expect(consumer?.imports).toEqual(["src/core.ts", "src/y.ts"])
     } finally {
       await ws.cleanup()
     }
