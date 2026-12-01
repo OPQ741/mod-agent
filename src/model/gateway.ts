@@ -102,8 +102,9 @@ export class ModelGateway {
 
   constructor(options: GatewayOptions) {
     this.provider = options.provider
-    this.timeoutMs = options.timeoutMs ?? 600_000
-    this.maxRetries = Math.min(options.maxRetries ?? 10, 15)
+    // Interactive defaults fail promptly; users can raise either limit in settings.
+    this.timeoutMs = options.timeoutMs ?? 300_000
+    this.maxRetries = Math.min(options.maxRetries ?? 2, 15)
     this.maxBackoffMs = options.maxBackoffMs ?? 30_000
     this.baseBackoffMs = options.baseBackoffMs ?? 500
     this.random = options.random ?? Math.random
@@ -230,9 +231,17 @@ export class ModelGateway {
       const timer = setTimeout(() => controller.abort(new Error("model timeout")), this.timeoutMs)
       const onOuterAbort = (): void => controller.abort(signal?.reason)
       signal?.addEventListener("abort", onOuterAbort, { once: true })
+      if (signal?.aborted) onOuterAbort()
 
+      let iterator: AsyncIterator<import("./types.js").ModelStreamChunk> | undefined
       try {
-        for await (const chunk of generateStream(input, controller.signal)) {
+        iterator = generateStream(input, controller.signal)[Symbol.asyncIterator]()
+        while (true) {
+          const step = await nextWithAbort(iterator, controller.signal)
+          if (step.done) break
+          if (signal?.aborted) throw abortError("Model request aborted while streaming")
+
+          const chunk = step.value
           if (isModelStreamEnd(chunk)) {
             this.accumulate(chunk.response.usage, chunk.response.costUsd)
             yield { type: "done", response: chunk.response }
@@ -274,6 +283,10 @@ export class ModelGateway {
       } finally {
         clearTimeout(timer)
         signal?.removeEventListener("abort", onOuterAbort)
+        if (controller.signal.aborted && iterator?.return) {
+          // Do not await provider cleanup: a broken iterator may ignore both abort and return().
+          void iterator.return().catch(() => undefined)
+        }
       }
     }
 
@@ -344,6 +357,38 @@ function extractStatus(err: AppError): number | undefined {
 function readRetryAfterMs(err: AppError): number | undefined {
   const value = err.details?.retryAfterMs
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined
+}
+
+/**
+ * Race a provider iterator against cancellation. Some custom providers ignore AbortSignal;
+ * the gateway must still settle its own request instead of hanging forever on iterator.next().
+ */
+function nextWithAbort<T>(
+  iterator: AsyncIterator<T>,
+  signal: AbortSignal,
+): Promise<IteratorResult<T>> {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const finish = (callback: () => void): void => {
+      if (settled) return
+      settled = true
+      signal.removeEventListener("abort", onAbort)
+      callback()
+    }
+    const onAbort = (): void =>
+      finish(() => reject(signal.reason ?? new Error("Model stream aborted")))
+    signal.addEventListener("abort", onAbort, { once: true })
+    if (signal.aborted) {
+      onAbort()
+      return
+    }
+    Promise.resolve()
+      .then(() => iterator.next())
+      .then(
+        (step) => finish(() => resolve(step)),
+        (error: unknown) => finish(() => reject(error)),
+      )
+  })
 }
 
 function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {

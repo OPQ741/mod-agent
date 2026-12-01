@@ -17,6 +17,10 @@ describe("repo.impact", () => {
         'import { feature } from "./feature"\nexport const page = feature\n',
       )
       await workspace.write("src/unrelated.ts", "export const unrelated = true\n")
+      await workspace.write(
+        "tests/core.test.ts",
+        'import { core } from "../src/core"\nexpect(core).toBe(1)\n',
+      )
 
       const tool = createRepoImpactTool({
         workspaceRoot: workspace.root,
@@ -33,6 +37,8 @@ describe("repo.impact", () => {
         changedPaths: string[]
         missingPaths: string[]
         affected: Array<{ file: string; depth: number }>
+        affectedTests: Array<{ file: string; depth: number }>
+        affectedTestsTruncated: boolean
         truncated: boolean
       }
 
@@ -40,9 +46,12 @@ describe("repo.impact", () => {
       expect(result.missingPaths).toEqual([])
       expect(result.affected).toEqual([
         { file: "src/feature.ts", depth: 1 },
+        { file: "tests/core.test.ts", depth: 1 },
         { file: "src/page.ts", depth: 2 },
       ])
       expect(result.truncated).toBe(false)
+      expect(result.affectedTests).toEqual([{ file: "tests/core.test.ts", depth: 1 }])
+      expect(result.affectedTestsTruncated).toBe(false)
     } finally {
       await workspace.cleanup()
     }
@@ -100,11 +109,18 @@ describe("repo.impact", () => {
           limit: 1,
         },
         {} as never,
-      )) as { changedPaths: string[]; affected: unknown[]; truncated: boolean }
+      )) as {
+        changedPaths: string[]
+        affected: unknown[]
+        affectedTests: unknown[]
+        affectedTestsTruncated: boolean
+        truncated: boolean
+      }
 
       expect(result.changedPaths).toEqual(["src/core.ts"])
       expect(result.affected).toHaveLength(1)
       expect(result.truncated).toBe(true)
+      expect(result.affectedTestsTruncated).toBe(false)
     } finally {
       await workspace.cleanup()
     }

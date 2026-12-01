@@ -137,6 +137,8 @@ export interface LoopOptions {
    * 于是用户请求永远不会被 seed，模型只看到规则、不知道要做什么。
    */
   projectRules?: string
+  /** User-managed project knowledge, explicitly labeled as potentially stale. */
+  projectMemory?: string
   /**
    * 每轮请求前按本任务已读取文件刷新就近规则。
    * 只注入新增或发生变化的规则，避免重复堆叠初始规则与历史快照。
@@ -2265,6 +2267,9 @@ async function seedMessages(
    * 规则跟在用户请求**之后**：先让模型知道"要做什么"，再给"这个仓库的约定"。
    * 顺序反过来的话，长规则文件会把真正的任务挤到后面，模型更容易跑偏。
    */
+  if (options.projectMemory && options.projectMemory.length > 0) {
+    messages.push({ role: "user", content: options.projectMemory })
+  }
   if (options.projectRules && options.projectRules.length > 0) {
     messages.push({ role: "user", content: buildRulesReminder(options.projectRules) })
   }

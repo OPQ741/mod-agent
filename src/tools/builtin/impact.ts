@@ -26,6 +26,12 @@ export interface RepoImpactDeps {
   excludeDirs: readonly string[]
 }
 
+const TEST_FILE_PATTERN = /(?:^|\/)(?:__tests__\/.*|[^/]+\.(?:test|spec)\.[cm]?[jt]sx?)$/iu
+
+function isTestFile(file: string): boolean {
+  return TEST_FILE_PATTERN.test(file)
+}
+
 function normalizeChangedPath(value: string): string {
   const portable = value.replace(/\\/gu, "/")
   if (
@@ -47,7 +53,7 @@ export function createRepoImpactTool(deps: RepoImpactDeps): AgentTool<RepoImpact
   return {
     name: "repo.impact",
     description:
-      "Find files that directly or transitively import changed files using the repository import graph. Use this to scope regression tests and review dependent modules. This is dependency-graph analysis, not semantic function call-site analysis.",
+      "Find files that directly or transitively import changed files using the repository import graph. Also list affected test files to help scope regression tests. This is dependency-graph analysis, not semantic function call-site analysis.",
     inputSchema: RepoImpactInput,
     risk: "read",
     idempotency: "safe",
@@ -94,11 +100,14 @@ export function createRepoImpactTool(deps: RepoImpactDeps): AgentTool<RepoImpact
       const ranked = [...depths.entries()]
         .map(([file, depth]) => ({ file, depth }))
         .sort((a, b) => a.depth - b.depth || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
+      const affectedTests = ranked.filter((entry) => isTestFile(entry.file))
       return {
         changedPaths,
         missingPaths,
         affected: ranked.slice(0, input.limit),
         truncated: ranked.length > input.limit,
+        affectedTests: affectedTests.slice(0, input.limit),
+        affectedTestsTruncated: affectedTests.length > input.limit,
         maxDepth: input.maxDepth,
         graphFiles: index.files.length,
       }
