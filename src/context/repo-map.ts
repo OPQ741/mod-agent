@@ -14,6 +14,7 @@
 
 import { promises as fs } from "node:fs"
 import path from "node:path"
+import type * as tsTypes from "typescript"
 
 import { estimateTokens } from "../shared/tokens.js"
 import type { Logger } from "../observability/logger.js"
@@ -311,7 +312,7 @@ type TsModuleResolver = (fromRel: string, specifier: string) => string | undefin
 async function createTsModuleResolver(root: string): Promise<TsModuleResolver | undefined> {
   const ts = await import("typescript")
   const configByDirectory = new Map<string, string | null>()
-  const parsedByConfig = new Map<string, ts.ParsedCommandLine | null>()
+  const parsedByConfig = new Map<string, tsTypes.ParsedCommandLine | null>()
 
   return (fromRel, specifier) => {
     const fromFile = path.join(root, fromRel)
@@ -343,7 +344,7 @@ async function createTsModuleResolver(root: string): Promise<TsModuleResolver | 
           !path.isAbsolute(relative)
         )
       }
-      const configHost: ts.ParseConfigFileHost = {
+      const configHost: tsTypes.ParseConfigFileHost = {
         ...ts.sys,
         fileExists: (fileName) => isInsideWorkspace(fileName) && ts.sys.fileExists(fileName),
         readFile: (fileName) =>
