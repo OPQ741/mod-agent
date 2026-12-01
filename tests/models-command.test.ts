@@ -65,7 +65,8 @@ describe("models probe: actual inference", () => {
       expect(result.message).toContain("实际推理成功")
       expect(result.message).not.toContain("sk-profile-secret")
 
-      const [url, headers, rawBody, _signal, allowPrivateNetwork] = send.mock.calls[0] as unknown as [
+      const [url, headers, rawBody, _signal, allowPrivateNetwork] =
+        send.mock.calls[0] as unknown as [
         string,
         Record<string, string>,
         string,
