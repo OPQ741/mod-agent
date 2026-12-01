@@ -913,6 +913,53 @@ describe("主循环 · 检查点与恢复", () => {
     expect(seqs).toEqual([...seqs].sort((x, y) => x - y))
   })
 
+  it("进程崩溃后可恢复 active task，但不会抢占仍持有租约的 Runtime", async () => {
+    const ws = await workspace()
+    const { runtime, taskId } = await boot({ ws, script: [] })
+    await runtime.store.updateTask(
+      taskId,
+      { status: "executing" },
+      (await runtime.store.getTask(taskId))!.stateVersion,
+    )
+    await runtime.store.startToolCall({
+      id: "call_interrupted_command",
+      taskId,
+      toolName: "command.run",
+      inputHash: "input",
+      idempotencyKey: "key",
+      idempotency: "non_idempotent",
+      status: "started",
+      startedAt: new Date().toISOString(),
+      retryCount: 0,
+    })
+    runtime.provider.append(final("recovered"))
+
+    const recovered = await runtime.resume(taskId)
+    expect(recovered).toMatchObject({
+      resumed: true,
+      openCalls: 1,
+      unknownOutcomes: ["call_interrupted_command"],
+    })
+    expect((await runtime.store.getTask(taskId))?.status).toBe("queued")
+    expect(await runtime.store.openToolCalls(taskId)).toEqual([])
+    const outcome = await collect(runtime.run(taskId))
+    expect(outcome.outcome.status).toBe("completed")
+  })
+
+  it("resume 不会把另一个仍持有执行租约的 active task 改回 queued", async () => {
+    const ws = await workspace()
+    const { runtime, taskId } = await boot({ ws, script: [] })
+    await runtime.store.updateTask(
+      taskId,
+      { status: "executing" },
+      (await runtime.store.getTask(taskId))!.stateVersion,
+    )
+    expect(await runtime.store.acquireTaskLease(taskId, "another-runtime", 30_000)).toBe(true)
+
+    await expect(runtime.resume(taskId)).rejects.toThrow(/still leased by another Runtime/)
+    expect((await runtime.store.getTask(taskId))?.status).toBe("executing")
+  })
+
   it("恢复时非幂等的未闭合调用被标 outcome_unknown，只读调用保留", async () => {
     const ws = await workspace()
     const { runtime, taskId } = await boot({

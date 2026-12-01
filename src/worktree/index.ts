@@ -21,10 +21,12 @@
 
 import { execFile } from "node:child_process"
 import { promises as fs } from "node:fs"
+import os from "node:os"
 import path from "node:path"
 import { promisify } from "node:util"
 
 import { AppError } from "../shared/errors.js"
+import { sha256 } from "../shared/hash.js"
 import { shortId } from "../shared/ids.js"
 
 const execFileAsync = promisify(execFile)
@@ -236,6 +238,223 @@ export async function worktreeDiff(
     )
   }
   return [tracked, ...patches].filter((part) => part.trim().length > 0).join("\n")
+}
+
+export interface WorktreeDiffHunk {
+  index: number
+  header: string
+  oldStart: number
+  oldLines: number
+  newStart: number
+  newLines: number
+  additions: number
+  deletions: number
+  lines: string[]
+  /** Complete, single-hunk unified patch for a later review/apply workflow. */
+  patch: string
+  /** SHA-256 of patch; pass it back to reject only the exact diff snapshot reviewed. */
+  patchHash: string
+}
+
+export interface WorktreeDiffFile {
+  path: string
+  oldPath: string | null
+  newPath: string | null
+  status: "added" | "deleted" | "renamed" | "modified"
+  binary: boolean
+  additions: number
+  deletions: number
+  hunks: WorktreeDiffHunk[]
+  patch: string
+}
+
+export interface WorktreeDiffDocument {
+  files: WorktreeDiffFile[]
+  additions: number
+  deletions: number
+  hunkCount: number
+}
+
+/** Convert unified diff text into stable file/hunk records for review UIs and CLI output. */
+export function parseUnifiedDiff(diff: string): WorktreeDiffDocument {
+  const sections = diff
+    .split(/(?=^diff --git )/mu)
+    .filter((section) => section.startsWith("diff --git "))
+  const files: WorktreeDiffFile[] = []
+
+  for (const section of sections) {
+    const lines = section.replace(/\n$/u, "").split("\n")
+    const firstHunk = lines.findIndex((line) => line.startsWith("@@ "))
+    const headerLines = firstHunk < 0 ? lines : lines.slice(0, firstHunk)
+    const oldMarker = headerLines.find((line) => line.startsWith("--- "))?.slice(4)
+    const newMarker = headerLines.find((line) => line.startsWith("+++ "))?.slice(4)
+    const oldPath = oldMarker ? normalizeDiffPath(oldMarker, "a/") : null
+    const newPath = newMarker ? normalizeDiffPath(newMarker, "b/") : null
+    const pathName = newPath ?? oldPath ?? "(unknown)"
+    const status = headerLines.some((line) => line.startsWith("new file mode "))
+      ? "added"
+      : headerLines.some((line) => line.startsWith("deleted file mode "))
+        ? "deleted"
+        : headerLines.some((line) => line.startsWith("rename from "))
+          ? "renamed"
+          : "modified"
+
+    const hunks: WorktreeDiffHunk[] = []
+    let current:
+      | {
+          header: string
+          lines: string[]
+          oldStart: number
+          oldLines: number
+          newStart: number
+          newLines: number
+        }
+      | undefined
+    const finishHunk = (): void => {
+      if (!current) return
+      const additions = current.lines.filter(
+        (line) => line.startsWith("+") && !line.startsWith("+++"),
+      ).length
+      const deletions = current.lines.filter(
+        (line) => line.startsWith("-") && !line.startsWith("---"),
+      ).length
+      const patch = [...headerLines, current.header, ...current.lines].join("\n") + "\n"
+      hunks.push({
+        index: hunks.length,
+        header: current.header,
+        oldStart: current.oldStart,
+        oldLines: current.oldLines,
+        newStart: current.newStart,
+        newLines: current.newLines,
+        additions,
+        deletions,
+        lines: current.lines,
+        patch,
+        patchHash: sha256(patch),
+      })
+      current = undefined
+    }
+
+    for (const line of lines.slice(firstHunk < 0 ? lines.length : firstHunk)) {
+      const match = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/u.exec(line)
+      if (match) {
+        finishHunk()
+        current = {
+          header: line,
+          lines: [],
+          oldStart: Number(match[1]),
+          oldLines: Number(match[2] ?? 1),
+          newStart: Number(match[3]),
+          newLines: Number(match[4] ?? 1),
+        }
+      } else if (current) {
+        current.lines.push(line)
+      }
+    }
+    finishHunk()
+
+    files.push({
+      path: pathName,
+      oldPath,
+      newPath,
+      status,
+      binary: headerLines.some((line) => line.startsWith("Binary files ")),
+      additions: hunks.reduce((total, hunk) => total + hunk.additions, 0),
+      deletions: hunks.reduce((total, hunk) => total + hunk.deletions, 0),
+      hunks,
+      patch: lines.join("\n") + "\n",
+    })
+  }
+
+  return {
+    files,
+    additions: files.reduce((total, file) => total + file.additions, 0),
+    deletions: files.reduce((total, file) => total + file.deletions, 0),
+    hunkCount: files.reduce((total, file) => total + file.hunks.length, 0),
+  }
+}
+
+function normalizeDiffPath(marker: string, prefix: string): string | null {
+  if (marker === "/dev/null") return null
+  let value = marker
+  if (value.startsWith('"')) {
+    try {
+      value = JSON.parse(value) as string
+    } catch {
+      // Keep the original marker if Git uses an unfamiliar quoting sequence.
+    }
+  }
+  return value.startsWith(prefix) ? value.slice(prefix.length) : value
+}
+
+/** Structured, read-only view of pending worktree changes. */
+export async function worktreeDiffStructured(info: WorktreeInfo): Promise<WorktreeDiffDocument> {
+  return parseUnifiedDiff(await worktreeDiff(info))
+}
+
+/**
+ * Reject one reviewed hunk by applying its inverse patch.
+ *
+ * The caller must pass the exact patch returned by the review snapshot. We
+ * re-read the diff and compare it before touching files, preventing a stale
+ * UI selection from reverting a different hunk after concurrent edits.
+ */
+export async function rejectWorktreeHunk(
+  info: WorktreeInfo,
+  input: { filePath: string; hunkIndex: number; expectedPatch: string },
+): Promise<void> {
+  if (!Number.isInteger(input.hunkIndex) || input.hunkIndex < 0) {
+    throw new AppError("INVALID_INPUT", "Hunk index must be a non-negative integer.")
+  }
+  const document = await worktreeDiffStructured(info)
+  const file = document.files.find((candidate) => candidate.path === input.filePath)
+  if (!file) {
+    throw new AppError("WORKSPACE_CONFLICT", `Diff file not found: ${input.filePath}`)
+  }
+  if (file.binary) {
+    throw new AppError("WORKSPACE_CONFLICT", "Binary file hunks cannot be reviewed individually.")
+  }
+  const hunk = file.hunks[input.hunkIndex]
+  if (!hunk) {
+    throw new AppError(
+      "WORKSPACE_CONFLICT",
+      `Hunk ${input.hunkIndex} does not exist in ${input.filePath}.`,
+    )
+  }
+  if (hunk.patch !== input.expectedPatch) {
+    throw new AppError(
+      "WORKSPACE_CONFLICT",
+      "The selected hunk changed after it was displayed. Refresh the diff before rejecting it.",
+    )
+  }
+
+  const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), "mod-agent-review-"))
+  const patchFile = path.join(tempDir, "reject.patch")
+  try {
+    await fs.writeFile(patchFile, hunk.patch, { encoding: "utf8", flag: "wx" })
+    const gitOptions = {
+      cwd: info.path,
+      timeout: 30_000,
+      maxBuffer: 4 * 1024 * 1024,
+      windowsHide: true,
+      shell: false,
+    } as const
+    // Check first so a stale / conflicting patch never partially edits a file.
+    await execFileAsync(
+      "git",
+      ["apply", "--reverse", "--check", "--whitespace=nowarn", patchFile],
+      gitOptions,
+    )
+    await execFileAsync("git", ["apply", "--reverse", "--whitespace=nowarn", patchFile], gitOptions)
+  } catch (err) {
+    throw new AppError(
+      "WORKSPACE_CONFLICT",
+      `Unable to reject the selected hunk safely: ${messageOf(err)}`,
+      { cause: err },
+    )
+  } finally {
+    await fs.rm(tempDir, { recursive: true, force: true }).catch(() => undefined)
+  }
 }
 
 /** `git ls-files -z` 的输出按 NUL 切分，能安全处理带空格 / 中文的文件名。 */

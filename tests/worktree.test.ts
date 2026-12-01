@@ -13,10 +13,14 @@ import { promisify } from "node:util"
 
 import { afterEach, describe, expect, it } from "vitest"
 
+import { sha256 } from "../src/shared/hash.js"
+
 import {
   createWorktree,
   findRepoRoot,
   removeWorktree,
+  rejectWorktreeHunk,
+  worktreeDiffStructured,
   type WorktreeInfo,
 } from "../src/worktree/index.js"
 
@@ -94,6 +98,114 @@ describe("worktree: 创建与隔离", () => {
     const nested = path.join(repo, "src", "deep")
     await fs.mkdir(nested, { recursive: true })
     expect(await findRepoRoot(nested)).toBe(repo)
+  })
+})
+
+describe("worktree: structured diff", () => {
+  it("把 unified diff 解析为文件与独立 hunk，并统计增删行", async () => {
+    const { parseUnifiedDiff } = await import("../src/worktree/index.js")
+    const document = parseUnifiedDiff(
+      [
+        "diff --git a/src/a.ts b/src/a.ts",
+        "index 1234567..7654321 100644",
+        "--- a/src/a.ts",
+        "+++ b/src/a.ts",
+        "@@ -1,2 +1,3 @@ function example",
+        " const before = true",
+        "+const added = true",
+        "-const removed = true",
+        " const after = true",
+        "",
+        "diff --git a/new.ts b/new.ts",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/new.ts",
+        "@@ -0,0 +1,2 @@",
+        "+export const value = 1",
+        "+export const next = 2",
+      ].join("\n"),
+    )
+
+    expect(document).toMatchObject({
+      additions: 3,
+      deletions: 1,
+      hunkCount: 2,
+      files: [
+        {
+          path: "src/a.ts",
+          status: "modified",
+          additions: 1,
+          deletions: 1,
+          hunks: [{ index: 0, oldStart: 1, oldLines: 2, newStart: 1, newLines: 3 }],
+        },
+        {
+          path: "new.ts",
+          status: "added",
+          oldPath: null,
+          newPath: "new.ts",
+          additions: 2,
+          deletions: 0,
+        },
+      ],
+    })
+    expect(document.files[0]?.hunks[0]?.patch).toContain("@@ -1,2 +1,3 @@")
+    expect(document.files[0]?.hunks[0]?.patchHash).toBe(sha256(document.files[0]!.hunks[0]!.patch))
+  })
+})
+
+describe("worktree: hunk review", () => {
+  it("只拒绝被选中的 hunk，保留同一文件中的其它改动", async () => {
+    const repo = await initRepo()
+    const info = await createWorktree({ cwd: repo, taskId: "hunk-review" })
+    created.push(info)
+    const original =
+      [
+        "const first = 1",
+        ...Array.from({ length: 16 }, (_, index) => `const keep${index} = ${index}`),
+        "const second = 2",
+      ].join("\n") + "\n"
+    await fs.writeFile(path.join(info.path, "README.md"), original)
+    await git(info.path, ["add", "README.md"])
+    await git(info.path, ["commit", "-m", "prepare hunk fixture"])
+    const changed = original
+      .replace("const first = 1", "const first = 10")
+      .replace("const second = 2", "const second = 20")
+    await fs.writeFile(path.join(info.path, "README.md"), changed)
+
+    const before = await worktreeDiffStructured(info)
+    const file = before.files.find((candidate) => candidate.path === "README.md")
+    expect(file?.hunks).toHaveLength(2)
+    await rejectWorktreeHunk(info, {
+      filePath: "README.md",
+      hunkIndex: 0,
+      expectedPatch: file!.hunks[0]!.patch,
+    })
+
+    const actual = await fs.readFile(path.join(info.path, "README.md"), "utf8")
+    expect(actual).toContain("const first = 1")
+    expect(actual).toContain("const second = 20")
+    expect((await worktreeDiffStructured(info)).hunkCount).toBe(1)
+  })
+
+  it("拒绝过期的 Hunk 快照，不覆盖并发产生的新改动", async () => {
+    const repo = await initRepo()
+    const info = await createWorktree({ cwd: repo, taskId: "stale-hunk" })
+    created.push(info)
+    await fs.writeFile(path.join(info.path, "README.md"), "# changed\n")
+    const before = await worktreeDiffStructured(info)
+    const hunk = before.files[0]!.hunks[0]!
+    await fs.writeFile(path.join(info.path, "README.md"), "# changed again\n")
+
+    await expect(
+      rejectWorktreeHunk(info, {
+        filePath: "README.md",
+        hunkIndex: 0,
+        expectedPatch: hunk.patch,
+      }),
+    ).rejects.toThrow(/changed after it was displayed/)
+    await expect(fs.readFile(path.join(info.path, "README.md"), "utf8")).resolves.toBe(
+      "# changed again\n",
+    )
   })
 })
 

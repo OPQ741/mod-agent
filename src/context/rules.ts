@@ -30,6 +30,8 @@ export interface RulesBundle {
   files: LoadedRuleFile[]
   /** 按顺序拼接后的正文（根在前，就近在后）。 */
   combined: string
+  /** Optional user-managed persistent notes from .mod/MEMORY.md. */
+  memory?: LoadedRuleFile
 }
 
 /**
@@ -196,7 +198,23 @@ export async function bundleRules(workspaceRoot: string, targetDir?: string): Pr
       (file) => `<project-rules source="${file.path}">\n${file.content.trim()}\n</project-rules>`,
     )
     .join("\n\n")
-  return { files: expanded, combined }
+
+  // Memory is user-managed knowledge, not a rule file. Keep it separate so the
+  // prompt can label its lower trust level and tell the model to verify stale facts.
+  const memoryResult = await readRuleFile(root, path.join(root, ".mod", "MEMORY.md"), 16 * 1024)
+  const cleanedMemory =
+    memoryResult.status === "ok" ? stripInvisibleCharacters(memoryResult.content) : undefined
+  const memory =
+    memoryResult.status === "ok" && cleanedMemory
+      ? {
+          path: memoryResult.path,
+          sha256: contentHash(cleanedMemory.text),
+          depth: -1,
+          content: cleanedMemory.text,
+        }
+      : undefined
+
+  return { files: expanded, combined, ...(memory ? { memory } : {}) }
 }
 
 /**

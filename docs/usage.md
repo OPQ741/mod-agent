@@ -302,6 +302,20 @@ $ mod --continue
 
 回退不可逆，操作前会给你一份 Compare diff 确认。你最关心的一条：你在未提交状态下的改动它会不会覆盖。答案是不会。执行前它先取 `git status` 记录你的 dirty state，为任务单独开一个 Git worktree，不在你的工作区里混写；即便被迫在本机目录内干，也只按路径白名单改授权文件，绝不用 `git reset --hard` / `git clean -fd` 清场（[code-editing.md §3](./code-editing.md)）。
 
+### 审查 Agent 的 worktree 改动
+
+使用 `--worktree` 执行任务后，改动会留在独立检出中。先查看整体差异，再逐个审查 Hunk：
+
+```bash
+mod worktree list
+mod worktree diff <task>
+mod worktree review <task>
+```
+
+交互审查时，`a` 保留当前 Hunk，`r` 只撤销当前 Hunk，`s` 跳过，`q` 结束审查。撤销前会重新校验当前补丁与展示快照一致；发现内容变化时会跳过旧快照，不会尝试撤销不同的改动。非交互场景可用 `mod worktree diff <task> --json` 获取结构化文件与 Hunk 数据。
+
+当前版本提供安全的单 Hunk 拒绝和交互式审查，但尚未提供撤销历史（undo history）、接受/拒绝状态持久化或与任务步骤的关联；审查结果不会自动合并回主工作区。
+
 ## 8. 管住成本
 
 先给结论：agent 烧钱的大头是重复发送的输入上下文，不是输出，而一个跑到底的长任务往往占掉总成本的大半（成因见 [research.md §3.3](./research.md)，路由账见 [model-gateway.md §2.1](./model-gateway.md)）。所以省钱的第一招不是换便宜模型，是先摸清情况再放开写。
