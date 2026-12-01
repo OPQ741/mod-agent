@@ -48,7 +48,7 @@ describe("createProcessIo 的关闭语义", () => {
     expect(output.writableNeedDrain).toBe(true)
 
     let settled = false
-    const pending = io.drain().then(() => {
+    const pending = io.drain?.().then(() => {
       settled = true
     })
     await Promise.resolve()
