@@ -210,7 +210,7 @@ export class AgentRuntime {
   readonly logger: Logger
   readonly metrics: Metrics
   readonly workspaceRoot: string
-  private readonly provider: ModelProvider
+  private readonly providerForSubagents: ModelProvider
 
   /**
    * 模型网关可被会话内换模型替换（`/model`），所以不是 readonly 字段。
@@ -270,7 +270,7 @@ export class AgentRuntime {
     },
   ) {
     this.workspaceRoot = path.resolve(options.workspaceRoot)
-    this.provider = options.provider
+    this.providerForSubagents = options.provider
     this.settings = assembled.settings
     this.outputStyle = this.settings.outputStyle
     this.store = assembled.store
@@ -859,7 +859,7 @@ export class AgentRuntime {
       childRuntime = await AgentRuntime.create({
         workspaceRoot: worktree.path,
         settings: this.settings,
-        provider: this.provider,
+        provider: this.providerForSubagents,
         store: this.store,
         logger: this.logger,
         metrics: this.metrics,
