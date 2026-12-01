@@ -13,6 +13,8 @@ import { promisify } from "node:util"
 
 import { afterEach, describe, expect, it } from "vitest"
 
+import { sha256 } from "../src/shared/hash.js"
+
 import {
   createWorktree,
   findRepoRoot,
@@ -147,6 +149,7 @@ describe("worktree: structured diff", () => {
       ],
     })
     expect(document.files[0]?.hunks[0]?.patch).toContain("@@ -1,2 +1,3 @@")
+    expect(document.files[0]?.hunks[0]?.patchHash).toBe(sha256(document.files[0]!.hunks[0]!.patch))
   })
 })
 

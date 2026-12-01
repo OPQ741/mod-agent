@@ -55,6 +55,7 @@ import {
   removeWorktree,
   worktreeDiff,
   worktreeDiffStructured,
+  rejectWorktreeHunk,
   worktreeStatus,
   type WorktreeInfo,
 } from "../worktree/index.js"
@@ -349,6 +350,28 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         asJson: Boolean(options.json),
       })
     })
+  worktree
+    .command("reject-hunk <task> <file> <hunk>")
+    .description("拒绝一个已审查的 Hunk；必须提供 diff --json 返回的 patch hash")
+    .requiredOption("--patch-hash <sha256>", "所审查 Hunk 的完整 SHA-256，防止误撤销新改动")
+    .option("-C, --cwd <dir>", "工作区目录")
+    .action(
+      async (
+        task: string,
+        file: string,
+        hunk: string,
+        options: { patchHash: string; cwd?: string },
+      ) => {
+        exitCode = await executeWorktreeRejectHunk({
+          io,
+          cwd: resolveCwd(options, program, cwd),
+          target: task,
+          filePath: file,
+          hunkIndex: hunk,
+          patchHash: options.patchHash,
+        })
+      },
+    )
   worktree
     .command("list")
     .description("列出当前仓库托管的所有 worktree")
@@ -797,6 +820,62 @@ async function executeWorktreeDiff(input: {
     }
     const diff = await worktreeDiff(info, { stat: input.stat })
     input.io.out(diff.length > 0 ? `${diff}\n` : "(没有未提交改动)\n")
+    return EXIT_OK
+  } catch (err) {
+    input.io.err(`${err instanceof Error ? err.message : String(err)}\n`)
+    return EXIT_ERROR
+  }
+}
+
+async function executeWorktreeRejectHunk(input: {
+  io: CliIo
+  cwd: string
+  target: string
+  filePath: string
+  hunkIndex: string
+  patchHash: string
+}): Promise<number> {
+  try {
+    const repoRoot = await findRepoRoot(input.cwd)
+    const target = input.target.trim()
+    const candidates = (await listWorktrees(repoRoot)).filter(
+      (info) =>
+        info.branch === target ||
+        info.branch.endsWith(`/${target}`) ||
+        path.basename(info.path).endsWith(`-${target}`) ||
+        path.resolve(info.path) === path.resolve(input.cwd, target),
+    )
+    if (candidates.length !== 1) {
+      input.io.err(
+        candidates.length === 0
+          ? `没有找到匹配 "${target}" 的托管检出。\n`
+          : `"${target}" 匹配到多个检出，请使用完整分支名或目录。\n`,
+      )
+      return EXIT_ERROR
+    }
+    const hunkIndex = Number(input.hunkIndex)
+    if (!Number.isInteger(hunkIndex) || hunkIndex < 0) {
+      input.io.err("Hunk index 必须是从 0 开始的非负整数。\n")
+      return EXIT_ERROR
+    }
+    const info = candidates[0] as WorktreeInfo
+    const document = await worktreeDiffStructured(info)
+    const file = document.files.find((candidate) => candidate.path === input.filePath)
+    const hunk = file?.hunks[hunkIndex]
+    if (!hunk) {
+      input.io.err(`找不到文件或 Hunk：${input.filePath} #${hunkIndex}。请刷新 diff。\n`)
+      return EXIT_ERROR
+    }
+    if (hunk.patchHash !== input.patchHash) {
+      input.io.err("Hunk 已变化或 patch hash 不匹配；为避免误撤销，请重新查看 worktree diff --json。\n")
+      return EXIT_ERROR
+    }
+    await rejectWorktreeHunk(info, {
+      filePath: input.filePath,
+      hunkIndex,
+      expectedPatch: hunk.patch,
+    })
+    input.io.out(`已拒绝 ${input.filePath} 的 Hunk #${hunkIndex}（仅撤销该补丁，不改动暂存区）。\n`)
     return EXIT_OK
   } catch (err) {
     input.io.err(`${err instanceof Error ? err.message : String(err)}\n`)

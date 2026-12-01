@@ -424,6 +424,57 @@ describe("CLI · worktree 管理", () => {
     expect(missing.stderr).toContain("没有找到")
   })
 
+  it("reject-hunk 需要 diff 快照 hash，且只撤销匹配的 Hunk", async () => {
+    const { cwd, homeDir } = await setup()
+    await initGitRepo(cwd)
+    const script = await writeScript(cwd, [{ type: "final", summary: "ok" }])
+    const first = await run(["-p", "do it", "--script", script, "--worktree"], { cwd, homeDir })
+    const wtPath = (/独立工作区：(.+)/.exec(first.stderr)?.[1] ?? "").trim()
+    temps.push(wtPath)
+    const listed = await run(["worktree", "list", "--json"], { cwd, homeDir })
+    const items = JSON.parse(listed.stdout) as Array<{ branch: string }>
+    const taskId = (items[0]?.branch ?? "").replace(/^mod-agent\//, "")
+    await fs.writeFile(path.join(wtPath, "README.md"), "# changed by agent\n", "utf8")
+
+    const diff = await run(["worktree", "diff", taskId, "--json"], { cwd, homeDir })
+    const document = JSON.parse(diff.stdout) as {
+      files: Array<{ path: string; hunks: Array<{ patchHash: string }> }>
+    }
+    const hunk = document.files.find((file) => file.path === "README.md")?.hunks[0]
+    expect(hunk?.patchHash).toMatch(/^[0-9a-f]{64}$/)
+
+    const stale = await run(
+      [
+        "worktree",
+        "reject-hunk",
+        taskId,
+        "README.md",
+        "0",
+        "--patch-hash",
+        "0".repeat(64),
+      ],
+      { cwd, homeDir },
+    )
+    expect(stale.code).toBe(EXIT_ERROR)
+    expect(stale.stderr).toContain("patch hash 不匹配")
+
+    const rejected = await run(
+      [
+        "worktree",
+        "reject-hunk",
+        taskId,
+        "README.md",
+        "0",
+        "--patch-hash",
+        hunk!.patchHash,
+      ],
+      { cwd, homeDir },
+    )
+    expect(rejected.code).toBe(EXIT_OK)
+    expect(rejected.stdout).toContain("已拒绝")
+    await expect(fs.readFile(path.join(wtPath, "README.md"), "utf8")).resolves.toBe("# repo\n")
+  })
+
   it("clean 默认不删有未提交改动的检出，--force 才丢工作", async () => {
     const { cwd, homeDir } = await setup()
     await initGitRepo(cwd)

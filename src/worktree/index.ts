@@ -26,6 +26,7 @@ import path from "node:path"
 import { promisify } from "node:util"
 
 import { AppError } from "../shared/errors.js"
+import { sha256 } from "../shared/hash.js"
 import { shortId } from "../shared/ids.js"
 
 const execFileAsync = promisify(execFile)
@@ -251,6 +252,8 @@ export interface WorktreeDiffHunk {
   lines: string[]
   /** Complete, single-hunk unified patch for a later review/apply workflow. */
   patch: string
+  /** SHA-256 of patch; pass it back to reject only the exact diff snapshot reviewed. */
+  patchHash: string
 }
 
 export interface WorktreeDiffFile {
@@ -327,6 +330,7 @@ export function parseUnifiedDiff(diff: string): WorktreeDiffDocument {
         deletions,
         lines: current.lines,
         patch,
+        patchHash: sha256(patch),
       })
       current = undefined
     }
