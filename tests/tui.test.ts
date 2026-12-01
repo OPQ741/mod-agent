@@ -96,7 +96,7 @@ describe("cli/tui", () => {
     expect(writes).toHaveLength(0)
     await new Promise((resolve) => setTimeout(resolve, 60))
     expect(writes).toHaveLength(1)
-    expect(writes[0]).toBe("x".repeat(100))
+    expect(writes[0]).toBe("start" + "x".repeat(100))
 
     tui.event({
       eventId: "delta-tail",
