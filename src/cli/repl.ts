@@ -241,10 +241,10 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         const rules = settings.permissions
         const sandbox = settings.sandbox
         io.out(
-          `权限档位：${settings.permissionMode ?? "default"}\\n` +
-            `规则数量：allow ${rules.allow.length} · ask ${rules.ask.length} · deny ${rules.deny.length}\\n` +
-            `沙箱：${sandbox.enabled ? "enabled" : "disabled"} · 网络 ${sandbox.networkMode}\\n` +
-            `强制隔离：${sandbox.requireIsolation ? "是" : "否"} · rootless：${sandbox.requireRootless ? "是" : "否"} · 不可用时失败：${sandbox.failIfUnavailable ? "是" : "否"}\\n`,
+          `权限档位：${settings.permissionMode ?? "default"}\n` +
+            `规则数量：allow ${rules.allow.length} · ask ${rules.ask.length} · deny ${rules.deny.length}\n` +
+            `沙箱：${sandbox.enabled ? "enabled" : "disabled"} · 网络 ${sandbox.networkMode}\n` +
+            `强制隔离：${sandbox.requireIsolation ? "是" : "否"} · rootless：${sandbox.requireRootless ? "是" : "否"} · 不可用时失败：${sandbox.failIfUnavailable ? "是" : "否"}\n`,
         )
         return "continue"
       }
