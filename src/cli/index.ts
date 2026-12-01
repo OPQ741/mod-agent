@@ -1249,6 +1249,13 @@ function applyModelOverrides(
 function parseBaseUrl(raw: string): { ok: true; value: string } | { ok: false; error: string } {
   const trimmed = raw.trim()
   if (trimmed.length === 0) return { ok: false, error: "--base-url 不能为空" }
+  const authority = /^[a-z][a-z\\d+.-]*:\\/\\/([^/?#]*)/iu.exec(trimmed)?.[1]
+  if (authority?.includes("@")) {
+    return {
+      ok: false,
+      error: "--base-url 不要内嵌用户名/密码：凭证只放环境变量或 ~/.mod/credentials",
+    }
+  }
   let url: URL
   try {
     url = new URL(trimmed)
