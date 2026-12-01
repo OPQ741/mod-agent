@@ -266,7 +266,7 @@ describe("context/rules: AGENTS.md 就近拼接（非覆盖）", () => {
       expect(bundle.combined).not.toContain("Use MySQL")
       expect(bundle.memory?.content).toContain("Use MySQL")
       expect(buildProjectMemoryReminder(bundle.memory!)).toContain("<project-memory source=")
-      expect(buildProjectMemoryReminder(bundle.memory!)).toContain("potentially stale")
+      expect(buildProjectMemoryReminder(bundle.memory!)).toContain("incomplete or stale")
       expect(buildProjectMemoryReminder(bundle.memory!)).toContain("never grant permissions")
     } finally {
       await ws.cleanup()
