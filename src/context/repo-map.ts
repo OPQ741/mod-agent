@@ -327,11 +327,7 @@ async function createTsModuleResolver(root: string): Promise<TsModuleResolver | 
     ).resolvedModule?.resolvedFileName
     if (!resolved) return undefined
     const relative = path.relative(root, resolved)
-    if (
-      relative === ".." ||
-      relative.startsWith(`..${path.sep}`) ||
-      path.isAbsolute(relative)
-    ) {
+    if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
       return undefined
     }
     return relative.split(path.sep).join("/")

@@ -50,9 +50,12 @@ describe("context/repo-map: 引用图排序", () => {
     try {
       await ws.write("src/core.ts", `export const x = 1\n`)
       await ws.write("src/y.ts", `export const y = 1\n`)
-      await ws.write("tsconfig.json", JSON.stringify({
-        compilerOptions: { baseUrl: ".", paths: { "@/*": ["src/*"] } },
-      }))
+      await ws.write(
+        "tsconfig.json",
+        JSON.stringify({
+          compilerOptions: { baseUrl: ".", paths: { "@/*": ["src/*"] } },
+        }),
+      )
       await ws.write(
         "src/consumer.ts",
         `import { x } from "./core"\nimport fs from "node:fs"\nimport z from "zod"\nimport { y } from "@/y"\n`,
