@@ -34,6 +34,7 @@ export interface SubagentResult {
   worktree?: {
     path: string
     branch: string
+    baseCommit: string
   }
 }
 

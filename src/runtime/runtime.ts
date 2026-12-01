@@ -885,7 +885,9 @@ export class AgentRuntime {
         childTaskId,
         worktreePath: worktree.path,
         branch: worktree.branch,
+        baseCommit: worktree.baseCommit,
       })
+      childRuntime.subagentDepth.set(childTaskId, parentDepth + 1)
 
       const run = childRuntime.run(childTaskId, {
         signal: ctx.signal,
@@ -922,7 +924,11 @@ export class AgentRuntime {
         summary: outcome.summary ?? "",
         changedFiles: outcome.changedFiles,
         turns: outcome.turns,
-        worktree: { path: worktree.path, branch: worktree.branch },
+        worktree: {
+          path: worktree.path,
+          branch: worktree.branch,
+          baseCommit: worktree.baseCommit,
+        },
         ...(state?.usage
           ? {
               usage: {
