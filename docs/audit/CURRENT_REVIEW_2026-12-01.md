@@ -26,13 +26,11 @@ The current architecture already includes a persistent task state machine, SQLit
 
 ## Current implementation PRs
 
-| PR | Status | Scope | Latest validation snapshot |
-| --- | --- | --- | --- |
-| #54 | Draft | Productization roadmap and this review refresh | CI running after latest documentation update |
-| #55 | Draft | Event-loop delay/utilization in Agent benchmark | All CI checks passed |
-| #56 | Draft | 40ms scrollback assistant-delta batching with bounded buffer | All CI checks passed |
-| #57 | Draft | Atomic MemoryStore event batches and reusable SQLite insert statement | Previous commit passed; latest sequence-index optimization is under CI |
-| #58 | Draft | SQLite/MemoryStore event persistence benchmark and CI artifact | Benchmark and all reported CI checks passed |
+- **#54 — Draft:** productization roadmap and this review refresh; CI running after the latest documentation update.
+- **#55 — Draft:** event-loop delay/utilization in the Agent benchmark; all CI checks passed.
+- **#56 — Draft:** 40ms scrollback assistant-delta batching with a bounded buffer; all CI checks passed.
+- **#57 — Draft:** atomic MemoryStore event batches and reusable SQLite insert statement; the previous commit passed, and the latest sequence-index optimization is under CI.
+- **#58 — Draft:** SQLite/MemoryStore event persistence benchmark and CI artifact; benchmark and all reported CI checks passed.
 
 All five PRs remain Draft. None has been merged or marked Ready by this review.
 
