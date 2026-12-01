@@ -29,14 +29,19 @@ The repository already has a substantial baseline: Agent Runtime and task state 
 | #43 | Draft | This review refresh | Needs this baseline update |
 | #44 | Open, Dependabot | Scorecard action 2.6.0 | Review independently; not part of this implementation |
 | #45 | Draft | Interactive model timeout/retry defaults and Node.js docs correction | Linux/Windows tests, build, lint/format, offline eval, docs, and security checks passed |
-| #46 | Draft | Recover crashed active tasks only after obtaining the task lease; preserve unknown side-effect outcomes | Linux/Windows tests, build, lint/format, offline eval, Docker, and docs passed; remaining security scan was still running at review time |
+| #46 | Draft | Recover crashed active tasks only after obtaining the task lease; preserve unknown side-effect outcomes | Linux/Windows tests, build, lint/format, offline eval, Docker, and docs passed; all security checks passed |
 | #47 | Draft | End-to-end offline Agent benchmark through CLI, Runtime, tools, and persistence | All CI checks passed; benchmark artifact inspected |
 | #48 | Draft | Stream timeout and cancellation races for non-cooperative providers | All CI checks passed |
 | #49 | Draft | Structured worktree diff JSON with per-file / per-hunk patches | All CI checks passed |
 | #50 | Draft | User-managed `.mod/MEMORY.md` project context | All CI checks passed |
-| #51 | Draft | Optional writable Subagents in isolated Git worktrees | All CI checks passed |\n| #52 | Draft | Identify test files in the reverse import-graph impact results | CI queued; results pending |
+| #51 | Draft | Optional writable Subagents in isolated Git worktrees | All CI checks passed |
+| #52 | Draft | Identify test files in the reverse import-graph impact results | CI queued; results pending |
 
 All implementation PRs created in this iteration remain Draft and are not merged.
+
+
+| #52 | Draft | Reverse import impact now reports likely test files | CI pending at last review |
+| #53 | Draft | Resolve TypeScript path aliases in Repo Map | CI pending at last review |
 
 ## Findings and roadmap
 
