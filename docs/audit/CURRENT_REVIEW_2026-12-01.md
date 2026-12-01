@@ -30,7 +30,7 @@ The repository already has a substantial baseline: Agent Runtime and task state 
 | #44 | Open, Dependabot | Scorecard action 2.6.0 | Review independently; not part of this implementation |
 | #45 | Draft | Interactive model timeout/retry defaults and Node.js docs correction | Linux/Windows tests, build, lint/format, offline eval, docs, and security checks passed |
 | #46 | Draft | Recover crashed active tasks only after obtaining the task lease; preserve unknown side-effect outcomes | Linux/Windows tests, build, lint/format, offline eval, Docker, and docs passed; remaining security scan was still running at review time |
-| #47 | Draft | End-to-end offline Agent benchmark through CLI, Runtime, tools, and persistence | CI was running; results must be checked before treating the benchmark as established |
+| #47 | Draft | End-to-end offline Agent benchmark through CLI, Runtime, tools, and persistence | Linux/Windows tests, build, lint/format, offline eval, Docker, docs, dependency/security checks, and benchmark passed; CodeQL / Analyze were still running |\n| #48 | Draft | Stream timeout and cancellation races for non-cooperative providers | Linux/Windows tests, build, lint/format, offline eval, Docker, docs, and security checks passed |
 
 All implementation PRs created in this iteration remain Draft and are not merged.
 
@@ -40,7 +40,7 @@ All implementation PRs created in this iteration remain Draft and are not merged
 
 1. **Model Gateway defaults:** master previously defaulted to a 10-minute per-attempt timeout and 10 retries. PR #45 changes the interactive defaults to 5 minutes and 2 retries while retaining explicit settings overrides. This bounds the default retry budget but is not a substitute for separate connect, first-token, stream-idle, and overall deadlines. Long-thinking models and slow gateways still need explicit timeout profiles and live-provider tests.
 2. **Crash recovery:** the store already persists tool-call idempotency and can mark unfinished non-idempotent calls as `outcome_unknown`. However, a killed process can leave the task itself in an active state such as `executing`, which the previous `resume()` path rejected. PR #46 adds lease-guarded recovery for those states and refuses to steal a lease from a live Runtime.
-3. **Cancellation:** continue validating cancellation across model requests, retry backoff, child processes, parallel tool execution, and parent/child tasks. Cancellation must stop new side effects and must not turn unknown external outcomes into automatic retries.
+3. **Streaming cancellation:** PR #48 makes the gateway race each provider iterator read against its own AbortSignal. A provider that ignores cancellation can no longer leave the caller waiting forever; the gateway still attempts best-effort iterator cleanup. Continue validating cancellation across retry backoff, child processes, parallel tool execution, and parent/child tasks. Cancellation must stop new side effects and must not turn unknown external outcomes into automatic retries.
 
 ### P1 — CLI performance and review workflow
 
@@ -68,6 +68,6 @@ All implementation PRs created in this iteration remain Draft and are not merged
 ## Verification notes
 
 - PR #45 CI is green across Linux and Windows tests, TypeScript build, lint/format, offline eval, docs build, and security checks.
-- PR #46's functional CI jobs passed at the time of review; its remaining security scan was still in progress.
-- PR #47's benchmark CI was still running at the time of review. Its measurements should be treated as provisional until the job completes and its artifact is inspected.
+- PR #46's Linux/Windows tests, build, lint/format, offline eval, Docker, docs, CodeQL, dependency audit, and secret scan all passed.
+- PR #47's Agent/TUI benchmark artifact was inspected. Linux/Windows tests, build, lint/format, offline eval, Docker, docs, dependency and secret checks passed; CodeQL / Analyze were still running at the last status check.
 - No PR in this review has been merged by this audit pass.
