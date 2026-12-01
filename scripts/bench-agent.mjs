@@ -12,7 +12,7 @@
  *   AGENT_BENCH_READS  number of real repo.read_file calls per run (default 30)
  *   AGENT_BENCH_RUNS   independent CLI sessions (default 3)
  */
-import { performance } from "node:perf_hooks"
+import { monitorEventLoopDelay, performance } from "node:perf_hooks"
 import { promises as fs } from "node:fs"
 import os from "node:os"
 import path from "node:path"
@@ -33,6 +33,10 @@ function percentile(values, fraction) {
   return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)] ?? 0
 }
 
+function nanosecondsToMilliseconds(value) {
+  return Number.isFinite(value) ? Number((value / 1_000_000).toFixed(3)) : 0
+}
+
 async function main() {
   await fs.access(distCli).catch(() => {
     throw new Error("dist/cli/index.js not found; run npm run build first")
@@ -46,99 +50,112 @@ async function main() {
   const durations = []
   const runs = []
   let peakRssBytes = process.memoryUsage().rss
+  const eventLoopDelay = monitorEventLoopDelay({ resolution: 10 })
+  const eventLoopUtilizationStart = performance.eventLoopUtilization()
+  eventLoopDelay.enable()
 
-  for (let run = 0; run < runCount; run += 1) {
-    const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "mod-agent-bench-"))
-    const workspace = path.join(tempRoot, "workspace")
-    const homeDir = path.join(tempRoot, "home")
-    await fs.mkdir(path.join(workspace, "src", "bench"), { recursive: true })
-    await fs.mkdir(homeDir, { recursive: true })
+  try {
+    for (let run = 0; run < runCount; run += 1) {
+      const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "mod-agent-bench-"))
+      const workspace = path.join(tempRoot, "workspace")
+      const homeDir = path.join(tempRoot, "home")
+      await fs.mkdir(path.join(workspace, "src", "bench"), { recursive: true })
+      await fs.mkdir(homeDir, { recursive: true })
 
-    try {
-      for (let index = 0; index < fileCount; index += 1) {
-        const file = path.join(
-          workspace,
-          "src",
-          "bench",
-          `file-${String(index).padStart(5, "0")}.ts`,
-        )
-        await fs.writeFile(
-          file,
-          `// benchmark-marker ${index}\nexport const value${index} = ${index}\n`,
-          "utf8",
-        )
-      }
-
-      const steps = [
-        ...Array.from({ length: Math.min(readCount, fileCount) }, (_, index) => ({
-          type: "tool_use",
-          callId: `bench-read-${run}-${index}`,
-          toolName: "repo.read_file",
-          args: {
-            path: path.join(workspace, "src", "bench", `file-${String(index).padStart(5, "0")}.ts`),
-            limit: 20,
-          },
-        })),
-        { type: "final", summary: "offline benchmark completed" },
-      ]
-      const scriptPath = path.join(tempRoot, "script.json")
-      await fs.writeFile(scriptPath, JSON.stringify(steps), "utf8")
-
-      const baseIo = createMemoryIo()
-      const startedAt = performance.now()
-      const memorySampler = setInterval(() => {
-        peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss)
-      }, 10)
-      memorySampler.unref?.()
-
-      let exitCode
       try {
-        exitCode = await runCli(
-          [
-            "--trust-workspace",
-            "-p",
-            "Inspect the requested benchmark files.",
-            "--script",
-            scriptPath,
-            "--output-format",
-            "json",
-            "--mode",
-            "edit",
-            "--permission-mode",
-            "bypassPermissions",
-            "--no-validation",
-            "--max-rounds",
-            String(readCount + 5),
-          ],
-          { cwd: workspace, homeDir, env: {}, io: baseIo },
-        )
-      } finally {
-        clearInterval(memorySampler)
-      }
-      const durationMs = performance.now() - startedAt
-      peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss)
-      const output = JSON.parse(baseIo.stdoutText())
-      if (exitCode !== 0 || output.type !== "result") {
-        throw new Error(
-          `Agent benchmark run ${run + 1} failed (exit=${exitCode}):\n` +
-            `stderr: ${baseIo.stderrText().slice(-1000)}\n` +
-            `stdout: ${baseIo.stdoutText().slice(-2000)}`,
-        )
-      }
+        for (let index = 0; index < fileCount; index += 1) {
+          const file = path.join(
+            workspace,
+            "src",
+            "bench",
+            `file-${String(index).padStart(5, "0")}.ts`,
+          )
+          await fs.writeFile(
+            file,
+            `// benchmark-marker ${index}\nexport const value${index} = ${index}\n`,
+            "utf8",
+          )
+        }
 
-      durations.push(durationMs)
-      runs.push({
-        run: run + 1,
-        durationMs: Number(durationMs.toFixed(2)),
-        turns: output.num_turns ?? null,
-        toolCalls: output.usage?.toolCalls ?? null,
-        exitCode,
-      })
-    } finally {
-      await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+        const steps = [
+          ...Array.from({ length: Math.min(readCount, fileCount) }, (_, index) => ({
+            type: "tool_use",
+            callId: `bench-read-${run}-${index}`,
+            toolName: "repo.read_file",
+            args: {
+              path: path.join(
+                workspace,
+                "src",
+                "bench",
+                `file-${String(index).padStart(5, "0")}.ts`,
+              ),
+              limit: 20,
+            },
+          })),
+          { type: "final", summary: "offline benchmark completed" },
+        ]
+        const scriptPath = path.join(tempRoot, "script.json")
+        await fs.writeFile(scriptPath, JSON.stringify(steps), "utf8")
+
+        const baseIo = createMemoryIo()
+        const startedAt = performance.now()
+        const memorySampler = setInterval(() => {
+          peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss)
+        }, 10)
+        memorySampler.unref?.()
+
+        let exitCode
+        try {
+          exitCode = await runCli(
+            [
+              "--trust-workspace",
+              "-p",
+              "Inspect the requested benchmark files.",
+              "--script",
+              scriptPath,
+              "--output-format",
+              "json",
+              "--mode",
+              "edit",
+              "--permission-mode",
+              "bypassPermissions",
+              "--no-validation",
+              "--max-rounds",
+              String(readCount + 5),
+            ],
+            { cwd: workspace, homeDir, env: {}, io: baseIo },
+          )
+        } finally {
+          clearInterval(memorySampler)
+        }
+        const durationMs = performance.now() - startedAt
+        peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss)
+        const output = JSON.parse(baseIo.stdoutText())
+        if (exitCode !== 0 || output.type !== "result") {
+          throw new Error(
+            `Agent benchmark run ${run + 1} failed (exit=${exitCode}):\n` +
+              `stderr: ${baseIo.stderrText().slice(-1000)}\n` +
+              `stdout: ${baseIo.stdoutText().slice(-2000)}`,
+          )
+        }
+
+        durations.push(durationMs)
+        runs.push({
+          run: run + 1,
+          durationMs: Number(durationMs.toFixed(2)),
+          turns: output.num_turns ?? null,
+          toolCalls: output.usage?.toolCalls ?? null,
+          exitCode,
+        })
+      } finally {
+        await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+      }
     }
+  } finally {
+    eventLoopDelay.disable()
   }
 
+  const eventLoopUtilization = performance.eventLoopUtilization(eventLoopUtilizationStart)
   process.stdout.write(
     JSON.stringify(
       {
@@ -152,6 +169,12 @@ async function main() {
           p95: Number(percentile(durations, 0.95).toFixed(2)),
           max: Number(Math.max(...durations).toFixed(2)),
         },
+        eventLoopDelayMs: {
+          p50: nanosecondsToMilliseconds(eventLoopDelay.percentile(50)),
+          p95: nanosecondsToMilliseconds(eventLoopDelay.percentile(95)),
+          max: nanosecondsToMilliseconds(eventLoopDelay.max),
+        },
+        eventLoopUtilization: Number(eventLoopUtilization.utilization.toFixed(4)),
         peakRssBytes,
         finalHeapUsedBytes: process.memoryUsage().heapUsed,
         runs,
