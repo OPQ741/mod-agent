@@ -90,6 +90,7 @@ import { canTransition, isResumable } from "./state-machine.js"
 import { updateTaskWithRetry } from "./task-write.js"
 import { redactSecrets, stripInvisibleCharacters } from "../shared/sanitize.js"
 import { createWorktree, removeWorktree } from "../worktree/index.js"
+import { SubagentConcurrencyGate } from "./subagent-concurrency.js"
 
 const TASK_LEASE_TTL_MS = 30_000
 const TASK_LEASE_HEARTBEAT_MS = 10_000
@@ -257,6 +258,8 @@ export class AgentRuntime {
   private readonly leaseOwnerId = randomUUID()
   /** taskId → 子 Agent 深度；父任务是 0，子 Agent 是 1，首版不允许更深。 */
   private readonly subagentDepth = new Map<string, number>()
+  /** Bound concurrent children across tasks sharing this Runtime instance. */
+  private readonly subagentGate = new SubagentConcurrencyGate(2)
   private readonly storeDegradedReason: string | undefined
   private readonly now: () => Date
 
@@ -748,6 +751,18 @@ export class AgentRuntime {
    * 首版边界：mode 固定 plan、工具白名单只读、不能再 spawn、跳过 MCP。
    */
   private async spawnSubagent(
+    input: SpawnInput,
+    ctx: ToolExecutionContext,
+  ): Promise<SubagentResult> {
+    const release = this.subagentGate.acquire()
+    try {
+      return await this.runSubagent(input, ctx)
+    } finally {
+      release()
+    }
+  }
+
+  private async runSubagent(
     input: SpawnInput,
     ctx: ToolExecutionContext,
   ): Promise<SubagentResult> {
