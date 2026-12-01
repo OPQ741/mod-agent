@@ -30,7 +30,11 @@ The repository already has a substantial baseline: Agent Runtime and task state 
 | #44 | Open, Dependabot | Scorecard action 2.6.0 | Review independently; not part of this implementation |
 | #45 | Draft | Interactive model timeout/retry defaults and Node.js docs correction | Linux/Windows tests, build, lint/format, offline eval, docs, and security checks passed |
 | #46 | Draft | Recover crashed active tasks only after obtaining the task lease; preserve unknown side-effect outcomes | Linux/Windows tests, build, lint/format, offline eval, Docker, and docs passed; remaining security scan was still running at review time |
-| #47 | Draft | End-to-end offline Agent benchmark through CLI, Runtime, tools, and persistence | All CI checks passed; benchmark artifact inspected |\n| #48 | Draft | Stream timeout and cancellation races for non-cooperative providers | All CI checks passed |\n| #49 | Draft | Structured worktree diff JSON with per-file / per-hunk patches | All CI checks passed |\n| #50 | Draft | User-managed `.mod/MEMORY.md` project context | All CI checks passed |\n| #51 | Draft | Optional writable Subagents in isolated Git worktrees | All CI checks passed |
+| #47 | Draft | End-to-end offline Agent benchmark through CLI, Runtime, tools, and persistence | All CI checks passed; benchmark artifact inspected |
+| #48 | Draft | Stream timeout and cancellation races for non-cooperative providers | All CI checks passed |
+| #49 | Draft | Structured worktree diff JSON with per-file / per-hunk patches | All CI checks passed |
+| #50 | Draft | User-managed `.mod/MEMORY.md` project context | All CI checks passed |
+| #51 | Draft | Optional writable Subagents in isolated Git worktrees | All CI checks passed |
 
 All implementation PRs created in this iteration remain Draft and are not merged.
 
