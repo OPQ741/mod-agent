@@ -317,10 +317,12 @@ export class CliSession {
       ...(options.skipProjectRules ? { skipProjectRules: true } : {}),
     })
     this.emitFinal(taskId, result)
+    await this.io.drain?.()
     return result
   }
 
-  private emitEvent(event: TaskEvent): void {
+  private async emitEvent(event: TaskEvent): Promise<void> {
+    try {
     if (this.format === "stream-json") {
       this.io.out(`${JSON.stringify(event)}\n`)
       return
@@ -347,6 +349,11 @@ export class CliSession {
       }
       const line = renderEventText(event)
       if (line !== undefined) this.io.err(`${line}\n`)
+    }
+    } finally {
+      // The driver awaits this callback, so slow terminal writes apply backpressure
+      // to event production instead of allowing an unbounded stdout buffer.
+      await this.io.drain?.()
     }
   }
 
