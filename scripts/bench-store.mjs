@@ -141,8 +141,22 @@ async function main() {
   const peak = { rssBytes: process.memoryUsage().rss }
 
   try {
-    const sqliteResult = await benchmarkStore(\n      "sqlite",\n      sqlite,\n      batchSize,\n      batchCount,\n      peak,\n      contracts.DEFAULT_BUDGET,\n      contracts.createUsage,\n    )
-    const memoryResult = await benchmarkStore(\n      "memory",\n      memory,\n      batchSize,\n      batchCount,\n      peak,\n      contracts.DEFAULT_BUDGET,\n      contracts.createUsage,\n    )
+    const sqliteResult = await benchmarkStore(
+      "sqlite",
+      sqlite,
+      batchSize,
+      batchCount,
+      peak,
+      contracts.DEFAULT_BUDGET,
+      contracts.createUsage,\n    )
+    const memoryResult = await benchmarkStore(
+      "memory",
+      memory,
+      batchSize,
+      batchCount,
+      peak,
+      contracts.DEFAULT_BUDGET,
+      contracts.createUsage,\n    )
     process.stdout.write(
       JSON.stringify(
         {
