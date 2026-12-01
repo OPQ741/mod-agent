@@ -60,6 +60,26 @@ Provider / 权限配置分层（Claude Code settings，出处：https://code.cla
 - 网关对外暴露的统一事件（文本增量、工具调用开始 / 参数完整、结束、用量）与上述具体事件解耦；
 - 工具块何时算完整是流式提前执行的触发点（见 [tools-and-extensions.md §2.4](./tools-and-extensions.md#_2-4-并行工具执行) 与 [agent-loop.md §2.4](./agent-loop.md#_2-4-流式窗口里提前执行工具)）。
 
+### 1.3 Profile 独立凭证
+
+每个 Model Profile 可以绑定独立的 `credentialRef`，避免 DeepSeek、SiliconFlow、OpenRouter 等多个 OpenAI-compatible 网关共用同一个 `OPENAI_API_KEY` 文件槽位。
+
+```bash
+# 创建模型连接档案；credential-ref 不传时默认使用 Profile ID
+mod models add --id deepseek --provider openai-compat \
+  --model deepseek-chat --base-url https://api.deepseek.com/v1
+
+# 隐藏输入并保存该 Profile 的独立 Key（不会出现在命令行参数或 shell history）
+mod models set-key deepseek
+
+# 启用 Profile；同时切换 model、provider、baseUrl 和 credentialRef
+mod models use deepseek
+```
+
+凭证文件仍位于 `~/.mod/credentials`，Profile Key 单独存放在 `profiles` 映射中；`models.json` 和 `settings.json` 只保存凭证引用，不保存 Key。文件目录权限为 `0700`，凭证文件为 `0600`（Windows 按平台权限语义处理）。
+
+优先级为：对应 Provider 的环境变量 > 当前 Profile 的 `credentialRef` > 旧版 Provider 级 Key。旧版 `anthropic` / `openai` 槽位继续兼容，因此已有用户无需立即迁移；但多个兼容网关应分别配置 Profile Key。删除 Profile 不会自动删除凭证，以避免误删被其它 Profile 共享的凭证引用。
+
 ## 2. 模型路由策略
 
 初期固定默认模型，之后按自己的评测数据考虑：

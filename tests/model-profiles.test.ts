@@ -100,6 +100,7 @@ describe("model profiles", () => {
     expect(settings.model).toBe("deepseek-chat")
     expect(settings.baseUrl).toBe("https://api.deepseek.com/v1")
     expect(settings.authRequired).toBe(true)
+    expect(settings.credentialRef).toBe("deepseek")
     const profiles = await loadModelProfiles(home)
     expect(profiles.profiles[0]?.allowPrivateNetwork).toBe(true)
     expect(raw).not.toContain("apiKey")

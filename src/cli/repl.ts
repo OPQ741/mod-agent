@@ -34,6 +34,7 @@ export const SLASH_HELP = [
   "/paste             逐行输入多行需求；单独输入 . 结束，/cancel 取消",
   "/mode <模式>       切换 ask | plan | edit | autopilot",
   "/model [id]        查看当前模型；给 id 则换模型（同一后端内）",
+  "/models [list | use <id>]  列出或切换模型档案（可跨 Provider）",
   "/output-style      查看当前风格；或切换 Default | Proactive | Concise | Explanatory | Learning",
   "/diff              看当前工作区 diff（--stat）",
   "/files             上一次任务改动的文件",
@@ -133,6 +134,50 @@ export async function runRepl(options: ReplOptions): Promise<number> {
           }
           throw err
         }
+        return "continue"
+      }
+      case "models": {
+        const [action, id] = argument.split(/\s+/, 2)
+        try {
+          if (!action || action === "list") {
+            const profiles = await session.listModelProfiles()
+            if (profiles.length === 0) {
+              io.out("尚无模型档案。使用 mod models add 创建一个。\n")
+              return "continue"
+            }
+            io.out("模型档案：\n")
+            for (const profile of profiles) {
+              const active =
+                profile.model === session.modelName &&
+                profile.provider === session.providerInfo?.id &&
+                profile.baseUrl === session.providerInfo?.baseUrl &&
+                (profile.credentialRef ?? profile.id) === session.activeCredentialRef
+              io.out(
+                `  ${active ? "●" : " "} ${profile.id} · ${profile.provider} · ${profile.model} · ${profile.baseUrl}\n`,
+              )
+            }
+            io.out("切换：/models use <id>\n")
+            return "continue"
+          }
+          if (action === "use" && id) {
+            const switched = await session.switchProfile(id)
+            io.out(
+              `已切换模型档案 ${id}：${session.modelName ?? "(provider default)"} · ${switched.id}` +
+                `${switched.baseUrl ? ` · ${switched.baseUrl}` : ""}\n`,
+            )
+            if (switched.authRequired && !switched.credentialsPresent) {
+              io.err("当前档案缺少凭证；运行 mod models set-key <id> 后即可使用。\n")
+              tui?.setStatus("未配置模型")
+            } else {
+              tui?.setStatus("就绪")
+            }
+            return "continue"
+          }
+        } catch (err) {
+          io.err(`${err instanceof Error ? err.message : String(err)}\n`)
+          return "continue"
+        }
+        io.err("用法：/models [list | use <id>]\n")
         return "continue"
       }
       case "output-style": {

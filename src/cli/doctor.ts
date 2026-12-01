@@ -34,9 +34,11 @@ export function formatDoctorReport(
   const credentialSource = auth.credentialsPresent
     ? auth.credentialSource === "env"
       ? "环境变量"
-      : auth.credentialSource === "file"
-        ? "本地文件 ~/.mod/credentials"
-        : "来源未知"
+      : auth.credentialSource === "profile"
+        ? "Model Profile 凭证"
+        : auth.credentialSource === "file"
+          ? "本地文件 ~/.mod/credentials"
+          : "来源未知"
     : "无"
 
   const lines: string[] = [

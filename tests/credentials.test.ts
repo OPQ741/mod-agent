@@ -3,7 +3,12 @@ import { promises as fs } from "node:fs"
 import os from "node:os"
 import path from "node:path"
 
-import { credentialsFilePath, loadCredentials, saveCredentials } from "../src/cli/credentials.js"
+import {
+  credentialsFilePath,
+  loadCredentials,
+  saveCredentials,
+  saveProfileCredential,
+} from "../src/cli/credentials.js"
 import { migrateLegacyCredentials } from "../src/cli/config-migration.js"
 import { resolveProvider } from "../src/cli/provider.js"
 import { DEFAULT_SETTINGS, userSettingsPath } from "../src/config/settings.js"
@@ -94,6 +99,68 @@ describe("本地凭证文件", () => {
     expect(loaded.values).toBeUndefined()
     expect(loaded.error).toBeTruthy()
     expect(loaded.error).not.toContain("sk-secret")
+  })
+
+  it("按 Profile 独立保存凭证，且不覆盖其它 Profile 或旧 Provider Key", async () => {
+    const home = await tempHome()
+    await saveCredentials({ provider: "openai-compat", apiKey: "legacy-openai-key" }, home)
+    await saveProfileCredential({ credentialRef: "deepseek", apiKey: "deepseek-key" }, home)
+    await saveProfileCredential({ credentialRef: "siliconflow", apiKey: "siliconflow-key" }, home)
+
+    const loaded = await loadCredentials(home)
+    expect(loaded.values?.version).toBe(2)
+    expect(loaded.values?.openai?.apiKey).toBe("legacy-openai-key")
+    expect(loaded.values?.profiles?.deepseek?.apiKey).toBe("deepseek-key")
+    expect(loaded.values?.profiles?.siliconflow?.apiKey).toBe("siliconflow-key")
+
+    const deepseek = await resolveProvider({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        provider: "openai-compat",
+        model: "deepseek-chat",
+        authRequired: true,
+        credentialRef: "deepseek",
+      },
+      env: {},
+      homeDir: home,
+    })
+    const siliconflow = await resolveProvider({
+      settings: {
+        ...DEFAULT_SETTINGS,
+        provider: "openai-compat",
+        model: "Qwen",
+        authRequired: true,
+        credentialRef: "siliconflow",
+      },
+      env: {},
+      homeDir: home,
+    })
+
+    expect(deepseek.credentialsPresent).toBe(true)
+    expect(deepseek.credentialSource).toBe("profile")
+    expect(siliconflow.credentialsPresent).toBe(true)
+    expect(siliconflow.credentialSource).toBe("profile")
+  })
+
+  it("拒绝无效 Profile 凭证引用并保留已有凭证文件", async () => {
+    const home = await tempHome()
+    await saveCredentials({ provider: "openai-compat", apiKey: "keep-me" }, home)
+    await expect(
+      saveProfileCredential({ credentialRef: "../escape", apiKey: "bad" }, home),
+    ).rejects.toThrow(/credentialRef/)
+    expect((await loadCredentials(home)).values?.openai?.apiKey).toBe("keep-me")
+  })
+
+  it("Provider 级凭证更新遇到损坏文件时拒绝覆盖，避免丢失其它 Profile Key", async () => {
+    const home = await tempHome()
+    await fs.mkdir(path.join(home, ".mod"), { recursive: true })
+    const file = credentialsFilePath(home)
+    await fs.writeFile(file, "{broken", "utf8")
+
+    await expect(
+      saveCredentials({ provider: "openai-compat", apiKey: "new-key" }, home),
+    ).rejects.toThrow(/无法安全更新/)
+    expect(await fs.readFile(file, "utf8")).toBe("{broken")
   })
 
   it("环境变量凭证优先于本地文件", async () => {

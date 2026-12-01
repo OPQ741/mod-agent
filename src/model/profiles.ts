@@ -32,6 +32,12 @@ export const ModelProfileSchema = z
       .trim()
       .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/),
     name: z.string().trim().min(1).max(100).optional(),
+    /** Credential slot in ~/.mod/credentials; defaults to this profile id when activated. */
+    credentialRef: z
+      .string()
+      .trim()
+      .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/)
+      .optional(),
     provider: ModelProtocolSchema,
     model: z.string().trim().min(1).max(200),
     baseUrl: ModelBaseUrlSchema,
@@ -131,6 +137,7 @@ export async function useModelProfile(
       provider: profile.provider,
       baseUrl: profile.baseUrl,
       authRequired: profile.authRequired,
+      credentialRef: profile.credentialRef ?? profile.id,
       ...(profile.contextWindowTokens
         ? { limits: { contextWindowTokens: profile.contextWindowTokens } }
         : {}),
