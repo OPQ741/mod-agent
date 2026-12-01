@@ -39,7 +39,7 @@ function findTarget(infos: WorktreeInfo[], cwd: string, target: string): Worktre
  */
 export async function runWorktreeReview(input: WorktreeReviewInput): Promise<number> {
   if (!input.io.isTty) {
-    input.io.err("worktree review 需要交互式终端；请使用 worktree diff --json 查看机器可读 Diff。\\n")
+    input.io.err("worktree review 需要交互式终端；请使用 worktree diff --json 查看机器可读 Diff。\n")
     return 1
   }
 
@@ -50,8 +50,8 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
     if (matches.length !== 1) {
       input.io.err(
         matches.length === 0
-          ? `没有找到匹配 "${safeTerminalText(target)}" 的托管检出。\\n`
-          : `"${safeTerminalText(target)}" 匹配到多个检出，请使用完整分支名或目录。\\n`,
+          ? `没有找到匹配 "${safeTerminalText(target)}" 的托管检出。\n`
+          : `"${safeTerminalText(target)}" 匹配到多个检出，请使用完整分支名或目录。\n`,
       )
       return 1
     }
@@ -62,12 +62,12 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
       file.hunks.map((hunk) => ({ path: file.path, patchHash: hunk.patchHash })),
     )
     if (queue.length === 0) {
-      input.io.out("当前 worktree 没有可审查的文本 Hunk。\\n")
+      input.io.out("当前 worktree 没有可审查的文本 Hunk。\n")
       return 0
     }
 
     input.io.out(
-      `审查 ${info.branch}：${initial.files.length} 个文件，${initial.hunkCount} 个 Hunk（+${initial.additions}/-${initial.deletions}）。\\n`,
+      `审查 ${info.branch}：${initial.files.length} 个文件，${initial.hunkCount} 个 Hunk（+${initial.additions}/-${initial.deletions}）。\n`,
     )
     let accepted = 0
     let rejected = 0
@@ -80,17 +80,17 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
       const hunk = file?.hunks.find((candidate) => candidate.patchHash === item.patchHash)
       if (!hunk) {
         stale += 1
-        input.io.out(`↻ 已变化，跳过旧快照：${safeTerminalText(item.path)}\\n`)
+        input.io.out(`↻ 已变化，跳过旧快照：${safeTerminalText(item.path)}\n`)
         continue
       }
 
-      input.io.out(`\\n[${item.path}] Hunk ${hunk.index + 1}/${file!.hunks.length} · +${hunk.additions}/-${hunk.deletions}\\n`)
+      input.io.out(`\n[${item.path}] Hunk ${hunk.index + 1}/${file!.hunks.length} · +${hunk.additions}/-${hunk.deletions}\n`)
       const visibleLines = hunk.lines.slice(0, 40)
       for (const line of visibleLines) {
-        input.io.out(`  ${safeTerminalText(line).slice(0, 500)}\\n`)
+        input.io.out(`  ${safeTerminalText(line).slice(0, 500)}\n`)
       }
       if (hunk.lines.length > visibleLines.length) {
-        input.io.out(`  … 还有 ${hunk.lines.length - visibleLines.length} 行未显示\\n`)
+        input.io.out(`  … 还有 ${hunk.lines.length - visibleLines.length} 行未显示\n`)
       }
 
       let decision: string | null
@@ -99,7 +99,7 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
         if (decision === null || decision.trim().toLowerCase() === "q") break
         const normalized = decision.trim().toLowerCase()
         if (["a", "accept", "r", "reject", "s", "skip"].includes(normalized)) break
-        input.io.err("请输入 a、r、s 或 q。\\n")
+        input.io.err("请输入 a、r、s 或 q。\n")
       }
 
       if (decision === null || decision.trim().toLowerCase() === "q") break
@@ -119,15 +119,15 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
         expectedPatch: hunk.patch,
       })
       rejected += 1
-      input.io.out(`✓ 已拒绝该 Hunk；其它改动保持不变。\\n`)
+      input.io.out(`✓ 已拒绝该 Hunk；其它改动保持不变。\n`)
     }
 
     input.io.out(
-      `\\n审查结束：保留 ${accepted}，拒绝 ${rejected}，跳过 ${skipped}，快照变化 ${stale}。\\n`,
+      `\n审查结束：保留 ${accepted}，拒绝 ${rejected}，跳过 ${skipped}，快照变化 ${stale}。\n`,
     )
     return 0
   } catch (error) {
-    input.io.err(`${error instanceof Error ? error.message : String(error)}\\n`)
+    input.io.err(`${error instanceof Error ? error.message : String(error)}\n`)
     return 1
   }
 }
