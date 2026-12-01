@@ -57,7 +57,12 @@ async function main() {
 
     try {
       for (let index = 0; index < fileCount; index += 1) {
-        const file = path.join(workspace, "src", "bench", `file-${String(index).padStart(5, "0")}.ts`)
+        const file = path.join(
+          workspace,
+          "src",
+          "bench",
+          `file-${String(index).padStart(5, "0")}.ts`,
+        )
         await fs.writeFile(
           file,
           `// benchmark-marker ${index}\nexport const value${index} = ${index}\n`,
@@ -66,12 +71,6 @@ async function main() {
       }
 
       const steps = [
-        {
-          type: "tool_use",
-          callId: `bench-list-${run}`,
-          toolName: "repo.list_files",
-          args: { path: workspace, maxDepth: 4, limit: 200 },
-        },
         ...Array.from({ length: Math.min(readCount, fileCount) }, (_, index) => ({
           type: "tool_use",
           callId: `bench-read-${run}-${index}`,
@@ -114,7 +113,7 @@ async function main() {
           "--output-format",
           "json",
           "--mode",
-          "ask",
+          "edit",
           "--permission-mode",
           "bypassPermissions",
           "--no-validation",
@@ -126,7 +125,9 @@ async function main() {
       const output = JSON.parse(baseIo.stdoutText())
       if (exitCode !== 0 || output.type !== "result") {
         throw new Error(
-          `Agent benchmark run ${run + 1} failed (exit=${exitCode}): ${baseIo.stderrText().slice(-1000)}`,
+          `Agent benchmark run ${run + 1} failed (exit=${exitCode}):\n` +
+            `stderr: ${baseIo.stderrText().slice(-1000)}\n` +
+            `stdout: ${baseIo.stdoutText().slice(-2000)}`,
         )
       }
 
@@ -177,6 +178,8 @@ async function main() {
 }
 
 main().catch((error) => {
-  process.stderr.write(`Agent benchmark failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`)
+  process.stderr.write(
+    `Agent benchmark failed: ${error instanceof Error ? error.stack ?? error.message : String(error)}\n`,
+  )
   process.exitCode = 1
 })
