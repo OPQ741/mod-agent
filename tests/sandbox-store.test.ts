@@ -1313,6 +1313,72 @@ describe("store/sqlite: 版本化迁移", () => {
     }
   })
 
+  it("迁移中途失败会回滚 schema 变更，关闭失败连接后可重试", async () => {
+    const ws = await createTempWorkspace("mod-sqlite-migration-failure-")
+    const file = path.join(ws.root, "state.sqlite")
+    const legacy = await rawDb(file)
+    legacy.exec(`
+      CREATE TABLE schema_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at TEXT NOT NULL
+      );
+      INSERT INTO schema_migrations (version, name, applied_at)
+      VALUES (1, 'initial-schema', '2026-01-01T00:00:00.000Z');
+      CREATE TABLE task_checkpoints (
+        id TEXT PRIMARY KEY,
+        task_id TEXT NOT NULL,
+        version INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        plan_json TEXT,
+        completed_steps_json TEXT NOT NULL DEFAULT '[]',
+        context_summary_json TEXT,
+        workspace_snapshot_ref TEXT,
+        message_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        UNIQUE (task_id, version)
+      );
+      CREATE TRIGGER reject_migration_record
+      BEFORE INSERT ON schema_migrations
+      WHEN NEW.version = 2
+      BEGIN
+        SELECT RAISE(ABORT, 'injected migration failure');
+      END;
+    `)
+    legacy.close()
+
+    try {
+      const failed = await SqliteStore.open(file)
+      expect(failed.store).toBeUndefined()
+      expect(failed.reason).toContain("injected migration failure")
+
+      const inspect = await rawDb(file)
+      try {
+        const columns = inspect.prepare("PRAGMA table_info(task_checkpoints)").all() as Array<{
+          name?: unknown
+        }>
+        expect(columns.map((column) => String(column.name))).not.toContain("changed_files_json")
+        const versions = (
+          inspect.prepare("SELECT version FROM schema_migrations ORDER BY version").all() as Array<{
+            version?: unknown
+          }>
+        ).map((row) => Number(row.version))
+        expect(versions).toEqual([1])
+        inspect.exec("DROP TRIGGER reject_migration_record")
+      } finally {
+        inspect.close()
+      }
+
+      const recovered = await SqliteStore.open(file)
+      expect(recovered.store).toBeDefined()
+      expect(recovered.reason).toBeUndefined()
+      expect(recovered.store!.schemaVersion()).toBeGreaterThanOrEqual(3)
+      await recovered.store!.close()
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
   it("旧库缺少 changed_files_json：打开时补列并记账，而不是等到 saveCheckpoint 才报错", async () => {
     const ws = await createTempWorkspace("mod-sqlite-")
     try {

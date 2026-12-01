@@ -295,11 +295,19 @@ export class SqliteStore implements Store {
       return { reason: `node:sqlite 不可用（${messageOf(err)}）；需要 Node >= 22.5` }
     }
     if (!ctor) return { reason: "node:sqlite 没有导出 DatabaseSync" }
+    let db: DatabaseSyncLike | undefined
     try {
       // 目录不存在时 SQLite 会直接打不开文件（它不会自己建目录），先建出来
       await fs.mkdir(path.dirname(file), { recursive: true })
-      return { store: new SqliteStore(new ctor(file)) }
+      db = new ctor(file)
+      return { store: new SqliteStore(db) }
     } catch (err) {
+      // 构造阶段可能在 PRAGMA 或迁移期间失败；不能遗留一个无法交给调用方关闭的连接。
+      try {
+        db?.close()
+      } catch {
+        // 保留真正的打开/迁移错误，不让清理异常覆盖它。
+      }
       return { reason: `无法打开 ${file}（${messageOf(err)}）` }
     }
   }
