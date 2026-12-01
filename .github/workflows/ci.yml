@@ -43,6 +43,9 @@ jobs:
           npm run lint:links
           npm run lint:agents
 
+      - name: Print formatted worktree review files
+        run: npx prettier src/cli/worktree-review.ts tests/worktree-review.test.ts
+
       - name: Prettier check
         run: npm run format:check
   # 测试与构建必须是独立 job：lint 只证明"能读"，这里才证明"能跑"。
