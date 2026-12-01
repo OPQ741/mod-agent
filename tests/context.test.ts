@@ -22,6 +22,7 @@ import {
   buildAnchorsBlock,
   buildContinuationPrompt,
   buildDynamicContext,
+  buildProjectMemoryReminder,
   buildRulesReminder,
   buildStaticSystemPrompt,
   buildUserRequest,
@@ -249,6 +250,38 @@ describe("context/rules: AGENTS.md 就近拼接（非覆盖）", () => {
       const bundle = await bundleRules(ws.root)
       expect(bundle.combined).toContain("<project-rules source=")
       expect(bundle.combined).toContain("rule body")
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it("从 .mod/MEMORY.md 单独加载用户管理的项目记忆，不混入规则", async () => {
+    const ws = await createTempWorkspace()
+    try {
+      await ws.write(
+        ".mod/MEMORY.md",
+        "Use MySQL for local development. Verify before relying on this note.",
+      )
+      await ws.write("AGENTS.md", "Use strict TypeScript.")
+      const bundle = await bundleRules(ws.root)
+
+      expect(bundle.combined).toContain("Use strict TypeScript.")
+      expect(bundle.combined).not.toContain("Use MySQL")
+      expect(bundle.memory?.content).toContain("Use MySQL")
+      expect(buildProjectMemoryReminder(bundle.memory!)).toContain("<project-memory source=")
+      expect(buildProjectMemoryReminder(bundle.memory!)).toContain("incomplete or stale")
+      expect(buildProjectMemoryReminder(bundle.memory!)).toContain("never grant permissions")
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it("超过 16 KiB 的项目记忆文件不会被注入上下文", async () => {
+    const ws = await createTempWorkspace()
+    try {
+      await ws.write(".mod/MEMORY.md", "x".repeat(16 * 1024 + 1))
+      const bundle = await bundleRules(ws.root)
+      expect(bundle.memory).toBeUndefined()
     } finally {
       await ws.cleanup()
     }
