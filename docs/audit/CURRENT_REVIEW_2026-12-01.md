@@ -35,12 +35,10 @@ The repository already has a substantial baseline: Agent Runtime and task state 
 | #49 | Draft | Structured worktree diff JSON with per-file / per-hunk patches | All CI checks passed |
 | #50 | Draft | User-managed `.mod/MEMORY.md` project context | All CI checks passed |
 | #51 | Draft | Optional writable Subagents in isolated Git worktrees | All CI checks passed |
-| #52 | Draft | Identify test files in the reverse import-graph impact results | CI queued; results pending |
+| #52 | Draft | Reverse import impact now reports likely test files | All CI checks passed |
 
 All implementation PRs created in this iteration remain Draft and are not merged.
 
-
-| #52 | Draft | Reverse import impact now reports likely test files | CI pending at last review |
 | #53 | Draft | Resolve TypeScript path aliases in Repo Map | CI pending at last review |
 
 ## Findings and roadmap
@@ -82,5 +80,5 @@ All implementation PRs created in this iteration remain Draft and are not merged
 - PR #48 and #49 passed all CI checks.
 - PR #50 passed all CI checks.
 - PR #51 passed all CI checks.
-- PR #52 CI was queued at the last status check.
+- PR #52 passed all CI checks.
 - No PR in this review has been merged by this audit pass.
