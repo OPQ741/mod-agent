@@ -1328,6 +1328,45 @@ describe("store/sqlite: 写入故障与事务恢复", () => {
     }
   })
 
+  it("长批次写入后关闭并重开，事件序号完整且严格递增", async () => {
+    const ws = await createTempWorkspace("mod-sqlite-soak-")
+    const file = path.join(ws.root, "state.sqlite")
+    let store = (await SqliteStore.open(file)).store
+
+    try {
+      expect(store).toBeDefined()
+      const total = 1_000
+      const batchSize = 25
+      for (let offset = 0; offset < total; offset += batchSize) {
+        const batch = Array.from({ length: batchSize }, (_, index) => {
+          const seq = offset + index + 1
+          return {
+            eventId: `task_soak:${seq}`,
+            taskId: "task_soak",
+            seq,
+            type: "tool.started" as const,
+            timestamp: new Date().toISOString(),
+            payload: { index: seq },
+            parentCallId: null,
+          }
+        })
+        const result = await store!.appendEvents("task_soak", batch)
+        expect(result.seq).toBe(offset + batchSize)
+      }
+
+      await store!.close()
+      store = (await SqliteStore.open(file)).store
+      const events = await store!.readAllEvents("task_soak")
+      expect(events).toHaveLength(total)
+      expect(events.map((item) => item.seq)).toEqual(
+        Array.from({ length: total }, (_, index) => index + 1),
+      )
+    } finally {
+      await store?.close()
+      await ws.cleanup()
+    }
+  })
+
   it("数据库被其他连接持有写锁时明确失败，释放锁后可安全重试", async () => {
     const ws = await createTempWorkspace("mod-sqlite-locked-")
     const file = path.join(ws.root, "state.sqlite")
