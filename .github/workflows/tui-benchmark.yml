@@ -36,6 +36,8 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      - name: Print formatted Agent benchmark source
+        run: npx prettier scripts/bench-agent.mjs
       - name: Build and run benchmark
         env:
           TUI_BENCH_EVENTS: "100000"
