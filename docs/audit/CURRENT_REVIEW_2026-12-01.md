@@ -26,13 +26,16 @@ The current architecture already includes a persistent task state machine, SQLit
 
 ## Current implementation PRs
 
-- **#54 — Draft:** productization roadmap and this review refresh; CI running after the latest documentation update.
+- **#54 — Draft:** productization roadmap and this review refresh; documentation CI passed before this execution-log refresh.
 - **#55 — Draft:** event-loop delay/utilization in the Agent benchmark; all CI checks passed.
 - **#56 — Draft:** 40ms scrollback assistant-delta batching with a bounded buffer; all CI checks passed.
 - **#57 — Draft:** atomic MemoryStore event batches and reusable SQLite insert statement; the latest sequence-index optimization also passed all CI checks.
-- **#58 — Draft:** SQLite/MemoryStore event persistence benchmark and CI artifact; benchmark and all reported CI checks passed.
+- **#58 — Draft:** SQLite/MemoryStore event persistence benchmark and CI artifact; benchmark and all CI checks passed.
+- **#59 — Draft:** Writable stdout/stderr backpressure is now propagated through the runtime event consumer; Linux/Windows tests, build, lint, sandbox, CodeQL, and all security checks passed.
+- **#60 — Draft:** SQLite mid-batch trigger failure, competing writer lock, and 1,000-event reopen soak tests; all CI checks passed.
+- **#61 — Draft:** close SQLite handles when initialization/migration fails and verify migration rollback/retry; CI is running for the latest commit.
 
-All five PRs remain Draft. None has been merged or marked Ready by this review.
+All nine PRs remain Draft. None has been merged or marked Ready by this review.
 
 Other open PRs (including #16 Release 1.0.0 and dependency/action updates such as #29 and #44) are independent maintenance/release decisions. Review their compatibility and changelogs separately; do not merge them as part of this productization work.
 
@@ -47,7 +50,8 @@ Other open PRs (including #16 Release 1.0.0 and dependency/action updates such a
    - SQLite: about 60,377 events/second; batch P50 2.966 ms, P95 3.395 ms, max 20.799 ms.
    - MemoryStore: about 868,791 events/second; batch P50 0.043 ms, P95 0.058 ms.
    - The SQLite event-loop delay P95 in that run was 30.851 ms. Treat this as an initial signal, not a stable performance budget; repeat runs on comparable runners before drawing conclusions.
-5. **Remaining P0 work:** slow-terminal/backpressure behavior, SQLite busy/locked and disk-full/read-only failure injection, long-running task soak tests, repeated resize/cancellation/restart scenarios, durable critical-event guarantees, and benchmark regression thresholds still need implementation.
+5. **Terminal backpressure:** PR #59 adds an optional Writable drain contract and makes the runtime await asynchronous event consumers. The existing synchronous CliIo output API remains compatible; the CLI event pipeline now pauses when stdout/stderr report backpressure. Linux/Windows and all reported CI checks passed. The next validation should include a real spawned slow-pipe integration test and cancellation while waiting for drain.
+6. **SQLite fault recovery:** PR #60 injects a trigger failure during a multi-event transaction and verifies no partial events survive; it also tests SQLITE_BUSY behavior under a competing writer and a 1,000-event persistence/reopen soak. PR #61 fixes a resource leak when database initialization fails and tests transactional migration rollback/retry. Remaining P0 gaps are filesystem-level disk-full/read-only behavior where reliably injectable, process termination at commit boundaries, repeated task resume/cancellation under load, and benchmark regression thresholds.
 
 ### P1 — Task-first CLI/TUI workflow
 
@@ -90,5 +94,8 @@ Retain fail-closed sandbox behavior, workspace trust, MCP SSRF protections, work
 - PR #56: CI passed on Linux and Windows, including the new TUI regression test.
 - PR #57: the initial implementation passed CI; the per-task sequence-index optimization passed all CI checks.
 - PR #58: benchmark execution, Linux/Windows tests, build, lint/format, offline eval, sandbox, CodeQL, dependency audit, and secret checks passed for the current benchmark implementation.
-- PR #54: documentation CI is being rerun after the execution log was changed to a Markdown list to satisfy table-style linting.
+- PR #54: prior documentation checks passed; this execution-log refresh triggers a new CI run.
+- PR #59: all checks passed, including Windows/Linux tests and CodeQL.
+- PR #60: all checks passed, including Windows/Linux tests, migration/storage tests, and CodeQL.
+- PR #61: SQLite initialization cleanup and migration fault-injection test added; latest CI is pending.
 - This review pass does not merge PRs or change their Draft state.
