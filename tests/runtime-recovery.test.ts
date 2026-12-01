@@ -153,7 +153,10 @@ describe("Runtime · SQLite process recovery", () => {
 
       await new Promise<void>((resolve, reject) => {
         let output = ""
-        const timeout = setTimeout(() => reject(new Error("SQLite crash fixture did not start")), 10_000)
+        const timeout = setTimeout(
+          () => reject(new Error("SQLite crash fixture did not start")),
+          10_000,
+        )
         const onData = (chunk: string): void => {
           output += chunk
           if (output.includes("ready")) {
@@ -201,5 +204,4 @@ describe("Runtime · SQLite process recovery", () => {
       await ws.cleanup()
     }
   })
-
 })
