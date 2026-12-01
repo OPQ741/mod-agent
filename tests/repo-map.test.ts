@@ -51,19 +51,34 @@ describe("context/repo-map: 引用图排序", () => {
       await ws.write("src/core.ts", `export const x = 1\n`)
       await ws.write("src/y.ts", `export const y = 1\n`)
       await ws.write(
-        "tsconfig.json",
+        "tsconfig.base.json",
         JSON.stringify({
           compilerOptions: { baseUrl: ".", paths: { "@/*": ["src/*"] } },
         }),
       )
+      await ws.write("tsconfig.json", JSON.stringify({ extends: "./tsconfig.base.json" }))
       await ws.write(
         "src/consumer.ts",
         `import { x } from "./core"\nimport fs from "node:fs"\nimport z from "zod"\nimport { y } from "@/y"\n`,
       )
+
+      await ws.write("packages/app/src/util.ts", `export const util = 1\n`)
+      await ws.write(
+        "packages/app/tsconfig.json",
+        JSON.stringify({
+          compilerOptions: { baseUrl: ".", paths: { "@app/*": ["src/*"] } },
+        }),
+      )
+      await ws.write(
+        "packages/app/consumer.ts",
+        `import { util } from "@app/util"\nexport const value = util\n`,
+      )
       const index = new RepoMapIndex(ws.root)
       const result = await index.refresh({ minFiles: 1 })
       const consumer = result.files.find((file) => file.path === "src/consumer.ts")
+      const packageConsumer = result.files.find((file) => file.path === "packages/app/consumer.ts")
       expect(consumer?.imports).toEqual(["src/core.ts", "src/y.ts"])
+      expect(packageConsumer?.imports).toEqual(["packages/app/src/util.ts"])
     } finally {
       await ws.cleanup()
     }

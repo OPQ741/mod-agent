@@ -309,25 +309,72 @@ type TsModuleResolver = (fromRel: string, specifier: string) => string | undefin
  * Resolved paths are still constrained to indexed files inside this workspace.
  */
 async function createTsModuleResolver(root: string): Promise<TsModuleResolver | undefined> {
-  const tsconfigPath = await import("typescript").then(({ findConfigFile, sys }) =>
-    findConfigFile(root, sys.fileExists, "tsconfig.json"),
-  )
-  if (!tsconfigPath) return undefined
-
   const ts = await import("typescript")
-  const config = ts.readConfigFile(tsconfigPath, ts.sys.readFile)
-  if (config.error) return undefined
-  const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, path.dirname(tsconfigPath))
+  const configByDirectory = new Map<string, string | null>()
+  const parsedByConfig = new Map<string, ts.ParsedCommandLine | null>()
+
   return (fromRel, specifier) => {
+    const fromFile = path.join(root, fromRel)
+    const directory = path.dirname(fromFile)
+    let configPath = configByDirectory.get(directory)
+    if (configPath === undefined) {
+      configPath = ts.findConfigFile(directory, ts.sys.fileExists, "tsconfig.json") ?? null
+      if (configPath) {
+        const relative = path.relative(root, configPath)
+        if (
+          relative === ".." ||
+          relative.startsWith(`..${path.sep}`) ||
+          path.isAbsolute(relative)
+        ) {
+          configPath = null
+        }
+      }
+      configByDirectory.set(directory, configPath)
+    }
+    if (!configPath) return undefined
+
+    let parsed = parsedByConfig.get(configPath)
+    if (parsed === undefined) {
+      const isInsideWorkspace = (candidate: string): boolean => {
+        const relative = path.relative(root, path.resolve(candidate))
+        return (
+          relative !== ".." &&
+          !relative.startsWith(`..${path.sep}`) &&
+          !path.isAbsolute(relative)
+        )
+      }
+      const configHost: ts.ParseConfigFileHost = {
+        ...ts.sys,
+        fileExists: (fileName) => isInsideWorkspace(fileName) && ts.sys.fileExists(fileName),
+        readFile: (fileName) =>
+          isInsideWorkspace(fileName) ? ts.sys.readFile(fileName) : undefined,
+        readDirectory: (rootDir, extensions, excludes, includes, depth) =>
+          isInsideWorkspace(rootDir)
+            ? ts.sys
+                .readDirectory(rootDir, extensions, excludes, includes, depth)
+                .filter(isInsideWorkspace)
+            : [],
+        onUnRecoverableConfigFileDiagnostic: () => undefined,
+      }
+      parsed = ts.getParsedCommandLineOfConfigFile(configPath, {}, configHost) ?? null
+      if (parsed?.errors.length) parsed = null
+      parsedByConfig.set(configPath, parsed)
+    }
+    if (!parsed) return undefined
+
     const resolved = ts.resolveModuleName(
       specifier,
-      path.join(root, fromRel),
+      fromFile,
       parsed.options,
       ts.sys,
     ).resolvedModule?.resolvedFileName
     if (!resolved) return undefined
     const relative = path.relative(root, resolved)
-    if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    if (
+      relative === ".." ||
+      relative.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relative)
+    ) {
       return undefined
     }
     return relative.split(path.sep).join("/")
