@@ -179,11 +179,14 @@ Do not optimize a single metric at the expense of task correctness, user control
 
 ## 7. Execution log
 
-| Date       | Change                                                                                                        | Status                        |
-| ---------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| 2026-12-01 | Create this consolidated productization roadmap and correct the baseline interpretation of merged PRs #45–#53 | In progress: documentation PR |
-| 2026-12-01 | P0 performance and reliability implementation                                                                 | Not started in this roadmap   |
-| 2026-12-01 | Task-first TUI, provider conformance, Subagent orchestration, Code Intelligence and memory provenance         | Backlog                       |
+| Date       | Change                                                                                                        | Status                                       |
+| ---------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| 2026-12-01 | Create this consolidated productization roadmap and correct the baseline interpretation of merged PRs #45–#53 | In progress: documentation PR #54; CI passed |
+| 2026-12-01 | P0 event-loop delay/utilization benchmark instrumentation (PR #55)                                            | Draft; CI passed                             |
+| 2026-12-01 | P0 scrollback TUI streaming delta batching (PR #56)                                                           | Draft; CI passed                             |
+| 2026-12-01 | P0 atomic/efficient event batch persistence in MemoryStore and SQLite (PR #57)                                | Draft; Linux passed; Windows/CodeQL pending  |
+| 2026-12-01 | Remaining P0 performance, durability, stress/soak work                                                        | In progress                                  |
+| 2026-12-01 | Task-first TUI, provider conformance, Subagent orchestration, Code Intelligence and memory provenance         | Backlog                                      |
 
 ## 8. Definition of done
 
