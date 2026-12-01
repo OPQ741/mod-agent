@@ -166,7 +166,8 @@ describe("models probe: actual inference", () => {
         context(ws.root),
         send as never,
       )
-      expect(send.mock.calls[0]?.[4]).toBe(true)
+      const call = send.mock.calls[0] as unknown as [string, Record<string, string>, string, AbortSignal, boolean]
+      expect(call[4]).toBe(true)
     } finally {
       await ws.cleanup()
     }
