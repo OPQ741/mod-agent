@@ -27,6 +27,8 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+      - name: Print formatted audit report
+        run: npx prettier docs/audit/CURRENT_REVIEW_2026-12-01.md
       - name: Print formatted current audit docs
         run: npx prettier docs/audit/CURRENT_REVIEW_2026-12-01.md docs/audit/CODEBASE_AUDIT.md
 
