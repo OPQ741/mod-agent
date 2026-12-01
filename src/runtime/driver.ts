@@ -43,7 +43,7 @@ export type ApprovalResolver = (request: PendingApproval) => Promise<ApprovalRes
 
 export interface DriveOptions {
   signal?: AbortSignal
-  onEvent?: (event: TaskEvent) => void | Promise<void>
+  onEvent?: (event: TaskEvent) => unknown
   /**
    * 审批求解器。**不传或返回 denied 都会停在审批点**（fail-closed）：
    * 无人值守的场景默认不许做，宁可退出码 2 让人来处理。
