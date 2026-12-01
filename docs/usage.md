@@ -357,6 +357,7 @@ mod models add --id ollama --name "Local Qwen" --provider openai-compat --model 
 mod models list
 mod models set-key deepseek
 mod models test deepseek
+mod models probe deepseek
 mod models use deepseek
 ```
 
@@ -376,7 +377,7 @@ mod config set-key --provider openai-compat
 `~/.mod/credentials` 的 `profiles` 映射中；环境变量仍优先于 Profile Key，
 Profile Key 优先于旧版 Provider 级 Key。使用 `mod models edit <id>` 修改档案，
 `mod models remove <id>` 删除档案；删除档案不会自动删除凭证。
-`mod models test <id>`（别名 `discover`）只探测标准 `/models` 接口，
+`mod models test <id>`（别名 `discover`）只探测标准 `/models` 接口，不会产生推理费用；`mod models probe <id>` 会发送一次真实的非流式聊天请求，消耗少量输入/输出 token，用来验证实际推理链路。`probe` 同样遵守 Profile 的私网访问许可，并且不会输出 API Key 或模型返回正文。它暂不验证流式输出、工具调用或结构化输出；这些能力需要独立的 Provider Conformance 检查。\n\n`mod models test <id>` 只探测标准 `/models` 接口，
 不会产生推理费用。部分服务商不支持模型列表接口，404/405 不代表
 聊天推理接口一定不可用；真实推理、流式与工具调用仍需单独验证。
 
