@@ -119,7 +119,6 @@ async function testProfile(
   }
 }
 
-
 /**
  * Run one real, non-streaming inference request through the profile's configured
  * protocol. This is intentionally separate from /models discovery: a model-list
@@ -200,11 +199,19 @@ export async function probeProfileInference(
     }
     let text = ""
     if (typeof payload === "object" && payload !== null) {
-      if (profile.provider === "anthropic" && "content" in payload && Array.isArray(payload.content)) {
+      if (
+        profile.provider === "anthropic" &&
+        "content" in payload &&
+        Array.isArray(payload.content)
+      ) {
         text = payload.content
           .flatMap((block) =>
-            typeof block === "object" && block !== null && "type" in block &&
-            block.type === "text" && "text" in block && typeof block.text === "string"
+            typeof block === "object" &&
+            block !== null &&
+            "type" in block &&
+            block.type === "text" &&
+            "text" in block &&
+            typeof block.text === "string"
               ? [block.text]
               : [],
           )
@@ -213,8 +220,12 @@ export async function probeProfileInference(
         const first = payload.choices[0]
         if (typeof first === "object" && first !== null && "message" in first) {
           const message = first.message
-          if (typeof message === "object" && message !== null && "content" in message &&
-              typeof message.content === "string") {
+          if (
+            typeof message === "object" &&
+            message !== null &&
+            "content" in message &&
+            typeof message.content === "string"
+          ) {
             text = message.content
           }
         }
@@ -223,7 +234,10 @@ export async function probeProfileInference(
     if (!text.trim()) {
       return { ok: false, message: "请求已返回 2xx，但响应中没有可识别的文本推理结果" }
     }
-    return { ok: true, message: `实际推理成功（模型 ${profile.model}，响应 ${text.length} 字符）` }
+    return {
+      ok: true,
+      message: `实际推理成功（模型 ${profile.model}，响应 ${text.length} 字符）`,
+    }
   } catch (error) {
     return {
       ok: false,
@@ -543,7 +557,6 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
       }
     })
 
-
   models
     .command("probe <id>")
     .description("发送一次真实的非流式推理请求；会产生少量 token 费用")
@@ -552,15 +565,17 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         const file = await loadModelProfiles(context.homeDir)
         const profile = file.profiles.find((item) => item.id === id)
         if (!profile) {
-          context.io.err(`找不到模型档案：${id}\\n`)
+          context.io.err(`找不到模型档案：${id}\n`)
           context.setExitCode(EXIT_ERROR)
           return
         }
         const result = await probeProfileInference(profile, context)
-        context.io.out(`档案：${id}\\n结果：${result.message}\\n`)
+        context.io.out(`档案：${id}\n结果：${result.message}\n`)
         if (!result.ok) context.setExitCode(EXIT_ERROR)
       } catch (error) {
-        context.io.err(`推理测试失败：${error instanceof Error ? error.message : String(error)}\\n`)
+        context.io.err(
+          `推理测试失败：${error instanceof Error ? error.message : String(error)}\n`,
+        )
         context.setExitCode(EXIT_ERROR)
       }
     })
