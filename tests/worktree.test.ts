@@ -161,6 +161,8 @@ describe("worktree: hunk review", () => {
       "const second = 2",
     ].join("\n") + "\n"
     await fs.writeFile(path.join(info.path, "README.md"), original)
+    await git(info.path, ["add", "README.md"])
+    await git(info.path, ["commit", "-m", "prepare hunk fixture"])
     const changed = original.replace("const first = 1", "const first = 10").replace(
       "const second = 2",
       "const second = 20",
