@@ -179,14 +179,26 @@ Do not optimize a single metric at the expense of task correctness, user control
 
 ## 7. Execution log
 
-| Date       | Change                                                                                                        | Status                                       |
-| ---------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| 2026-12-01 | Create this consolidated productization roadmap and correct the baseline interpretation of merged PRs #45–#53 | In progress: documentation PR #54; CI passed |
-| 2026-12-01 | P0 event-loop delay/utilization benchmark instrumentation (PR #55)                                            | Draft; CI passed                             |
-| 2026-12-01 | P0 scrollback TUI streaming delta batching (PR #56)                                                           | Draft; CI passed                             |
-| 2026-12-01 | P0 atomic/efficient event batch persistence in MemoryStore and SQLite (PR #57)                                | Draft; Linux passed; Windows/CodeQL pending  |
-| 2026-12-01 | Remaining P0 performance, durability, stress/soak work                                                        | In progress                                  |
-| 2026-12-01 | Task-first TUI, provider conformance, Subagent orchestration, Code Intelligence and memory provenance         | Backlog                                      |
+| Date       | Change                                                                                                        | Status                                            |
+| ---------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| 2026-12-01 | Create this consolidated productization roadmap and correct the baseline interpretation of merged PRs #45–#53 | Draft PR #54; CI passed                           |
+| 2026-12-01 | P0 event-loop delay/utilization benchmark instrumentation (PR #55)                                            | Draft PR #55; CI passed                           |
+| 2026-12-01 | P0 scrollback TUI streaming delta batching (PR #56)                                                           | Draft PR #56; CI passed                           |
+| 2026-12-01 | P0 atomic/efficient event batch persistence in MemoryStore and SQLite (PR #57)                                | Draft PR #57; Linux/Windows/CodeQL and CI passed   |
+| 2026-12-01 | P0 SQLite/MemoryStore event persistence benchmark (PR #58)                                                    | Draft PR #58; benchmark run passed; CI in progress |
+| 2026-12-01 | Remaining P0 performance, durability, stress/soak work                                                        | In progress                                       |
+| 2026-12-01 | Task-first TUI, provider conformance, Subagent orchestration, Code Intelligence and memory provenance         | Backlog                                           |
+
+### Preliminary benchmark snapshot
+
+The first GitHub Actions Linux benchmark run is a measurement snapshot, not a performance budget. Runner variance, warm-up, and workload shape must be considered before comparing future runs.
+
+- TUI dispatch: 100,000 events in 219.71 ms (about 625,376 events/second); heap delta about 2.74 MB and RSS delta about 20.05 MB.
+- SQLite event append: 5,000 events in 20 batches of 250; 60,377 events/second, batch P50 2.966 ms, P95 3.395 ms, max 20.799 ms.
+- SQLite event-loop delay in that run: P95 30.851 ms. Investigate this separately; it is not yet a stable threshold.
+- MemoryStore event append: 5,000 events in 5.755 ms (about 868,791 events/second); batch P50 0.043 ms and P95 0.058 ms.
+
+Artifacts are retained by the [Agent and TUI Performance Benchmark workflow](https://github.com/OPQ741/mod-agent/actions/workflows/tui-benchmark.yml). Use repeated runs and comparable runners before claiming an improvement.
 
 ## 8. Definition of done
 
