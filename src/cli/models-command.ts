@@ -131,7 +131,7 @@ export async function probeProfileInference(
 ): Promise<{ ok: boolean; message: string }> {
   const stored = await loadCredentials(context.homeDir)
   if (stored.error) {
-    return { ok: false, message: \`凭证文件读取失败：\${stored.error}\` }
+    return { ok: false, message: "凭证文件读取失败：" + stored.error }
   }
 
   const credentialRef = profile.credentialRef ?? profile.id
@@ -152,9 +152,9 @@ export async function probeProfileInference(
   const base = new URL(profile.baseUrl)
   const path = base.pathname.replace(/\/+$/, "")
   if (profile.provider === "anthropic") {
-    base.pathname = \`\${path}/v1/messages\`
+    base.pathname = path + "/v1/messages"
   } else {
-    base.pathname = \`\${path}/chat/completions\`
+    base.pathname = path + "/chat/completions"
   }
   base.search = ""
   base.hash = ""
@@ -164,7 +164,7 @@ export async function probeProfileInference(
     headers["x-api-key"] = key as string
     headers["anthropic-version"] = "2023-06-01"
   } else if (key) {
-    headers.authorization = \`Bearer \${key}\`
+    headers.authorization = "Bearer " + key
   }
 
   const body = {
@@ -183,12 +183,21 @@ export async function probeProfileInference(
     )
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
-        return { ok: false, message: \`HTTP \${response.status}：推理接口鉴权失败\` }
+        return {
+          ok: false,
+          message: "HTTP " + response.status + "：推理接口鉴权失败",
+        }
       }
       if (response.status === 404 || response.status === 405) {
-        return { ok: false, message: \`HTTP \${response.status}：推理端点不存在或不支持 POST\` }
+        return {
+          ok: false,
+          message: "HTTP " + response.status + "：推理端点不存在或不支持 POST",
+        }
       }
-      return { ok: false, message: \`HTTP \${response.status}：推理请求失败\` }
+      return {
+        ok: false,
+        message: "HTTP " + response.status + "：推理请求失败",
+      }
     }
 
     let payload: unknown
@@ -241,13 +250,14 @@ export async function probeProfileInference(
     }
     return {
       ok: true,
-      message: \`实际推理成功（模型 \${profile.model}，响应 \${completion.length} 字符）\`,
+      message:
+        "实际推理成功（模型 " + profile.model + "，响应 " + completion.length + " 字符）",
     }
   } catch (error) {
     const message =
       error instanceof Error && error.name === "TimeoutError"
         ? "推理超时（15 秒）；检查网络、DNS、代理和服务端状态"
-        : \`推理连接失败：\${error instanceof Error ? error.message : String(error)}\`
+        : "推理连接失败：" + (error instanceof Error ? error.message : String(error))
     return { ok: false, message }
   }
 }
