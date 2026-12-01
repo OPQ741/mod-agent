@@ -871,7 +871,7 @@ describe("CLI · 自定义模型与端点", () => {
   it("--base-url 内嵌用户名密码 → 拒绝，避免凭证进 shell history", async () => {
     const { cwd, homeDir } = await setup()
     const result = await run(
-      ["--print", "hi", "--base-url", "***llm.example/v1"],
+      ["--print", "hi", "--base-url", "https://test-user:test-password@llm.example/v1"],
       { cwd, homeDir },
     )
     expect(result.code).toBe(EXIT_ERROR)
