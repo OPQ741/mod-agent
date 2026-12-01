@@ -47,10 +47,7 @@ export function safeTerminalText(value: string): string {
       } else if (kind === 0x50 || kind === 0x5e || kind === 0x5f || kind === 0x58) {
         // DCS, PM, APC and SOS: terminate at ST.
         while (index < value.length) {
-          if (
-            value.charCodeAt(index) === 0x1b &&
-            value.charCodeAt(index + 1) === 0x5c
-          ) {
+          if (value.charCodeAt(index) === 0x1b && value.charCodeAt(index + 1) === 0x5c) {
             index += 2
             break
           }
