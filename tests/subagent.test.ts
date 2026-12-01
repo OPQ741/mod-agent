@@ -8,6 +8,8 @@ import {
   type TempWorkspace,
 } from "./helpers.js"
 import { execFile } from "node:child_process"
+import { promises as fs } from "node:fs"
+import path from "node:path"
 import { promisify } from "node:util"
 
 import { listWorktrees, removeWorktree, type WorktreeInfo } from "../src/worktree/index.js"
@@ -131,10 +133,21 @@ describe("agent.spawn 子 Agent", () => {
       }),
       script: [
         toolUse("agent.spawn", {
-          task: "implement the isolated change",
+          task: "create child-output.txt with the implementation result",
           mode: "worktree",
           maxRounds: 2,
         }),
+        (request) => {
+          const prompt = request.messages
+            .map((message) => (typeof message.content === "string" ? message.content : ""))
+            .join("\n")
+          const workspace = /<environment>[\\s\\S]*?workspace: ([^\\r\\n]+)/u.exec(prompt)?.[1]
+          if (!workspace) throw new Error("child worktree root missing from dynamic context")
+          return toolUse("repo.write_file", {
+            path: path.join(workspace, "child-output.txt"),
+            content: "written by isolated child\\n",
+          })
+        },
         final("child implementation summary"),
         final("parent will review the child worktree"),
       ],
@@ -156,6 +169,9 @@ describe("agent.spawn 子 Agent", () => {
     const worktrees = await listWorktrees(ws.root)
     expect(worktrees).toHaveLength(1)
     createdWorktrees.push(worktrees[0]!)
+    await expect(
+      fs.readFile(path.join(worktrees[0]!.path, "child-output.txt"), "utf8"),
+    ).resolves.toBe("written by isolated child\\n")
     const parentMessages = JSON.stringify(await runtime.store.getMessages(taskId))
     expect(parentMessages).toContain("worktree")
     expect(parentMessages).toContain(worktrees[0]!.branch)
