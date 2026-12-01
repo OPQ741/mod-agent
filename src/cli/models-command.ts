@@ -9,7 +9,7 @@ import {
 } from "../model/profiles.js"
 import { loadCredentials, saveProfileCredential } from "./credentials.js"
 import type { CliIo } from "./io.js"
-import { getMcpHttp } from "../mcp/http-security.js"
+import { getMcpHttp, postMcpHttp, type McpHttpResponse } from "../mcp/http-security.js"
 
 export interface ModelCommandContext {
   io: CliIo
@@ -115,6 +115,122 @@ async function testProfile(
         error instanceof Error && error.name === "TimeoutError"
           ? "连接超时（10 秒），检查网络、DNS、代理和服务端状态"
           : `连接失败：${error instanceof Error ? error.message : String(error)}`,
+    }
+  }
+}
+
+
+/**
+ * Run one real, non-streaming inference request through the profile's configured
+ * protocol. This is intentionally separate from /models discovery: a model-list
+ * endpoint can be available while chat inference is not.
+ */
+export async function probeProfileInference(
+  profile: ModelProfile,
+  context: ModelCommandContext,
+  send: typeof postMcpHttp = postMcpHttp,
+): Promise<{ ok: boolean; message: string }> {
+  const stored = await loadCredentials(context.homeDir)
+  if (stored.error) return { ok: false, message: `凭证文件读取失败：${stored.error}` }
+  const credentialRef = profile.credentialRef ?? profile.id
+  const profileKey = stored.values?.profiles?.[credentialRef]?.apiKey
+  const key =
+    profile.provider === "anthropic"
+      ? (context.env.ANTHROPIC_API_KEY ?? profileKey ?? stored.values?.anthropic?.apiKey)
+      : (context.env.OPENAI_API_KEY ?? profileKey ?? stored.values?.openai?.apiKey)
+  const authRequired = profile.provider === "anthropic" || profile.authRequired
+  if (authRequired && !key) {
+    return {
+      ok: false,
+      message: `该 Profile 要求认证，但未找到 API Key（环境变量、Profile 凭证或 ~/.mod/credentials）`,
+    }
+  }
+
+  const base = new URL(profile.baseUrl)
+  const path = base.pathname.replace(/\\/+$/, "")
+  base.pathname =
+    profile.provider === "anthropic"
+      ? `${path}/v1/messages`
+      : `${path}/chat/completions`
+  base.search = ""
+  base.hash = ""
+
+  const headers: Record<string, string> = { "content-type": "application/json" }
+  let body: Record<string, unknown>
+  if (profile.provider === "anthropic") {
+    headers["x-api-key"] = key as string
+    headers["anthropic-version"] = "2023-06-01"
+    body = {
+      model: profile.model,
+      max_tokens: 16,
+      messages: [{ role: "user", content: "Reply with the single word OK." }],
+    }
+  } else {
+    if (key) headers.authorization = `Bearer ${key}`
+    body = {
+      model: profile.model,
+      max_tokens: 16,
+      messages: [{ role: "user", content: "Reply with the single word OK." }],
+    }
+  }
+
+  try {
+    const response: McpHttpResponse = await send(
+      base.toString(),
+      headers,
+      JSON.stringify(body),
+      AbortSignal.timeout(15_000),
+      profile.allowPrivateNetwork,
+    )
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        return { ok: false, message: `HTTP ${response.status}：推理接口鉴权失败` }
+      }
+      if (response.status === 404 || response.status === 405) {
+        return { ok: false, message: `HTTP ${response.status}：推理端点不存在或不支持 POST` }
+      }
+      return { ok: false, message: `HTTP ${response.status}：推理请求失败` }
+    }
+
+    let payload: unknown
+    try {
+      payload = JSON.parse(response.text)
+    } catch {
+      return { ok: false, message: "推理接口返回的不是合法 JSON" }
+    }
+    let text = ""
+    if (typeof payload === "object" && payload !== null) {
+      if (profile.provider === "anthropic" && "content" in payload && Array.isArray(payload.content)) {
+        text = payload.content
+          .flatMap((block) =>
+            typeof block === "object" && block !== null && "type" in block &&
+            block.type === "text" && "text" in block && typeof block.text === "string"
+              ? [block.text]
+              : [],
+          )
+          .join("")
+      } else if ("choices" in payload && Array.isArray(payload.choices)) {
+        const first = payload.choices[0]
+        if (typeof first === "object" && first !== null && "message" in first) {
+          const message = first.message
+          if (typeof message === "object" && message !== null && "content" in message &&
+              typeof message.content === "string") {
+            text = message.content
+          }
+        }
+      }
+    }
+    if (!text.trim()) {
+      return { ok: false, message: "请求已返回 2xx，但响应中没有可识别的文本推理结果" }
+    }
+    return { ok: true, message: `实际推理成功（模型 ${profile.model}，响应 ${text.length} 字符）` }
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof Error && error.name === "TimeoutError"
+          ? "推理超时（15 秒）；检查网络、DNS、代理和服务端状态"
+          : `推理连接失败：${error instanceof Error ? error.message : String(error)}`,
     }
   }
 }
@@ -423,6 +539,28 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         )
       } catch (error) {
         context.io.err(`启用模型失败：${error instanceof Error ? error.message : String(error)}\n`)
+        context.setExitCode(EXIT_ERROR)
+      }
+    })
+
+
+  models
+    .command("probe <id>")
+    .description("发送一次真实的非流式推理请求；会产生少量 token 费用")
+    .action(async (id: string) => {
+      try {
+        const file = await loadModelProfiles(context.homeDir)
+        const profile = file.profiles.find((item) => item.id === id)
+        if (!profile) {
+          context.io.err(`找不到模型档案：${id}\\n`)
+          context.setExitCode(EXIT_ERROR)
+          return
+        }
+        const result = await probeProfileInference(profile, context)
+        context.io.out(`档案：${id}\\n结果：${result.message}\\n`)
+        if (!result.ok) context.setExitCode(EXIT_ERROR)
+      } catch (error) {
+        context.io.err(`推理测试失败：${error instanceof Error ? error.message : String(error)}\\n`)
         context.setExitCode(EXIT_ERROR)
       }
     })
