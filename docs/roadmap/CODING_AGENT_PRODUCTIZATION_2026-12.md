@@ -184,8 +184,12 @@ Do not optimize a single metric at the expense of task correctness, user control
 - **2026-12-01** — P0 scrollback TUI streaming delta batching: Draft PR #56; CI passed.
 - **2026-12-01** — P0 atomic/efficient event batch persistence in MemoryStore and SQLite: Draft PR #57; Linux, Windows, CodeQL and CI passed.
 - **2026-12-01** — P0 SQLite/MemoryStore event persistence benchmark: Draft PR #58; benchmark run passed; remaining CI checks are in progress.
-- **2026-12-01** — Remaining P0 performance, durability and stress/soak work: in progress.
-- **2026-12-01** — Task-first TUI, provider conformance, Subagent orchestration, Code Intelligence and memory provenance: backlog.
+- **2026-12-01** — SQLite crash recovery: Draft PR #63 adds a child-process hard-kill/reopen regression test; Linux and Windows CI, build, lint, docs, sandbox and offline eval passed. This is a deterministic crash fixture, not a 30-minute endurance test.
+- **2026-12-01** — Retry-After HTTP-date conformance: Draft PR #64 covers future and past HTTP-date values with a deterministic clock; CI and security checks passed.
+- **2026-12-01** — High-volume Runtime soak: Draft PR #65 executes 100 distinct tool calls and verifies all starts/completions, durable event sequence integrity and zero open calls; Linux and Windows CI, lint, build, sandbox, docs and offline eval passed.
+- **2026-12-01** — Real non-streaming inference probe: Draft PR #62 distinguishes inference from model discovery and tests OpenAI-compatible/Anthropic request paths, credential handling and private-network opt-in. An additional Anthropic `/v1` Base URL normalization regression is included; final CI revalidation is in progress.
+- **2026-12-01** — Remaining P0 work: 30-minute soak, concurrent-task stress, terminal resize/cancellation stress, true filesystem disk-full/read-only fault injection, queue high-water telemetry and stable performance thresholds remain open.
+- **2026-12-01** — Remaining P1/P2 work: streaming/tool-call/structured-output provider probes, task dashboard and approval queue, diff review workflow, background-task controls, Subagent budgets/conflict detection, semantic references/call hierarchy, and memory provenance/lifecycle remain backlog.
 
 ### Preliminary benchmark snapshot
 
