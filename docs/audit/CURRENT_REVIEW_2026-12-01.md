@@ -36,10 +36,10 @@ The repository already has a substantial baseline: Agent Runtime and task state 
 | #50 | Draft | User-managed `.mod/MEMORY.md` project context | All CI checks passed |
 | #51 | Draft | Optional writable Subagents in isolated Git worktrees | All CI checks passed |
 | #52 | Draft | Reverse import impact now reports likely test files | All CI checks passed |
+| #53 | Draft | Resolve TypeScript path aliases in Repo Map | All CI checks passed |
 
 All implementation PRs created in this iteration remain Draft and are not merged.
 
-| #53 | Draft | Resolve TypeScript path aliases in Repo Map | CI pending at last review |
 
 ## Findings and roadmap
 
