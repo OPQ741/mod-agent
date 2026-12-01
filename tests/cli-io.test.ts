@@ -40,4 +40,25 @@ describe("createProcessIo 的关闭语义", () => {
 
     expect(output.join("")).not.toContain("sk-next-secret")
   })
+  it("stdout 达到 highWaterMark 时 drain() 会等待下游消费", async () => {
+    const output = new PassThrough({ highWaterMark: 1 })
+    const io = createProcessIo({ stdoutStream: output })
+
+    io.out("slow-terminal-output")
+    expect(output.writableNeedDrain).toBe(true)
+
+    let settled = false
+    const pending = io.drain().then(() => {
+      settled = true
+    })
+    await Promise.resolve()
+    expect(settled).toBe(false)
+
+    output.resume()
+    await pending
+    expect(settled).toBe(true)
+    io.close()
+    output.destroy()
+  })
+
 })
