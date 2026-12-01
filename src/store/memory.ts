@@ -146,12 +146,21 @@ export class MemoryStore implements Store {
   async appendEvents(taskId: string, events: readonly TaskEvent[]): Promise<AppendResult> {
     const list = this.events.get(taskId)
     if (!list) throw new Error(`Task not found: ${taskId}`)
-    let maxSeq = this.seqs.get(taskId) ?? 0
+
+    // Validate the whole batch before mutating state. This mirrors SQLite's
+    // transaction semantics: a duplicate late in the batch must not leave
+    // earlier events partially appended. Sets also avoid repeated O(n) scans.
+    const existingSeqs = new Set(list.map((event) => event.seq))
+    const batchSeqs = new Set<number>()
     for (const event of events) {
-      if (event.seq <= maxSeq && list.some((existing) => existing.seq === event.seq)) {
-        // 重复投递撞 (task_id, seq) 唯一约束
+      if (existingSeqs.has(event.seq) || batchSeqs.has(event.seq)) {
         throw new Error(`Duplicate event seq ${event.seq} for task ${taskId}`)
       }
+      batchSeqs.add(event.seq)
+    }
+
+    let maxSeq = this.seqs.get(taskId) ?? 0
+    for (const event of events) {
       list.push({ ...event })
       maxSeq = Math.max(maxSeq, event.seq)
     }
