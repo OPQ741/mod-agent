@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest"
-import {
-  probeProfileInference,
-  type ModelCommandContext,
-} from "../src/cli/models-command.js"
+import { probeProfileInference, type ModelCommandContext } from "../src/cli/models-command.js"
 import type { ModelProfile } from "../src/model/profiles.js"
-import type { McpHttpResponse } from "../src/mcp/http-security.js"
+import type { McpHttpResponse, postMcpHttp } from "../src/mcp/http-security.js"
 import { saveProfileCredential } from "../src/cli/credentials.js"
 import { createTempWorkspace } from "./helpers.js"
 import type { CliIo } from "../src/cli/io.js"
@@ -38,17 +35,16 @@ function context(homeDir: string, env: NodeJS.ProcessEnv = {}): ModelCommandCont
 function createSender(
   requests: CapturedRequest[],
   result: McpHttpResponse,
-): (...args: never[]) => Promise<McpHttpResponse> {
-  return (async (
-    url: string,
-    headers: Record<string, string>,
-    body: string,
-    _signal: AbortSignal,
-    allowPrivateNetwork: boolean,
-  ) => {
-    requests.push({ url, headers, body, allowPrivateNetwork })
+): typeof postMcpHttp {
+  return async (url, headers, body, _signal, allowPrivateNetwork) => {
+    requests.push({
+      url,
+      headers,
+      body,
+      allowPrivateNetwork,
+    })
     return result
-  }) as (...args: never[]) => Promise<McpHttpResponse>
+  }
 }
 
 const openAiProfile: ModelProfile = {
@@ -84,7 +80,7 @@ describe("models probe: actual inference", () => {
         requests,
         response(200, { choices: [{ message: { content: "OK" } }] }),
       )
-      const result = await probeProfileInference(openAiProfile, context(ws.root), send as never)
+      const result = await probeProfileInference(openAiProfile, context(ws.root), send)
 
       expect(result.ok).toBe(true)
       expect(result.message).toContain("实际推理成功")
@@ -115,7 +111,7 @@ describe("models probe: actual inference", () => {
         requests,
         response(200, { content: [{ type: "text", text: "OK" }] }),
       )
-      const result = await probeProfileInference(anthropicProfile, context(ws.root), send as never)
+      const result = await probeProfileInference(anthropicProfile, context(ws.root), send)
 
       expect(result.ok).toBe(true)
       expect(requests[0]).toMatchObject({
@@ -142,7 +138,7 @@ describe("models probe: actual inference", () => {
       const send = (async () => {
         calls += 1
         return response(200, {})
-      }) as never
+      }) as typeof postMcpHttp
       const result = await probeProfileInference(openAiProfile, context(ws.root), send)
 
       expect(result.ok).toBe(false)
@@ -163,7 +159,7 @@ describe("models probe: actual inference", () => {
       const result = await probeProfileInference(
         openAiProfile,
         context(ws.root),
-        (async () => response(200, { choices: [] })) as never,
+        (async () => response(200, { choices: [] })) as typeof postMcpHttp,
       )
 
       expect(result).toMatchObject({ ok: false })
@@ -183,7 +179,7 @@ describe("models probe: actual inference", () => {
       const result = await probeProfileInference(
         openAiProfile,
         context(ws.root),
-        (async () => response(401, { error: "unauthorized" })) as never,
+        (async () => response(401, { error: "unauthorized" })) as typeof postMcpHttp,
       )
 
       expect(result.ok).toBe(false)
@@ -209,7 +205,7 @@ describe("models probe: actual inference", () => {
       await probeProfileInference(
         { ...openAiProfile, allowPrivateNetwork: true },
         context(ws.root),
-        send as never,
+        send,
       )
 
       expect(requests[0]?.allowPrivateNetwork).toBe(true)
