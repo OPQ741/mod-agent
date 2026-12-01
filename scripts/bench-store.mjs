@@ -148,7 +148,8 @@ async function main() {
       batchCount,
       peak,
       contracts.DEFAULT_BUDGET,
-      contracts.createUsage,\n    )
+      contracts.createUsage,
+    )
     const memoryResult = await benchmarkStore(
       "memory",
       memory,
@@ -156,7 +157,8 @@ async function main() {
       batchCount,
       peak,
       contracts.DEFAULT_BUDGET,
-      contracts.createUsage,\n    )
+      contracts.createUsage,
+    )
     process.stdout.write(
       JSON.stringify(
         {
