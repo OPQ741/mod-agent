@@ -67,7 +67,8 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
     }
 
     input.io.out(
-      `审查 ${info.branch}：${initial.files.length} 个文件，${initial.hunkCount} 个 Hunk（+${initial.additions}/-${initial.deletions}）。\n`,
+      `审查 ${info.branch}：${initial.files.length} 个文件，${initial.hunkCount} 个 Hunk` +
+        `（+${initial.additions}/-${initial.deletions}）。\n`,
     )
     let accepted = 0
     let rejected = 0
@@ -84,7 +85,10 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
         continue
       }
 
-      input.io.out(`\n[${item.path}] Hunk ${hunk.index + 1}/${file!.hunks.length} · +${hunk.additions}/-${hunk.deletions}\n`)
+      input.io.out(
+        `\n[${item.path}] Hunk ${hunk.index + 1}/${file!.hunks.length}` +
+          ` · +${hunk.additions}/-${hunk.deletions}\n`,
+      )
       const visibleLines = hunk.lines.slice(0, 40)
       for (const line of visibleLines) {
         input.io.out(`  ${safeTerminalText(line).slice(0, 500)}\n`)
