@@ -64,6 +64,7 @@ import {
   type PlanController,
 } from "../tools/builtin/plan.js"
 import { createDefinitionTool, createSymbolsTool } from "../tools/builtin/symbols.js"
+import { createRepoImpactTool } from "../tools/builtin/impact.js"
 import {
   createSubagentTool,
   SUBAGENT_READ_ONLY_TOOLS,
@@ -380,6 +381,12 @@ export class AgentRuntime {
     this.registry.register(createSearchTextTool(repoCtx))
     this.registry.register(createSymbolsTool({ workspaceRoot: this.workspaceRoot, ...repoCtx }))
     this.registry.register(createDefinitionTool({ workspaceRoot: this.workspaceRoot, ...repoCtx }))
+    this.registry.register(
+      createRepoImpactTool({
+        workspaceRoot: this.workspaceRoot,
+        excludeDirs: this.settings.excludeDirs,
+      }),
+    )
     this.registry.register(createGitStatusTool(repoCtx))
     this.registry.register(createReadDiffTool(repoCtx))
     this.registry.register(createGitCommitTool(repoCtx))
