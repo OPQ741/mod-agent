@@ -75,12 +75,7 @@ async function main() {
           callId: `bench-read-${run}-${index}`,
           toolName: "repo.read_file",
           args: {
-            path: path.join(
-              workspace,
-              "src",
-              "bench",
-              `file-${String(index).padStart(5, "0")}.ts`,
-            ),
+            path: path.join(workspace, "src", "bench", `file-${String(index).padStart(5, "0")}.ts`),
             limit: 20,
           },
         })),
@@ -168,8 +163,7 @@ async function main() {
 }
 
 main().catch((error) => {
-  const message =
-    error instanceof Error ? (error.stack ?? error.message) : String(error)
+  const message = error instanceof Error ? (error.stack ?? error.message) : String(error)
   process.stderr.write(`Agent benchmark failed: ${message}\n`)
   process.exitCode = 1
 })
