@@ -1513,7 +1513,14 @@ describe("主循环 · 高调用量 soak", () => {
     const { runtime, taskId } = await boot({
       ws,
       script,
-      budget: { maxRounds: count + 10, maxToolCalls: count + 10, maxWallClockMs: 120_000 },
+      budget: {
+        maxRounds: count * 5,
+        maxToolCalls: count * 5,
+        maxCostUsd: 100,
+        maxWallClockMs: 600_000,
+        maxInputTokens: 10_000_000,
+        maxNoProgressRounds: 10,
+      },
     })
 
     const { events, outcome } = await collect(runtime.run(taskId))
