@@ -179,15 +179,13 @@ Do not optimize a single metric at the expense of task correctness, user control
 
 ## 7. Execution log
 
-| Date       | Change                                                                                                        | Status                                            |
-| ---------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| 2026-12-01 | Create this consolidated productization roadmap and correct the baseline interpretation of merged PRs #45–#53 | Draft PR #54; CI passed                           |
-| 2026-12-01 | P0 event-loop delay/utilization benchmark instrumentation (PR #55)                                            | Draft PR #55; CI passed                           |
-| 2026-12-01 | P0 scrollback TUI streaming delta batching (PR #56)                                                           | Draft PR #56; CI passed                           |
-| 2026-12-01 | P0 atomic/efficient event batch persistence in MemoryStore and SQLite (PR #57)                                | Draft PR #57; Linux/Windows/CodeQL and CI passed   |
-| 2026-12-01 | P0 SQLite/MemoryStore event persistence benchmark (PR #58)                                                    | Draft PR #58; benchmark run passed; CI in progress |
-| 2026-12-01 | Remaining P0 performance, durability, stress/soak work                                                        | In progress                                       |
-| 2026-12-01 | Task-first TUI, provider conformance, Subagent orchestration, Code Intelligence and memory provenance         | Backlog                                           |
+- **2026-12-01** — Consolidated roadmap and baseline correction: Draft PR #54; CI passed.
+- **2026-12-01** — P0 event-loop delay/utilization benchmark instrumentation: Draft PR #55; CI passed.
+- **2026-12-01** — P0 scrollback TUI streaming delta batching: Draft PR #56; CI passed.
+- **2026-12-01** — P0 atomic/efficient event batch persistence in MemoryStore and SQLite: Draft PR #57; Linux, Windows, CodeQL and CI passed.
+- **2026-12-01** — P0 SQLite/MemoryStore event persistence benchmark: Draft PR #58; benchmark run passed; remaining CI checks are in progress.
+- **2026-12-01** — Remaining P0 performance, durability and stress/soak work: in progress.
+- **2026-12-01** — Task-first TUI, provider conformance, Subagent orchestration, Code Intelligence and memory provenance: backlog.
 
 ### Preliminary benchmark snapshot
 
