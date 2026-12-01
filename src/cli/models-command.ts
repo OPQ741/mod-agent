@@ -147,7 +147,7 @@ export async function probeProfileInference(
   }
 
   const base = new URL(profile.baseUrl)
-  const path = base.pathname.replace(/\\/+$/, "")
+  const path = base.pathname.replace(/\/+$/, "")
   base.pathname =
     profile.provider === "anthropic"
       ? `${path}/v1/messages`
