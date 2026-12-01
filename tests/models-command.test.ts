@@ -53,10 +53,7 @@ describe("models probe: actual inference", () => {
   it("OpenAI-compatible probe sends a chat request", async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
-      await saveProfileCredential(
-        { credentialRef: "local-openai", apiKey: "sk-profile-secret" },
-        ws.root,
-      )
+      await saveProfileCredential({ credentialRef: "local-openai", apiKey: "sk-profile-secret" }, ws.root)
       const send = vi.fn(async () => response(200, { choices: [{ message: { content: "OK" } }] }))
       const result = await probeProfileInference(openAiProfile, context(ws.root), send as never)
       expect(result.ok).toBe(true)
@@ -86,10 +83,7 @@ describe("models probe: actual inference", () => {
   it("Anthropic probe uses the Messages endpoint and auth headers", async () => {
     const ws = await createTempWorkspace("models-probe-")
     try {
-      await saveProfileCredential(
-        { credentialRef: "local-anthropic", apiKey: "anthropic-secret" },
-        ws.root,
-      )
+      await saveProfileCredential({ credentialRef: "local-anthropic", apiKey: "anthropic-secret" }, ws.root)
       const send = vi.fn(async () => response(200, { content: [{ type: "text", text: "OK" }] }))
       const result = await probeProfileInference(anthropicProfile, context(ws.root), send as never)
       expect(result.ok).toBe(true)
