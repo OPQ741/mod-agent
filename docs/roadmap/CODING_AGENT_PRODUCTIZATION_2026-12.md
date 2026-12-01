@@ -189,7 +189,8 @@ Do not optimize a single metric at the expense of task correctness, user control
 - **2026-12-01** — High-volume Runtime soak: Draft PR #65 executes 100 distinct tool calls and verifies all starts/completions, durable event sequence integrity and zero open calls; Linux and Windows CI, lint, build, sandbox, docs and offline eval passed.
 - **2026-12-01** — Real non-streaming inference probe: Draft PR #62 distinguishes inference from model discovery and tests OpenAI-compatible/Anthropic request paths, credential handling and private-network opt-in. An additional Anthropic `/v1` Base URL normalization regression is included; final CI revalidation is in progress.
 - **2026-12-01** — Remaining P0 work: 30-minute soak, concurrent-task stress, terminal resize/cancellation stress, true filesystem disk-full/read-only fault injection, queue high-water telemetry and stable performance thresholds remain open.
-- **2026-12-01** — Remaining P1/P2 work: streaming/tool-call/structured-output provider probes, task dashboard and approval queue, diff review workflow, background-task controls, Subagent budgets/conflict detection, semantic references/call hierarchy, and memory provenance/lifecycle remain backlog.
+- **2026-12-01** — REPL task inventory: Draft PR #66 adds `/tasks [limit]` with bounded output, most-recently-updated ordering and persisted-state E2E coverage. Linux tests, lint/typecheck, build, docs, sandbox and offline eval passed; Windows and security checks are still running.
+- **2026-12-01** — Remaining P1/P2 work: full-screen task dashboard and approval queue, integrated diff review/undo, context/permissions/compaction commands, background-task controls, streaming/tool-call/structured-output provider probes, Subagent budgets/conflict detection, semantic references/call hierarchy, and memory provenance/lifecycle remain open.
 
 ### Preliminary benchmark snapshot
 
