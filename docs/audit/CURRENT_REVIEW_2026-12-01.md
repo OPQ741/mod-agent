@@ -33,7 +33,8 @@ The current architecture already includes a persistent task state machine, SQLit
 - **#58 — Draft:** SQLite/MemoryStore event persistence benchmark and CI artifact; benchmark and all CI checks passed.
 - **#59 — Draft:** Writable stdout/stderr backpressure is now propagated through the runtime event consumer; Linux/Windows tests, build, lint, sandbox, CodeQL, and all security checks passed.
 - **#60 — Draft:** SQLite mid-batch trigger failure, competing writer lock, and 1,000-event reopen soak tests; all CI checks passed.
-- **#61 — Draft:** close SQLite handles when initialization/migration fails and verify migration rollback/retry; CI is running for the latest commit.
+- **#61 — Draft:** close SQLite handles when initialization/migration fails and verify migration rollback/retry; all CI checks passed.
+- **#62 — Draft:** add a real, non-streaming inference probe distinct from free `/models` discovery, using the DNS-pinned SSRF-protected HTTP client; CI is running for the latest commit.
 
 All nine PRs remain Draft. None has been merged or marked Ready by this review.
 
@@ -65,7 +66,7 @@ The current scrollback-first TUI is readable and has bounded history/progress, b
 
 ### P1 — Provider compatibility
 
-The current `models test` command is explicitly a standard `/models` discovery check (also aliased as `discover`); it does not claim to prove inference compatibility. Add separate probes for connectivity/auth, non-streaming inference, streaming, tool calling, and structured output. Build a conformance suite for OpenAI-compatible and Anthropic-compatible endpoints, including usage, cancellation, Retry-After, context overflow, and normalized errors. Real-provider smoke tests must be opt-in and must never expose credentials.
+The current `models test` command is explicitly a standard `/models` discovery check (also aliased as `discover`); PR #62 adds `models probe` for a real, billable non-streaming inference check on both OpenAI-compatible and Anthropic endpoints. It uses the DNS-pinned SSRF-protected HTTP client and does not expose credentials or response text. Remaining provider conformance work is streaming, tool calling, structured output, usage, cancellation, Retry-After, context overflow, and normalized errors. Real-provider smoke tests must be opt-in and must never expose credentials.
 
 ### P2 — Subagents, Code Intelligence, and memory
 
@@ -97,5 +98,6 @@ Retain fail-closed sandbox behavior, workspace trust, MCP SSRF protections, work
 - PR #54: prior documentation checks passed; this execution-log refresh triggers a new CI run.
 - PR #59: all checks passed, including Windows/Linux tests and CodeQL.
 - PR #60: all checks passed, including Windows/Linux tests, migration/storage tests, and CodeQL.
-- PR #61: SQLite initialization cleanup and migration fault-injection test added; latest CI is pending.
+- PR #61: SQLite initialization cleanup and migration fault-injection test passed Linux/Windows, build, lint, sandbox, benchmark, CodeQL and security checks.
+- PR #62: actual inference probe and offline protocol/auth/security tests added; latest CI is running.
 - This review pass does not merge PRs or change their Draft state.
