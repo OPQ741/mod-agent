@@ -50,12 +50,16 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
   const stderrStream = options.stderrStream ?? (!options.stderr ? process.stderr : undefined)
   let stdoutBlocked = false
   let stderrBlocked = false
-  const writeOut = options.stdout ?? ((text: string) => {
-    if (stdoutStream && !stdoutStream.write(text)) stdoutBlocked = true
-  })
-  const writeErr = options.stderr ?? ((text: string) => {
-    if (stderrStream && !stderrStream.write(text)) stderrBlocked = true
-  })
+  const writeOut =
+    options.stdout ??
+    ((text: string) => {
+      if (stdoutStream && !stdoutStream.write(text)) stdoutBlocked = true
+    })
+  const writeErr =
+    options.stderr ??
+    ((text: string) => {
+      if (stderrStream && !stderrStream.write(text)) stderrBlocked = true
+    })
   const input = options.input ?? process.stdin
   const isTty = options.isTty ?? Boolean((input as { isTTY?: boolean }).isTTY)
   const terminal = options.terminal ?? Boolean((process.stdout as { isTTY?: boolean }).isTTY)
@@ -188,7 +192,6 @@ export function createMemoryIo(options: { isTty?: boolean; answers?: string[] } 
     stderrText: () => errChunks.join(""),
   }
 }
-
 
 /** Wait for a Writable's backpressure to clear without leaking listeners. */
 function waitForDrain(stream: Writable): Promise<void> {
