@@ -339,9 +339,7 @@ async function createTsModuleResolver(root: string): Promise<TsModuleResolver | 
       const isInsideWorkspace = (candidate: string): boolean => {
         const relative = path.relative(root, path.resolve(candidate))
         return (
-          relative !== ".." &&
-          !relative.startsWith(`..${path.sep}`) &&
-          !path.isAbsolute(relative)
+          relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
         )
       }
       const configHost: tsTypes.ParseConfigFileHost = {
@@ -363,19 +361,11 @@ async function createTsModuleResolver(root: string): Promise<TsModuleResolver | 
     }
     if (!parsed) return undefined
 
-    const resolved = ts.resolveModuleName(
-      specifier,
-      fromFile,
-      parsed.options,
-      ts.sys,
-    ).resolvedModule?.resolvedFileName
+    const resolved = ts.resolveModuleName(specifier, fromFile, parsed.options, ts.sys)
+      .resolvedModule?.resolvedFileName
     if (!resolved) return undefined
     const relative = path.relative(root, resolved)
-    if (
-      relative === ".." ||
-      relative.startsWith(`..${path.sep}`) ||
-      path.isAbsolute(relative)
-    ) {
+    if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
       return undefined
     }
     return relative.split(path.sep).join("/")
