@@ -37,6 +37,8 @@ describe("repo.impact", () => {
         changedPaths: string[]
         missingPaths: string[]
         affected: Array<{ file: string; depth: number }>
+        affectedTests: Array<{ file: string; depth: number }>
+        affectedTestsTruncated: boolean
         truncated: boolean
       }
 
