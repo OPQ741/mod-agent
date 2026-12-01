@@ -177,8 +177,8 @@ export const SettingsSchema = z.object({
         .positive()
         .default(256 * 1024),
       searchMaxResults: z.number().int().positive().default(100),
-      modelTimeoutMs: z.number().int().positive().default(600_000),
-      modelMaxRetries: z.number().int().nonnegative().default(10),
+      modelTimeoutMs: z.number().int().positive().default(300_000),
+      modelMaxRetries: z.number().int().nonnegative().default(2),
       compactionThreshold: z.number().min(0.1).max(0.99).default(0.8),
       /**
        * 显式覆盖模型上下文窗口（token）。
@@ -287,8 +287,8 @@ export const DEFAULT_SETTINGS: Settings = {
     readMaxOutputTokens: 25_000,
     readMaxBytes: 256 * 1024,
     searchMaxResults: 100,
-    modelTimeoutMs: 600_000,
-    modelMaxRetries: 10,
+    modelTimeoutMs: 300_000,
+    modelMaxRetries: 2,
     compactionThreshold: 0.8,
   },
   sandbox: {
