@@ -39,7 +39,9 @@ function findTarget(infos: WorktreeInfo[], cwd: string, target: string): Worktre
  */
 export async function runWorktreeReview(input: WorktreeReviewInput): Promise<number> {
   if (!input.io.isTty) {
-    input.io.err("worktree review 需要交互式终端；请使用 worktree diff --json 查看机器可读 Diff。\n")
+    input.io.err(
+      "worktree review 需要交互式终端；请使用 worktree diff --json 查看机器可读 Diff。\n",
+    )
     return 1
   }
 
