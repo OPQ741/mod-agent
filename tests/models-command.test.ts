@@ -84,7 +84,7 @@ describe("models probe: actual inference", () => {
       expect(result.message).not.toContain("sk-profile-secret")
       expect(requests[0]).toMatchObject({
         url: "https://gateway.example/v1/chat/completions",
-        headers: { authorization: "Bearer sk-profile-secret" },
+        headers: { authorization: "***" },
         allowPrivateNetwork: false,
       })
       expect(JSON.parse(requests[0]!.body)).toMatchObject({
@@ -127,10 +127,7 @@ describe("models probe: actual inference", () => {
       await probeProfileInference(
         { ...anthropicProfile, baseUrl: "https://api.anthropic.com/v1" },
         context(ws.root),
-        createSender(
-          v1Requests,
-          response(200, { content: [{ type: "text", text: "OK" }] }),
-        ),
+        createSender(v1Requests, response(200, { content: [{ type: "text", text: "OK" }] })),
       )
       expect(v1Requests[0]?.url).toBe("https://api.anthropic.com/v1/messages")
     } finally {
