@@ -14,6 +14,8 @@
  *   AGENT_SOAK_DURATION_MS  wall-clock ceiling (default 30m; max 6h)
  *   AGENT_SOAK_MAX_TASKS    optional task-count ceiling (default unlimited)
  *   AGENT_SOAK_REOPEN_EVERY close/reopen SQLite after N tasks (default 100)
+ *   AGENT_SOAK_MAX_RSS_MB    fail above this RSS limit (default 1024; 0 disables)
+ *   AGENT_SOAK_MAX_HEAP_MB   fail above this heap limit (default 512; 0 disables)
  */
 import { monitorEventLoopDelay, performance } from "node:perf_hooks"
 import { promises as fs } from "node:fs"
@@ -43,6 +45,8 @@ async function main() {
   )
   const maxTasks = boundedInt("AGENT_SOAK_MAX_TASKS", 0, 0, 1_000_000)
   const reopenEvery = boundedInt("AGENT_SOAK_REOPEN_EVERY", 100, 1, 10_000)
+  const maxRssMb = boundedInt("AGENT_SOAK_MAX_RSS_MB", 1_024, 0, 16_384)
+  const maxHeapMb = boundedInt("AGENT_SOAK_MAX_HEAP_MB", 512, 0, 8_192)
 
   await fs.access(path.join(distRoot, "runtime", "runtime.js")).catch(() => {
     throw new Error("dist runtime not found; run npm run build first")
@@ -152,6 +156,12 @@ async function main() {
       const memory = process.memoryUsage()
       peakRssBytes = Math.max(peakRssBytes, memory.rss)
       peakHeapUsedBytes = Math.max(peakHeapUsedBytes, memory.heapUsed)
+      if (maxRssMb > 0 && memory.rss > maxRssMb * 1024 * 1024) {
+        throw new Error(`RSS limit exceeded: ${memory.rss} bytes > ${maxRssMb} MiB`)
+      }
+      if (maxHeapMb > 0 && memory.heapUsed > maxHeapMb * 1024 * 1024) {
+        throw new Error(`Heap limit exceeded: ${memory.heapUsed} bytes > ${maxHeapMb} MiB`)
+      }
 
       if (completedTasks % reopenEvery === 0) {
         await closeRuntime()
@@ -185,6 +195,7 @@ async function main() {
           elapsedMs: Number(elapsedMs.toFixed(2)),
           durationLimitMs: durationMs,
           maxTasks: maxTasks || null,
+          memoryLimitsMiB: { rss: maxRssMb || null, heap: maxHeapMb || null },
           peakRssBytes,
           peakHeapUsedBytes,
           finalMemory: process.memoryUsage(),
