@@ -72,7 +72,7 @@ This is a conflict-risk map, not authorization to merge. All PRs remain Draft un
 ### P0 — correctness and operational reliability
 
 1. Revalidate current heads and checks for every implementation PR before merge.
-2. Add process-level crash/restart tests (including hard termination) in addition to in-process close/reopen recovery.
+2. Process-level crash/restart coverage is present in #63: it force-kills a child process after persisting an active lease and non-idempotent tool call, then verifies recovery marks the outcome unknown rather than replaying it. Keep this regression in the merge set and re-run it against the integrated master.
 3. Use #75's opt-in 30-minute Runtime endurance harness to establish bounded memory, event-loop delay, SQLite reopen durability, cancellation, and task-isolation baselines; the 30-minute run itself remains to be executed.
 4. Exercise SQLite read-only filesystem, I/O failure, disk-full, lock contention, and recovery paths without masking original errors.
 5. Test terminal backpressure under slow stdout/stderr, resize, broken pipes, and Ctrl-C while tools are active. #59 covers backpressure, stderr and broken pipes; #76 covers aborting an interactive approval prompt. Slow-terminal/resize/Ctrl-C integration coverage remains incomplete.
