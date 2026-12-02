@@ -721,15 +721,24 @@ export class SqliteStore implements Store {
     return row ? toApproval(row) : undefined
   }
 
-  async listApprovals(status?: ApprovalRecord["status"]): Promise<ApprovalRecord[]> {
+  async listApprovals(
+    status?: ApprovalRecord["status"],
+    limit?: number,
+  ): Promise<ApprovalRecord[]> {
     this.assertOpen()
-    const rows = status
-      ? (this.db
-          .prepare("SELECT * FROM approvals WHERE status = ? ORDER BY requested_at DESC, id DESC")
-          .all(status) as Array<Record<string, unknown>>)
-      : (this.db
-          .prepare("SELECT * FROM approvals ORDER BY requested_at DESC, id DESC")
-          .all() as Array<Record<string, unknown>>)
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
+      throw new Error("Approval limit must be a positive safe integer")
+    }
+    const where = status === undefined ? "" : " WHERE status = ?"
+    const limitClause = limit === undefined ? "" : " LIMIT ?"
+    const params: unknown[] = []
+    if (status !== undefined) params.push(status)
+    if (limit !== undefined) params.push(limit)
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM approvals${where} ORDER BY requested_at DESC, id DESC${limitClause}`,
+      )
+      .all(...params) as Array<Record<string, unknown>>
     return rows.map(toApproval)
   }
 
