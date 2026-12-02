@@ -124,6 +124,13 @@ jobs:
         # 少了 .js 后缀这类问题只有真跑一次才会暴露。
         run: node dist/cli/main.js --version
 
+      - name: Smoke test the offline Runtime endurance harness
+        env:
+          AGENT_SOAK_DURATION_MS: "60000"
+          AGENT_SOAK_MAX_TASKS: "5"
+          AGENT_SOAK_REOPEN_EVERY: "2"
+        run: node scripts/soak-runtime.mjs
+
   # 评测离线且不烧 API 额度，必须进 CI：否则 Prompt / 工具改动只有本地跑过，
   # 合并后没有第二道门禁。`npm run eval` 自己会先构建。
   eval:
