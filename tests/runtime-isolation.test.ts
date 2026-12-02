@@ -395,7 +395,7 @@ describe("Runtime · 恢复必须在原工作区", () => {
     const options = {
       settings: settingsWith({ permissionMode: "acceptEdits" }),
       provider,
-      store: ownerOpened.store,
+      store,
       logger: noopLogger(),
       metrics: new Metrics(),
     }
