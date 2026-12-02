@@ -1269,6 +1269,12 @@ describe("主循环 · 任务模式", () => {
     try {
       await bothEntered
       controller.abort(new Error("cancel parallel tool group"))
+      // Cancellation must not wait for a non-cooperative extension hook to return.
+      const settledBeforeRelease = await Promise.race([
+        running.then(() => true),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 500)),
+      ])
+      expect(settledBeforeRelease).toBe(true)
     } finally {
       releaseHooks()
     }
