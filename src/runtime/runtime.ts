@@ -267,6 +267,8 @@ export class AgentRuntime {
    * 这是必须明确的并发契约 —— 第一版先拒绝，而不是"看起来能用"。
    */
   private readonly runningTasks = new Set<string>()
+  /** Same-process cancellation controllers; persisted cancel requests remain the cross-process fallback. */
+  private readonly activeTaskControllers = new Map<string, AbortController>()
   /** 每个 Runtime 实例使用独立 owner，避免旧实例释放新实例的租约。 */
   private readonly leaseOwnerId = randomUUID()
   /** taskId → 子 Agent 深度；父任务是 0，子 Agent 是 1，首版不允许更深。 */
@@ -1017,6 +1019,7 @@ export class AgentRuntime {
       }
 
       leaseController = new AbortController()
+      this.activeTaskControllers.set(taskId, leaseController)
       const signal = options.signal
         ? AbortSignal.any([options.signal, leaseController.signal])
         : leaseController.signal
@@ -1077,6 +1080,9 @@ export class AgentRuntime {
        * 预算耗尽等任何方式结束时，都必须把开关收回去。否则一个没来得及调用
        * `exit_plan_mode` 的任务会让**下一个**任务也变成只读 —— 而且是静默的。
        */
+      if (this.activeTaskControllers.get(taskId) === leaseController) {
+        this.activeTaskControllers.delete(taskId)
+      }
       this.runningTasks.delete(taskId)
       this.taskStates.delete(taskId)
     }
@@ -1335,7 +1341,15 @@ export class AgentRuntime {
       })
       return
     }
-    await this.appendEvent(taskId, "task.cancelled", { reason, phase: "requested" })
+    try {
+      await this.appendEvent(taskId, "task.cancelled", { reason, phase: "requested" })
+    } finally {
+      // Persist the cancelling state first, then interrupt an active provider/tool call immediately.
+      const controller = this.activeTaskControllers.get(taskId)
+      if (controller && !controller.signal.aborted) {
+        controller.abort(new AppError("CANCELLED", reason))
+      }
+    }
   }
 
   /** 恢复：先检查未闭合的工具调用，再决定重跑 / 查证 / 标记未知。 */
