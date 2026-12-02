@@ -15,7 +15,7 @@
  * 工具到底有没有执行、第二个循环有没有被拒绝。
  */
 
-import { existsSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -534,60 +534,58 @@ describe("Runtime · 跨 Runtime 任务租约", () => {
   })
 })
 
-describe("Runtime · 运行中命令取消", () => {
-  it("用户取消会终止正在运行的子进程，且后续副作用不会发生", async () => {
+describe("Runtime · 运行中任务取消", () => {
+  it("用户取消会立即中断当前 Provider 请求并收口任务状态", async () => {
     const ws = await workspace()
-    const marker = ws.abs("must-not-run-after-cancel.txt")
-    const runtime = await createTestRuntime({
-      workspace: ws,
-      script: [
-        toolUse("tool_search", { query: "command" }),
-        toolUse("command.run", {
-          executable: process.execPath,
-          args: [
-            "-e",
-            `console.log("READY"); setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(marker)}, "late"), 1500); setTimeout(() => {}, 10000)`,
-          ],
-          cwd: ws.root,
-          timeoutMs: 10_000,
-          reason: "verify runtime cancellation",
-        }),
-        final("unexpected completion"),
-      ],
-      settings: settingsWith({ permissionMode: "bypassPermissions" }),
+    let notifyRequestStarted!: () => void
+    const requestStarted = new Promise<void>((resolve) => {
+      notifyRequestStarted = resolve
+    })
+    let providerSignal: AbortSignal | undefined
+    let requestCount = 0
+    const provider: ModelProvider = {
+      id: "blocking-provider",
+      capabilities: {
+        toolCalling: true,
+        streaming: false,
+        structuredOutput: false,
+        vision: false,
+      },
+      generate: async (_request: ModelRequest, signal?: AbortSignal): Promise<ModelResponse> => {
+        requestCount += 1
+        providerSignal = signal
+        notifyRequestStarted()
+        return new Promise<ModelResponse>((_resolve, reject) => {
+          const abort = () => reject(signal?.reason ?? new Error("aborted"))
+          if (signal?.aborted) abort()
+          else signal?.addEventListener("abort", abort, { once: true })
+        })
+      },
+    }
+    const runtime = await AgentRuntime.create({
+      workspaceRoot: ws.root,
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+      provider,
+      store: new MemoryStore(),
+      logger: noopLogger(),
+      metrics: new Metrics(),
     })
     try {
       const taskId = await runtime.createTask({
-        title: "cancel running command",
-        userRequest: "run a command and cancel it",
+        title: "cancel active provider request",
+        userRequest: "wait for the provider",
         mode: "edit",
       })
-      const iterator = runtime.run(taskId)
-      let outcome: import("../src/runtime/loop.js").LoopOutcome | undefined
-      let cancellationRequested = false
-      const observedEvents: string[] = []
-      for (;;) {
-        const next = await iterator.next()
-        if (next.done) {
-          outcome = next.value
-          break
-        }
-        observedEvents.push(JSON.stringify({ type: next.value.type, payload: next.value.payload }))
-        if (!cancellationRequested && next.value.type === "tool.progress") {
-          cancellationRequested = true
-          await runtime.cancel(taskId, "integration test cancellation")
-        }
-      }
+      const running = collect(runtime.run(taskId))
+      await requestStarted
+      await runtime.cancel(taskId, "integration test cancellation")
 
-      const messages = await runtime.store.getMessages(taskId)
-      expect(
-        cancellationRequested,
-        `Observed events: ${observedEvents.join("\\n")}\\nMessages: ${JSON.stringify(messages)}`,
-      ).toBe(true)
-      expect(outcome?.status).toBe("cancelled")
+      const { outcome } = await running
+      expect(providerSignal?.aborted).toBe(true)
+      expect(requestCount).toBe(1)
+      expect(outcome.status).toBe("cancelled")
+      expect(outcome.subtype).toBe("cancelled")
       expect((await runtime.store.getTask(taskId))?.status).toBe("cancelled")
-      await new Promise((resolve) => setTimeout(resolve, 1_800))
-      expect(existsSync(marker)).toBe(false)
     } finally {
       await runtime.close()
     }
