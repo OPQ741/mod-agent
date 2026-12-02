@@ -111,6 +111,51 @@ describe("Runtime · 任务级状态隔离", () => {
   })
 })
 
+describe("Runtime · 并发独立任务压力", () => {
+  it("12 个不同任务并发执行时状态、消息与事件序列互不污染", async () => {
+    const ws = await workspace()
+    const taskCount = 12
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: Array.from({ length: taskCount }, (_, index) => final(`result-${index}`)),
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+    })
+    const taskIds: string[] = []
+    for (let index = 0; index < taskCount; index += 1) {
+      taskIds.push(
+        await runtime.createTask({
+          title: `parallel-${index}`,
+          userRequest: `unique-request-${index}`,
+          mode: "edit",
+        }),
+      )
+    }
+
+    const results = await Promise.all(taskIds.map((taskId) => collect(runtime.run(taskId))))
+    expect(results).toHaveLength(taskCount)
+    expect(results.every(({ outcome }) => outcome.status === "completed")).toBe(true)
+
+    for (let index = 0; index < taskCount; index += 1) {
+      const taskId = taskIds[index]!
+      const state = await runtime.store.getTask(taskId)
+      const messages = await runtime.store.getMessages(taskId)
+      const events = await runtime.store.readAllEvents(taskId)
+      expect(state?.status).toBe("completed")
+      expect(JSON.stringify(messages)).toContain(`unique-request-${index}`)
+      for (let other = 0; other < taskCount; other += 1) {
+        if (other !== index) {
+          expect(JSON.stringify(messages)).not.toContain(`unique-request-${other}`)
+        }
+      }
+      expect(events.length).toBeGreaterThan(0)
+      expect(events.map((event) => event.seq)).toEqual(
+        [...events].map((event) => event.seq).sort((left, right) => left - right),
+      )
+      expect(new Set(events.map((event) => event.seq)).size).toBe(events.length)
+    }
+  })
+})
+
 describe("Runtime · 动态项目规则刷新", () => {
   it("任务运行期间规则文件内容变化时，下一轮注入新版本", async () => {
     const ws = await workspace()
