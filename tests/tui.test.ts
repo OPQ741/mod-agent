@@ -83,8 +83,10 @@ describe("cli/tui", () => {
     rows = 18
     resizeSource.emit("resize")
 
-    expect(base.stdoutText()).toContain("─".repeat(60))
-    expect(base.stdoutText()).not.toContain("─".repeat(40) + "─")
+    const resizedOutput = base.stdoutText()
+    expect(resizedOutput.lastIndexOf("─".repeat(60))).toBeGreaterThan(
+      resizedOutput.indexOf("─".repeat(40)),
+    )
     tui.close()
     expect(resizeSource.listenerCount("resize")).toBe(0)
   })
