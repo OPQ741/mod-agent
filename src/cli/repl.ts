@@ -287,7 +287,8 @@ export async function runRepl(options: ReplOptions): Promise<number> {
           ].join("\n") + "\n",
         )
         if (checkpoint?.changedFiles.length) {
-          io.out(`检查点涉及文件：\n${checkpoint.changedFiles.map((file) => `  ${file}`).join("\n")}\n`)
+          const changedFiles = checkpoint.changedFiles.map((file) => `  ${file}`).join("\n")
+          io.out(`检查点涉及文件：\n${changedFiles}\n`)
         }
         return "continue"
       }
