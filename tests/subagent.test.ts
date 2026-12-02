@@ -222,7 +222,7 @@ describe("agent.spawn 子 Agent", () => {
     expect(runtime.policy.denialStats.cumulative).toBe(0)
     await runtime.close()
   })
-  
+
   it("父任务取消时会取消正在运行的只读子 Agent", async () => {
     const ws = await createTempWorkspace()
     workspaces.push(ws)
@@ -282,5 +282,4 @@ describe("agent.spawn 子 Agent", () => {
       await runtime.close()
     }
   })
-
 })
