@@ -676,6 +676,41 @@ function storeTests(
       }
     })
 
+    it("任务列表按最近更新排序，并在 Store 层应用数量限制", async () => {
+      const { store, cleanup } = await create()
+      try {
+        const createTask = (id: string) =>
+          store.createTask({
+            id,
+            title: id,
+            userRequest: "r",
+            mode: "edit",
+            status: "queued",
+            workspaceRoot: "D:/w",
+            budget: { ...DEFAULT_BUDGET },
+            usage: createUsage(0),
+          })
+        const older = await createTask("task_older")
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        await createTask("task_middle")
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        await createTask("task_newest")
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        await store.updateTask(older.id, { title: "updated last" }, older.stateVersion)
+
+        expect((await store.listTasks(2)).map((task) => task.id)).toEqual([
+          "task_older",
+          "task_newest",
+        ])
+        expect(await store.listTasks()).toHaveLength(3)
+        await expect(store.listTasks(0)).rejects.toThrow(
+          "Task limit must be a positive safe integer",
+        )
+      } finally {
+        await cleanup()
+      }
+    })
+
     it("任务租约：互斥、续约、过期接管与 owner 隔离", async () => {
       const { store, cleanup } = await create()
       try {
