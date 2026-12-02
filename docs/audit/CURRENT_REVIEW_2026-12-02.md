@@ -24,7 +24,7 @@ The following PRs were found open during the 2026-12-02 repository review:
 | #62 | Real model inference probe                 | Separates model discovery from a small, billable, non-streaming inference check.                         |
 | #63 | Runtime recovery after process exit        | Tests lease takeover and prevents automatic replay of unfinished non-idempotent calls.                   |
 | #64 | HTTP-date Retry-After tests                | Deterministic coverage of future and past HTTP-date values.                                              |
-| #65 | Runtime soak and active cancellation       | 100-call/12-task stress coverage plus same-Runtime AbortController cancellation; not a 30-minute soak. |
+| #65 | Runtime soak and active cancellation       | 100-call/12-task stress coverage plus same-Runtime AbortController cancellation; not a 30-minute soak.   |
 | #66 | Recent task REPL commands                  | Bounded recent-task queries and tail-event reads avoid materializing full task histories.                |
 | #67 | Permissions inspector                      | Read-only effective-policy and sandbox diagnostics.                                                      |
 | #69 | Persisted approval queue                   | Read-only `/approvals` listing; it does not grant approvals or execute tools.                            |
