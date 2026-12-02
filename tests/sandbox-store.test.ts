@@ -1184,6 +1184,59 @@ describe("store/sqlite: 回落与实例结构", () => {
     }
   })
 
+  it("SQLite 达到 max_page_count 时回滚整批事件，不留下半条记录", async () => {
+    const ws = await createTempWorkspace("mod-sqlite-full-")
+    const file = path.join(ws.root, "state.sqlite")
+    const opened = await SqliteStore.open(file)
+    const store = opened.store
+    expect(store).toBeDefined()
+    const sqlite = await import("node:sqlite")
+    const control = new sqlite.DatabaseSync(file)
+    try {
+      await store!.createTask({
+        id: "task_disk_full",
+        title: "disk full",
+        userRequest: "r",
+        mode: "edit",
+        status: "queued",
+        workspaceRoot: ws.root,
+        budget: { ...DEFAULT_BUDGET },
+        usage: createUsage(0),
+      })
+
+      const pageCount = Number(
+        (control.prepare("PRAGMA page_count").get() as { page_count: number }).page_count,
+      )
+      const limited = Number(
+        (
+          control.prepare(`PRAGMA max_page_count = ${pageCount}`).get() as {
+            max_page_count: number
+          }
+        ).max_page_count,
+      )
+      expect(limited).toBe(pageCount)
+
+      await expect(
+        store!.appendEvents("task_disk_full", [
+          {
+            eventId: "evt_disk_full",
+            taskId: "task_disk_full",
+            seq: 1,
+            type: "task.warning",
+            timestamp: new Date().toISOString(),
+            payload: { oversized: "x".repeat(512 * 1024) },
+          },
+        ]),
+      ).rejects.toThrow(/SQLITE_FULL|database or disk is full/i)
+
+      expect(await store!.readAllEvents("task_disk_full")).toEqual([])
+    } finally {
+      control.close()
+      await store?.close()
+      await ws.cleanup()
+    }
+  })
+
   it("数据库目录不存在时自动创建，而不是静默回落到内存", async () => {
     const ws = await createTempWorkspace("mod-sqlite-")
     try {
