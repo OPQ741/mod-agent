@@ -32,6 +32,7 @@ The following PRs were found open during the 2026-12-02 repository review:
 | #73 | Retry-backoff cancellation                 | Normalizes cancellation from injected waits and prevents a second provider attempt.                               |
 | #74 | Parallel tool-call conformance             | Tests interleaved tool argument streams and parity with non-stream responses for both adapters.                   |
 | #75 | Runtime SQLite endurance harness           | Opt-in 30-minute offline soak with bounded duration/tasks, SQLite reopen checks, RSS/heap and event-loop metrics. |
+| #76 | Abortable approval prompts                 | Threads task cancellation into readline and the approval resolver; cancellation wins over a late allow decision. |
 
 PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be merged. PR #72 was closed after its backpressure edge-case tests were folded into #59.
 
@@ -44,6 +45,7 @@ PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be 
 - #65 aborts active work immediately in the owning Runtime and polls persisted cancellation state every second for cross-Runtime requests. This is bounded polling, not push notification; it still does not claim a 30-minute soak or production-scale concurrency.
 - #65 now aborts active provider/tool work immediately within the owning Runtime and polls persisted cancellation every second for cross-Runtime requests; #66 does not expose pause/cancel REPL controls.
 - #69 is a read-only queue. Approval remains governed by the existing fail-closed resume/approval flow.
+- #76 makes an in-progress interactive approval prompt abortable and preserves REPL input after the prompt is cancelled. Its first CI run exposed only a Prettier issue, which was fixed; re-check the latest head's full Linux/Windows and security workflows before merge.
 
 PR #71 adds iterator-cleanup coverage for cancellation of an uncooperative streaming provider. PR #73 adds gateway-level normalization for cancellation during retry backoff, covering both streaming and non-streaming paths. Their CI results are tracked on the exact PR heads.
 
@@ -55,7 +57,7 @@ PR #71 adds iterator-cleanup coverage for cancellation of an uncooperative strea
 2. Add process-level crash/restart tests (including hard termination) in addition to in-process close/reopen recovery.
 3. Use #75's opt-in 30-minute Runtime endurance harness to establish bounded memory, event-loop delay, SQLite reopen durability, cancellation, and task-isolation baselines; the 30-minute run itself remains to be executed.
 4. Exercise SQLite read-only filesystem, I/O failure, disk-full, lock contention, and recovery paths without masking original errors.
-5. Test terminal backpressure under slow stdout/stderr, resize, broken pipes, and Ctrl-C while tools are active.
+5. Test terminal backpressure under slow stdout/stderr, resize, broken pipes, and Ctrl-C while tools are active. #76 covers aborting an interactive approval prompt, but not yet a full end-to-end cancellation matrix.
 6. Verify task cancellation across retry backoff, streaming iterators, child processes, parallel tools, and parent/child Subagents. #65 covers active Provider interruption and cross-Runtime cancellation polling; full Subagent/parallel-tool cancellation and long-duration soak remain open.
 
 ### P1 — task-first terminal experience
