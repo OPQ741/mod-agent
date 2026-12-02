@@ -33,6 +33,7 @@ import {
 import { final, toolUse } from "../src/model/scripted.js"
 import type { ModelProvider, ModelRequest, ModelResponse } from "../src/model/types.js"
 import { AgentRuntime } from "../src/runtime/runtime.js"
+import { SqliteStore } from "../src/store/sqlite.js"
 
 const workspaces: TempWorkspace[] = []
 
@@ -394,7 +395,7 @@ describe("Runtime · 恢复必须在原工作区", () => {
     const options = {
       settings: settingsWith({ permissionMode: "acceptEdits" }),
       provider,
-      store,
+      store: ownerOpened.store,
       logger: noopLogger(),
       metrics: new Metrics(),
     }
@@ -593,7 +594,14 @@ describe("Runtime · 运行中任务取消", () => {
 
   it("另一个 Runtime 发起取消后，当前执行方会轮询持久化状态并中断请求", async () => {
     const ws = await workspace()
-    const store = new MemoryStore()
+    const file = ws.abs("cross-runtime.sqlite")
+    const ownerOpened = await SqliteStore.open(file)
+    const controllerOpened = await SqliteStore.open(file)
+    if (!ownerOpened.store || !controllerOpened.store) {
+      await ownerOpened.store?.close()
+      await controllerOpened.store?.close()
+      throw new Error("SQLite stores unavailable for cross-Runtime cancellation test")
+    }
     let notifyRequestStarted!: () => void
     const requestStarted = new Promise<void>((resolve) => {
       notifyRequestStarted = resolve
@@ -629,6 +637,7 @@ describe("Runtime · 运行中任务取消", () => {
     const controller = await AgentRuntime.create({
       ...options,
       provider: new ScriptedProvider([final("unused")]),
+      store: controllerOpened.store,
     })
     vi.useFakeTimers()
     try {
@@ -649,7 +658,7 @@ describe("Runtime · 运行中任务取消", () => {
     } finally {
       vi.useRealTimers()
       await owner.close()
-      await controller.close({ closeStore: false })
+      await controller.close()
     }
   }, 15_000)
 })
