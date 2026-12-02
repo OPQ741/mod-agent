@@ -997,6 +997,8 @@ describe("CLI · 自定义模型与端点", () => {
     expect(result.stdout).toContain("状态：completed")
     expect(result.stdout).toContain("用量：")
     expect(result.stdout).toContain("预算：")
+    expect(result.stdout).toContain("最近事件")
+    expect(result.stdout).toContain("task.completed")
     expect(result.stdout).not.toContain("PRIVATE_REQUEST_BODY_MARKER")
     expect(result.stderr).toContain("找不到任务：missing-task")
   })
