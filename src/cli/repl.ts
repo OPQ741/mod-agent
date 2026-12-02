@@ -244,9 +244,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
           io.err("用法：/tasks [数量]（1–50，默认 10）\n")
           return "continue"
         }
-        const tasks = (await session.runtime.store.listTasks())
-          .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
-          .slice(0, limit)
+        const tasks = await session.runtime.store.listTasks(limit)
         if (tasks.length === 0) {
           io.out("(暂无任务)\n")
           return "continue"
