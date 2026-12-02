@@ -34,7 +34,6 @@ The following PRs were found open during the 2026-12-02 repository review:
 | #75 | Runtime SQLite endurance harness           | Opt-in 30-minute offline soak with bounded duration/tasks, SQLite reopen checks, RSS/heap and event-loop metrics.   |
 | #76 | Abortable approval prompts                 | Threads task cancellation into readline and the approval resolver; cancellation wins over a late allow decision.    |
 | #77 | Subagent cancellation regression           | Verifies parent AbortSignal propagation cancels a running read-only child task and persists the child as cancelled. |
-|  |
 PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be merged. PR #72 was closed after its backpressure edge-case tests were folded into #59.
 
 ## Validation status and limits
