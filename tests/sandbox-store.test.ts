@@ -1143,6 +1143,25 @@ describe("store/sqlite: 回落与实例结构", () => {
     }
   })
 
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    it("SQLite 数据目录只读时明确返回打开错误", async () => {
+      const ws = await createTempWorkspace("mod-sqlite-readonly-")
+      const directory = path.join(ws.root, "readonly")
+      const file = path.join(directory, "state.sqlite")
+      await fs.mkdir(directory, { recursive: true })
+      await fs.chmod(directory, 0o555)
+      try {
+        const opened = await SqliteStore.open(file)
+        expect(opened.store).toBeUndefined()
+        expect(opened.reason).toContain("无法打开")
+        expect(opened.reason).toContain(file)
+      } finally {
+        await fs.chmod(directory, 0o755)
+        await ws.cleanup()
+      }
+    })
+  }
+
   it("两个 SQLite 连接竞争同一任务时，只允许一个 owner 获取租约", async () => {
     const ws = await createTempWorkspace("mod-sqlite-lease-")
     const file = path.join(ws.root, "state.sqlite")
