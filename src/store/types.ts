@@ -141,7 +141,8 @@ export interface Store {
   getTask(taskId: string): Promise<TaskState | undefined>
   /** 乐观锁更新：版本不匹配抛错，本次转换作废。 */
   updateTask(taskId: string, patch: Partial<TaskState>, expectedVersion: number): Promise<TaskState>
-  listTasks(): Promise<TaskState[]>
+  /** Recent-first task listing; optional limit is applied by the store before materializing rows. */
+  listTasks(limit?: number): Promise<TaskState[]>
 
   /* 任务租约（跨 Runtime / 跨进程单飞锁） */
   acquireTaskLease(taskId: string, ownerId: string, ttlMs: number, now?: Date): Promise<boolean>
