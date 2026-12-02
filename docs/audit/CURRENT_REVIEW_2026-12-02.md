@@ -49,6 +49,19 @@ PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be 
 
 PR #71 adds iterator-cleanup coverage for cancellation of an uncooperative streaming provider. PR #73 adds gateway-level normalization for cancellation during retry backoff, covering both streaming and non-streaming paths. Their CI results are tracked on the exact PR heads.
 
+## Merge sequencing hazards
+
+The current Draft branches were compared by changed-file path. These groups must not be merged as independent, stale branches without checking the resulting diff and rebasing the later branch:
+
+- **#57 / #60 / #61** overlap in `src/store/sqlite.ts` and `tests/sandbox-store.test.ts`. Prefer #57 (atomic event batches), then #60 (fault rollback/soak), then #61 (initialization cleanup), refreshing each subsequent branch against the updated base.
+- **#66 / #69** overlap in `src/cli/repl.ts`, `src/store/{types,memory,sqlite}.ts`, `tests/cli.test.ts`, and `tests/sandbox-store.test.ts`. Merge one first (suggest #69), then rebase and validate the other (#66); preserve both bounded query APIs and their tests.
+- **#59 / #76** overlap in `src/cli/io.ts` and `src/runtime/driver.ts`. Merge #59 first, then rebase #76 and verify both Writable backpressure and abortable approval behavior remain intact.
+- **#58 / #75** both change `package.json`; merge one first, then rebase the other and retain both benchmark scripts.
+- #65 and #63 do not share changed paths in the current inventory; still re-run runtime recovery and cancellation tests together after integration.
+- #54 and #70 are documentation-only on distinct paths; update the audit inventory if more implementation PRs are opened.
+
+This is a conflict-risk map, not authorization to merge. All PRs remain Draft until the user explicitly chooses otherwise.
+
 ## Remaining engineering roadmap
 
 ### P0 — correctness and operational reliability
