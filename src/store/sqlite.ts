@@ -223,6 +223,19 @@ interface DatabaseSyncLike {
   close(): void
 }
 
+/**
+ * Some SQLite failures (notably SQLITE_FULL and certain I/O errors) may
+ * automatically roll back the active transaction. A second ROLLBACK then
+ * throws "no transaction is active" and must not hide the original failure.
+ */
+function rollbackQuietly(db: DatabaseSyncLike): void {
+  try {
+    db.exec("ROLLBACK")
+  } catch {
+    // Preserve the original database error; SQLite may already have rolled back.
+  }
+}
+
 export class SqliteStore implements Store {
   readonly kind = "sqlite" as const
 
@@ -545,7 +558,7 @@ export class SqliteStore implements Store {
       }
       this.db.exec("COMMIT")
     } catch (err) {
-      this.db.exec("ROLLBACK")
+      rollbackQuietly(this.db)
       throw err
     }
     return { seq: maxSeq }
@@ -602,7 +615,7 @@ export class SqliteStore implements Store {
         )
       this.db.exec("COMMIT")
     } catch (err) {
-      this.db.exec("ROLLBACK")
+      rollbackQuietly(this.db)
       throw err
     }
     return (await this.getTask(taskId)) as TaskState
@@ -651,7 +664,7 @@ export class SqliteStore implements Store {
       }
       this.db.exec("COMMIT")
     } catch (err) {
-      this.db.exec("ROLLBACK")
+      rollbackQuietly(this.db)
       throw err
     }
   }

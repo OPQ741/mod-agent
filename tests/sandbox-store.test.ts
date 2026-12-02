@@ -1143,6 +1143,25 @@ describe("store/sqlite: 回落与实例结构", () => {
     }
   })
 
+  if (process.platform !== "win32" && process.getuid?.() !== 0) {
+    it("SQLite 数据目录只读时明确返回打开错误", async () => {
+      const ws = await createTempWorkspace("mod-sqlite-readonly-")
+      const directory = path.join(ws.root, "readonly")
+      const file = path.join(directory, "state.sqlite")
+      await fs.mkdir(directory, { recursive: true })
+      await fs.chmod(directory, 0o555)
+      try {
+        const opened = await SqliteStore.open(file)
+        expect(opened.store).toBeUndefined()
+        expect(opened.reason).toContain("无法打开")
+        expect(opened.reason).toContain(file)
+      } finally {
+        await fs.chmod(directory, 0o755)
+        await ws.cleanup()
+      }
+    })
+  }
+
   it("两个 SQLite 连接竞争同一任务时，只允许一个 owner 获取租约", async () => {
     const ws = await createTempWorkspace("mod-sqlite-lease-")
     const file = path.join(ws.root, "state.sqlite")
@@ -1180,6 +1199,63 @@ describe("store/sqlite: 回落与实例结构", () => {
     } finally {
       await first?.close()
       await second?.close()
+      await ws.cleanup()
+    }
+  })
+
+  it("SQLite 达到 max_page_count 时回滚整批事件，不留下半条记录", async () => {
+    const ws = await createTempWorkspace("mod-sqlite-full-")
+    const file = path.join(ws.root, "state.sqlite")
+    const opened = await SqliteStore.open(file)
+    const store = opened.store
+    expect(store).toBeDefined()
+    const database = (
+      store as unknown as {
+        db: { prepare(sql: string): { get(): Record<string, unknown> } }
+      }
+    ).db
+    try {
+      await store!.createTask({
+        id: "task_disk_full",
+        title: "disk full",
+        userRequest: "r",
+        mode: "edit",
+        status: "queued",
+        workspaceRoot: ws.root,
+        budget: { ...DEFAULT_BUDGET },
+        usage: createUsage(0),
+      })
+
+      const pageCount = Number(database.prepare("PRAGMA page_count").get().page_count)
+      const limited = Number(
+        database.prepare(`PRAGMA max_page_count = ${pageCount}`).get().max_page_count,
+      )
+      expect(limited).toBe(pageCount)
+
+      await expect(
+        store!.appendEvents("task_disk_full", [
+          {
+            eventId: "evt_disk_full_first",
+            taskId: "task_disk_full",
+            seq: 1,
+            type: "task.warning",
+            timestamp: new Date().toISOString(),
+            payload: { marker: "must roll back with the batch" },
+          },
+          {
+            eventId: "evt_disk_full_overflow",
+            taskId: "task_disk_full",
+            seq: 2,
+            type: "task.warning",
+            timestamp: new Date().toISOString(),
+            payload: { oversized: "x".repeat(512 * 1024) },
+          },
+        ]),
+      ).rejects.toThrow(/SQLITE_FULL|database or disk is full/i)
+
+      expect(await store!.readAllEvents("task_disk_full")).toEqual([])
+    } finally {
+      await store?.close()
       await ws.cleanup()
     }
   })
@@ -1281,6 +1357,127 @@ async function rawDb(file: string): Promise<{
   }
   return new mod.DatabaseSync(file)
 }
+
+describe("store/sqlite: 写入故障与事务恢复", () => {
+  it("batch 中途发生约束错误时整批回滚，修复后可以重试", async () => {
+    const ws = await createTempWorkspace("mod-sqlite-fault-")
+    const file = path.join(ws.root, "state.sqlite")
+    const store = (await SqliteStore.open(file)).store
+    const db = await rawDb(file)
+    const event = (seq: number) => ({
+      eventId: `task_fault:${seq}`,
+      taskId: "task_fault",
+      seq,
+      type: "tool.started" as const,
+      timestamp: new Date().toISOString(),
+      payload: {},
+      parentCallId: null,
+    })
+
+    try {
+      expect(store).toBeDefined()
+      await db.exec(`
+        CREATE TRIGGER reject_second_event
+        BEFORE INSERT ON task_events
+        WHEN NEW.seq = 2
+        BEGIN
+          SELECT RAISE(ABORT, 'injected write failure');
+        END;
+      `)
+
+      await expect(store!.appendEvents("task_fault", [event(1), event(2)])).rejects.toThrow(
+        /injected write failure/,
+      )
+      expect(await store!.readAllEvents("task_fault")).toEqual([])
+
+      db.exec("DROP TRIGGER reject_second_event")
+      const appended = await store!.appendEvents("task_fault", [event(1), event(2)])
+      expect(appended.seq).toBe(2)
+      expect((await store!.readAllEvents("task_fault")).map((item) => item.seq)).toEqual([1, 2])
+    } finally {
+      try {
+        db.close()
+      } finally {
+        await store?.close()
+        await ws.cleanup()
+      }
+    }
+  })
+
+  it("长批次写入后关闭并重开，事件序号完整且严格递增", async () => {
+    const ws = await createTempWorkspace("mod-sqlite-soak-")
+    const file = path.join(ws.root, "state.sqlite")
+    let store = (await SqliteStore.open(file)).store
+
+    try {
+      expect(store).toBeDefined()
+      const total = 1_000
+      const batchSize = 25
+      for (let offset = 0; offset < total; offset += batchSize) {
+        const batch = Array.from({ length: batchSize }, (_, index) => {
+          const seq = offset + index + 1
+          return {
+            eventId: `task_soak:${seq}`,
+            taskId: "task_soak",
+            seq,
+            type: "tool.started" as const,
+            timestamp: new Date().toISOString(),
+            payload: { index: seq },
+            parentCallId: null,
+          }
+        })
+        const result = await store!.appendEvents("task_soak", batch)
+        expect(result.seq).toBe(offset + batchSize)
+      }
+
+      await store!.close()
+      store = (await SqliteStore.open(file)).store
+      const events = await store!.readAllEvents("task_soak")
+      expect(events).toHaveLength(total)
+      expect(events.map((item) => item.seq)).toEqual(
+        Array.from({ length: total }, (_, index) => index + 1),
+      )
+    } finally {
+      await store?.close()
+      await ws.cleanup()
+    }
+  })
+
+  it("数据库被其他连接持有写锁时明确失败，释放锁后可安全重试", async () => {
+    const ws = await createTempWorkspace("mod-sqlite-locked-")
+    const file = path.join(ws.root, "state.sqlite")
+    const store = (await SqliteStore.open(file)).store
+    const lock = await rawDb(file)
+    const event = {
+      eventId: "task_locked:1",
+      taskId: "task_locked",
+      seq: 1,
+      type: "tool.started" as const,
+      timestamp: new Date().toISOString(),
+      payload: {},
+      parentCallId: null,
+    }
+
+    try {
+      expect(store).toBeDefined()
+      lock.exec("BEGIN IMMEDIATE")
+      await expect(store!.appendEvents("task_locked", [event])).rejects.toThrow()
+      expect(await store!.readAllEvents("task_locked")).toEqual([])
+
+      lock.exec("ROLLBACK")
+      const appended = await store!.appendEvents("task_locked", [event])
+      expect(appended.seq).toBe(1)
+      expect((await store!.readAllEvents("task_locked")).map((item) => item.seq)).toEqual([1])
+    } finally {
+      try {
+        lock.close()
+      } finally {
+        await store?.close()
+        await ws.cleanup()
+      }
+    }
+  })
+})
 
 describe("store/sqlite: 版本化迁移", () => {
   it("新库记录全部迁移版本；重开同一文件不会重复执行", async () => {
