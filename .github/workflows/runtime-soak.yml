@@ -1,0 +1,84 @@
+name: Runtime Endurance Soak
+
+on:
+  workflow_dispatch:
+    inputs:
+      duration_minutes:
+        description: "Offline soak duration"
+        required: true
+        type: choice
+        default: "30"
+        options:
+          - "30"
+          - "60"
+          - "120"
+      reopen_every:
+        description: "Close and reopen SQLite after this many completed tasks"
+        required: true
+        type: choice
+        default: "100"
+        options:
+          - "25"
+          - "50"
+          - "100"
+          - "250"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: runtime-endurance-soak-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  soak:
+    name: Offline Runtime / SQLite endurance
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate inputs and configure soak
+        shell: bash
+        env:
+          DURATION_MINUTES: ${{ inputs.duration_minutes }}
+          REOPEN_EVERY: ${{ inputs.reopen_every }}
+        run: |
+          set -euo pipefail
+          case "$DURATION_MINUTES" in
+            30|60|120) ;;
+            *) echo "Unsupported duration: $DURATION_MINUTES" >&2; exit 1 ;;
+          esac
+          case "$REOPEN_EVERY" in
+            25|50|100|250) ;;
+            *) echo "Unsupported SQLite reopen interval: $REOPEN_EVERY" >&2; exit 1 ;;
+          esac
+          echo "AGENT_SOAK_DURATION_MS=$((DURATION_MINUTES * 60000))" >> "$GITHUB_ENV"
+          echo "AGENT_SOAK_REOPEN_EVERY=$REOPEN_EVERY" >> "$GITHUB_ENV"
+          echo "Starting $DURATION_MINUTES-minute offline soak; reopen SQLite every $REOPEN_EVERY tasks."
+
+      - name: Build and run endurance soak
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run soak:runtime > runtime-soak-result.json
+          cat runtime-soak-result.json
+
+      - name: Upload soak result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-soak-result-${{ github.run_id }}
+          path: runtime-soak-result.json
+          if-no-files-found: ignore
+          retention-days: 30
