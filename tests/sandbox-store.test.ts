@@ -878,6 +878,51 @@ function storeTests(
       }
     })
 
+    it("审批队列按请求时间倒序列出，并支持按状态过滤", async () => {
+      const { store, cleanup } = await create()
+      try {
+        await store.createTask({
+          id: "task_approval_list",
+          title: "approval list",
+          userRequest: "r",
+          mode: "edit",
+          status: "queued",
+          workspaceRoot: "D:/w",
+          budget: { ...DEFAULT_BUDGET },
+          usage: createUsage(0),
+        })
+        const approval = (id: string, status: "pending" | "allowed", requestedAt: string) => ({
+          id,
+          taskId: "task_approval_list",
+          toolName: "command.run",
+          requestSummary: "sensitive command arguments are not displayed",
+          parameterHash: id,
+          policyVersion: "v1",
+          status,
+          requestedAt,
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        })
+        await store.createApproval(approval("apr_old", "pending", "2026-12-01T00:00:00.000Z"))
+        await store.createApproval(approval("apr_allowed", "allowed", "2026-12-02T00:00:00.000Z"))
+        await store.createApproval(approval("apr_new", "pending", "2026-12-02T01:00:00.000Z"))
+
+        expect((await store.listApprovals("pending")).map((item) => item.id)).toEqual([
+          "apr_new",
+          "apr_old",
+        ])
+        expect((await store.listApprovals("allowed")).map((item) => item.id)).toEqual([
+          "apr_allowed",
+        ])
+        expect((await store.listApprovals()).map((item) => item.id)).toEqual([
+          "apr_new",
+          "apr_allowed",
+          "apr_old",
+        ])
+      } finally {
+        await cleanup()
+      }
+    })
+
     it("过期的 pending 审批被批量置为 expired（不能悬着）", async () => {
       const { store, cleanup } = await create()
       try {
