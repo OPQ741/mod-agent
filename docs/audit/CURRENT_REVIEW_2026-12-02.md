@@ -36,10 +36,8 @@ The following PRs were found open during the 2026-12-02 repository review:
 | #77 | Subagent cancellation regression           | Verifies parent AbortSignal propagation cancels read-only and writable worktree children and persists their cancelled state.                               |
 | #78 | Process spawn cancellation race            | Prevents child processes from launching when cancellation occurs before or during executable resolution; tests pre-abort and live termination.             |
 | #79 | Parallel tool cancellation regression      | Makes PreToolUse waits abortable, removes per-tool AbortSignal listener accumulation, and tests parallel cancellation plus twelve-call listener stability. |
-| #80 | SQLite migration failure cleanup           | Closes the DB handle when store construction fails during migration; fault-injection test verifies rollback and repair/retry.                              |
-| #81 | SQLite write-lock recovery test            | Forces SQLITE_BUSY with a second writer connection, then verifies the failed batch can be retried exactly once after lock release.                         |
 
-PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be merged. PR #72 was closed after its backpressure edge-case tests were folded into #59.
+PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be merged. PR #72 was closed after its backpressure edge-case tests were folded into #59. PR #80 was closed as a duplicate of #61 (migration failure cleanup); PR #81 was closed as a duplicate of #60 (SQLite write-lock recovery).
 
 ## Validation status and limits
 
@@ -64,7 +62,6 @@ The current Draft branches were compared by changed-file path. These groups must
 - **#66 / #69** overlap in `src/cli/repl.ts`, `src/store/{types,memory,sqlite}.ts`, `tests/cli.test.ts`, and `tests/sandbox-store.test.ts`. Merge one first (suggest #69), then rebase and validate the other (#66); preserve both bounded query APIs and their tests.
 - **#59 / #76** overlap in `src/cli/io.ts` and `src/runtime/driver.ts`. Merge #59 first, then rebase #76 and verify both Writable backpressure and abortable approval behavior remain intact.
 - **#58 / #75** both change `package.json`; merge one first, then rebase the other and retain both benchmark scripts.
-- **#80 / #81** overlap with the Store PR family through `src/store/sqlite.ts` (PR #80) and `tests/sandbox-store.test.ts` (both PRs). Merge/rebase them after #57/#60/#61 and #66/#69, then run the complete SQLite Store suite.
 - **#78** is isolated to `src/sandbox/process-runner.ts` and `tests/process-runner.test.ts`; it has no changed-path overlap with the current cancellation, Store or REPL groups. Run it together with #65/#76/#77 after integration.
 - **#79** changes only `tests/loop.test.ts`; it is path-isolated, but run it with #65/#71/#73/#77/#78 to validate the integrated cancellation matrix.
 - #65 and #63 do not share changed paths in the current inventory; still re-run runtime recovery and cancellation tests together after integration.
@@ -79,7 +76,7 @@ This is a conflict-risk map, not authorization to merge. All PRs remain Draft un
 1. Revalidate current heads and checks for every implementation PR before merge.
 2. Process-level crash/restart coverage is present in #63: it force-kills a child process after persisting an active lease and non-idempotent tool call, then verifies recovery marks the outcome unknown rather than replaying it. Keep this regression in the merge set and re-run it against the integrated master.
 3. Use #75's opt-in 30-minute Runtime endurance harness to establish bounded memory, event-loop delay, SQLite reopen durability, cancellation, and task-isolation baselines; the 30-minute run itself remains to be executed.
-4. Exercise SQLite read-only filesystem, I/O failure, disk-full, lock contention, and recovery paths without masking original errors. #80 now verifies a migration failure rolls back its version record, closes the failed-open database handle, and permits a repaired retry; read-only and disk-full injection remain open; #81 adds cross-connection SQLITE_BUSY and retry coverage.
+4. Exercise SQLite read-only filesystem, I/O failure, disk-full, lock contention, and recovery paths without masking original errors. #60 covers rollback, cross-connection write-lock contention, SQLITE_FULL injection and reopen continuity; #61 covers migration rollback, failed-open handle cleanup and repaired retry. Read-only filesystem failure injection remains open.
 5. Test terminal backpressure under slow stdout/stderr, resize, broken pipes, and Ctrl-C while tools are active. #59 covers backpressure, stderr and broken pipes; #76 covers aborting an interactive approval prompt. Slow-terminal/resize/Ctrl-C integration coverage remains incomplete.
 6. Verify task cancellation across retry backoff, streaming iterators, child processes, parallel tools, and parent/child Subagents. #65 covers active Provider interruption and cross-Runtime cancellation polling; #71 covers stream iterator cleanup; #73 covers retry-backoff cancellation; #77 covers read-only/worktree Subagent cancellation and concurrency-slot release; #78 covers process spawn/termination; #79 covers cancellation of two concurrent read-only tool calls and removes a per-tool task-signal listener leak. The full 30-minute soak remains to be executed.
 
