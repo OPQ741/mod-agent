@@ -22,7 +22,7 @@ export interface CliIo {
    * 问一行。**返回 null 表示输入已结束**（Ctrl-D / 非交互 / 已关闭），
    * 这与"用户直接回车"必须区分开：前者要退出循环，后者只是空输入。
    */
-  ask(question: string): Promise<string | null>
+  ask(question: string, signal?: AbortSignal): Promise<string | null>
   /**
    * 问一行但不回显。只用于首次配置粘贴 API Key 这类**不能出现在终端历史 /
    * 截图里**的输入；非 TTY 返回 null，调用方应走非交互错误提示。
@@ -76,9 +76,9 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
     isTty,
     out: (text) => writeOut(text),
     err: (text) => writeErr(text),
-    async ask(question: string): Promise<string | null> {
+    async ask(question: string, signal?: AbortSignal): Promise<string | null> {
       // 非交互或 stdin 已关闭（Ctrl-D）：返回 null，由调用方据此退出
-      if (!isTty || closed) return null
+      if (!isTty || closed || signal?.aborted) return null
       const iface = ensureRl()
       return new Promise<string | null>((resolve) => {
         let settled = false
@@ -86,10 +86,22 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
           if (settled) return
           settled = true
           iface.off("close", onClose)
+          signal?.removeEventListener("abort", onAbort)
           resolve(value)
         }
         const onClose = (): void => finish(null)
+        const onAbort = (): void => {
+          // 取消当前问题，但允许 REPL 在任务取消后继续接收下一条命令。
+          reopeningForSecret.add(iface)
+          finish(null)
+          iface.close()
+        }
         iface.on("close", onClose)
+        signal?.addEventListener("abort", onAbort, { once: true })
+        if (signal?.aborted) {
+          onAbort()
+          return
+        }
         iface.question(question, (answer) => finish(answer))
       })
     },
