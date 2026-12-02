@@ -40,6 +40,8 @@ export const SLASH_HELP = [
   "/files             上一次任务改动的文件",
   "/cost              上一次任务的用量与花费",
   "/status            上一次任务的状态",
+  "/tasks [数量]      最近任务列表（默认 10，最多 50）",
+  "/task <任务 id>    查看任务详情、用量与检查点",
   "/doctor            环境与配置诊断（含模型凭证）",
   "/resume <任务 id>  从检查点继续跑",
   "/exit              退出（Ctrl-D 同效）",
@@ -234,6 +236,61 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         }
         const state = await session.runtime.store.getTask(last.taskId)
         io.out(`${last.taskId} · ${state?.status ?? "unknown"}\n`)
+        return "continue"
+      }
+      case "tasks": {
+        const limit = argument ? Number(argument) : 10
+        if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+          io.err("用法：/tasks [数量]（1–50，默认 10）\n")
+          return "continue"
+        }
+        const tasks = await session.runtime.store.listTasks(limit)
+        if (tasks.length === 0) {
+          io.out("(暂无任务)\n")
+          return "continue"
+        }
+        io.out(`最近 ${tasks.length} 个任务：\n`)
+        for (const task of tasks) {
+          const title = task.title.replace(/\s+/g, " ").slice(0, 80)
+          io.out(`  ${task.id} · ${task.status} · ${task.mode} · ${title}\n`)
+        }
+        return "continue"
+      }
+      case "task": {
+        if (!argument) {
+          io.err("用法：/task <任务 id>\n")
+          return "continue"
+        }
+        const task = await session.runtime.store.getTask(argument)
+        if (!task) {
+          io.err(`找不到任务：${argument}\n`)
+          return "continue"
+        }
+        const elapsedMs = Math.max(0, Date.parse(task.updatedAt) - Date.parse(task.createdAt))
+        const checkpoint = await session.runtime.store.latestCheckpoint(task.id)
+        const recentEvents = await session.runtime.store.readRecentEvents(task.id, 8)
+        io.out(
+          [
+            `任务 ${task.id}`,
+            `状态：${task.status} · 模式：${task.mode}`,
+            `标题：${task.title.replace(/\s+/g, " ").slice(0, 120)}`,
+            `创建：${task.createdAt} · 更新：${task.updatedAt} · 任务历时：${elapsedMs}ms`,
+            `用量：${task.usage.rounds} 轮 · ${task.usage.toolCalls} 次工具调用 · tokens ${task.usage.inputTokens}/${task.usage.outputTokens} · ${task.usage.costUsd.toFixed(4)}`,
+            `预算：最多 ${task.budget.maxRounds} 轮 · ${task.budget.maxToolCalls} 次工具调用 · ${task.budget.maxCostUsd.toFixed(2)}`,
+            `工作区：${task.workspaceRoot}`,
+            checkpoint
+              ? `检查点：v${checkpoint.version} · ${checkpoint.status} · 已完成步骤 ${checkpoint.completedStepIds.length} · 改动文件 ${checkpoint.changedFiles.length}`
+              : "检查点：暂无",
+            ...(task.lastErrorCode ? [`最近错误：${task.lastErrorCode}`] : []),
+            ...(task.cancelRequestedAt ? [`取消请求：${task.cancelRequestedAt}`] : []),
+            `最近事件（最多 ${recentEvents.length} 条）：`,
+            ...recentEvents.map((event) => `  #${event.seq} ${event.timestamp} · ${event.type}`),
+          ].join("\n") + "\n",
+        )
+        if (checkpoint?.changedFiles.length) {
+          const changedFiles = checkpoint.changedFiles.map((file) => `  ${file}`).join("\n")
+          io.out(`检查点涉及文件：\n${changedFiles}\n`)
+        }
         return "continue"
       }
       case "doctor": {

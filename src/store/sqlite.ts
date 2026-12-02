@@ -197,6 +197,14 @@ const MIGRATIONS: readonly Migration[] = [
         CREATE INDEX IF NOT EXISTS idx_task_leases_expiry ON task_leases (expires_at);
       `),
   },
+  {
+    version: 4,
+    name: "recent-task-list-index",
+    apply: (db) =>
+      db.exec(
+        "CREATE INDEX IF NOT EXISTS idx_coding_tasks_recent ON coding_tasks (updated_at DESC, created_at DESC, id DESC)",
+      ),
+  },
 ]
 
 /**
@@ -435,9 +443,14 @@ export class SqliteStore implements Store {
     return changesOf(result)
   }
 
-  async listTasks(): Promise<TaskState[]> {
+  async listTasks(limit?: number): Promise<TaskState[]> {
     this.assertOpen()
-    const rows = this.db.prepare(`SELECT id FROM coding_tasks ORDER BY created_at`).all() as Array<{
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
+      throw new Error("Task limit must be a positive safe integer")
+    }
+    const query = `SELECT id FROM coding_tasks ORDER BY updated_at DESC, created_at DESC, id DESC${limit === undefined ? "" : " LIMIT ?"}`
+    const statement = this.db.prepare(query)
+    const rows = (limit === undefined ? statement.all() : statement.all(limit)) as Array<{
       id: string
     }>
     const out: TaskState[] = []
@@ -557,6 +570,17 @@ export class SqliteStore implements Store {
       .prepare(`SELECT * FROM task_events WHERE task_id = ? AND seq > ? ORDER BY seq`)
       .all(taskId, seq) as Array<Record<string, unknown>>
     return rows.map(toEvent)
+  }
+
+  async readRecentEvents(taskId: string, limit: number): Promise<TaskEvent[]> {
+    this.assertOpen()
+    if (!Number.isSafeInteger(limit) || limit < 1) {
+      throw new Error("Event limit must be a positive safe integer")
+    }
+    const rows = this.db
+      .prepare("SELECT * FROM task_events WHERE task_id = ? ORDER BY seq DESC LIMIT ?")
+      .all(taskId, limit) as Array<Record<string, unknown>>
+    return rows.reverse().map(toEvent)
   }
 
   async readAllEvents(taskId: string): Promise<TaskEvent[]> {

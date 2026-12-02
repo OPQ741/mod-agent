@@ -676,6 +676,77 @@ function storeTests(
       }
     })
 
+    it("任务列表按最近更新排序，并在 Store 层应用数量限制", async () => {
+      const { store, cleanup } = await create()
+      try {
+        const createTask = (id: string) =>
+          store.createTask({
+            id,
+            title: id,
+            userRequest: "r",
+            mode: "edit",
+            status: "queued",
+            workspaceRoot: "D:/w",
+            budget: { ...DEFAULT_BUDGET },
+            usage: createUsage(0),
+          })
+        const older = await createTask("task_older")
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        await createTask("task_middle")
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        await createTask("task_newest")
+        await new Promise((resolve) => setTimeout(resolve, 2))
+        await store.updateTask(older.id, { title: "updated last" }, older.stateVersion)
+
+        expect((await store.listTasks(2)).map((task) => task.id)).toEqual([
+          "task_older",
+          "task_newest",
+        ])
+        expect(await store.listTasks()).toHaveLength(3)
+        await expect(store.listTasks(0)).rejects.toThrow(
+          "Task limit must be a positive safe integer",
+        )
+      } finally {
+        await cleanup()
+      }
+    })
+
+    it("任务事件尾部读取有界且保持时间顺序", async () => {
+      const { store, cleanup } = await create()
+      try {
+        await store.createTask({
+          id: "task_recent_events",
+          title: "events",
+          userRequest: "r",
+          mode: "edit",
+          status: "queued",
+          workspaceRoot: "D:/w",
+          budget: { ...DEFAULT_BUDGET },
+          usage: createUsage(0),
+        })
+        const timestamp = new Date().toISOString()
+        await store.appendEvents(
+          "task_recent_events",
+          Array.from({ length: 10 }, (_, index) => ({
+            eventId: `task_recent_events:${index + 1}`,
+            taskId: "task_recent_events",
+            seq: index + 1,
+            type: "task.status_changed" as const,
+            timestamp,
+            payload: { index: index + 1 },
+            parentCallId: null,
+          })),
+        )
+        const recent = await store.readRecentEvents("task_recent_events", 3)
+        expect(recent.map((event) => event.seq)).toEqual([8, 9, 10])
+        await expect(store.readRecentEvents("task_recent_events", 0)).rejects.toThrow(
+          "Event limit must be a positive safe integer",
+        )
+      } finally {
+        await cleanup()
+      }
+    })
+
     it("任务租约：互斥、续约、过期接管与 owner 隔离", async () => {
       const { store, cleanup } = await create()
       try {

@@ -81,8 +81,17 @@ export class MemoryStore implements Store {
     return this.getTask(taskId) as Promise<TaskState>
   }
 
-  async listTasks(): Promise<TaskState[]> {
-    return [...this.tasks.values()].map((t) => structuredClone(t))
+  async listTasks(limit?: number): Promise<TaskState[]> {
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
+      throw new Error("Task limit must be a positive safe integer")
+    }
+    const tasks = [...this.tasks.values()].sort(
+      (left, right) =>
+        right.updatedAt.localeCompare(left.updatedAt) ||
+        right.createdAt.localeCompare(left.createdAt) ||
+        right.id.localeCompare(left.id),
+    )
+    return tasks.slice(0, limit).map((task) => structuredClone(task))
   }
 
   async acquireTaskLease(
@@ -162,6 +171,18 @@ export class MemoryStore implements Store {
   async readEventsSince(taskId: string, seq: number): Promise<TaskEvent[]> {
     const list = this.events.get(taskId) ?? []
     return list.filter((event) => event.seq > seq).map((e) => ({ ...e }))
+  }
+
+  async readRecentEvents(taskId: string, limit: number): Promise<TaskEvent[]> {
+    if (!Number.isSafeInteger(limit) || limit < 1) {
+      throw new Error("Event limit must be a positive safe integer")
+    }
+    return (this.events.get(taskId) ?? [])
+      .slice()
+      .sort((left, right) => right.seq - left.seq)
+      .slice(0, limit)
+      .reverse()
+      .map((event) => ({ ...event }))
   }
 
   async readAllEvents(taskId: string): Promise<TaskEvent[]> {
