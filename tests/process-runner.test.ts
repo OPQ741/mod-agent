@@ -15,7 +15,7 @@ function request(executable: string, args: string[] = []): CommandRequest {
 }
 
 describe("sandbox/process-runner cancellation", () => {
-  it("does not resolve or spawn an executable when the signal is already aborted", async () => {
+  it("skips executable resolution when the signal is already aborted", async () => {
     const controller = new AbortController()
     controller.abort(new Error("cancelled before process start"))
 
