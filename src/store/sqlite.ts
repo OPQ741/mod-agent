@@ -298,7 +298,19 @@ export class SqliteStore implements Store {
     try {
       // 目录不存在时 SQLite 会直接打不开文件（它不会自己建目录），先建出来
       await fs.mkdir(path.dirname(file), { recursive: true })
-      return { store: new SqliteStore(new ctor(file)) }
+      const db = new ctor(file)
+      try {
+        return { store: new SqliteStore(db) }
+      } catch (err) {
+        // 构造函数会执行迁移；迁移失败时不能遗留一个不可访问的 DB handle，
+        // 否则重试修复迁移可能遇到锁或文件描述符泄漏。
+        try {
+          db.close()
+        } catch {
+          // 保留迁移错误作为对调用方可见的失败原因。
+        }
+        throw err
+      }
     } catch (err) {
       return { reason: `无法打开 ${file}（${messageOf(err)}）` }
     }
