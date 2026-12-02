@@ -270,6 +270,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         }
         const elapsedMs = Math.max(0, Date.parse(task.updatedAt) - Date.parse(task.createdAt))
         const checkpoint = await session.runtime.store.latestCheckpoint(task.id)
+        const recentEvents = (await session.runtime.store.readAllEvents(task.id)).slice(-8)
         io.out(
           [
             `任务 ${task.id}`,
@@ -284,6 +285,8 @@ export async function runRepl(options: ReplOptions): Promise<number> {
               : "检查点：暂无",
             ...(task.lastErrorCode ? [`最近错误：${task.lastErrorCode}`] : []),
             ...(task.cancelRequestedAt ? [`取消请求：${task.cancelRequestedAt}`] : []),
+            `最近事件（最多 ${recentEvents.length} 条）：`,
+            ...recentEvents.map((event) => `  #${event.seq} ${event.timestamp} · ${event.type}`),
           ].join("\n") + "\n",
         )
         if (checkpoint?.changedFiles.length) {
