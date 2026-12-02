@@ -236,7 +236,10 @@ export class MemoryStore implements Store {
   async listApprovals(status?: ApprovalRecord["status"]): Promise<ApprovalRecord[]> {
     return [...this.approvals.values()]
       .filter((record) => status === undefined || record.status === status)
-      .sort((left, right) => right.requestedAt.localeCompare(left.requestedAt))
+      .sort(
+        (left, right) =>
+          right.requestedAt.localeCompare(left.requestedAt) || right.id.localeCompare(left.id),
+      )
       .map((record) => ({ ...record }))
   }
 
