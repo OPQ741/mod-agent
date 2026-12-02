@@ -64,9 +64,11 @@ The current Draft branches were compared by changed-file path. These groups must
 - **#66 / #69** overlap in `src/cli/repl.ts`, `src/store/{types,memory,sqlite}.ts`, `tests/cli.test.ts`, and `tests/sandbox-store.test.ts`. Merge one first (suggest #69), then rebase and validate the other (#66); preserve both bounded query APIs and their tests.
 - **#59 / #76** overlap in `src/cli/io.ts` and `src/runtime/driver.ts`. Merge #59 first, then rebase #76 and verify both Writable backpressure and abortable approval behavior remain intact.
 - **#58 / #75** both change `package.json`; merge one first, then rebase the other and retain both benchmark scripts.
+- **#80 / #81** overlap with the Store PR family through `src/store/sqlite.ts` (PR #80) and `tests/sandbox-store.test.ts` (both PRs). Merge/rebase them after #57/#60/#61 and #66/#69, then run the complete SQLite Store suite.
 - **#78** is isolated to `src/sandbox/process-runner.ts` and `tests/process-runner.test.ts`; it has no changed-path overlap with the current cancellation, Store or REPL groups. Run it together with #65/#76/#77 after integration.
+- **#79** changes only `tests/loop.test.ts`; it is path-isolated, but run it with #65/#71/#73/#77/#78 to validate the integrated cancellation matrix.
 - #65 and #63 do not share changed paths in the current inventory; still re-run runtime recovery and cancellation tests together after integration.
-- #54 and #70 are documentation-only on distinct paths; update the audit inventory if more implementation PRs are opened.
+- #54 and #70 are documentation-only on distinct paths; #70's inventory must be refreshed after any further PRs are opened.
 
 This is a conflict-risk map, not authorization to merge. All PRs remain Draft until the user explicitly chooses otherwise.
 
