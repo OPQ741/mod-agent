@@ -62,6 +62,7 @@ PR #68 was not present in the open-PR search result and is intentionally not inf
 ### P1 — model/provider conformance
 
 Maintain an executable provider conformance matrix covering:
+
 - Authentication and credential precedence without secret disclosure.
 - Non-streaming and streaming response shape, usage accounting, and malformed/empty responses.
 - Tool-call argument parsing, parallel tool calls, and tool result correlation.
@@ -90,6 +91,7 @@ The inference probe in #62 is a narrow smoke test; it must not be treated as pro
 ## Acceptance gates
 
 A feature is not complete merely because its happy-path test passes. Require:
+
 - Deterministic regression coverage for failure, cancellation, restart, and concurrency paths.
 - Linux and Windows CI on the exact PR head SHA.
 - Typecheck, lint/format, build, offline eval, docs build, and relevant security workflows.
