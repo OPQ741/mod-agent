@@ -1231,6 +1231,61 @@ describe("主循环 · 任务模式", () => {
     await runtime.close()
   })
 
+  it("取消并行只读组时会取消组内每个工具调用", async () => {
+    const ws = await workspace({ "a.txt": "A\\n", "b.txt": "B\\n" })
+    let entered = 0
+    let releaseHooks!: () => void
+    let resolveBothEntered!: () => void
+    const hooksReleased = new Promise<void>((resolve) => {
+      releaseHooks = resolve
+    })
+    const bothEntered = new Promise<void>((resolve) => {
+      resolveBothEntered = resolve
+    })
+    const blockingHook: HookDefinition = {
+      name: "block-parallel-reads",
+      kind: "observer",
+      matches: (toolName) => toolName === "repo.read_file",
+      preToolUse: async () => {
+        entered += 1
+        if (entered === 2) resolveBothEntered()
+        await hooksReleased
+      },
+    }
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        parallelToolUse(
+          { toolName: "repo.read_file", args: { path: ws.abs("a.txt") } },
+          { toolName: "repo.read_file", args: { path: ws.abs("b.txt") } },
+        ),
+        final("must not continue after cancellation"),
+      ],
+      hooks: [blockingHook],
+    })
+
+    const running = collect(runtime.run(taskId))
+    try {
+      await bothEntered
+      await runtime.cancel(taskId, "cancel parallel tool group")
+    } finally {
+      releaseHooks()
+    }
+
+    const { events, outcome } = await running
+    expect(outcome.status).toBe("cancelled")
+    const completed = events.filter((event) => event.type === "tool.completed")
+    expect(completed).toHaveLength(2)
+    expect(
+      completed.every((event) => {
+        const payload = event.payload as { status?: string } | undefined
+        return payload?.status === "cancelled"
+      }),
+    ).toBe(true)
+    expect((await runtime.store.getTask(taskId))?.status).toBe("cancelled")
+    await runtime.close()
+  })
+
   it("写操作是屏障：前后只读调用不同时跑", async () => {
     const ws = await workspace({ "a.txt": "A\n", "b.txt": "B\n" })
     let active = 0
