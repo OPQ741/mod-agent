@@ -125,7 +125,7 @@ describe("Runtime · 并发独立任务压力", () => {
       taskIds.push(
         await runtime.createTask({
           title: `parallel-${index}`,
-          userRequest: `unique-request-${index}`,
+          userRequest: `request-token-${index}-unique`,
           mode: "edit",
         }),
       )
@@ -141,10 +141,10 @@ describe("Runtime · 并发独立任务压力", () => {
       const messages = await runtime.store.getMessages(taskId)
       const events = await runtime.store.readAllEvents(taskId)
       expect(state?.status).toBe("completed")
-      expect(JSON.stringify(messages)).toContain(`unique-request-${index}`)
+      expect(JSON.stringify(messages)).toContain(`request-token-${index}-unique`)
       for (let other = 0; other < taskCount; other += 1) {
         if (other !== index) {
-          expect(JSON.stringify(messages)).not.toContain(`unique-request-${other}`)
+          expect(JSON.stringify(messages)).not.toContain(`request-token-${other}-unique`)
         }
       }
       expect(events.length).toBeGreaterThan(0)
