@@ -233,14 +233,20 @@ export class MemoryStore implements Store {
     return record ? { ...record } : undefined
   }
 
-  async listApprovals(status?: ApprovalRecord["status"]): Promise<ApprovalRecord[]> {
-    return [...this.approvals.values()]
+  async listApprovals(
+    status?: ApprovalRecord["status"],
+    limit?: number,
+  ): Promise<ApprovalRecord[]> {
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
+      throw new Error("Approval limit must be a positive safe integer")
+    }
+    const records = [...this.approvals.values()]
       .filter((record) => status === undefined || record.status === status)
       .sort(
         (left, right) =>
           right.requestedAt.localeCompare(left.requestedAt) || right.id.localeCompare(left.id),
       )
-      .map((record) => ({ ...record }))
+    return records.slice(0, limit).map((record) => ({ ...record }))
   }
 
   async findPendingApproval(
