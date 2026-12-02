@@ -735,9 +735,7 @@ export class SqliteStore implements Store {
     if (status !== undefined) params.push(status)
     if (limit !== undefined) params.push(limit)
     const rows = this.db
-      .prepare(
-        `SELECT * FROM approvals${where} ORDER BY requested_at DESC, id DESC${limitClause}`,
-      )
+      .prepare(`SELECT * FROM approvals${where} ORDER BY requested_at DESC, id DESC${limitClause}`)
       .all(...params) as Array<Record<string, unknown>>
     return rows.map(toApproval)
   }
