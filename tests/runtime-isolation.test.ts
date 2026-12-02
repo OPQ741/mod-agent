@@ -590,6 +590,68 @@ describe("Runtime · 运行中任务取消", () => {
       await runtime.close()
     }
   }, 15_000)
+
+  it("另一个 Runtime 发起取消后，当前执行方会轮询持久化状态并中断请求", async () => {
+    const ws = await workspace()
+    const store = new MemoryStore()
+    let notifyRequestStarted!: () => void
+    const requestStarted = new Promise<void>((resolve) => {
+      notifyRequestStarted = resolve
+    })
+    let providerSignal: AbortSignal | undefined
+    const provider: ModelProvider = {
+      id: "cross-runtime-blocking-provider",
+      capabilities: {
+        toolCalling: true,
+        streaming: false,
+        structuredOutput: false,
+        vision: false,
+      },
+      generate: async (_request: ModelRequest, signal?: AbortSignal): Promise<ModelResponse> => {
+        providerSignal = signal
+        notifyRequestStarted()
+        return new Promise<ModelResponse>((_resolve, reject) => {
+          const abort = () => reject(signal?.reason ?? new Error("aborted"))
+          if (signal?.aborted) abort()
+          else signal?.addEventListener("abort", abort, { once: true })
+        })
+      },
+    }
+    const options = {
+      workspaceRoot: ws.root,
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+      provider,
+      store,
+      logger: noopLogger(),
+      metrics: new Metrics(),
+    }
+    const owner = await AgentRuntime.create(options)
+    const controller = await AgentRuntime.create({
+      ...options,
+      provider: new ScriptedProvider([final("unused")]),
+    })
+    vi.useFakeTimers()
+    try {
+      const taskId = await owner.createTask({
+        title: "cross-runtime cancellation",
+        userRequest: "wait for provider",
+        mode: "edit",
+      })
+      const running = collect(owner.run(taskId))
+      await requestStarted
+      await controller.cancel(taskId, "remote integration test cancellation")
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      const { outcome } = await running
+      expect(providerSignal?.aborted).toBe(true)
+      expect(outcome.status).toBe("cancelled")
+      expect((await store.getTask(taskId))?.status).toBe("cancelled")
+    } finally {
+      vi.useRealTimers()
+      await owner.close()
+      await controller.close({ closeStore: false })
+    }
+  }, 15_000)
 })
 
 describe("Runtime · 同一任务单飞锁", () => {
