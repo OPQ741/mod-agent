@@ -448,15 +448,11 @@ export class SqliteStore implements Store {
     if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
       throw new Error("Task limit must be a positive safe integer")
     }
-    const rows = (limit === undefined
-      ? this.db
-          .prepare("SELECT id FROM coding_tasks ORDER BY updated_at DESC, created_at DESC, id DESC")
-          .all()
-      : this.db
-          .prepare(
-            "SELECT id FROM coding_tasks ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT ?",
-          )
-          .all(limit)) as Array<{ id: string }>
+    const query = `SELECT id FROM coding_tasks ORDER BY updated_at DESC, created_at DESC, id DESC${limit === undefined ? "" : " LIMIT ?"}`
+    const statement = this.db.prepare(query)
+    const rows = (limit === undefined ? statement.all() : statement.all(limit)) as Array<{
+      id: string
+    }>
     const out: TaskState[] = []
     for (const row of rows) {
       const task = await this.getTask(row.id)
