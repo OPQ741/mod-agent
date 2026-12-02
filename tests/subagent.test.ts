@@ -242,11 +242,11 @@ describe("agent.spawn 子 Agent", () => {
     const childRequestStarted = new Promise<void>((resolve) => {
       markChildRequestStarted = resolve
     })
-    runtime.provider.generate = async (request, signal) => {
+    runtime.provider.generate = async (_request, signal) => {
       requests += 1
       if (requests === 1) return originalGenerate(request, signal)
       markChildRequestStarted()
-      return new Promise((_resolve, reject) => {
+      return new Promise<Awaited<ReturnType<typeof originalGenerate>>>((_resolve, reject) => {
         const onAbort = (): void => reject(signal?.reason ?? new Error("aborted"))
         if (signal?.aborted) onAbort()
         else signal?.addEventListener("abort", onAbort, { once: true })
