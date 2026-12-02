@@ -910,6 +910,12 @@ function storeTests(
           "apr_new",
           "apr_old",
         ])
+        expect((await store.listApprovals("pending", 1)).map((item) => item.id)).toEqual([
+          "apr_new",
+        ])
+        await expect(store.listApprovals("pending", 0)).rejects.toThrow(
+          "Approval limit must be a positive safe integer",
+        )
         expect((await store.listApprovals("allowed")).map((item) => item.id)).toEqual([
           "apr_allowed",
         ])
