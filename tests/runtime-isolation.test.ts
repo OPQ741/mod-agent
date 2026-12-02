@@ -15,7 +15,7 @@
  * 工具到底有没有执行、第二个循环有没有被拒绝。
  */
 
-import { mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -532,6 +532,65 @@ describe("Runtime · 跨 Runtime 任务租约", () => {
       await runtime.close()
     }
   })
+})
+
+describe("Runtime · 运行中命令取消", () => {
+  it("用户取消会终止正在运行的子进程，且后续副作用不会发生", async () => {
+    const ws = await workspace()
+    const marker = ws.abs("must-not-run-after-cancel.txt")
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: [
+        toolUse("command.run", {
+          executable: process.execPath,
+          args: [
+            "-e",
+            `console.log("READY"); setTimeout(() => require("node:fs").writeFileSync(${JSON.stringify(marker)}, "late"), 1500); setTimeout(() => {}, 10000)`,
+          ],
+          cwd: ws.root,
+          timeoutMs: 10_000,
+          reason: "verify runtime cancellation",
+        }),
+        final("unexpected completion"),
+      ],
+      settings: settingsWith({ permissionMode: "bypassPermissions" }),
+    })
+    try {
+      const taskId = await runtime.createTask({
+        title: "cancel running command",
+        userRequest: "run a command and cancel it",
+        mode: "edit",
+      })
+      const iterator = runtime.run(taskId)
+      let outcome: import("../src/runtime/loop.js").LoopOutcome | undefined
+      let cancellationRequested = false
+      for (;;) {
+        const next = await iterator.next()
+        if (next.done) {
+          outcome = next.value
+          break
+        }
+        const payload = next.value.payload as Record<string, unknown>
+        if (
+          !cancellationRequested &&
+          next.value.type === "tool.progress" &&
+          typeof payload.text === "string" &&
+          payload.text.includes("READY")
+        ) {
+          cancellationRequested = true
+          await runtime.cancel(taskId, "integration test cancellation")
+        }
+      }
+
+      expect(cancellationRequested).toBe(true)
+      expect(outcome?.status).toBe("cancelled")
+      expect((await runtime.store.getTask(taskId))?.status).toBe("cancelled")
+      await new Promise((resolve) => setTimeout(resolve, 1_800))
+      expect(existsSync(marker)).toBe(false)
+    } finally {
+      await runtime.close()
+    }
+  }, 15_000)
 })
 
 describe("Runtime · 同一任务单飞锁", () => {
