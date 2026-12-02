@@ -98,6 +98,8 @@ import { SubagentConcurrencyGate } from "./subagent-concurrency.js"
 
 const TASK_LEASE_TTL_MS = 30_000
 const TASK_LEASE_HEARTBEAT_MS = 10_000
+/** Poll persisted cancellation so a different Runtime instance can interrupt active work. */
+const TASK_CANCEL_POLL_MS = 1_000
 /** A process may die without changing its last active task status. */
 const INTERRUPTED_TASK_STATUSES = new Set([
   "initializing",
@@ -1000,6 +1002,7 @@ export class AgentRuntime {
     this.runningTasks.add(taskId)
     let leaseAcquired = false
     let heartbeatTimer: NodeJS.Timeout | undefined
+    let cancellationPollTimer: NodeJS.Timeout | undefined
     let heartbeatInFlight: Promise<void> | undefined
     let leaseController: AbortController | undefined
 
@@ -1020,6 +1023,24 @@ export class AgentRuntime {
 
       leaseController = new AbortController()
       this.activeTaskControllers.set(taskId, leaseController)
+      cancellationPollTimer = setInterval(() => {
+        if (leaseController?.signal.aborted) return
+        void this.store
+          .getTask(taskId)
+          .then((state) => {
+            if (!state || (state.status !== "cancelling" && !state.cancelRequestedAt)) return
+            leaseController?.abort(
+              new AppError("CANCELLED", "Task cancellation requested by another Runtime"),
+            )
+          })
+          .catch((error: unknown) => {
+            this.logger.warn("runtime.cancel_poll_failed", {
+              taskId,
+              error: error instanceof Error ? error.message : String(error),
+            })
+          })
+      }, TASK_CANCEL_POLL_MS)
+      cancellationPollTimer.unref?.()
       const signal = options.signal
         ? AbortSignal.any([options.signal, leaseController.signal])
         : leaseController.signal
@@ -1061,6 +1082,7 @@ export class AgentRuntime {
       return yield* this.runInternal(taskId, existing, { ...options, signal }, scoped)
     } finally {
       if (heartbeatTimer) clearInterval(heartbeatTimer)
+      if (cancellationPollTimer) clearInterval(cancellationPollTimer)
       await heartbeatInFlight
       if (leaseAcquired) {
         try {
