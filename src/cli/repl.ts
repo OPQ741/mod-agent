@@ -243,7 +243,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
           io.err("用法：/approvals [数量]（1–50，默认 10）\n")
           return "continue"
         }
-        const approvals = (await session.runtime.store.listApprovals("pending")).slice(0, limit)
+        const approvals = await session.runtime.store.listApprovals("pending", limit)
         if (approvals.length === 0) {
           io.out("(当前没有待处理审批)\n")
           return "continue"
