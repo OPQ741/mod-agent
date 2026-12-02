@@ -276,7 +276,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
             `任务 ${task.id}`,
             `状态：${task.status} · 模式：${task.mode}`,
             `标题：${task.title.replace(/\s+/g, " ").slice(0, 120)}`,
-            `创建：${task.createdAt} · 更新：${task.updatedAt} · 活跃跨度：${elapsedMs}ms`,
+            `创建：${task.createdAt} · 更新：${task.updatedAt} · 任务历时：${elapsedMs}ms`,
             `用量：${task.usage.rounds} 轮 · ${task.usage.toolCalls} 次工具调用 · tokens ${task.usage.inputTokens}/${task.usage.outputTokens} · ${task.usage.costUsd.toFixed(4)}`,
             `预算：最多 ${task.budget.maxRounds} 轮 · ${task.budget.maxToolCalls} 次工具调用 · ${task.budget.maxCostUsd.toFixed(2)}`,
             `工作区：${task.workspaceRoot}`,
