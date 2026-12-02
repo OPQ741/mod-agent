@@ -982,7 +982,7 @@ describe("CLI · 自定义模型与端点", () => {
       cwd,
       homeDir,
       isTty: true,
-      answers: ["/task " + taskId, "/task missing-task", "/exit"],
+      answers: ["0", "/task " + taskId, "/task missing-task", "/exit"],
     })
 
     expect(result.code).toBe(EXIT_OK)
