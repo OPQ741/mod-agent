@@ -1143,6 +1143,52 @@ describe("store/sqlite: 回落与实例结构", () => {
     }
   })
 
+  it("SQLite 写锁冲突后可恢复并重试事件写入", async () => {
+    const ws = await createTempWorkspace("mod-sqlite-write-lock-")
+    const file = path.join(ws.root, "state.sqlite")
+    const opened = await SqliteStore.open(file)
+    const store = opened.store
+    expect(store).toBeDefined()
+    const locker = await rawDb(file)
+    const event = {
+      eventId: "task_lock:1",
+      taskId: "task_lock",
+      seq: 1,
+      type: "tool.started",
+      timestamp: new Date().toISOString(),
+      payload: {},
+      parentCallId: null,
+    }
+    try {
+      await store!.createTask({
+        id: "task_lock",
+        title: "lock recovery",
+        userRequest: "r",
+        mode: "edit",
+        status: "queued",
+        workspaceRoot: ws.root,
+        budget: { ...DEFAULT_BUDGET },
+        usage: createUsage(0),
+      })
+
+      locker.exec("BEGIN IMMEDIATE")
+      await expect(store!.appendEvents("task_lock", [event])).rejects.toThrow()
+      locker.exec("ROLLBACK")
+
+      expect((await store!.appendEvents("task_lock", [event])).seq).toBe(1)
+      expect((await store!.readAllEvents("task_lock")).map((item) => item.seq)).toEqual([1])
+    } finally {
+      try {
+        locker.exec("ROLLBACK")
+      } catch {
+        // The write-lock transaction may already have been rolled back.
+      }
+      locker.close()
+      await store?.close()
+      await ws.cleanup()
+    }
+  })
+
   it("两个 SQLite 连接竞争同一任务时，只允许一个 owner 获取租约", async () => {
     const ws = await createTempWorkspace("mod-sqlite-lease-")
     const file = path.join(ws.root, "state.sqlite")
