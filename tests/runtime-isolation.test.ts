@@ -572,14 +572,18 @@ describe("Runtime · 运行中命令取消", () => {
           outcome = next.value
           break
         }
-        observedEvents.push(next.value.type)
+        observedEvents.push(JSON.stringify({ type: next.value.type, payload: next.value.payload }))
         if (!cancellationRequested && next.value.type === "tool.progress") {
           cancellationRequested = true
           await runtime.cancel(taskId, "integration test cancellation")
         }
       }
 
-      expect(cancellationRequested, `Observed events: ${observedEvents.join(", ")}`).toBe(true)
+      const messages = await runtime.store.getMessages(taskId)
+      expect(
+        cancellationRequested,
+        `Observed events: ${observedEvents.join("\\n")}\\nMessages: ${JSON.stringify(messages)}`,
+      ).toBe(true)
       expect(outcome?.status).toBe("cancelled")
       expect((await runtime.store.getTask(taskId))?.status).toBe("cancelled")
       await new Promise((resolve) => setTimeout(resolve, 1_800))
