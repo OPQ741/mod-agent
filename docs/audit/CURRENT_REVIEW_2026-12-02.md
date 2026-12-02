@@ -49,7 +49,7 @@ PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be 
 - #69 is a read-only queue. Approval remains governed by the existing fail-closed resume/approval flow.
 - #76 makes an in-progress interactive approval prompt abortable and preserves REPL input after the prompt is cancelled. Its latest head passed Linux/Windows tests, typecheck, lint/format, build, offline eval, Docker sandbox, docs, CodeQL, Secret Scan, Dependency Review, Dependency Audit and the Agent/TUI benchmark.
 - #77 adds integration regressions for cancellation of read-only and writable worktree Subagents, including child-task persistence and concurrency-slot release.
-- #78 fixes a process-runner race where cancellation during executable resolution could be missed and a child process still launched; it adds pre-aborted and live-process termination tests. Its CI is pending.
+- #78 fixes a process-runner race where cancellation during executable resolution could be missed and a child process still launched; it adds pre-aborted and live-process termination tests. Its latest head passed Linux/Windows CI, typecheck, lint/format, build, offline eval, Docker sandbox, docs, CodeQL and security workflows.
 
 PR #71 adds iterator-cleanup coverage for cancellation of an uncooperative streaming provider. PR #73 adds gateway-level normalization for cancellation during retry backoff, covering both streaming and non-streaming paths. Their CI results are tracked on the exact PR heads.
 
