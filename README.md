@@ -43,6 +43,33 @@ npm run typecheck # tsc --noEmit（strict）
 npm run build     # 编译到 dist/
 ```
 
+### 长时间 Runtime 稳定性测试
+
+需要验证长时间运行、SQLite 持久化和进程内存趋势时，可运行离线 endurance soak：
+
+```bash
+npm run soak:runtime
+```
+
+默认运行 30 分钟，使用 ScriptedProvider（不需要 API Key、不产生模型费用），持续创建并完成任务；每 100 个任务关闭并重新打开 SQLite，再验证最近任务和事件序列仍然完整。结束时输出任务数、SQLite 重开次数、峰值 RSS/Heap、Event Loop Delay P50/P95/Max 和数据库大小。测试使用独立临时目录，退出后自动清理。
+
+可通过环境变量缩短本地冒烟时间或调整重开频率：
+
+```bash
+AGENT_SOAK_DURATION_MS=60000 AGENT_SOAK_MAX_TASKS=100 npm run soak:runtime
+AGENT_SOAK_REOPEN_EVERY=25 npm run soak:runtime
+```
+
+PowerShell 示例：
+
+```powershell
+$env:AGENT_SOAK_DURATION_MS = "60000"
+$env:AGENT_SOAK_MAX_TASKS = "100"
+npm run soak:runtime
+```
+
+该命令默认不进入常规 CI；建议在合并 Runtime、Store 或事件循环相关改动前，单独运行 30 分钟基线测试。
+
 `package.json` 目前是 `private: true`（尚未作为 npm 包发布）；`bin` 已声明 `mod` / `mod-agent` 两个入口，指向同一个 `dist/cli/main.js`。本地试用可先 `npm link` 再敲 `mod`。
 
 ## 环境要求
