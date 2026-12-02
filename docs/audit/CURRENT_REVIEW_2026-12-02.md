@@ -36,6 +36,7 @@ The following PRs were found open during the 2026-12-02 repository review:
 | #77 | Subagent cancellation regression           | Verifies parent AbortSignal propagation cancels read-only and writable worktree children and persists their cancelled state.                   |
 | #78 | Process spawn cancellation race            | Prevents child processes from launching when cancellation occurs before or during executable resolution; tests pre-abort and live termination. |
 | #79 | Parallel tool cancellation regression      | Aborts a task while two read-only tools are concurrently inside PreToolUse hooks; asserts both calls and the parent task settle as cancelled.  |
+| #80 | SQLite migration failure cleanup           | Closes the DB handle when store construction fails during migration; fault-injection test verifies rollback and repair/retry.                  |
 
 PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be merged. PR #72 was closed after its backpressure edge-case tests were folded into #59.
 
