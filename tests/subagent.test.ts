@@ -222,6 +222,7 @@ describe("agent.spawn 子 Agent", () => {
     expect(runtime.policy.denialStats.cumulative).toBe(0)
     await runtime.close()
   })
+  
   it("父任务取消时会取消正在运行的只读子 Agent", async () => {
     const ws = await createTempWorkspace()
     workspaces.push(ws)
@@ -237,6 +238,7 @@ describe("agent.spawn 子 Agent", () => {
       script: [toolUse("agent.spawn", { task: "inspect the repository", maxRounds: 2 })],
     })
     const originalGenerate = runtime.provider.generate.bind(runtime.provider)
+    type ProviderResponse = Awaited<ReturnType<typeof originalGenerate>>
     const originalCreateTask = runtime.createTask.bind(runtime)
     let childTaskId: string | undefined
     runtime.createTask = async (input) => {
@@ -253,7 +255,7 @@ describe("agent.spawn 子 Agent", () => {
       requests += 1
       if (requests === 1) return originalGenerate(_request, signal)
       markChildRequestStarted()
-      return new Promise<Awaited<ReturnType<typeof originalGenerate>>>((_resolve, reject) => {
+      return new Promise<ProviderResponse>((_resolve, reject) => {
         const onAbort = (): void => reject(signal?.reason ?? new Error("aborted"))
         if (signal?.aborted) onAbort()
         else signal?.addEventListener("abort", onAbort, { once: true })
