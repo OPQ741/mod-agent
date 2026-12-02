@@ -268,7 +268,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         }
         const elapsedMs = Math.max(0, Date.parse(task.updatedAt) - Date.parse(task.createdAt))
         const checkpoint = await session.runtime.store.latestCheckpoint(task.id)
-        const recentEvents = (await session.runtime.store.readAllEvents(task.id)).slice(-8)
+        const recentEvents = await session.runtime.store.readRecentEvents(task.id, 8)
         io.out(
           [
             `任务 ${task.id}`,
