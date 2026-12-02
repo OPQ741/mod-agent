@@ -1264,10 +1264,11 @@ describe("主循环 · 任务模式", () => {
       hooks: [blockingHook],
     })
 
-    const running = collect(runtime.run(taskId))
+    const controller = new AbortController()
+    const running = collect(runtime.run(taskId, { signal: controller.signal }))
     try {
       await bothEntered
-      await runtime.cancel(taskId, "cancel parallel tool group")
+      controller.abort(new Error("cancel parallel tool group"))
     } finally {
       releaseHooks()
     }
