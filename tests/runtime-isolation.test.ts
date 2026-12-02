@@ -541,6 +541,7 @@ describe("Runtime · 运行中命令取消", () => {
     const runtime = await createTestRuntime({
       workspace: ws,
       script: [
+        toolUse("tool_search", { query: "command" }),
         toolUse("command.run", {
           executable: process.execPath,
           args: [
