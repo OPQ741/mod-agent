@@ -1360,6 +1360,51 @@ describe("store/sqlite: 版本化迁移", () => {
       await ws.cleanup()
     }
   })
+
+  it("迁移失败时回滚版本记录、关闭连接，并允许修复后重试", async () => {
+    const ws = await createTempWorkspace("mod-sqlite-migration-failure-")
+    try {
+      const file = path.join(ws.root, "state.sqlite")
+      const legacy = await rawDb(file)
+      legacy.exec(`
+        CREATE TABLE schema_migrations (
+          version INTEGER PRIMARY KEY,
+          name TEXT NOT NULL,
+          applied_at TEXT NOT NULL
+        );
+        INSERT INTO schema_migrations (version, name, applied_at)
+          VALUES (1, 'initial-schema', '2026-01-01T00:00:00.000Z');
+        INSERT INTO schema_migrations (version, name, applied_at)
+          VALUES (2, 'task-checkpoints-changed-files', '2026-01-01T00:00:00.000Z');
+        CREATE VIEW task_leases AS SELECT 1 AS task_id;
+      `)
+      legacy.close()
+
+      const failed = await SqliteStore.open(file)
+      expect(failed.store).toBeUndefined()
+      expect(failed.reason).toContain("Schema migration 3")
+
+      const inspect = await rawDb(file)
+      try {
+        const versions = (
+          inspect.prepare("SELECT version FROM schema_migrations ORDER BY version").all() as Array<{
+            version?: unknown
+          }>
+        ).map((row) => Number(row.version))
+        expect(versions).toEqual([1, 2])
+        inspect.exec("DROP VIEW task_leases")
+      } finally {
+        inspect.close()
+      }
+
+      const retried = await SqliteStore.open(file)
+      expect(retried.reason).toBeUndefined()
+      expect(retried.store?.schemaVersion()).toBe(3)
+      await retried.store?.close()
+    } finally {
+      await ws.cleanup()
+    }
+  })
 })
 
 void settingsWith
