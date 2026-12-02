@@ -58,6 +58,7 @@ npm run soak:runtime
 ```bash
 AGENT_SOAK_DURATION_MS=60000 AGENT_SOAK_MAX_TASKS=100 npm run soak:runtime
 AGENT_SOAK_REOPEN_EVERY=25 npm run soak:runtime
+AGENT_SOAK_MAX_RSS_MB=1024 AGENT_SOAK_MAX_HEAP_MB=512 npm run soak:runtime
 ```
 
 PowerShell 示例：
