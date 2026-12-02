@@ -3,82 +3,101 @@
 ## Baseline and scope
 
 - Repository: `OPQ741/mod-agent`
-- Reviewed master commit: `be8a2c66e2c50e3bfa44357a062c14c7dbe590f7`
-- Scope: Runtime recovery, model gateway behavior, CLI/TUI performance, Code Intelligence, Diff Review, Subagents, and project memory.
-- This review distinguishes code already merged to master from work still proposed in Draft PRs.
-- Repository-wide CI is the validation source for the PRs below; no local checkout was used for this pass.
+- Reviewed master commit: `04edb8b30264faaa6c912419458a1e6fa7869ea5`
+- Scope: Agent runtime, model gateway, CLI/TUI responsiveness, event persistence, SQLite reliability, Subagents, Code Intelligence, project memory, and CI.
+- The implementation PRs #45–#53 are **merged** and are part of the current master baseline. The earlier version of this review incorrectly described them as Draft; that status is corrected here.
+- The latest master CI run inspected for this review was green. New PR validation is tracked independently below.
 
-## Merged work now present on master
+## Merged baseline: PRs #45–#53
 
-PRs **#36–#42 are merged** and their changes are part of the reviewed master baseline. They must not be described as open work:
+These capabilities must be preserved and must not be re-implemented as new work:
 
-- **#36 — CLI/TUI:** bounded tool progress, per-task progress buffers, structured plan display, and concurrent task lifecycle isolation.
-- **#37 — Model Profiles:** profile-scoped credentials, hidden key input, provider/environment precedence, and in-session model switching.
-- **#38 — Dependency governance:** production dependency audit gate, scheduled/manual full audit, and Dependabot security update grouping.
-- **#39 — Toolchain security:** updated Vite/Vitest/VitePress/Mermaid toolchain, lockfile remediation, and the Mermaid rendering regression fix.
-- **#40 — TUI performance:** repeatable 100k-event benchmark for the scrollback renderer with heap/RSS reporting.
-- **#41 — Code Intelligence:** incremental TypeScript/JavaScript symbol indexing, cache invalidation, deterministic ordering, and safer file reads.
-- **#42 — Repository impact:** reverse import-graph analysis through `repo.impact`.
+- **#45 — Model gateway reliability:** bounded interactive timeout/retry defaults.
+- **#46 — Runtime recovery:** lease-guarded recovery of interrupted tasks and conservative handling of unknown side effects.
+- **#47 — End-to-end benchmark:** offline CLI-to-runtime benchmark with tool calls and resource metrics.
+- **#48 — Streaming cancellation:** timeout and cancellation race handling for non-cooperative provider iterators.
+- **#49 — Worktree review:** structured diff/hunks, stale-safe rejection, and interactive CLI review.
+- **#50 — Project memory:** user-managed `.mod/MEMORY.md` context.
+- **#51 — Writable Subagents:** opt-in isolated worktree execution with parent-controlled review.
+- **#52 — Affected tests:** reverse-import-based likely test discovery.
+- **#53 — TypeScript paths:** path-alias resolution in Repo Map.
 
-The repository already has a substantial baseline: Agent Runtime and task state machine, SQLite persistence and task leases, model adapters and streaming, policy-controlled tools, MCP, Skills, Hooks, read-only Subagents, Git worktrees, Repo Map, AST symbol lookup, import graph impact analysis, and offline CLI evaluations. The next phase should improve correctness and interaction quality rather than add features indiscriminately.
+The current architecture already includes a persistent task state machine, SQLite migrations and cross-process leases, provider adapters and streaming, policy-controlled tools, workspace trust and sandboxing, MCP, Skills, Hooks, worktrees, structured diff review, Repo Map, symbol indexing, import impact analysis, affected-test discovery, project memory, and offline evaluations. The priority is to make these capabilities responsive, predictable, observable, and safe as one coherent workflow.
 
-## Current proposed PRs
+## Current implementation PRs
 
-| PR  | Status           | Scope                                                                                                   | Validation at this review                                                                                  |
-| --- | ---------------- | ------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| #43 | Draft            | This review refresh                                                                                     | Needs this baseline update                                                                                 |
-| #44 | Open, Dependabot | Scorecard action 2.6.0                                                                                  | Review independently; not part of this implementation                                                      |
-| #45 | Draft            | Interactive model timeout/retry defaults and Node.js docs correction                                    | Linux/Windows tests, build, lint/format, offline eval, docs, and security checks passed                    |
-| #46 | Draft            | Recover crashed active tasks only after obtaining the task lease; preserve unknown side-effect outcomes | Linux/Windows tests, build, lint/format, offline eval, Docker, and docs passed; all security checks passed |
-| #47 | Draft            | End-to-end offline Agent benchmark through CLI, Runtime, tools, and persistence                         | All CI checks passed; benchmark artifact inspected                                                         |
-| #48 | Draft            | Stream timeout and cancellation races for non-cooperative providers                                     | All CI checks passed                                                                                       |
-| #49 | Draft            | Structured worktree diff JSON and stale-safe per-hunk rejection API                                     | CLI reject-hunk CI pending; prior Linux/Windows and security checks passed                                 |
-| #50 | Draft            | User-managed `.mod/MEMORY.md` project context                                                           | All CI checks passed                                                                                       |
-| #51 | Draft            | Optional writable Subagents in isolated Git worktrees                                                   | All CI checks passed                                                                                       |
-| #52 | Draft            | Reverse import impact now reports likely test files                                                     | All CI checks passed                                                                                       |
-| #53 | Draft            | Resolve TypeScript path aliases in Repo Map                                                             | All CI checks passed                                                                                       |
+- **#54 — Draft:** productization roadmap and this review refresh; documentation CI passed before this execution-log refresh.
+- **#55 — Draft:** event-loop delay/utilization in the Agent benchmark; all CI checks passed.
+- **#56 — Draft:** 40ms scrollback assistant-delta batching with a bounded buffer; all CI checks passed.
+- **#57 — Draft:** atomic MemoryStore event batches and reusable SQLite insert statement; the latest sequence-index optimization also passed all CI checks.
+- **#58 — Draft:** SQLite/MemoryStore event persistence benchmark and CI artifact; benchmark and all CI checks passed.
+- **#59 — Draft:** Writable stdout/stderr backpressure is now propagated through the runtime event consumer; Linux/Windows tests, build, lint, sandbox, CodeQL, and all security checks passed.
+- **#60 — Draft:** SQLite mid-batch trigger failure, competing writer lock, and 1,000-event reopen soak tests; all CI checks passed.
+- **#61 — Draft:** close SQLite handles when initialization/migration fails and verify migration rollback/retry; all CI checks passed.
+- **#62 — Draft:** add a real, non-streaming inference probe distinct from free `/models` discovery, using the DNS-pinned SSRF-protected HTTP client; CI is running for the latest commit.
 
-All implementation PRs created in this iteration remain Draft and are not merged.
+All nine PRs remain Draft. None has been merged or marked Ready by this review.
 
-## Findings and roadmap
+Other open PRs (including #16 Release 1.0.0 and dependency/action updates such as #29 and #44) are independent maintenance/release decisions. Review their compatibility and changelogs separately; do not merge them as part of this productization work.
 
-### P0 — reliability and responsiveness
+## Findings and implementation details
 
-1. **Model Gateway defaults:** master previously defaulted to a 10-minute per-attempt timeout and 10 retries. PR #45 changes the interactive defaults to 5 minutes and 2 retries while retaining explicit settings overrides. This bounds the default retry budget but is not a substitute for separate connect, first-token, stream-idle, and overall deadlines. Long-thinking models and slow gateways still need explicit timeout profiles and live-provider tests.
-2. **Crash recovery:** the store already persists tool-call idempotency and can mark unfinished non-idempotent calls as `outcome_unknown`. However, a killed process can leave the task itself in an active state such as `executing`, which the previous `resume()` path rejected. PR #46 adds lease-guarded recovery for those states and refuses to steal a lease from a live Runtime.
-3. **Streaming cancellation:** PR #48 makes the gateway race each provider iterator read against its own AbortSignal. A provider that ignores cancellation can no longer leave the caller waiting forever; the gateway still attempts best-effort iterator cleanup. Continue validating cancellation across retry backoff, child processes, parallel tool execution, and parent/child tasks. Cancellation must stop new side effects and must not turn unknown external outcomes into automatic retries.
+### P0 — Responsiveness and persistence
 
-### P1 — CLI performance and review workflow
+1. **Scrollback stream writes:** the scrollback TUI documentation described a 40ms merge interval, but the implementation wrote every assistant delta directly to the base I/O. PR #56 adds an actual 40ms coalescing timer, an 8 KiB pending-buffer threshold, and flushes on non-delta events, explicit output, and close. The regression test checks both write reduction and ordering.
+2. **Event batch consistency:** MemoryStore previously appended events as it validated them. A duplicate sequence late in a batch could leave earlier events partially appended, unlike SQLite's transaction. PR #57 validates the entire batch before mutation and maintains a per-task sequence Set for O(1) duplicate lookup. SQLite now prepares its INSERT statement once per transaction rather than once per event. The shared regression test runs against both implementations. The latest Set-index commit passed Linux/Windows tests, build, lint/format, offline eval, sandbox, CodeQL, dependency, and secret checks.
+3. **Event-loop observability:** PR #55 extends the end-to-end offline benchmark with event-loop delay P50/P95/max and utilization. This is benchmark-only instrumentation and does not add production runtime overhead.
+4. **Store performance evidence:** PR #58 adds an offline SQLite/MemoryStore append benchmark and preserves JSON output as a CI artifact. A first Linux runner snapshot measured 5,000 events per store in 20 batches of 250:
+   - SQLite: about 60,377 events/second; batch P50 2.966 ms, P95 3.395 ms, max 20.799 ms.
+   - MemoryStore: about 868,791 events/second; batch P50 0.043 ms, P95 0.058 ms.
+   - The SQLite event-loop delay P95 in that run was 30.851 ms. Treat this as an initial signal, not a stable performance budget; repeat runs on comparable runners before drawing conclusions.
+5. **Terminal backpressure:** PR #59 adds an optional Writable drain contract and makes the runtime await asynchronous event consumers. The existing synchronous CliIo output API remains compatible; the CLI event pipeline now pauses when stdout/stderr report backpressure. Linux/Windows and all reported CI checks passed. The next validation should include a real spawned slow-pipe integration test and cancellation while waiting for drain.
+6. **SQLite fault recovery:** PR #60 injects a trigger failure during a multi-event transaction and verifies no partial events survive; it also tests SQLITE_BUSY behavior under a competing writer and a 1,000-event persistence/reopen soak. PR #61 fixes a resource leak when database initialization fails and tests transactional migration rollback/retry. Remaining P0 gaps are filesystem-level disk-full/read-only behavior where reliably injectable, process termination at commit boundaries, repeated task resume/cancellation under load, and benchmark regression thresholds.
 
-1. **End-to-end performance:** the existing TUI benchmark measures the renderer/event layer only. PR #47 adds an offline full-CLI benchmark with real file-list/read tool calls, latency percentiles, and RSS. It does not measure live-provider first-token latency or 30–60 minute soak behavior. Add those only with repeatable fixtures and clear thresholds.
-2. **Interactive Diff Review:** PR #49 adds `mod worktree diff <task> --json`, with file status, hunk line ranges, add/delete counts, and single-hunk patch payloads. It also adds a stale-snapshot-safe `rejectWorktreeHunk()` primitive that checks and reverses only the selected hunk without staging. PR #49 now also provides an interactive CLI review loop (`mod worktree review <task>`) with accept/reject/skip/quit decisions, linear-time terminal-output sanitization (fixing the CodeQL polynomial-regex finding), bounded hunk previews, and snapshot revalidation. Remaining gaps are a full-screen file/hunk navigator, undo history, persisted review decisions, and a clear mapping from changes to task steps.
-3. **Task-oriented TUI:** the current scrollback-first UI is bounded and readable, but it is not yet a persistent dashboard for plan progress, approvals, changed files, background tasks, and recovery.
+### P1 — Task-first CLI/TUI workflow
 
-### P2 — deepen existing capabilities
+The current scrollback-first TUI is readable and has bounded history/progress, but it is not yet a complete task dashboard. Remaining work:
 
-1. **Code Intelligence:** current symbol indexing covers TS/JS declarations and import-graph dependency impact. PR #52 adds deterministic affected-test discovery from reverse imports. Existing Draft PR #53 now resolves the nearest `tsconfig` per file, including inherited `extends` and package-level configs, with regression tests for both. Its Linux/Windows tests, build, lint/format, offline eval, Docker, docs, CodeQL, dependency, and secret checks all pass. Neither PR claims semantic function references or call hierarchy. Reliable cross-file symbol references, semantic call hierarchy, automatic coverage mapping, and multi-language indexing remain open. Add these incrementally; do not introduce a vector database before AST/reference coverage and large-repository benchmarks justify it.
-2. **Subagents:** PR #51 adds opt-in `mode: "worktree"` while keeping read-only as the default. Writable children receive a dedicated Git worktree and only repository read/write tools; they cannot run shell commands, tests, MCP, browser, git commit, or nested Subagents. The worktree is retained for parent review and never auto-merged. Remaining work is worktree overlap/conflict detection, aggregate parent-child token/cost budgets, configurable concurrency, and a safe parent-controlled merge/review workflow.
-3. **Project memory:** PR #50 adds a user-managed `.mod/MEMORY.md` that is loaded separately from repository rules, labeled as potentially stale, bounded to 16 KiB, and read-only to the model. This provides durable project notes without silently persisting guesses. A later phase can add structured entries with provenance/confidence, expiry, and explicit user-approved memory suggestions.
-4. **Provider compatibility:** keep a conformance matrix for streaming, tool calling, JSON schema, usage accounting, cancellation, Retry-After, and provider-specific errors. ScriptedProvider validates deterministic runtime behavior, not real vendor compatibility.
+- A task view showing plan progress, tool activity, approvals, changed files, background tasks, and recovery state.
+- A keyboard-accessible approval queue with explicit scope and safe defaults.
+- File/hunk review integrated into the primary task flow, including stale-snapshot warnings and review/undo history.
+- Consistent session commands such as `/status`, `/model`, `/cost`, `/context`, `/compact`, `/permissions`, `/tasks`, `/resume`, `/diff`, and `/undo`, where absent.
+- Better multiline paste, terminal resize, non-TTY fallback, SSH/narrow-terminal behavior, and accessibility.
 
-## Recommended acceptance criteria
+### P1 — Provider compatibility
 
-- No task is resumed while another Runtime still owns its lease.
-- Non-idempotent tool calls with unknown outcomes are never replayed automatically.
-- User cancellation interrupts network requests, backoff, and child processes promptly.
-- CI includes offline correctness tests plus repeatable CLI/TUI performance artifacts.
-- Diff Review can apply or reject individual hunks without losing unrelated user changes.
-- Code Intelligence reports when its index is truncated or stale and never presents heuristic matches as semantic certainty.
-- Project memory is auditable, user-editable, and separates verified facts from suggestions.
+The current `models test` command is explicitly a standard `/models` discovery check (also aliased as `discover`); PR #62 adds `models probe` for a real, billable non-streaming inference check on both OpenAI-compatible and Anthropic endpoints. It uses the DNS-pinned SSRF-protected HTTP client and does not expose credentials or response text. Remaining provider conformance work is streaming, tool calling, structured output, usage, cancellation, Retry-After, context overflow, and normalized errors. Real-provider smoke tests must be opt-in and must never expose credentials.
+
+### P2 — Subagents, Code Intelligence, and memory
+
+- **Subagents:** add concurrency and token/time/cost budgets, cancellation propagation, worktree overlap detection, conflict reporting, recovery metadata, and parent-controlled review/merge. Keep child work isolated and never auto-merge.
+- **Code Intelligence:** add explainable definition/reference queries and improve semantic test mapping. Benchmark incremental indexing, memory, query latency, and precision before expanding to more languages. Do not add vector search without a demonstrated retrieval gap.
+- **Project memory:** evolve notes into typed entries with source, confidence, scope, creation/verification/expiry timestamps, and explicit user approval for agent-suggested facts. Add inspect/edit/delete/refresh workflows and adversarial tests.
+
+### Continuous security
+
+Retain fail-closed sandbox behavior, workspace trust, MCP SSRF protections, worktree ownership checks, secret redaction, conservative tool replay, and prompt-injection defenses. Add adversarial tests for redirects/DNS rebinding, symlink races, untrusted repository files, tool output, MCP descriptions, and memory. Security gates must not be weakened to make a PR green.
+
+## Acceptance criteria
+
+- No task resumes while another Runtime owns its lease.
+- Non-idempotent tools with unknown external outcomes are never replayed automatically.
+- User cancellation stops model requests, backoff, child processes, and child tasks within explicit budgets.
+- Output queues and retained TUI history are bounded; slow output cannot cause unbounded memory growth.
+- Critical task/approval/tool lifecycle events remain durable, and storage failures are visible rather than silently downgraded.
+- Linux and Windows tests, build, lint/format, offline eval, sandbox integration, and relevant security checks pass.
+- Performance claims include repeatable before/after artifacts and workload parameters.
+- Diff review preserves unrelated user changes; code-intelligence results identify confidence and stale/truncated state; memory remains user-controlled and auditable.
 
 ## Verification notes
 
-- PR #45 CI is green across Linux and Windows tests, TypeScript build, lint/format, offline eval, docs build, and security checks.
-- PR #46's Linux/Windows tests, build, lint/format, offline eval, Docker, docs, CodeQL, dependency audit, and secret scan all passed.
-- PR #47's Agent/TUI benchmark artifact was inspected. All CI checks passed.
-- PR #48 and #49 passed all CI checks.
-- PR #50 passed all CI checks.
-- PR #51 passed all CI checks.
-- PR #52 passed all CI checks.
-- PR #53 passed all CI checks after applying the formatter output and removing the temporary diagnostic workflow step.
-- No PR in this review has been merged by this audit pass.
+- PR #55: CI passed, including the Agent/TUI benchmark.
+- PR #56: CI passed on Linux and Windows, including the new TUI regression test.
+- PR #57: the initial implementation passed CI; the per-task sequence-index optimization passed all CI checks.
+- PR #58: benchmark execution, Linux/Windows tests, build, lint/format, offline eval, sandbox, CodeQL, dependency audit, and secret checks passed for the current benchmark implementation.
+- PR #54: prior documentation checks passed; this execution-log refresh triggers a new CI run.
+- PR #59: all checks passed, including Windows/Linux tests and CodeQL.
+- PR #60: all checks passed, including Windows/Linux tests, migration/storage tests, and CodeQL.
+- PR #61: SQLite initialization cleanup and migration fault-injection test passed Linux/Windows, build, lint, sandbox, benchmark, CodeQL and security checks.
+- PR #62: actual inference probe and offline protocol/auth/security tests added; latest CI is running.
+- This review pass does not merge PRs or change their Draft state.
