@@ -74,15 +74,17 @@ async function main() {
   let lastTaskId
   let store
   let runtime
+  let provider
 
   const openRuntime = async () => {
     const opened = await SqliteStore.open(databaseFile)
     if (!opened.store) throw new Error(`SQLite open failed: ${opened.reason ?? "unknown error"}`)
     store = opened.store
+    provider = new ScriptedProvider([])
     runtime = await AgentRuntime.create({
       workspaceRoot,
       settings: DEFAULT_SETTINGS,
-      provider: new ScriptedProvider([]),
+      provider,
       store,
       logger: new Logger({ level: "error", sink: () => {} }),
       metrics: new Metrics(),
@@ -100,7 +102,7 @@ async function main() {
   try {
     await openRuntime()
     while (performance.now() - startedAt < durationMs && (maxTasks === 0 || completedTasks < maxTasks)) {
-      runtime.provider.append(final(`offline soak task ${completedTasks + 1} completed`))
+      provider.append(final(`offline soak task ${completedTasks + 1} completed`))
       lastTaskId = await runtime.createTask({
         title: `runtime soak ${completedTasks + 1}`,
         userRequest: "Complete this offline Runtime endurance-check task.",
