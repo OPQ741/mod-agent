@@ -45,7 +45,7 @@ PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be 
 - #65 aborts active work immediately in the owning Runtime and polls persisted cancellation state every second for cross-Runtime requests. This is bounded polling, not push notification; it still does not claim a 30-minute soak or production-scale concurrency.
 - #65 now aborts active provider/tool work immediately within the owning Runtime and polls persisted cancellation every second for cross-Runtime requests; #66 does not expose pause/cancel REPL controls.
 - #69 is a read-only queue. Approval remains governed by the existing fail-closed resume/approval flow.
-- #76 makes an in-progress interactive approval prompt abortable and preserves REPL input after the prompt is cancelled. Its first CI run exposed only a Prettier issue, which was fixed; re-check the latest head's full Linux/Windows and security workflows before merge.
+- #76 makes an in-progress interactive approval prompt abortable and preserves REPL input after the prompt is cancelled. Its latest head passed Linux/Windows tests, typecheck, lint/format, build, offline eval, Docker sandbox, docs, CodeQL, Secret Scan, Dependency Review, Dependency Audit and the Agent/TUI benchmark.
 
 PR #71 adds iterator-cleanup coverage for cancellation of an uncooperative streaming provider. PR #73 adds gateway-level normalization for cancellation during retry backoff, covering both streaming and non-streaming paths. Their CI results are tracked on the exact PR heads.
 
