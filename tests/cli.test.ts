@@ -968,6 +968,32 @@ describe("CLI · 自定义模型与端点", () => {
     expect(result.stderr).toContain("用法：/tasks [数量]")
   })
 
+  it("交互式 /task 显示持久化任务详情但不回显原始请求", async () => {
+    const { cwd, homeDir } = await setup()
+    const script = await writeScript(homeDir, [{ type: "final", summary: "task created" }])
+    const created = await run(
+      ["--print", "create a private task request", "--script", script, "--output-format", "json"],
+      { cwd, homeDir },
+    )
+    expect(created.code).toBe(EXIT_OK)
+    const taskId = (JSON.parse(created.stdout) as { task_id: string }).task_id
+
+    const result = await run(["--model", "claude-sonnet-4"], {
+      cwd,
+      homeDir,
+      isTty: true,
+      answers: ["/task " + taskId, "/task missing-task", "/exit"],
+    })
+
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain(`任务 ${taskId}`)
+    expect(result.stdout).toContain("状态：completed")
+    expect(result.stdout).toContain("用量：")
+    expect(result.stdout).toContain("预算：")
+    expect(result.stdout).not.toContain("create a private task request")
+    expect(result.stderr).toContain("找不到任务：missing-task")
+  })
+
   it("缺模型：不创建任务，说明会退化成 default 并给出三种指定方式", async () => {
     const { cwd, homeDir } = await setup()
     const result = await run(["--print", "hi"], {
