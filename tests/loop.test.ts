@@ -1231,6 +1231,35 @@ describe("主循环 · 任务模式", () => {
     await runtime.close()
   })
 
+  it("完成大量工具调用后不会在任务 AbortSignal 上累积监听器", async () => {
+    const files = Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [`file-${index}.txt`, `content ${index}\\n`]),
+    )
+    const ws = await workspace(files)
+    const calls = Array.from({ length: 12 }, (_, index) => ({
+      toolName: "repo.read_file",
+      args: { path: ws.abs(`file-${index}.txt`) },
+    }))
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [parallelToolUse(...calls), final("all reads completed")],
+    })
+    const warnings: string[] = []
+    const onWarning = (warning: Error): void => {
+      if (warning.name === "MaxListenersExceededWarning") warnings.push(warning.message)
+    }
+    process.on("warning", onWarning)
+    try {
+      const { outcome } = await collect(runtime.run(taskId))
+      await new Promise<void>((resolve) => setImmediate(resolve))
+      expect(outcome.status).toBe("completed")
+      expect(warnings).toEqual([])
+    } finally {
+      process.off("warning", onWarning)
+      await runtime.close()
+    }
+  })
+
   it("取消并行只读组时会取消组内每个工具调用", async () => {
     const ws = await workspace({ "a.txt": "A\\n", "b.txt": "B\\n" })
     let entered = 0
