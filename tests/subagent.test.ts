@@ -241,7 +241,7 @@ describe("agent.spawn 子 Agent", () => {
     let childTaskId: string | undefined
     runtime.createTask = async (input) => {
       const task = await originalCreateTask(input)
-      if (input.title.startsWith("subagent:")) childTaskId = task.id
+      if (input.title.startsWith("subagent:")) childTaskId = task
       return task
     }
     let requests = 0
