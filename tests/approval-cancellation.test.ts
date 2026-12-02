@@ -46,11 +46,9 @@ describe("abortable approval prompts", () => {
       resolveApproval: async (_request, signal) => {
         markResolverStarted()
         return new Promise((resolve) => {
-          signal?.addEventListener(
-            "abort",
-            () => resolve({ decision: "allowed" }),
-            { once: true },
-          )
+          signal?.addEventListener("abort", () => resolve({ decision: "allowed" }), {
+            once: true,
+          })
         })
       },
     })
