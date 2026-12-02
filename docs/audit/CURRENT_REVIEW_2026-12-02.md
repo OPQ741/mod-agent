@@ -33,6 +33,7 @@ The following PRs were found open during the 2026-12-02 repository review:
 | #74 | Parallel tool-call conformance             | Tests interleaved tool argument streams and parity with non-stream responses for both adapters.                   |
 | #75 | Runtime SQLite endurance harness           | Opt-in 30-minute offline soak with bounded duration/tasks, SQLite reopen checks, RSS/heap and event-loop metrics. |
 | #76 | Abortable approval prompts                 | Threads task cancellation into readline and the approval resolver; cancellation wins over a late allow decision.  |
+| #77 | Subagent cancellation regression           | Verifies parent AbortSignal propagation cancels a running read-only child task and persists the child as cancelled. |
 
 PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be merged. PR #72 was closed after its backpressure edge-case tests were folded into #59.
 
@@ -46,6 +47,7 @@ PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be 
 - #65 now aborts active provider/tool work immediately within the owning Runtime and polls persisted cancellation every second for cross-Runtime requests; #66 does not expose pause/cancel REPL controls.
 - #69 is a read-only queue. Approval remains governed by the existing fail-closed resume/approval flow.
 - #76 makes an in-progress interactive approval prompt abortable and preserves REPL input after the prompt is cancelled. Its latest head passed Linux/Windows tests, typecheck, lint/format, build, offline eval, Docker sandbox, docs, CodeQL, Secret Scan, Dependency Review, Dependency Audit and the Agent/TUI benchmark.
+- #77 adds an integration regression for parent cancellation while a read-only Subagent is blocked in a provider request; CI is pending and the test does not yet cover writable worktree children or process-level cancellation.
 
 PR #71 adds iterator-cleanup coverage for cancellation of an uncooperative streaming provider. PR #73 adds gateway-level normalization for cancellation during retry backoff, covering both streaming and non-streaming paths. Their CI results are tracked on the exact PR heads.
 
