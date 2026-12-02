@@ -240,21 +240,21 @@ export async function runRepl(options: ReplOptions): Promise<number> {
       case "approvals": {
         const limit = argument ? Number(argument) : 10
         if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
-          io.err("用法：/approvals [数量]（1–50，默认 10）\\n")
+          io.err("用法：/approvals [数量]（1–50，默认 10）\n")
           return "continue"
         }
         const approvals = (await session.runtime.store.listApprovals("pending")).slice(0, limit)
         if (approvals.length === 0) {
-          io.out("(当前没有待处理审批)\\n")
+          io.out("(当前没有待处理审批)\n")
           return "continue"
         }
-        io.out(`待处理审批（${approvals.length}）：\\n`)
+        io.out(`待处理审批（${approvals.length}）：\n`)
         for (const approval of approvals) {
           io.out(
-            `  ${approval.id} · ${approval.toolName} · task ${approval.taskId} · 到期 ${approval.expiresAt}\\n`,
+            `  ${approval.id} · ${approval.toolName} · task ${approval.taskId} · 到期 ${approval.expiresAt}\n`,
           )
         }
-        io.out("使用 /resume <任务 id> 返回审批并作出决定；队列仅展示，不会自动批准。\\n")
+        io.out("使用 /resume <任务 id> 返回审批并作出决定；队列仅展示，不会自动批准。\n")
         return "continue"
       }
       case "doctor": {
