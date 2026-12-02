@@ -187,7 +187,7 @@ export class ModelGateway {
          * 触发，`generate()` 依然在 20s 后才返回。取消是用户能感知的操作，
          * 不能让它排队等一个纯粹为了省流量的定时器。
          */
-        await this.sleepFn(backoff.event.retryDelayMs, signal)
+        await this.waitForBackoff(backoff.event.retryDelayMs, signal)
       }
     }
 
@@ -279,7 +279,7 @@ export class ModelGateway {
         this.onRetry?.(backoff.event)
         options?.onRetry?.(backoff.event)
         yield { type: "retry", event: backoff.event }
-        await this.sleepFn(backoff.event.retryDelayMs, signal)
+        await this.waitForBackoff(backoff.event.retryDelayMs, signal)
       } finally {
         clearTimeout(timer)
         signal?.removeEventListener("abort", onOuterAbort)
@@ -316,6 +316,16 @@ export class ModelGateway {
       ...(extractStatus(err) !== undefined ? { errorStatus: extractStatus(err) } : {}),
     }
     return { delayMs: Math.min(delayMs * 2, this.maxBackoffMs), event }
+  }
+
+  /** Normalize cancellation from injected sleep implementations to the gateway contract. */
+  private async waitForBackoff(ms: number, signal?: AbortSignal): Promise<void> {
+    try {
+      await this.sleepFn(ms, signal)
+    } catch (err) {
+      if (signal?.aborted) throw abortError("Retry backoff aborted")
+      throw err
+    }
   }
 
   private async withTimeout(input: ModelRequest, signal?: AbortSignal): Promise<ModelResponse> {
