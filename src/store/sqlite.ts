@@ -576,6 +576,17 @@ export class SqliteStore implements Store {
     return rows.map(toEvent)
   }
 
+  async readRecentEvents(taskId: string, limit: number): Promise<TaskEvent[]> {
+    this.assertOpen()
+    if (!Number.isSafeInteger(limit) || limit < 1) {
+      throw new Error("Event limit must be a positive safe integer")
+    }
+    const rows = this.db
+      .prepare("SELECT * FROM task_events WHERE task_id = ? ORDER BY seq DESC LIMIT ?")
+      .all(taskId, limit) as Array<Record<string, unknown>>
+    return rows.reverse().map(toEvent)
+  }
+
   async readAllEvents(taskId: string): Promise<TaskEvent[]> {
     this.assertOpen()
     const rows = this.db
