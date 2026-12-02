@@ -204,9 +204,7 @@ async function main() {
   } finally {
     eventLoop.disable()
     await closeRuntime().catch(() => {})
-    await fs
-      .rm(tempRoot, { recursive: true, force: true, maxRetries: 3 })
-      .catch(() => {})
+    await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
   }
 }
 
