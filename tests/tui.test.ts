@@ -8,6 +8,7 @@
  * - 正在输入时不能把用户敲的字冲掉：ask 前先把 footer 画好。
  */
 
+import { EventEmitter } from "node:events"
 import { describe, expect, it } from "vitest"
 import { createMemoryIo } from "../src/cli/io.js"
 import { runRepl } from "../src/cli/repl.js"
@@ -61,6 +62,31 @@ describe("cli/tui", () => {
     expect(output).toContain("src/index.ts")
     expect(output).not.toContain("\x1b[?1049h")
     expect(output).not.toContain("\x1b[?1049l")
+  })
+
+  it("终端 resize 会使用新尺寸重绘，并在 close 时移除监听器", () => {
+    const base = createMemoryIo({ isTty: true })
+    const resizeSource = new EventEmitter()
+    let columns = 40
+    let rows = 12
+    const tui = createTuiIo(base, {
+      workspace: ".",
+      mode: "edit",
+      resizeSource,
+      getSize: () => ({ columns, rows }),
+    })
+
+    expect(base.stdoutText()).toContain("─".repeat(40))
+    expect(resizeSource.listenerCount("resize")).toBe(1)
+
+    columns = 60
+    rows = 18
+    resizeSource.emit("resize")
+
+    expect(base.stdoutText()).toContain("─".repeat(60))
+    expect(base.stdoutText()).not.toContain("─".repeat(40) + "─")
+    tui.close()
+    expect(resizeSource.listenerCount("resize")).toBe(0)
   })
 
   it("并发任务的工具启动不会结束另一个任务的 assistant 流", async () => {
