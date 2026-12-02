@@ -1190,8 +1190,11 @@ describe("store/sqlite: 回落与实例结构", () => {
     const opened = await SqliteStore.open(file)
     const store = opened.store
     expect(store).toBeDefined()
-    const sqlite = await import("node:sqlite")
-    const control = new sqlite.DatabaseSync(file)
+    const database = (
+      store as unknown as {
+        db: { prepare(sql: string): { get(): Record<string, unknown> } }
+      }
+    ).db
     try {
       await store!.createTask({
         id: "task_disk_full",
@@ -1204,15 +1207,9 @@ describe("store/sqlite: 回落与实例结构", () => {
         usage: createUsage(0),
       })
 
-      const pageCount = Number(
-        (control.prepare("PRAGMA page_count").get() as { page_count: number }).page_count,
-      )
+      const pageCount = Number(database.prepare("PRAGMA page_count").get().page_count)
       const limited = Number(
-        (
-          control.prepare(`PRAGMA max_page_count = ${pageCount}`).get() as {
-            max_page_count: number
-          }
-        ).max_page_count,
+        database.prepare(`PRAGMA max_page_count = ${pageCount}`).get().max_page_count,
       )
       expect(limited).toBe(pageCount)
 
@@ -1231,7 +1228,6 @@ describe("store/sqlite: 回落与实例结构", () => {
 
       expect(await store!.readAllEvents("task_disk_full")).toEqual([])
     } finally {
-      control.close()
       await store?.close()
       await ws.cleanup()
     }
