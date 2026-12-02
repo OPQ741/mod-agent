@@ -51,7 +51,7 @@ npm run build     # 编译到 dist/
 npm run soak:runtime
 ```
 
-默认运行 30 分钟，使用 ScriptedProvider（不需要 API Key、不产生模型费用），持续创建并完成任务；每 100 个任务关闭并重新打开 SQLite，再验证最近任务和事件序列仍然完整。结束时输出任务数、SQLite 重开次数、峰值 RSS/Heap、Event Loop Delay P50/P95/Max 和数据库大小。测试使用独立临时目录，退出后自动清理。
+默认运行 30 分钟，使用 ScriptedProvider（不需要 API Key、不产生模型费用），持续创建并完成任务；每 100 个任务关闭并重新打开 SQLite，验证最新任务仍然持久化；每个任务完成时都会检查事件序号连续性。结束时输出任务数、SQLite 重开次数、峰值 RSS/Heap、Event Loop Delay P50/P95/Max 和数据库大小。测试使用独立临时目录，退出后自动清理。
 
 可通过环境变量缩短本地冒烟时间或调整重开频率：
 
