@@ -278,6 +278,21 @@ describe("agent.spawn 子 Agent", () => {
       expect(childTaskId).toBeDefined()
       const child = await runtime.store.getTask(childTaskId!)
       expect(child).toMatchObject({ mode: "plan", status: "cancelled" })
+
+      // A cancelled child must release its concurrency slot for the next parent task.
+      runtime.provider.generate = originalGenerate
+      runtime.provider.append(
+        toolUse("agent.spawn", { task: "run after cancellation", maxRounds: 1 }),
+        final("second child completed"),
+        final("second parent completed"),
+      )
+      const nextTaskId = await runtime.createTask({
+        title: "next parent",
+        userRequest: "run another delegated inspection",
+        mode: "edit",
+      })
+      const nextRun = await collect(runtime.run(nextTaskId))
+      expect(nextRun.outcome.status).toBe("completed")
     } finally {
       await runtime.close()
     }
