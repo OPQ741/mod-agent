@@ -55,12 +55,12 @@ async function main() {
     { DEFAULT_SETTINGS },
     { Logger, Metrics },
   ] = await Promise.all([
-      import(pathToFileURL(path.join(distRoot, "runtime", "runtime.js")).href),
-      import(pathToFileURL(path.join(distRoot, "model", "scripted.js")).href),
-      import(pathToFileURL(path.join(distRoot, "store", "sqlite.js")).href),
-      import(pathToFileURL(path.join(distRoot, "config", "settings.js")).href),
-      import(pathToFileURL(path.join(distRoot, "observability", "logger.js")).href),
-    ])
+    import(pathToFileURL(path.join(distRoot, "runtime", "runtime.js")).href),
+    import(pathToFileURL(path.join(distRoot, "model", "scripted.js")).href),
+    import(pathToFileURL(path.join(distRoot, "store", "sqlite.js")).href),
+    import(pathToFileURL(path.join(distRoot, "config", "settings.js")).href),
+    import(pathToFileURL(path.join(distRoot, "observability", "logger.js")).href),
+  ])
 
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "mod-agent-runtime-soak-"))
   const workspaceRoot = path.join(tempRoot, "workspace")
@@ -135,7 +135,11 @@ async function main() {
       const events = await store.readAllEvents(lastTaskId)
       if (outcome.status !== "completed" || state?.status !== "completed") {
         throw new Error(
-          `Task ${lastTaskId} did not complete (outcome=${outcome.status}, state=${state?.status ?? "missing"})`,
+          [
+            `Task ${lastTaskId} did not complete`,
+            `outcome=${outcome.status}`,
+            `state=${state?.status ?? "missing"}`,
+          ].join(" "),
         )
       }
       for (let index = 0; index < events.length; index += 1) {
