@@ -972,7 +972,14 @@ describe("CLI · 自定义模型与端点", () => {
     const { cwd, homeDir } = await setup()
     const script = await writeScript(homeDir, [{ type: "final", summary: "task created" }])
     const created = await run(
-      ["--print", "create a private task request", "--script", script, "--output-format", "json"],
+      [
+        "--print",
+        `${"A".repeat(120)} PRIVATE_REQUEST_BODY_MARKER`,
+        "--script",
+        script,
+        "--output-format",
+        "json",
+      ],
       { cwd, homeDir },
     )
     expect(created.code).toBe(EXIT_OK)
@@ -990,7 +997,7 @@ describe("CLI · 自定义模型与端点", () => {
     expect(result.stdout).toContain("状态：completed")
     expect(result.stdout).toContain("用量：")
     expect(result.stdout).toContain("预算：")
-    expect(result.stdout).not.toContain("create a private task request")
+    expect(result.stdout).not.toContain("PRIVATE_REQUEST_BODY_MARKER")
     expect(result.stderr).toContain("找不到任务：missing-task")
   })
 
