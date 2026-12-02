@@ -61,6 +61,7 @@ The current Draft branches were compared by changed-file path. These groups must
 - **#66 / #69** overlap in `src/cli/repl.ts`, `src/store/{types,memory,sqlite}.ts`, `tests/cli.test.ts`, and `tests/sandbox-store.test.ts`. Merge one first (suggest #69), then rebase and validate the other (#66); preserve both bounded query APIs and their tests.
 - **#59 / #76** overlap in `src/cli/io.ts` and `src/runtime/driver.ts`. Merge #59 first, then rebase #76 and verify both Writable backpressure and abortable approval behavior remain intact.
 - **#58 / #75** both change `package.json`; merge one first, then rebase the other and retain both benchmark scripts.
+- **#78** is isolated to `src/sandbox/process-runner.ts` and `tests/process-runner.test.ts`; it has no changed-path overlap with the current cancellation, Store or REPL groups. Run it together with #65/#76/#77 after integration.
 - #65 and #63 do not share changed paths in the current inventory; still re-run runtime recovery and cancellation tests together after integration.
 - #54 and #70 are documentation-only on distinct paths; update the audit inventory if more implementation PRs are opened.
 
@@ -74,8 +75,8 @@ This is a conflict-risk map, not authorization to merge. All PRs remain Draft un
 2. Add process-level crash/restart tests (including hard termination) in addition to in-process close/reopen recovery.
 3. Use #75's opt-in 30-minute Runtime endurance harness to establish bounded memory, event-loop delay, SQLite reopen durability, cancellation, and task-isolation baselines; the 30-minute run itself remains to be executed.
 4. Exercise SQLite read-only filesystem, I/O failure, disk-full, lock contention, and recovery paths without masking original errors.
-5. Test terminal backpressure under slow stdout/stderr, resize, broken pipes, and Ctrl-C while tools are active. #76 covers aborting an interactive approval prompt, but not yet a full end-to-end cancellation matrix.
-6. Verify task cancellation across retry backoff, streaming iterators, child processes, parallel tools, and parent/child Subagents. #65 covers active Provider interruption and cross-Runtime cancellation polling; full Subagent/parallel-tool cancellation and long-duration soak remain open.
+5. Test terminal backpressure under slow stdout/stderr, resize, broken pipes, and Ctrl-C while tools are active. #59 covers backpressure, stderr and broken pipes; #76 covers aborting an interactive approval prompt. Slow-terminal/resize/Ctrl-C integration coverage remains incomplete.
+6. Verify task cancellation across retry backoff, streaming iterators, child processes, parallel tools, and parent/child Subagents. #65 covers active Provider interruption and cross-Runtime cancellation polling; #71 covers stream iterator cleanup; #73 covers retry-backoff cancellation; #77 covers read-only/worktree Subagent cancellation and concurrency-slot release; #78 covers process spawn/termination. Parallel-tool cancellation still needs a dedicated regression, and the full 30-minute soak remains to be executed.
 
 ### P1 — task-first terminal experience
 
