@@ -731,7 +731,7 @@ export class SqliteStore implements Store {
     }
     const where = status === undefined ? "" : " WHERE status = ?"
     const limitClause = limit === undefined ? "" : " LIMIT ?"
-    const params: unknown[] = []
+    const params: Array<ApprovalRecord["status"] | number> = []
     if (status !== undefined) params.push(status)
     if (limit !== undefined) params.push(limit)
     const rows = this.db
