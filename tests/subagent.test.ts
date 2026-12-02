@@ -237,6 +237,13 @@ describe("agent.spawn 子 Agent", () => {
       script: [toolUse("agent.spawn", { task: "inspect the repository", maxRounds: 2 })],
     })
     const originalGenerate = runtime.provider.generate.bind(runtime.provider)
+    const originalCreateTask = runtime.createTask.bind(runtime)
+    let childTaskId: string | undefined
+    runtime.createTask = async (input) => {
+      const task = await originalCreateTask(input)
+      if (input.title.startsWith("subagent:")) childTaskId = task.id
+      return task
+    }
     let requests = 0
     let markChildRequestStarted!: () => void
     const childRequestStarted = new Promise<void>((resolve) => {
@@ -244,7 +251,7 @@ describe("agent.spawn 子 Agent", () => {
     })
     runtime.provider.generate = async (_request, signal) => {
       requests += 1
-      if (requests === 1) return originalGenerate(request, signal)
+      if (requests === 1) return originalGenerate(_request, signal)
       markChildRequestStarted()
       return new Promise<Awaited<ReturnType<typeof originalGenerate>>>((_resolve, reject) => {
         const onAbort = (): void => reject(signal?.reason ?? new Error("aborted"))
@@ -266,9 +273,8 @@ describe("agent.spawn 子 Agent", () => {
       const { outcome } = await running
 
       expect(outcome.status).toBe("cancelled")
-      const child = (await runtime.store.listTasks()).find((task) =>
-        task.title.startsWith("subagent:"),
-      )
+      expect(childTaskId).toBeDefined()
+      const child = await runtime.store.getTask(childTaskId!)
       expect(child).toMatchObject({ mode: "plan", status: "cancelled" })
     } finally {
       await runtime.close()
