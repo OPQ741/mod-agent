@@ -40,6 +40,7 @@ export const SLASH_HELP = [
   "/files             上一次任务改动的文件",
   "/cost              上一次任务的用量与花费",
   "/status            上一次任务的状态",
+  "/approvals [数量]  待处理审批队列（默认 10，最多 50）",
   "/doctor            环境与配置诊断（含模型凭证）",
   "/resume <任务 id>  从检查点继续跑",
   "/exit              退出（Ctrl-D 同效）",
@@ -234,6 +235,26 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         }
         const state = await session.runtime.store.getTask(last.taskId)
         io.out(`${last.taskId} · ${state?.status ?? "unknown"}\n`)
+        return "continue"
+      }
+      case "approvals": {
+        const limit = argument ? Number(argument) : 10
+        if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+          io.err("用法：/approvals [数量]（1–50，默认 10）\n")
+          return "continue"
+        }
+        const approvals = await session.runtime.store.listApprovals("pending", limit)
+        if (approvals.length === 0) {
+          io.out("(当前没有待处理审批)\n")
+          return "continue"
+        }
+        io.out(`待处理审批（${approvals.length}）：\n`)
+        for (const approval of approvals) {
+          io.out(
+            `  ${approval.id} · ${approval.toolName} · task ${approval.taskId} · 到期 ${approval.expiresAt}\n`,
+          )
+        }
+        io.out("使用 /resume <任务 id> 返回审批并作出决定；队列仅展示，不会自动批准。\n")
         return "continue"
       }
       case "doctor": {
