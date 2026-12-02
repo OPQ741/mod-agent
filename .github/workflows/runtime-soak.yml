@@ -71,7 +71,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          npm run soak:runtime > runtime-soak-result.json
+          npm run build
+          node scripts/soak-runtime.mjs > runtime-soak-result.json
           cat runtime-soak-result.json
 
       - name: Upload soak result
