@@ -318,6 +318,7 @@ describe("agent.spawn 子 Agent", () => {
       ],
     })
     const originalGenerate = runtime.provider.generate.bind(runtime.provider)
+    type ProviderResponse = Awaited<ReturnType<typeof originalGenerate>>
     let requests = 0
     let markChildRequestStarted!: () => void
     const childRequestStarted = new Promise<void>((resolve) => {
@@ -327,7 +328,7 @@ describe("agent.spawn 子 Agent", () => {
       requests += 1
       if (requests === 1) return originalGenerate(_request, signal)
       markChildRequestStarted()
-      return new Promise<Awaited<ReturnType<typeof originalGenerate>>>((_resolve, reject) => {
+      return new Promise<ProviderResponse>((_resolve, reject) => {
         const onAbort = (): void => reject(signal?.reason ?? new Error("aborted"))
         if (signal?.aborted) onAbort()
         else signal?.addEventListener("abort", onAbort, { once: true })
@@ -358,5 +359,4 @@ describe("agent.spawn 子 Agent", () => {
       await runtime.close()
     }
   })
-
 })
