@@ -173,6 +173,18 @@ export class MemoryStore implements Store {
     return list.filter((event) => event.seq > seq).map((e) => ({ ...e }))
   }
 
+  async readRecentEvents(taskId: string, limit: number): Promise<TaskEvent[]> {
+    if (!Number.isSafeInteger(limit) || limit < 1) {
+      throw new Error("Event limit must be a positive safe integer")
+    }
+    return (this.events.get(taskId) ?? [])
+      .slice()
+      .sort((left, right) => right.seq - left.seq)
+      .slice(0, limit)
+      .reverse()
+      .map((event) => ({ ...event }))
+  }
+
   async readAllEvents(taskId: string): Promise<TaskEvent[]> {
     return (this.events.get(taskId) ?? []).map((e) => ({ ...e }))
   }
