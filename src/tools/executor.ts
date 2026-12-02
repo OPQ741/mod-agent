@@ -490,11 +490,7 @@ export function okResult(
   }
 }
 
-function awaitWithAbort<T>(
-  promise: Promise<T>,
-  signal: AbortSignal,
-  message: string,
-): Promise<T> {
+function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal, message: string): Promise<T> {
   if (signal.aborted) {
     // The caller may have started work while constructing the promise; consume a
     // late rejection even though cancellation wins before we subscribe.
