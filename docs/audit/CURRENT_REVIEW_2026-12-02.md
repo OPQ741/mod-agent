@@ -11,29 +11,29 @@
 
 The following PRs were found open during the 2026-12-02 repository review:
 
-| PR  | Scope                                      | Review notes                                                                                                        |
-| --- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| #54 | Productization roadmap                     | Planning document; keep its acceptance criteria aligned with implementation status.                                 |
-| #55 | Agent benchmark event-loop metrics         | Benchmark-only instrumentation; interpret results as runner-specific measurements, not an SLO.                      |
-| #56 | Scrollback stream batching                 | Coalesces small assistant deltas while preserving event ordering and bounded buffering.                             |
-| #57 | Atomic and efficient event batches         | Validates complete batches before mutation and uses set-based duplicate detection.                                  |
-| #58 | Store persistence benchmark                | Offline SQLite/MemoryStore throughput and latency measurements.                                                     |
-| #59 | Terminal output backpressure               | Propagates Writable backpressure through task event consumption; now also tests stderr and broken pipes.            |
-| #60 | SQLite fault recovery and persistence soak | Covers rollback, lock contention, SQLITE_FULL, and reopen/sequence continuity.                                      |
-| #61 | SQLite initialization cleanup              | Closes handles on constructor/migration failure and tests migration rollback.                                       |
-| #62 | Real model inference probe                 | Separates model discovery from a small, billable, non-streaming inference check.                                    |
-| #63 | Runtime recovery after process exit        | Tests lease takeover and prevents automatic replay of unfinished non-idempotent calls.                              |
-| #64 | HTTP-date Retry-After tests                | Deterministic coverage of future and past HTTP-date values.                                                         |
-| #65 | Runtime soak and active cancellation       | 100-call/12-task stress, immediate local abort, and 1-second cross-Runtime cancellation polling.                    |
-| #66 | Recent task REPL commands                  | Bounded recent-task queries and tail-event reads avoid materializing full task histories.                           |
-| #67 | Permissions inspector                      | Read-only effective-policy and sandbox diagnostics.                                                                 |
-| #69 | Persisted approval queue                   | Read-only `/approvals` listing; it does not grant approvals or execute tools.                                       |
-| #71 | Stream iterator cleanup                    | Verifies cancellation closes an uncooperative provider iterator.                                                    |
-| #73 | Retry-backoff cancellation                 | Normalizes cancellation from injected waits and prevents a second provider attempt.                                 |
-| #74 | Parallel tool-call conformance             | Tests interleaved tool argument streams and parity with non-stream responses for both adapters.                     |
-| #75 | Runtime SQLite endurance harness           | Opt-in 30-minute offline soak with bounded duration/tasks, SQLite reopen checks, RSS/heap and event-loop metrics.   |
-| #76 | Abortable approval prompts                 | Threads task cancellation into readline and the approval resolver; cancellation wins over a late allow decision.    |
-| #77 | Subagent cancellation regression           | Verifies parent AbortSignal propagation cancels a running read-only child task and persists the child as cancelled. |
+| PR  | Scope                                      | Review notes                                                                                                                 |
+| --- | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| #54 | Productization roadmap                     | Planning document; keep its acceptance criteria aligned with implementation status.                                          |
+| #55 | Agent benchmark event-loop metrics         | Benchmark-only instrumentation; interpret results as runner-specific measurements, not an SLO.                               |
+| #56 | Scrollback stream batching                 | Coalesces small assistant deltas while preserving event ordering and bounded buffering.                                      |
+| #57 | Atomic and efficient event batches         | Validates complete batches before mutation and uses set-based duplicate detection.                                           |
+| #58 | Store persistence benchmark                | Offline SQLite/MemoryStore throughput and latency measurements.                                                              |
+| #59 | Terminal output backpressure               | Propagates Writable backpressure through task event consumption; now also tests stderr and broken pipes.                     |
+| #60 | SQLite fault recovery and persistence soak | Covers rollback, lock contention, SQLITE_FULL, and reopen/sequence continuity.                                               |
+| #61 | SQLite initialization cleanup              | Closes handles on constructor/migration failure and tests migration rollback.                                                |
+| #62 | Real model inference probe                 | Separates model discovery from a small, billable, non-streaming inference check.                                             |
+| #63 | Runtime recovery after process exit        | Tests lease takeover and prevents automatic replay of unfinished non-idempotent calls.                                       |
+| #64 | HTTP-date Retry-After tests                | Deterministic coverage of future and past HTTP-date values.                                                                  |
+| #65 | Runtime soak and active cancellation       | 100-call/12-task stress, immediate local abort, and 1-second cross-Runtime cancellation polling.                             |
+| #66 | Recent task REPL commands                  | Bounded recent-task queries and tail-event reads avoid materializing full task histories.                                    |
+| #67 | Permissions inspector                      | Read-only effective-policy and sandbox diagnostics.                                                                          |
+| #69 | Persisted approval queue                   | Read-only `/approvals` listing; it does not grant approvals or execute tools.                                                |
+| #71 | Stream iterator cleanup                    | Verifies cancellation closes an uncooperative provider iterator.                                                             |
+| #73 | Retry-backoff cancellation                 | Normalizes cancellation from injected waits and prevents a second provider attempt.                                          |
+| #74 | Parallel tool-call conformance             | Tests interleaved tool argument streams and parity with non-stream responses for both adapters.                              |
+| #75 | Runtime SQLite endurance harness           | Opt-in 30-minute offline soak with bounded duration/tasks, SQLite reopen checks, RSS/heap and event-loop metrics.            |
+| #76 | Abortable approval prompts                 | Threads task cancellation into readline and the approval resolver; cancellation wins over a late allow decision.             |
+| #77 | Subagent cancellation regression           | Verifies parent AbortSignal propagation cancels read-only and writable worktree children and persists their cancelled state. |
 
 PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be merged. PR #72 was closed after its backpressure edge-case tests were folded into #59.
 
