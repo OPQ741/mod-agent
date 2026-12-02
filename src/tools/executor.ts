@@ -497,7 +497,12 @@ function awaitWithAbort<T>(
   signal: AbortSignal,
   message: string,
 ): Promise<T> {
-  if (signal.aborted) return Promise.reject(new AppError("TOOL_CANCELLED", message))
+  if (signal.aborted) {
+    // The caller may have started work while constructing the promise; consume a
+    // late rejection even though cancellation wins before we subscribe.
+    void promise.catch(() => {})
+    return Promise.reject(new AppError("TOOL_CANCELLED", message))
+  }
 
   return new Promise<T>((resolve, reject) => {
     const cleanup = (): void => signal.removeEventListener("abort", onAbort)
