@@ -1216,9 +1216,17 @@ describe("store/sqlite: 回落与实例结构", () => {
       await expect(
         store!.appendEvents("task_disk_full", [
           {
-            eventId: "evt_disk_full",
+            eventId: "evt_disk_full_first",
             taskId: "task_disk_full",
             seq: 1,
+            type: "task.warning",
+            timestamp: new Date().toISOString(),
+            payload: { marker: "must roll back with the batch" },
+          },
+          {
+            eventId: "evt_disk_full_overflow",
+            taskId: "task_disk_full",
+            seq: 2,
             type: "task.warning",
             timestamp: new Date().toISOString(),
             payload: { oversized: "x".repeat(512 * 1024) },
