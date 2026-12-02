@@ -260,12 +260,12 @@ export async function runRepl(options: ReplOptions): Promise<number> {
       }
       case "task": {
         if (!argument) {
-          io.err("用法：/task <任务 id>\\n")
+          io.err("用法：/task <任务 id>\n")
           return "continue"
         }
         const task = await session.runtime.store.getTask(argument)
         if (!task) {
-          io.err(`找不到任务：${argument}\\n`)
+          io.err(`找不到任务：${argument}\n`)
           return "continue"
         }
         const elapsedMs = Math.max(0, Date.parse(task.updatedAt) - Date.parse(task.createdAt))
@@ -274,7 +274,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
           [
             `任务 ${task.id}`,
             `状态：${task.status} · 模式：${task.mode}`,
-            `标题：${task.title.replace(/\\s+/g, " ").slice(0, 120)}`,
+            `标题：${task.title.replace(/\s+/g, " ").slice(0, 120)}`,
             `创建：${task.createdAt} · 更新：${task.updatedAt} · 活跃跨度：${elapsedMs}ms`,
             `用量：${task.usage.rounds} 轮 · ${task.usage.toolCalls} 次工具调用 · tokens ${task.usage.inputTokens}/${task.usage.outputTokens} · ${task.usage.costUsd.toFixed(4)}`,
             `预算：最多 ${task.budget.maxRounds} 轮 · ${task.budget.maxToolCalls} 次工具调用 · ${task.budget.maxCostUsd.toFixed(2)}`,
@@ -284,10 +284,10 @@ export async function runRepl(options: ReplOptions): Promise<number> {
               : "检查点：暂无",
             ...(task.lastErrorCode ? [`最近错误：${task.lastErrorCode}`] : []),
             ...(task.cancelRequestedAt ? [`取消请求：${task.cancelRequestedAt}`] : []),
-          ].join("\\n") + "\\n",
+          ].join("\n") + "\n",
         )
         if (checkpoint?.changedFiles.length) {
-          io.out(`检查点涉及文件：\\n${checkpoint.changedFiles.map((file) => `  ${file}`).join("\\n")}\\n`)
+          io.out(`检查点涉及文件：\n${checkpoint.changedFiles.map((file) => `  ${file}`).join("\n")}\n`)
         }
         return "continue"
       }
