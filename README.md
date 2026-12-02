@@ -69,7 +69,7 @@ $env:AGENT_SOAK_MAX_TASKS = "100"
 npm run soak:runtime
 ```
 
-该命令默认不进入常规 CI；建议在合并 Runtime、Store 或事件循环相关改动前，单独运行 30 分钟基线测试。
+完整 30 分钟 endurance run 不进入常规 CI；常规 CI 只运行 5 个任务、两次 SQLite 重开的短 smoke。建议在合并 Runtime、Store 或事件循环相关改动前，单独运行 30 分钟基线测试。
 
 `package.json` 目前是 `private: true`（尚未作为 npm 包发布）；`bin` 已声明 `mod` / `mod-agent` 两个入口，指向同一个 `dist/cli/main.js`。本地试用可先 `npm link` 再敲 `mod`。
 
