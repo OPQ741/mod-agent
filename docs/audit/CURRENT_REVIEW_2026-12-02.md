@@ -32,7 +32,7 @@ The following PRs were found open during the 2026-12-02 repository review:
 | #73 | Retry-backoff cancellation                 | Normalizes cancellation from injected waits and prevents a second provider attempt.                               |
 | #74 | Parallel tool-call conformance             | Tests interleaved tool argument streams and parity with non-stream responses for both adapters.                   |
 | #75 | Runtime SQLite endurance harness           | Opt-in 30-minute offline soak with bounded duration/tasks, SQLite reopen checks, RSS/heap and event-loop metrics. |
-| #76 | Abortable approval prompts                 | Threads task cancellation into readline and the approval resolver; cancellation wins over a late allow decision. |
+| #76 | Abortable approval prompts                 | Threads task cancellation into readline and the approval resolver; cancellation wins over a late allow decision.  |
 
 PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be merged. PR #72 was closed after its backpressure edge-case tests were folded into #59.
 
