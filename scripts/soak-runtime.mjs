@@ -90,6 +90,11 @@ async function main() {
       await runtime.close()
       runtime = undefined
       store = undefined
+      provider = undefined
+    } else if (store) {
+      await store.close()
+      store = undefined
+      provider = undefined
     }
   }
 
