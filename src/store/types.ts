@@ -152,6 +152,8 @@ export interface Store {
   /* 事件（只追加） */
   appendEvents(taskId: string, events: readonly TaskEvent[]): Promise<AppendResult>
   readEventsSince(taskId: string, seq: number): Promise<TaskEvent[]>
+  /** Read the latest events without materializing the full task history; results remain chronological. */
+  readRecentEvents(taskId: string, limit: number): Promise<TaskEvent[]>
   readAllEvents(taskId: string): Promise<TaskEvent[]>
   /**
    * 同一事务内"更新状态 + 追加事件"。
