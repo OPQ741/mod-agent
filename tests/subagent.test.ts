@@ -222,4 +222,57 @@ describe("agent.spawn 子 Agent", () => {
     expect(runtime.policy.denialStats.cumulative).toBe(0)
     await runtime.close()
   })
+  it("父任务取消时会取消正在运行的只读子 Agent", async () => {
+    const ws = await createTempWorkspace()
+    workspaces.push(ws)
+    await ws.write("src/a.ts", "export const a = 1\\n")
+
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      settings: settingsWith({
+        mode: "edit",
+        permissionMode: "bypassPermissions",
+        permissions: { allow: ["agent.spawn"], ask: [], deny: [] },
+      }),
+      script: [toolUse("agent.spawn", { task: "inspect the repository", maxRounds: 2 })],
+    })
+    const originalGenerate = runtime.provider.generate.bind(runtime.provider)
+    let requests = 0
+    let markChildRequestStarted!: () => void
+    const childRequestStarted = new Promise<void>((resolve) => {
+      markChildRequestStarted = resolve
+    })
+    runtime.provider.generate = async (request, signal) => {
+      requests += 1
+      if (requests === 1) return originalGenerate(request, signal)
+      markChildRequestStarted()
+      return new Promise((_resolve, reject) => {
+        const onAbort = (): void => reject(signal?.reason ?? new Error("aborted"))
+        if (signal?.aborted) onAbort()
+        else signal?.addEventListener("abort", onAbort, { once: true })
+      })
+    }
+
+    const taskId = await runtime.createTask({
+      title: "parent",
+      userRequest: "delegate repository inspection",
+      mode: "edit",
+    })
+    const controller = new AbortController()
+    try {
+      const running = collect(runtime.run(taskId, { signal: controller.signal }))
+      await childRequestStarted
+      controller.abort(new Error("user cancelled parent"))
+      const { outcome } = await running
+
+      expect(outcome.status).toBe("cancelled")
+      const child = (await runtime.store.listTasks()).find((task) =>
+        task.title.startsWith("subagent:"),
+      )
+      expect(child).toMatchObject({ mode: "plan", status: "cancelled" })
+    } finally {
+      await runtime.close()
+    }
+  })
+
 })
