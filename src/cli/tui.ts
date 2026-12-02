@@ -20,6 +20,7 @@
  * - 退出时一定恢复光标与主屏幕（异常路径由 `close()` 兜底）。
  */
 
+import type { EventEmitter } from "node:events"
 import type { CliIo } from "./io.js"
 import type { TaskEvent } from "../shared/contracts.js"
 
@@ -31,6 +32,10 @@ export interface TuiOptions {
   rows?: number
   /** 测试里关掉 resize 监听，避免碰到真实 stdout。 */
   attachResize?: boolean
+  /** 可注入 resize 事件源，以便在不依赖真实 TTY 的测试中验证尺寸变化。 */
+  resizeSource?: Pick<EventEmitter, "on" | "off">
+  /** 可注入动态尺寸读取；未提供时跟随 options 或 process.stdout。 */
+  getSize?: () => { columns: number; rows: number }
 }
 
 export interface TuiIo extends CliIo {
@@ -379,10 +384,13 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let lineOpen = false
   let onResize: (() => void) | undefined
 
-  const size = (): { columns: number; rows: number } => ({
-    columns: Math.max(20, options.columns ?? process.stdout.columns ?? 80),
-    rows: Math.max(10, options.rows ?? process.stdout.rows ?? 24),
-  })
+  const size = (): { columns: number; rows: number } => {
+    const current = options.getSize?.()
+    return {
+      columns: Math.max(20, options.columns ?? current?.columns ?? process.stdout.columns ?? 80),
+      rows: Math.max(10, options.rows ?? current?.rows ?? process.stdout.rows ?? 24),
+    }
+  }
 
   const write = (text: string): void => {
     if (!closed) base.out(text)
@@ -689,11 +697,12 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   write(`${ALT_SCREEN_ON}${HIDE_CURSOR}${CLEAR}`)
   render()
 
-  if (options.attachResize !== false && process.stdout.isTTY) {
+  const resizeSource = options.resizeSource ?? process.stdout
+  if (options.attachResize !== false && (options.resizeSource || process.stdout.isTTY)) {
     onResize = () => {
       renderNow()
     }
-    process.stdout.on("resize", onResize)
+    resizeSource.on("resize", onResize)
   }
 
   return {
@@ -728,7 +737,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       closed = true
       if (timer) clearTimeout(timer)
       timer = undefined
-      if (onResize) process.stdout.off("resize", onResize)
+      if (onResize) resizeSource.off("resize", onResize)
       base.out(`${SHOW_CURSOR}${ALT_SCREEN_OFF}`)
       base.close()
     },
