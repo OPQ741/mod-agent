@@ -34,12 +34,6 @@ function boundedInt(name, fallback, min, max) {
   return value
 }
 
-function percentile(values, fraction) {
-  if (values.length === 0) return 0
-  const sorted = [...values].sort((a, b) => a - b)
-  return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)] ?? 0
-}
-
 async function main() {
   const durationMs = boundedInt("AGENT_SOAK_DURATION_MS", 30 * 60 * 1_000, 1_000, 6 * 60 * 60 * 1_000)
   const maxTasks = boundedInt("AGENT_SOAK_MAX_TASKS", 0, 0, 1_000_000)
