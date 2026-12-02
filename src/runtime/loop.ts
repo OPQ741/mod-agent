@@ -2284,20 +2284,14 @@ function buildToolContext(
   workspaceRoot: string,
   onOutput?: (chunk: CommandOutputChunk) => void,
 ): ToolExecutionContext {
-  const controller = new AbortController()
-  if (options.signal) {
-    if (options.signal.aborted) controller.abort(options.signal.reason)
-    else
-      options.signal.addEventListener("abort", () => controller.abort(options.signal?.reason), {
-        once: true,
-      })
-  }
   return {
     callId,
     taskId: options.taskId,
     workspaceRoot,
     cwd: workspaceRoot,
-    signal: controller.signal,
+    // The executor creates its own per-call signal for timeout handling. Forward the
+    // task signal directly instead of adding one permanent listener per tool call.
+    signal: options.signal ?? new AbortController().signal,
     timeoutMs: deps.settings.limits.commandTimeoutMs,
     budgetTokens: deps.settings.limits.readMaxOutputTokens,
     runCommand: deps.runCommand,
