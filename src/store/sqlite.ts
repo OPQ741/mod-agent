@@ -721,6 +721,18 @@ export class SqliteStore implements Store {
     return row ? toApproval(row) : undefined
   }
 
+  async listApprovals(status?: ApprovalRecord["status"]): Promise<ApprovalRecord[]> {
+    this.assertOpen()
+    const rows = status
+      ? (this.db
+          .prepare("SELECT * FROM approvals WHERE status = ? ORDER BY requested_at DESC, id DESC")
+          .all(status) as Array<Record<string, unknown>>)
+      : (this.db
+          .prepare("SELECT * FROM approvals ORDER BY requested_at DESC, id DESC")
+          .all() as Array<Record<string, unknown>>)
+    return rows.map(toApproval)
+  }
+
   async findPendingApproval(
     taskId: string,
     parameterHash: string,

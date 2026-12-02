@@ -233,6 +233,13 @@ export class MemoryStore implements Store {
     return record ? { ...record } : undefined
   }
 
+  async listApprovals(status?: ApprovalRecord["status"]): Promise<ApprovalRecord[]> {
+    return [...this.approvals.values()]
+      .filter((record) => status === undefined || record.status === status)
+      .sort((left, right) => right.requestedAt.localeCompare(left.requestedAt))
+      .map((record) => ({ ...record }))
+  }
+
   async findPendingApproval(
     taskId: string,
     parameterHash: string,
