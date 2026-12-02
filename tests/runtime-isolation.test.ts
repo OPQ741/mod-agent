@@ -629,7 +629,7 @@ describe("Runtime · 运行中任务取消", () => {
       workspaceRoot: ws.root,
       settings: settingsWith({ permissionMode: "acceptEdits" }),
       provider,
-      store,
+      store: ownerOpened.store,
       logger: noopLogger(),
       metrics: new Metrics(),
     }
@@ -654,7 +654,7 @@ describe("Runtime · 运行中任务取消", () => {
       const { outcome } = await running
       expect(providerSignal?.aborted).toBe(true)
       expect(outcome.status).toBe("cancelled")
-      expect((await store.getTask(taskId))?.status).toBe("cancelled")
+      expect((await ownerOpened.store.getTask(taskId))?.status).toBe("cancelled")
     } finally {
       vi.useRealTimers()
       await owner.close()
