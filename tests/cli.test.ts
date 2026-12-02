@@ -948,6 +948,20 @@ describe("CLI · 自定义模型与端点", () => {
     expect(result.stdout).toContain("后端 anthropic")
   })
 
+  it("交互式 /approvals 显示空队列并校验数量范围", async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(["--model", "claude-sonnet-4"], {
+      cwd,
+      homeDir,
+      isTty: true,
+      answers: ["0", "/approvals", "/approvals 51", "/exit"],
+    })
+
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain("(当前没有待处理审批)")
+    expect(result.stderr).toContain("用法：/approvals [数量]")
+  })
+
   it("缺模型：不创建任务，说明会退化成 default 并给出三种指定方式", async () => {
     const { cwd, homeDir } = await setup()
     const result = await run(["--print", "hi"], {
