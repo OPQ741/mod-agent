@@ -19,14 +19,11 @@ describe("sandbox/process-runner cancellation", () => {
     const controller = new AbortController()
     controller.abort(new Error("cancelled before process start"))
 
-    const result = await runProcess(
-      request("this-executable-must-never-be-resolved-or-spawned"),
-      {
-        maxOutputChars: 4_096,
-        maxTotalOutputBytes: 16_384,
-        signal: controller.signal,
-      },
-    )
+    const result = await runProcess(request("this-executable-must-never-be-resolved-or-spawned"), {
+      maxOutputChars: 4_096,
+      maxTotalOutputBytes: 16_384,
+      signal: controller.signal,
+    })
 
     expect(result).toMatchObject({
       exitCode: 128,
@@ -43,14 +40,11 @@ describe("sandbox/process-runner cancellation", () => {
 
   it("kills a running child process when its signal is aborted", async () => {
     const controller = new AbortController()
-    const running = runProcess(
-      request(process.execPath, ["-e", "setTimeout(() => {}, 10000)"]),
-      {
-        maxOutputChars: 4_096,
-        maxTotalOutputBytes: 16_384,
-        signal: controller.signal,
-      },
-    )
+    const running = runProcess(request(process.execPath, ["-e", "setTimeout(() => {}, 10000)"]), {
+      maxOutputChars: 4_096,
+      maxTotalOutputBytes: 16_384,
+      signal: controller.signal,
+    })
     const timer = setTimeout(() => controller.abort(new Error("cancelled")), 50)
     try {
       const result = await running
