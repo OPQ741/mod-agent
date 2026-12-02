@@ -197,6 +197,14 @@ const MIGRATIONS: readonly Migration[] = [
         CREATE INDEX IF NOT EXISTS idx_task_leases_expiry ON task_leases (expires_at);
       `),
   },
+  {
+    version: 4,
+    name: "recent-task-list-index",
+    apply: (db) =>
+      db.exec(
+        "CREATE INDEX IF NOT EXISTS idx_coding_tasks_recent ON coding_tasks (updated_at DESC, created_at DESC, id DESC)",
+      ),
+  },
 ]
 
 /**
@@ -435,11 +443,20 @@ export class SqliteStore implements Store {
     return changesOf(result)
   }
 
-  async listTasks(): Promise<TaskState[]> {
+  async listTasks(limit?: number): Promise<TaskState[]> {
     this.assertOpen()
-    const rows = this.db.prepare(`SELECT id FROM coding_tasks ORDER BY created_at`).all() as Array<{
-      id: string
-    }>
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
+      throw new Error("Task limit must be a positive safe integer")
+    }
+    const rows = (limit === undefined
+      ? this.db
+          .prepare("SELECT id FROM coding_tasks ORDER BY updated_at DESC, created_at DESC, id DESC")
+          .all()
+      : this.db
+          .prepare(
+            "SELECT id FROM coding_tasks ORDER BY updated_at DESC, created_at DESC, id DESC LIMIT ?",
+          )
+          .all(limit)) as Array<{ id: string }>
     const out: TaskState[] = []
     for (const row of rows) {
       const task = await this.getTask(row.id)
