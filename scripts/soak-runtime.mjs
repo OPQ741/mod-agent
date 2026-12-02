@@ -35,7 +35,12 @@ function boundedInt(name, fallback, min, max) {
 }
 
 async function main() {
-  const durationMs = boundedInt("AGENT_SOAK_DURATION_MS", 30 * 60 * 1_000, 1_000, 6 * 60 * 60 * 1_000)
+  const durationMs = boundedInt(
+    "AGENT_SOAK_DURATION_MS",
+    30 * 60 * 1_000,
+    1_000,
+    6 * 60 * 60 * 1_000,
+  )
   const maxTasks = boundedInt("AGENT_SOAK_MAX_TASKS", 0, 0, 1_000_000)
   const reopenEvery = boundedInt("AGENT_SOAK_REOPEN_EVERY", 100, 1, 10_000)
 
@@ -43,8 +48,13 @@ async function main() {
     throw new Error("dist runtime not found; run npm run build first")
   })
 
-  const [{ AgentRuntime }, { ScriptedProvider, final }, { SqliteStore }, { DEFAULT_SETTINGS }, { Logger, Metrics }] =
-    await Promise.all([
+  const [
+    { AgentRuntime },
+    { ScriptedProvider, final },
+    { SqliteStore },
+    { DEFAULT_SETTINGS },
+    { Logger, Metrics },
+  ] = await Promise.all([
       import(pathToFileURL(path.join(distRoot, "runtime", "runtime.js")).href),
       import(pathToFileURL(path.join(distRoot, "model", "scripted.js")).href),
       import(pathToFileURL(path.join(distRoot, "store", "sqlite.js")).href),
@@ -100,7 +110,10 @@ async function main() {
 
   try {
     await openRuntime()
-    while (performance.now() - startedAt < durationMs && (maxTasks === 0 || completedTasks < maxTasks)) {
+    while (
+      performance.now() - startedAt < durationMs &&
+      (maxTasks === 0 || completedTasks < maxTasks)
+    ) {
       provider.append(final(`offline soak task ${completedTasks + 1} completed`))
       lastTaskId = await runtime.createTask({
         title: `runtime soak ${completedTasks + 1}`,
@@ -187,7 +200,9 @@ async function main() {
   } finally {
     eventLoop.disable()
     await closeRuntime().catch(() => {})
-    await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+    await fs
+      .rm(tempRoot, { recursive: true, force: true, maxRetries: 3 })
+      .catch(() => {})
   }
 }
 
