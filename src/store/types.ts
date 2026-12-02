@@ -178,6 +178,8 @@ export interface Store {
   /* 审批 */
   createApproval(approval: ApprovalRecord): Promise<void>
   getApproval(id: string): Promise<ApprovalRecord | undefined>
+  /** List approvals in request order; callers should request only the states they display. */
+  listApprovals(status?: ApprovalStatus): Promise<ApprovalRecord[]>
   findPendingApproval(taskId: string, parameterHash: string): Promise<ApprovalRecord | undefined>
   decideApproval(
     id: string,
