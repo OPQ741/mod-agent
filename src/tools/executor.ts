@@ -171,9 +171,7 @@ export class ToolExecutor {
     if (this.hooks.preToolUse) {
       try {
         const hookResult = await awaitWithAbort(
-          Promise.resolve().then(() =>
-            this.hooks.preToolUse!({ toolName, args: asRecord(input) }),
-          ),
+          Promise.resolve().then(() => this.hooks.preToolUse!({ toolName, args: asRecord(input) })),
           ctx.signal,
           `PreToolUse hook for "${toolName}" was cancelled`,
         )
