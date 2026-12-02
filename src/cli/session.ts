@@ -317,36 +317,43 @@ export class CliSession {
       ...(options.skipProjectRules ? { skipProjectRules: true } : {}),
     })
     this.emitFinal(taskId, result)
+    await this.io.drain?.()
     return result
   }
 
-  private emitEvent(event: TaskEvent): void {
-    if (this.format === "stream-json") {
-      this.io.out(`${JSON.stringify(event)}\n`)
-      return
-    }
-    if (this.format === "text") {
-      // 全屏 TUI 消费结构化事件并维护稳定的 message / tool-call 生命周期；
-      // 行式 CLI 没有 event 通道，继续使用原有的人读文本渲染。
-      if (this.io.event) {
-        this.io.event(event)
+  private async emitEvent(event: TaskEvent): Promise<void> {
+    try {
+      if (this.format === "stream-json") {
+        this.io.out(`${JSON.stringify(event)}\n`)
         return
       }
-      /**
-       * 流式正文写 stdout（它就是结果本身），其余事件写 stderr。
-       * 这样 `mod --print "..." > answer.txt` 拿到的是干净的答案，
-       * 而不是"答案 + 状态行"混在一起。
-       */
-      if (event.type === "agent.message_delta") {
-        const text = deltaText(event)
-        if (text.length > 0) {
-          this.streamedText += text
-          this.io.out(text)
+      if (this.format === "text") {
+        // 全屏 TUI 消费结构化事件并维护稳定的 message / tool-call 生命周期；
+        // 行式 CLI 没有 event 通道，继续使用原有的人读文本渲染。
+        if (this.io.event) {
+          this.io.event(event)
+          return
         }
-        return
+        /**
+         * 流式正文写 stdout（它就是结果本身），其余事件写 stderr。
+         * 这样 `mod --print "..." > answer.txt` 拿到的是干净的答案，
+         * 而不是"答案 + 状态行"混在一起。
+         */
+        if (event.type === "agent.message_delta") {
+          const text = deltaText(event)
+          if (text.length > 0) {
+            this.streamedText += text
+            this.io.out(text)
+          }
+          return
+        }
+        const line = renderEventText(event)
+        if (line !== undefined) this.io.err(`${line}\n`)
       }
-      const line = renderEventText(event)
-      if (line !== undefined) this.io.err(`${line}\n`)
+    } finally {
+      // The driver awaits this callback, so slow terminal writes apply backpressure
+      // to event production instead of allowing an unbounded stdout buffer.
+      await this.io.drain?.()
     }
   }
 

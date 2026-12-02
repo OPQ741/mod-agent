@@ -40,4 +40,59 @@ describe("createProcessIo 的关闭语义", () => {
 
     expect(output.join("")).not.toContain("sk-next-secret")
   })
+
+  it("stdout 达到 highWaterMark 时 drain() 会等待下游消费", async () => {
+    const output = new PassThrough({ highWaterMark: 1 })
+    const io = createProcessIo({ stdoutStream: output })
+
+    io.out("slow-terminal-output")
+    expect(output.writableNeedDrain).toBe(true)
+
+    let settled = false
+    const pending = io.drain?.().then(() => {
+      settled = true
+    })
+    await Promise.resolve()
+    expect(settled).toBe(false)
+
+    output.resume()
+    await pending
+    expect(settled).toBe(true)
+    io.close()
+    output.destroy()
+  })
+
+  it("stderr drain waits until the slow consumer catches up", async () => {
+    const stderr = new PassThrough({ highWaterMark: 1 })
+    const io = createProcessIo({ stderrStream: stderr })
+
+    io.err("slow stderr output")
+    expect(stderr.writableNeedDrain).toBe(true)
+
+    let settled = false
+    const pending = io.drain?.().then(() => {
+      settled = true
+    })
+    await Promise.resolve()
+    expect(settled).toBe(false)
+
+    stderr.resume()
+    await pending
+    expect(settled).toBe(true)
+    io.close()
+    stderr.destroy()
+  })
+
+  it("a broken output pipe rejects drain instead of hanging the task", async () => {
+    const stdout = new PassThrough({ highWaterMark: 1 })
+    const io = createProcessIo({ stdoutStream: stdout })
+
+    io.out("output that cannot be delivered")
+    expect(stdout.writableNeedDrain).toBe(true)
+    const pending = io.drain?.()
+
+    stdout.destroy(new Error("EPIPE: broken pipe"))
+    await expect(pending).rejects.toThrow("EPIPE: broken pipe")
+    io.close()
+  })
 })
