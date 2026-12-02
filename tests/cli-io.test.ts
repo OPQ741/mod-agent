@@ -61,6 +61,7 @@ describe("createProcessIo 的关闭语义", () => {
     io.close()
     output.destroy()
   })
+
   it("stderr drain waits until the slow consumer catches up", async () => {
     const stderr = new PassThrough({ highWaterMark: 1 })
     const io = createProcessIo({ stderrStream: stderr })
@@ -94,5 +95,4 @@ describe("createProcessIo 的关闭语义", () => {
     await expect(pending).rejects.toThrow("EPIPE: broken pipe")
     io.close()
   })
-
 })
