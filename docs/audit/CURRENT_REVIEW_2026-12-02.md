@@ -24,8 +24,8 @@ The following PRs were found open during the 2026-12-02 repository review:
 | #62 | Real model inference probe                 | Separates model discovery from a small, billable, non-streaming inference check.                         |
 | #63 | Runtime recovery after process exit        | Tests lease takeover and prevents automatic replay of unfinished non-idempotent calls.                   |
 | #64 | HTTP-date Retry-After tests                | Deterministic coverage of future and past HTTP-date values.                                              |
-| #65 | Runtime tool-call soak                     | 100-call lifecycle and 12-task isolation stress coverage; not a long-duration endurance test.            |
-| #66 | Recent task REPL commands                  | Adds bounded `/tasks` and safe `/task` inspection.                                                       |
+| #65 | Runtime soak and active cancellation       | 100-call/12-task stress coverage plus same-Runtime AbortController cancellation; not a 30-minute soak. |
+| #66 | Recent task REPL commands                  | Bounded recent-task queries and tail-event reads avoid materializing full task histories.                |
 | #67 | Permissions inspector                      | Read-only effective-policy and sandbox diagnostics.                                                      |
 | #69 | Persisted approval queue                   | Read-only `/approvals` listing; it does not grant approvals or execute tools.                            |
 | #71 | Stream iterator cleanup                    | Verifies cancellation closes an uncooperative provider iterator.                                         |
@@ -41,7 +41,7 @@ PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be 
 - Keep PRs Draft as requested. Do not merge, mark Ready, or force-update branches as part of this audit.
 - #60's reported SQLITE_FULL test is particularly valuable because it verifies that the original database error is preserved when SQLite has already auto-rolled back.
 - #65 explicitly does not claim a 30-minute soak or production-scale concurrency. A separate long-running test with memory/CPU bounds remains outstanding.
-- #66 deliberately avoids pause/cancel controls until the Runtime has a complete cross-runtime interruption handshake.
+- #65 now aborts active provider/tool work immediately within the owning Runtime. Cross-Runtime cancellation still relies on persisted state and loop-boundary checks; #66 does not expose pause/cancel REPL controls.
 - #69 is a read-only queue. Approval remains governed by the existing fail-closed resume/approval flow.
 
 PR #71 adds iterator-cleanup coverage for cancellation of an uncooperative streaming provider. PR #73 adds gateway-level normalization for cancellation during retry backoff, covering both streaming and non-streaming paths. Their CI results are tracked on the exact PR heads.
@@ -55,7 +55,7 @@ PR #71 adds iterator-cleanup coverage for cancellation of an uncooperative strea
 3. Add long-duration Runtime soak tests with bounded memory, event-loop delay, cancellation, and task isolation assertions.
 4. Exercise SQLite read-only filesystem, I/O failure, disk-full, lock contention, and recovery paths without masking original errors.
 5. Test terminal backpressure under slow stdout/stderr, resize, broken pipes, and Ctrl-C while tools are active.
-6. Verify task cancellation across retry backoff, streaming iterators, child processes, parallel tools, and parent/child Subagents.
+6. Verify task cancellation across retry backoff, streaming iterators, child processes, parallel tools, and parent/child Subagents. #65 now covers active Provider interruption in the owning Runtime; cross-Runtime and Subagent cancellation remain open.
 
 ### P1 — task-first terminal experience
 
