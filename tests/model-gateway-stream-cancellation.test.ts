@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest"
 import { ModelGateway } from "../src/model/gateway.js"
-import type { ModelProvider, ModelRequest, ModelResponse, ModelStreamChunk } from "../src/model/types.js"
+import type {
+  ModelProvider,
+  ModelRequest,
+  ModelResponse,
+  ModelStreamChunk,
+} from "../src/model/types.js"
 
 describe("ModelGateway · uncooperative stream cancellation", () => {
   it("settles an in-flight next() when a custom provider ignores AbortSignal", async () => {
