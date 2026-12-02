@@ -36,6 +36,7 @@ The following PRs were found open during the 2026-12-02 repository review:
 | #77 | Subagent cancellation regression           | Verifies parent AbortSignal propagation cancels read-only and writable worktree children and persists their cancelled state.                               |
 | #78 | Process spawn cancellation race            | Prevents child processes from launching when cancellation occurs before or during executable resolution; tests pre-abort and live termination.             |
 | #79 | Parallel tool cancellation regression      | Makes PreToolUse waits abortable, removes per-tool AbortSignal listener accumulation, and tests parallel cancellation plus twelve-call listener stability. |
+| #82 | TUI resize regression                      | Injects resize source and dynamic dimensions; verifies resize redraw and listener cleanup without a real TTY.                                              |
 
 PR #68 is closed and unmerged; its diff deletes 66,997 lines and it must not be merged. PR #72 was closed after its backpressure edge-case tests were folded into #59. PR #80 was closed as a duplicate of #61 (migration failure cleanup); PR #81 was closed as a duplicate of #60 (SQLite write-lock recovery).
 
