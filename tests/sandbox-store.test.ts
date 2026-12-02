@@ -737,9 +737,8 @@ function storeTests(
             parentCallId: null,
           })),
         )
-        expect((await store.readRecentEvents("task_recent_events", 3)).map((event) => event.seq)).toEqual([
-          8, 9, 10,
-        ])
+        const recent = await store.readRecentEvents("task_recent_events", 3)
+        expect(recent.map((event) => event.seq)).toEqual([8, 9, 10])
         await expect(store.readRecentEvents("task_recent_events", 0)).rejects.toThrow(
           "Event limit must be a positive safe integer",
         )
