@@ -18,8 +18,8 @@ The following PRs were found open during the 2026-12-02 repository review:
 | #56 | Scrollback stream batching                 | Coalesces small assistant deltas while preserving event ordering and bounded buffering.                       |
 | #57 | Atomic and efficient event batches         | Validates complete batches before mutation and uses set-based duplicate detection.                            |
 | #58 | Store persistence benchmark                | Offline SQLite/MemoryStore throughput and latency measurements.                                               |
-| #59 | Terminal output backpressure               | Propagates Writable backpressure through task event consumption.                                              |
-| #60 | SQLite fault recovery and persistence soak | Covers stdout/stderr Writable backpressure and broken-pipe rejection; resize/Ctrl-C stress remains follow-up. |
+| #59 | Terminal output backpressure               | Propagates Writable backpressure through task event consumption; now also tests stderr and broken pipes.      |
+| #60 | SQLite fault recovery and persistence soak | Covers rollback, lock contention, SQLITE_FULL, and reopen/sequence continuity.                                |
 | #61 | SQLite initialization cleanup              | Closes handles on constructor/migration failure and tests migration rollback.                                 |
 | #62 | Real model inference probe                 | Separates model discovery from a small, billable, non-streaming inference check.                              |
 | #63 | Runtime recovery after process exit        | Tests lease takeover and prevents automatic replay of unfinished non-idempotent calls.                        |
