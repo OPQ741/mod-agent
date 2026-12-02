@@ -1158,7 +1158,7 @@ describe("store/sqlite: 回落与实例结构", () => {
       timestamp: new Date().toISOString(),
       payload: {},
       parentCallId: null,
-    }
+    } as const
     try {
       await store!.createTask({
         id: "task_lock",
