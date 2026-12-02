@@ -65,7 +65,7 @@ The current Draft branches were compared by changed-file path. These groups must
 - **#58 / #75** both change `package.json`; merge one first, then rebase the other and retain both benchmark scripts.
 - **#78** is isolated to `src/sandbox/process-runner.ts` and `tests/process-runner.test.ts`; it has no changed-path overlap with the current cancellation, Store or REPL groups. Run it together with #65/#76/#77 after integration.
 - **#79** changes `src/tools/executor.ts`, `src/runtime/loop.ts` and `tests/loop.test.ts`; run it with #65/#71/#73/#77/#78 to validate the integrated cancellation matrix.
-- **#82** is isolated to `src/cli/tui.ts` and `tests/tui.test.ts`; run it with #56/#59 to verify resize and output batching/backpressure together.
+- **#56 / #82** overlap in `src/cli/tui.ts` and `tests/tui.test.ts`. Merge #56 first, then rebase #82 and verify scrollback batching and resize redraw/listener cleanup together; #59 remains a separate output-stream backpressure change.
 - #65 and #63 do not share changed paths in the current inventory; still re-run runtime recovery and cancellation tests together after integration.
 - #54 and #70 are documentation-only on distinct paths; #70's inventory must be refreshed after any further PRs are opened.
 
