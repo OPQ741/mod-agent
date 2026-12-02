@@ -64,7 +64,8 @@ The current Draft branches were compared by changed-file path. These groups must
 - **#59 / #76** overlap in `src/cli/io.ts` and `src/runtime/driver.ts`. Merge #59 first, then rebase #76 and verify both Writable backpressure and abortable approval behavior remain intact.
 - **#58 / #75** both change `package.json`; merge one first, then rebase the other and retain both benchmark scripts.
 - **#78** is isolated to `src/sandbox/process-runner.ts` and `tests/process-runner.test.ts`; it has no changed-path overlap with the current cancellation, Store or REPL groups. Run it together with #65/#76/#77 after integration.
-- **#79** changes only `tests/loop.test.ts`; it is path-isolated, but run it with #65/#71/#73/#77/#78 to validate the integrated cancellation matrix.
+- **#79** changes `src/tools/executor.ts`, `src/runtime/loop.ts` and `tests/loop.test.ts`; run it with #65/#71/#73/#77/#78 to validate the integrated cancellation matrix.
+- **#82** is isolated to `src/cli/tui.ts` and `tests/tui.test.ts`; run it with #56/#59 to verify resize and output batching/backpressure together.
 - #65 and #63 do not share changed paths in the current inventory; still re-run runtime recovery and cancellation tests together after integration.
 - #54 and #70 are documentation-only on distinct paths; #70's inventory must be refreshed after any further PRs are opened.
 
