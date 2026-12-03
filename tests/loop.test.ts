@@ -1357,6 +1357,7 @@ describe("主循环 · 任务模式", () => {
 
     const running = collect(runtime.run(taskId))
     try {
+      // Ensure both calls are blocked in PreToolUse before cancelling the parent task.
       await bothEntered
       expect(entered).toBe(2)
       await runtime.cancel(taskId, "cancel parallel read group")
