@@ -170,7 +170,11 @@ export class ToolExecutor {
      */
     if (this.hooks.preToolUse) {
       try {
-        const hookResult = await this.hooks.preToolUse({ toolName, args: asRecord(input) })
+        const hookResult = await awaitWithAbort(
+          Promise.resolve().then(() => this.hooks.preToolUse!({ toolName, args: asRecord(input) })),
+          ctx.signal,
+          `PreToolUse hook for "${toolName}" was cancelled`,
+        )
         if (hookResult?.block) {
           return {
             kind: "result",
@@ -227,6 +231,20 @@ export class ToolExecutor {
           }
         }
       } catch (err) {
+        if (ctx.signal.aborted) {
+          const cancelled = failedResult(
+            ctx.callId,
+            toolName,
+            "Tool execution was cancelled while waiting for PreToolUse hooks.",
+            "TOOL_CANCELLED",
+            false,
+            startedAt,
+            undefined,
+            this.now(),
+          )
+          cancelled.status = "cancelled"
+          return { kind: "result", result: cancelled }
+        }
         // Hook 自身异常不阻断（fail-open 仅对 hook，安全判定仍在 policy）
         ctx.logger.warn("hook.pre_tool_use_failed", { toolName, error: String(err) })
       }
@@ -470,6 +488,40 @@ export function okResult(
     truncated: extra?.truncated ?? false,
     artifacts: extra?.artifacts ?? [],
   }
+}
+
+function awaitWithAbort<T>(promise: Promise<T>, signal: AbortSignal, message: string): Promise<T> {
+  if (signal.aborted) {
+    // The caller may have started work while constructing the promise; consume a
+    // late rejection even though cancellation wins before we subscribe.
+    void promise.catch(() => {})
+    return Promise.reject(new AppError("TOOL_CANCELLED", message))
+  }
+
+  return new Promise<T>((resolve, reject) => {
+    const cleanup = (): void => signal.removeEventListener("abort", onAbort)
+    const onAbort = (): void => {
+      cleanup()
+      reject(new AppError("TOOL_CANCELLED", message))
+    }
+
+    signal.addEventListener("abort", onAbort, { once: true })
+    if (signal.aborted) {
+      onAbort()
+      return
+    }
+
+    promise.then(
+      (value) => {
+        cleanup()
+        resolve(value)
+      },
+      (error: unknown) => {
+        cleanup()
+        reject(error)
+      },
+    )
+  })
 }
 
 export function failedResult(
