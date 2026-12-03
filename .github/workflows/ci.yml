@@ -5,6 +5,18 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+  workflow_dispatch:
+    inputs:
+      run_full_runtime_soak:
+        description: "Run the opt-in long Runtime/SQLite endurance soak"
+        required: true
+        type: boolean
+        default: false
+      soak_duration_minutes:
+        description: "Soak duration in minutes (1–360)"
+        required: true
+        type: number
+        default: 30
 
 # 同一分支的新提交自动取消旧任务
 concurrency:
@@ -123,6 +135,50 @@ jobs:
         # 编译通过不等于能启动：入口是 ESM + node: 前缀导入，
         # 少了 .js 后缀这类问题只有真跑一次才会暴露。
         run: node dist/cli/main.js --version
+
+      - name: Smoke test the offline Runtime endurance harness
+        env:
+          AGENT_SOAK_DURATION_MS: "60000"
+          AGENT_SOAK_MAX_TASKS: "5"
+          AGENT_SOAK_REOPEN_EVERY: "2"
+        run: node scripts/soak-runtime.mjs
+
+  runtime-endurance:
+    name: Runtime SQLite Endurance Soak
+    if: github.event_name == 'workflow_dispatch' && inputs.run_full_runtime_soak
+    runs-on: ubuntu-latest
+    timeout-minutes: 370
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run opt-in Runtime/SQLite endurance soak
+        env:
+          SOAK_DURATION_MINUTES: ${{ inputs.soak_duration_minutes }}
+        run: |
+          if [ "$SOAK_DURATION_MINUTES" -lt 1 ] || [ "$SOAK_DURATION_MINUTES" -gt 360 ]; then
+            echo "soak_duration_minutes must be between 1 and 360" >&2
+            exit 1
+          fi
+          AGENT_SOAK_DURATION_MS="$((SOAK_DURATION_MINUTES * 60 * 1000))" npm run soak:runtime | tee runtime-soak.log
+
+      - name: Upload Runtime soak report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-endurance-report-${{ github.run_id }}
+          path: runtime-soak.log
+          if-no-files-found: ignore
+          retention-days: 30
 
   # 评测离线且不烧 API 额度，必须进 CI：否则 Prompt / 工具改动只有本地跑过，
   # 合并后没有第二道门禁。`npm run eval` 自己会先构建。

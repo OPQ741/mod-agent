@@ -71,7 +71,8 @@
     "test:math": "vitest run evals/math/tests/index.test.ts",
     "prepare": "husky",
     "bench:tui": "npm run build && node scripts/bench-tui.mjs",
-    "bench:agent": "npm run build && node scripts/bench-agent.mjs"
+    "bench:agent": "npm run build && node scripts/bench-agent.mjs",
+    "soak:runtime": "npm run build && node scripts/soak-runtime.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.3",
