@@ -1370,7 +1370,9 @@ describe("主循环 · 任务模式", () => {
           const payload = event.payload as
             | { status?: string; errorCode?: string }
             | undefined
-          return payload?.status === "cancelled" && payload.errorCode === "TOOL_CANCELLED"
+          return (
+            payload?.status === "cancelled" && payload.errorCode === "TOOL_CANCELLED"
+          )
         }),
       ).toBe(true)
       expect((await runtime.store.getTask(taskId))?.status).toBe("cancelled")
