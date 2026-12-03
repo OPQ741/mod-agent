@@ -43,9 +43,6 @@ jobs:
           npm run lint:links
           npm run lint:agents
 
-      - name: DEBUG formatted loop test
-        run: npx prettier tests/loop.test.ts
-
       - name: Prettier check
         run: npm run format:check
   # 测试与构建必须是独立 job：lint 只证明"能读"，这里才证明"能跑"。
