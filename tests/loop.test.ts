@@ -1358,6 +1358,7 @@ describe("主循环 · 任务模式", () => {
     const running = collect(runtime.run(taskId))
     try {
       await bothEntered
+      expect(entered).toBe(2)
       await runtime.cancel(taskId, "cancel parallel read group")
       release()
       const { events, outcome } = await running
