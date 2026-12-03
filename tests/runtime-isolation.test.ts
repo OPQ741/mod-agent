@@ -33,6 +33,7 @@ import {
 import { final, toolUse } from "../src/model/scripted.js"
 import type { ModelProvider, ModelRequest, ModelResponse } from "../src/model/types.js"
 import { AgentRuntime } from "../src/runtime/runtime.js"
+import { SqliteStore } from "../src/store/sqlite.js"
 
 const workspaces: TempWorkspace[] = []
 
@@ -108,6 +109,51 @@ describe("Runtime · 任务级状态隔离", () => {
     const messages = await runtime.store.getMessages(taskId)
     expect(JSON.stringify(messages)).toContain("has not been activated")
     expect(JSON.stringify(messages)).toContain("tool_search")
+  })
+})
+
+describe("Runtime · 并发独立任务压力", () => {
+  it("12 个不同任务并发执行时状态、消息与事件序列互不污染", async () => {
+    const ws = await workspace()
+    const taskCount = 12
+    const runtime = await createTestRuntime({
+      workspace: ws,
+      script: Array.from({ length: taskCount }, (_, index) => final(`result-${index}`)),
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+    })
+    const taskIds: string[] = []
+    for (let index = 0; index < taskCount; index += 1) {
+      taskIds.push(
+        await runtime.createTask({
+          title: `parallel-${index}`,
+          userRequest: `request-token-${index}-unique`,
+          mode: "edit",
+        }),
+      )
+    }
+
+    const results = await Promise.all(taskIds.map((taskId) => collect(runtime.run(taskId))))
+    expect(results).toHaveLength(taskCount)
+    expect(results.every(({ outcome }) => outcome.status === "completed")).toBe(true)
+
+    for (let index = 0; index < taskCount; index += 1) {
+      const taskId = taskIds[index]!
+      const state = await runtime.store.getTask(taskId)
+      const messages = await runtime.store.getMessages(taskId)
+      const events = await runtime.store.readAllEvents(taskId)
+      expect(state?.status).toBe("completed")
+      expect(JSON.stringify(messages)).toContain(`request-token-${index}-unique`)
+      for (let other = 0; other < taskCount; other += 1) {
+        if (other !== index) {
+          expect(JSON.stringify(messages)).not.toContain(`request-token-${other}-unique`)
+        }
+      }
+      expect(events.length).toBeGreaterThan(0)
+      expect(events.map((event) => event.seq)).toEqual(
+        [...events].map((event) => event.seq).sort((left, right) => left - right),
+      )
+      expect(new Set(events.map((event) => event.seq)).size).toBe(events.length)
+    }
   })
 })
 
@@ -487,6 +533,134 @@ describe("Runtime · 跨 Runtime 任务租约", () => {
       await runtime.close()
     }
   })
+})
+
+describe("Runtime · 运行中任务取消", () => {
+  it("用户取消会立即中断当前 Provider 请求并收口任务状态", async () => {
+    const ws = await workspace()
+    let notifyRequestStarted!: () => void
+    const requestStarted = new Promise<void>((resolve) => {
+      notifyRequestStarted = resolve
+    })
+    let providerSignal: AbortSignal | undefined
+    let requestCount = 0
+    const provider: ModelProvider = {
+      id: "blocking-provider",
+      capabilities: {
+        toolCalling: true,
+        streaming: false,
+        structuredOutput: false,
+        vision: false,
+      },
+      generate: async (_request: ModelRequest, signal?: AbortSignal): Promise<ModelResponse> => {
+        requestCount += 1
+        providerSignal = signal
+        notifyRequestStarted()
+        return new Promise<ModelResponse>((_resolve, reject) => {
+          const abort = () => reject(signal?.reason ?? new Error("aborted"))
+          if (signal?.aborted) abort()
+          else signal?.addEventListener("abort", abort, { once: true })
+        })
+      },
+    }
+    const runtime = await AgentRuntime.create({
+      workspaceRoot: ws.root,
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+      provider,
+      store: new MemoryStore(),
+      logger: noopLogger(),
+      metrics: new Metrics(),
+    })
+    try {
+      const taskId = await runtime.createTask({
+        title: "cancel active provider request",
+        userRequest: "wait for the provider",
+        mode: "edit",
+      })
+      const running = collect(runtime.run(taskId))
+      await requestStarted
+      await runtime.cancel(taskId, "integration test cancellation")
+
+      const { outcome } = await running
+      expect(providerSignal?.aborted).toBe(true)
+      expect(requestCount).toBe(1)
+      expect(outcome.status).toBe("cancelled")
+      expect(outcome.subtype).toBe("cancelled")
+      expect((await runtime.store.getTask(taskId))?.status).toBe("cancelled")
+    } finally {
+      await runtime.close()
+    }
+  }, 15_000)
+
+  it("另一个 Runtime 发起取消后，当前执行方会轮询持久化状态并中断请求", async () => {
+    const ws = await workspace()
+    const file = ws.abs("cross-runtime.sqlite")
+    const ownerOpened = await SqliteStore.open(file)
+    const controllerOpened = await SqliteStore.open(file)
+    if (!ownerOpened.store || !controllerOpened.store) {
+      await ownerOpened.store?.close()
+      await controllerOpened.store?.close()
+      throw new Error("SQLite stores unavailable for cross-Runtime cancellation test")
+    }
+    let notifyRequestStarted!: () => void
+    const requestStarted = new Promise<void>((resolve) => {
+      notifyRequestStarted = resolve
+    })
+    let providerSignal: AbortSignal | undefined
+    const provider: ModelProvider = {
+      id: "cross-runtime-blocking-provider",
+      capabilities: {
+        toolCalling: true,
+        streaming: false,
+        structuredOutput: false,
+        vision: false,
+      },
+      generate: async (_request: ModelRequest, signal?: AbortSignal): Promise<ModelResponse> => {
+        providerSignal = signal
+        notifyRequestStarted()
+        return new Promise<ModelResponse>((_resolve, reject) => {
+          const abort = () => reject(signal?.reason ?? new Error("aborted"))
+          if (signal?.aborted) abort()
+          else signal?.addEventListener("abort", abort, { once: true })
+        })
+      },
+    }
+    const options = {
+      workspaceRoot: ws.root,
+      settings: settingsWith({ permissionMode: "acceptEdits" }),
+      provider,
+      store: ownerOpened.store,
+      logger: noopLogger(),
+      metrics: new Metrics(),
+    }
+    const owner = await AgentRuntime.create(options)
+    const controller = await AgentRuntime.create({
+      ...options,
+      provider: new ScriptedProvider([final("unused")]),
+      store: controllerOpened.store,
+    })
+    vi.useFakeTimers()
+    try {
+      const taskId = await owner.createTask({
+        title: "cross-runtime cancellation",
+        userRequest: "wait for provider",
+        mode: "edit",
+      })
+      const running = collect(owner.run(taskId))
+      await requestStarted
+      await controller.cancel(taskId, "remote integration test cancellation")
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      const { outcome } = await running
+      expect(providerSignal?.aborted).toBe(true)
+      expect(outcome.status).toBe("cancelled")
+      expect((await ownerOpened.store.getTask(taskId))?.status).toBe("cancelled")
+    } finally {
+      vi.useRealTimers()
+      await owner.close()
+      await controller.close()
+    }
+  }, 15_000)
 })
 
 describe("Runtime · 同一任务单飞锁", () => {

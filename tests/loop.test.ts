@@ -1490,3 +1490,52 @@ describe("主循环 · 压缩真的落到 LLM 摘要", () => {
     expect(runtime.metrics.snapshot().counters["context.summarized"]).toBeGreaterThanOrEqual(1)
   })
 })
+
+describe("主循环 · 高调用量 soak", () => {
+  it("连续执行 100 次不同文件读取后仍完整收尾，事件与工具调用无丢失", async () => {
+    const count = 100
+    const files = Object.fromEntries(
+      Array.from({ length: count }, (_, index) => [
+        `soak-${String(index).padStart(3, "0")}.txt`,
+        `unique payload ${index}`,
+      ]),
+    )
+    const ws = await workspace(files)
+    const script = [
+      ...Array.from({ length: count }, (_, index) =>
+        toolUse("repo.read_file", {
+          path: ws.abs(`soak-${String(index).padStart(3, "0")}.txt`),
+        }),
+      ),
+      final("completed 100 tool calls"),
+    ]
+    const { runtime, taskId } = await boot({
+      ws,
+      script,
+      budget: {
+        maxRounds: count * 5,
+        maxToolCalls: count * 5,
+        maxCostUsd: 100,
+        maxWallClockMs: 600_000,
+        maxInputTokens: 10_000_000,
+        maxNoProgressRounds: 10,
+      },
+    })
+
+    const { events, outcome } = await collect(runtime.run(taskId))
+    const started = events.filter((event) => event.type === "tool.started")
+    const completed = events.filter((event) => event.type === "tool.completed")
+    const persisted = await runtime.store.readAllEvents(taskId)
+    const openCalls = await runtime.store.openToolCalls(taskId)
+    const seqs = persisted.map((event) => event.seq)
+
+    expect(outcome.status).toBe("completed")
+    expect(outcome.summary).toBe("completed 100 tool calls")
+    expect(started).toHaveLength(count)
+    expect(completed).toHaveLength(count)
+    expect(openCalls).toEqual([])
+    expect(new Set(seqs).size).toBe(seqs.length)
+    expect(seqs).toEqual([...seqs].sort((left, right) => left - right))
+    expect(persisted.filter((event) => event.type === "tool.completed")).toHaveLength(count)
+  })
+})

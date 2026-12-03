@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: [master]
+  # Run checks for stacked PRs as well as PRs targeting master.
   pull_request:
-    branches: [master]
 
 # 同一分支的新提交自动取消旧任务
 concurrency:
