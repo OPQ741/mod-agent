@@ -64,6 +64,7 @@ The current Draft branches were compared by changed-file path. These groups must
 - **#66 / #69** overlap in `src/cli/repl.ts`, `src/store/{types,memory,sqlite}.ts`, `tests/cli.test.ts`, and `tests/sandbox-store.test.ts`. Merge one first (suggest #69), then rebase and validate the other (#66); preserve both bounded query APIs and their tests.
 - **#59 / #76** overlap in `src/cli/io.ts` and `src/runtime/driver.ts`. Merge #59 first, then rebase #76 and verify both Writable backpressure and abortable approval behavior remain intact.
 - **#58 / #75** both change `package.json`; merge one first, then rebase the other and retain both benchmark scripts.
+- **#65 / #75** both change `.github/workflows/ci.yml`; merge #65 first, then rebase #75 and preserve both the unrestricted stacked-PR trigger and the opt-in Runtime soak workflow/job.
 - **#78** is isolated to `src/sandbox/process-runner.ts` and `tests/process-runner.test.ts`; it has no changed-path overlap with the current cancellation, Store or REPL groups. Run it together with #65/#76/#77 after integration.
 - **#79** changes `src/tools/executor.ts`, `src/runtime/loop.ts` and `tests/loop.test.ts`; run it with #65/#71/#73/#77/#78 to validate the integrated cancellation matrix.
 - **#56 / #82** overlap in `src/cli/tui.ts` and `tests/tui.test.ts`. Merge #56 first, then rebase #82 and verify scrollback batching and resize redraw/listener cleanup together; #59 remains a separate output-stream backpressure change.
