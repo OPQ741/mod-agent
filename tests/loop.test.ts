@@ -25,7 +25,11 @@ import {
 } from "./helpers.js"
 import { ask, final, parallelToolUse, toolUse } from "../src/model/scripted.js"
 import { driveTask, exitCodeFor, EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from "../src/runtime/driver.js"
-import { nextEventSeq, renderToolResultForModel, type LoopOutcome } from "../src/runtime/loop.js"
+import {
+  nextEventSeq,
+  renderToolResultForModel,
+  type LoopOutcome,
+} from "../src/runtime/loop/index.js"
 import { failedResult, okResult } from "../src/tools/executor.js"
 import type { ModelRequest } from "../src/model/types.js"
 import type { Settings } from "../src/config/settings.js"

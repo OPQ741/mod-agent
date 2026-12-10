@@ -88,7 +88,7 @@ import {
 import { loadRepoMap } from "../context/repo-map.js"
 import type { ValidationCheck } from "../validation/runner.js"
 import { discoverChecks } from "../tools/builtin/command.js"
-import { runTask, type LoopDeps, type LoopOptions, type LoopOutcome } from "./loop.js"
+import { runTask, type LoopDeps, type LoopOptions, type LoopOutcome } from "./loop/index.js"
 import { createUsage, type OutputStyle, type ToolExecutionContext } from "../shared/contracts.js"
 import { canTransition, isResumable } from "./state-machine.js"
 import { updateTaskWithRetry } from "./task-write.js"

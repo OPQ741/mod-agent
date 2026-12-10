@@ -57,10 +57,12 @@ const BOUNDARIES = [
     fileReason: "runtime 只能经 ModelGateway 调模型，不得直接引用厂商适配器（ADR-6）。",
   },
   {
-    // 两处已知例外：`loop.ts` 落产物、`runtime.ts` 写计划文件与解析工作区路径时直接用了 `node:fs`。
+    // 两处已知例外：`loop/artifacts.ts` 落产物、`runtime.ts` 写计划文件与解析工作区路径时直接用了 `node:fs`。
+    // 产物落盘已经收进 `loop/artifacts.ts` 一个文件（原来散在 `loop.ts`），将来接注入式
+    // `WorkspaceIo` 只需要替换这两处。
     // 正确的修法是把这些 workspace I/O 抽成注入的 `WorkspaceIo`（属于行为改造，不在边界规则范围内）。
     // 本块必须排在 runtime 之后：flat config 里后匹配到的同名规则整体替换前一条，所以要重列其余规则。
-    files: ["src/runtime/loop.ts", "src/runtime/runtime.ts"],
+    files: ["src/runtime/loop/artifacts.ts", "src/runtime/runtime.ts"],
     forbidLayers: ["cli", "sdk"],
     forbidBuiltins: ["node:child_process"],
     forbidFiles: ["../model/anthropic.js", "../model/openai-compat.js"],

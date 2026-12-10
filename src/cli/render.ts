@@ -11,7 +11,7 @@
 
 import type { BudgetUsage, TaskEvent } from "../shared/contracts.js"
 import type { MetricSnapshot } from "../observability/logger.js"
-import type { LoopOutcome } from "../runtime/loop.js"
+import type { LoopOutcome } from "../runtime/loop/index.js"
 import type { PendingApproval } from "../runtime/driver.js"
 
 export type OutputFormat = "text" | "json" | "stream-json"

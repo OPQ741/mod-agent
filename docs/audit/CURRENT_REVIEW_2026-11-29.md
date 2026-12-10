@@ -177,7 +177,7 @@ repo.search_text 的正则路径使用 JavaScript RegExp。恶意或意外的高
 
 ### P2 · Runtime 主文件职责过多
 
-证据：[src/runtime/loop.ts](../../src/runtime/loop.ts)、[src/runtime/runtime.ts](../../src/runtime/runtime.ts)
+证据：[src/runtime/loop/index.ts](../../src/runtime/loop/index.ts)、[src/runtime/runtime.ts](../../src/runtime/runtime.ts)
 
 主循环和 Runtime 装配文件承载了较多状态控制、工具执行、验证、恢复和上下文逻辑。现阶段不建议重写，但可以按职责渐进拆出 task lifecycle、checkpoint、tool batch、validation 和 context controller。主循环仍应保留唯一的任务状态推进权。
 

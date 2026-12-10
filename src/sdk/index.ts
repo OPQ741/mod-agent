@@ -9,7 +9,7 @@
 import { Logger, Metrics, noopLogger, type LogLevel } from "../observability/logger.js"
 import { AgentRuntime } from "../runtime/runtime.js"
 import { driveTask, type ApprovalResolver, type PendingApproval } from "../runtime/driver.js"
-import type { LoopOutcome } from "../runtime/loop.js"
+import type { LoopOutcome } from "../runtime/loop/index.js"
 import type { MetricSnapshot } from "../observability/logger.js"
 import type { ModelProvider } from "../model/types.js"
 import type { Settings } from "../config/settings.js"

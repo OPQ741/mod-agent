@@ -43,7 +43,7 @@
 
 | 目录          | 文件 | 行数        | 职责                                                                   |
 | ------------- | ---- | ----------- | ---------------------------------------------------------------------- |
-| `runtime/`    | 9    | 4,877       | 主循环、任务生命周期、状态机、驱动器、预算、进度守卫、检查点           |
+| `runtime/`    | 15   | 4,973       | 主循环（`loop/` 一个目录）、任务生命周期、状态机、驱动器、预算、进度守卫 |
 | `tools/`      | 3+7  | 959 + 1,954 | 工具注册与装配、执行器、Hook、7 组内置工具                             |
 | `policy/`     | 5    | 1,765       | 权限判定引擎、规则匹配、命令拆段、路径守卫、自动分类器                 |
 | `sandbox/`    | 6    | 1,227       | 受限子进程 / Docker 后端、分层路由、命令生命周期、可执行文件解析       |
@@ -51,7 +51,7 @@
 | `validation/` | 1    | 224         | typecheck / lint / test / build 的统一执行与报告归一化                 |
 | `worktree/`   | 1    | 480         | Git worktree 创建/清理/状态、结构化 diff、按 hunk 撤销                 |
 
-`runtime/` 是整个仓库的重心，两个大文件撑着：`loop.ts`（2,400 行，`runTask` 一个函数占 1,733 行）与 `runtime.ts`（1,710 行，`createTask` 占 549 行）。其余是"小而专"的：`state-machine.ts`（97 行）是 14 个状态的转换表，`budget.ts` 是四维预算，`progress.ts` 是"NoProgressRounds"守卫，`task-write.ts` 是带乐观锁重试的事务写入，`driver.ts` 是"跑到终态"的续跑器。
+`runtime/` 是整个仓库的重心。主循环已经收进 `loop/` 目录：`index.ts`（1,965 行，`runTask` 一个函数仍占 1,731 行）只留编排，事件出口、流式与进度合并、模型侧形状、交付检查、装配件、产物落盘分别在同目录的 `events.ts`、`stream.ts`、`messages.ts`、`delivery.ts`、`plumbing.ts`、`artifacts.ts`（合计 627 行，纯搬移）。另一个大文件是 `runtime.ts`（1,710 行，`createTask` 占 549 行）。其余是"小而专"的：`state-machine.ts`（97 行）是 14 个状态的转换表，`budget.ts` 是四维预算，`progress.ts` 是"NoProgressRounds"守卫，`task-write.ts` 是带乐观锁重试的事务写入，`driver.ts` 是"跑到终态"的续跑器。
 
 `tools/builtin/` 的 7 组工具：`repo.ts`（list/read/search/git status/diff/commit，6 个工具 730 行）、`edit.ts`、`command.ts`（run + test_run + 检查发现）、`plan.ts`（enter/exit plan mode + tool_search）、`symbols.ts`、`impact.ts`（反向导入图）、`subagent.ts`。
 
@@ -119,7 +119,7 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 | `cli`     | 几乎全部                                                                                                               | 14         |
 | `sdk`     | runtime, model, config, observability, validation, shared                                                              | 1          |
 
-结论：**无环，方向基本正确**，`shared` 是干净叶子，`runtime` 不碰 `node:child_process`（0 处）、也不直连厂商适配器，provider 差异完全关在 `model/` 内。唯一越界的是 `node:fs`：`loop.ts:20`（落产物）与 `runtime.ts:14`（写计划文件、`realpath` 工作区、读 `package.json`）——这两处本该走注入的 workspace I/O，现在被边界规则钉成显式例外。有 4 条边属于"借道"，可消除：
+结论：**无环，方向基本正确**，`shared` 是干净叶子，`runtime` 不碰 `node:child_process`（0 处）、也不直连厂商适配器，provider 差异完全关在 `model/` 内。唯一越界的是 `node:fs`：`loop/artifacts.ts`（落产物）与 `runtime.ts:14`（写计划文件、`realpath` 工作区、读 `package.json`）——这两处本该走注入的 workspace I/O，现在被边界规则钉成显式例外。有 4 条边属于"借道"，可消除：
 
 | 边                                   | 实际引用                                             | 性质                                                    |
 | ------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------- |

@@ -23,8 +23,8 @@ export type {
   DriveResult,
   PendingApproval,
 } from "./runtime/driver.js"
-export { runTask } from "./runtime/loop.js"
-export type { LoopDeps, LoopOptions, LoopOutcome } from "./runtime/loop.js"
+export { runTask } from "./runtime/loop/index.js"
+export type { LoopDeps, LoopOptions, LoopOutcome } from "./runtime/loop/index.js"
 export { ProgressGuard } from "./runtime/progress.js"
 export { checkBudget, assertWithinBudget, budgetPressure } from "./runtime/budget.js"
 export { canTransition, assertTransition, IllegalTransitionError } from "./runtime/state-machine.js"
