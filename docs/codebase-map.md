@@ -1,6 +1,6 @@
 # Codebase Map · 代码库地图与结构体检
 
-> 基线：`master` @ `ccdf49e`（第 3 步改动尚未提交，行数按工作区实测）。`src/` 共 85 个 TS 文件、26,677 行；`tests/` 41 个文件、15,812 行、787 条用例（`npm run test:coverage`：783 通过 / 4 跳过 / 0 失败，114 s，行覆盖 86.12%）。
+> 基线：`master` @ `ccdf49e`（第 3、4 步改动尚未提交，行数按工作区实测）。`src/` 共 91 个 TS 文件、26,773 行；`tests/` 41 个文件、15,816 行、787 条用例（`npm run test:coverage`：783 通过 / 4 跳过 / 0 失败，114 s，行覆盖 86.12%）。
 >
 > 目录、行数、依赖边都是脚本扫 `src/` 得出的，不是照抄文档。§1–§4 是"地图"，随代码更新；§5 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](./audit/CURRENT_REVIEW_2026-12-01.md)。
 
@@ -12,7 +12,7 @@
 
 | 目录             | 作用                                                               | 说明                                                                  |
 | ---------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `src/`           | 全部实现，85 文件 / 26.7k 行                                       | 见 §3 逐个目录                                                        |
+| `src/`           | 全部实现，91 文件 / 26.8k 行                                       | 见 §3 逐个目录                                                        |
 | `tests/`         | 41 文件 / 15.8k 行 / 787 条用例                                    | 离线：模型侧用 `ScriptedProvider` 回放，命令侧只跑跨平台命令          |
 | `docs/`          | VitePress 文档站（25 篇）+ `audit/`（9 份带日期的评审）+ `public/` | 站点头部、侧栏、导航表三处需与新增文档同步                            |
 | `evals/`         | `cases.json`（39 个端到端场景）+ `run.mjs` + `math/`               | 每个场景在独立临时工作区真跑一次 CLI，失败退出码 1                    |
@@ -41,15 +41,15 @@
 
 ### 3.2 内核
 
-| 目录          | 文件 | 行数        | 职责                                                                   |
-| ------------- | ---- | ----------- | ---------------------------------------------------------------------- |
+| 目录          | 文件 | 行数        | 职责                                                                     |
+| ------------- | ---- | ----------- | ------------------------------------------------------------------------ |
 | `runtime/`    | 15   | 4,973       | 主循环（`loop/` 一个目录）、任务生命周期、状态机、驱动器、预算、进度守卫 |
-| `tools/`      | 3+7  | 959 + 1,954 | 工具注册与装配、执行器、Hook、7 组内置工具                             |
-| `policy/`     | 5    | 1,765       | 权限判定引擎、规则匹配、命令拆段、路径守卫、自动分类器                 |
-| `sandbox/`    | 6    | 1,227       | 受限子进程 / Docker 后端、分层路由、命令生命周期、可执行文件解析       |
-| `patch/`      | 2    | 584         | 统一 diff 生成、编辑引擎（read-before-edit、精确替换、结构化文件校验） |
-| `validation/` | 1    | 224         | typecheck / lint / test / build 的统一执行与报告归一化                 |
-| `worktree/`   | 1    | 480         | Git worktree 创建/清理/状态、结构化 diff、按 hunk 撤销                 |
+| `tools/`      | 3+7  | 959 + 1,954 | 工具注册与装配、执行器、Hook、7 组内置工具                               |
+| `policy/`     | 5    | 1,765       | 权限判定引擎、规则匹配、命令拆段、路径守卫、自动分类器                   |
+| `sandbox/`    | 6    | 1,227       | 受限子进程 / Docker 后端、分层路由、命令生命周期、可执行文件解析         |
+| `patch/`      | 2    | 584         | 统一 diff 生成、编辑引擎（read-before-edit、精确替换、结构化文件校验）   |
+| `validation/` | 1    | 224         | typecheck / lint / test / build 的统一执行与报告归一化                   |
+| `worktree/`   | 1    | 480         | Git worktree 创建/清理/状态、结构化 diff、按 hunk 撤销                   |
 
 `runtime/` 是整个仓库的重心。主循环已经收进 `loop/` 目录：`index.ts`（1,965 行，`runTask` 一个函数仍占 1,731 行）只留编排，事件出口、流式与进度合并、模型侧形状、交付检查、装配件、产物落盘分别在同目录的 `events.ts`、`stream.ts`、`messages.ts`、`delivery.ts`、`plumbing.ts`、`artifacts.ts`（合计 627 行，纯搬移）。另一个大文件是 `runtime.ts`（1,710 行，`createTask` 占 549 行）。其余是"小而专"的：`state-machine.ts`（97 行）是 14 个状态的转换表，`budget.ts` 是四维预算，`progress.ts` 是"NoProgressRounds"守卫，`task-write.ts` 是带乐观锁重试的事务写入，`driver.ts` 是"跑到终态"的续跑器。
 
@@ -134,13 +134,15 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 ### P1 · 结构债，越晚越贵
 
-**1. `runTask` 是一个 1,733 行的函数。** `src/runtime/loop.ts:395-2128`，循环体 716-2117 行约 1,400 行。它已经用 ①–⑩ 注释分段，说明边界本来就清楚，属于机械拆分：把"上下文装配 / 模型调用与流式恢复 / 工具批处理与审批 / 验证与交付 / 检查点"抽成同目录模块，`runTask` 只留编排与状态迁移。风险点不在拆分本身，而在闭包捕获了 `usage`、`messages`、`changedFiles` 等十几个可变状态——先抽纯函数（`renderToolResultForModel`、`pickFailureAnchor`、`buildDeliverySummary` 已经在文件底部，是现成先例），再抽带状态的阶段。验证：`tests/loop.test.ts`（1,363 行）+ `regression.test.ts`（940 行）+ 39 个 eval 场景。
+**1. `runTask` 是一个 1,731 行的函数（拆分进行中）。** `src/runtime/loop/index.ts:223-1953`。文件底部那批无状态辅助已经搬进同目录模块（2026-12-10 落地，纯搬移）：`events.ts`（`EventSink`、`nextEventSeq`、失败事件脱敏）、`stream.ts`（增量/进度合并阈值与 `takeProgress`）、`messages.ts`（种子消息、悬空 `tool_use` 补齐、断流工具调用提取、工具结果渲染与硬化）、`delivery.ts`（失败锚点、交付报告、变更范围守卫、`computeDiff`）、`plumbing.ts`（工具上下文、检查点）、`artifacts.ts`（产物落盘，runtime 里唯一碰 `node:fs` 的文件）。`index.ts` 从 2,400 行降到 1,965 行，但 `runTask` 本体没动——真正的收益要等第二阶段。
+
+**第二阶段（未做）**：把 `runTask` 里"上下文装配 / 模型调用与流式恢复 / 工具批处理与审批 / 验证与交付 / 检查点"抽成带状态的阶段模块，`runTask` 只留编排与状态迁移。它已经用 ①–⑩ 注释分段，边界本来就清楚，属于机械拆分；难点是闭包捕获了 `usage`、`messages`、`changedFiles` 等十几个可变状态——要么收进一个显式的 `LoopState` 对象，要么让阶段函数返回增量状态。验证：`tests/loop.test.ts`（1,363 行）+ `regression.test.ts`（940 行）+ 39 个 eval 场景。
 
 **2. `createTask` 549 行、构造期注册 90 行工具。** `runtime.ts:736-1284` 与 `380-470`。任务创建混了预算归一、模式校验、MCP 启动审批、worktree 决策、种子消息写入。建议按"任务创建"与"运行装配"分两个模块，`registerBuiltinTools` 移到 `tools/assembly.ts`。
 
 **3. `cli/index.ts` 1,327 行同时做命令注册与业务执行。** `runCli` 340 行、`executeMain` 306 行，另有 9 个 `execute*`。`models-command.ts` 已经证明"一个子命令一个文件"可行，可以照此推进。
 
-**4. ✅ 分层约束已进 CI（2026-12-10 落地）。** 规则表在 `eslint.boundaries.mjs`，`eslint.config.mjs` 只做 `...boundaryConfigs()` 展开（不然根配置要从 67 行涨到 430 行）。表里按目录声明"不能依赖谁"：`shared` 禁一切跨层 + 禁 fs/child_process/http/net（它是纯函数层）；`store`、`model`、`policy`、`context`、`tools`、`sandbox`、`validation`、`mcp`、`sdk` 各自禁掉不该依赖的上层；`runtime` 禁 `node:child_process`、禁直连厂商适配器、禁反向依赖 `cli`/`sdk`。规则只覆盖"今天成立"的边，留白的就是 §5 表里那 4 条借道——把它们消除后再收紧。`runtime` 的 `node:fs` 单列成一条针对 `loop.ts`、`runtime.ts` 的例外记录，其他 runtime 文件新增读盘会直接红。
+**4. ✅ 分层约束已进 CI（2026-12-10 落地）。** 规则表在 `eslint.boundaries.mjs`，`eslint.config.mjs` 只做 `...boundaryConfigs()` 展开（不然根配置要从 67 行涨到 430 行）。表里按目录声明"不能依赖谁"：`shared` 禁一切跨层 + 禁 fs/child_process/http/net（它是纯函数层）；`store`、`model`、`policy`、`context`、`tools`、`sandbox`、`validation`、`mcp`、`sdk` 各自禁掉不该依赖的上层；`runtime` 禁 `node:child_process`、禁直连厂商适配器、禁反向依赖 `cli`/`sdk`。规则只覆盖"今天成立"的边，留白的就是 §5 表里那 4 条借道——把它们消除后再收紧。`runtime` 的 `node:fs` 单列成一条针对 `loop/artifacts.ts`、`runtime.ts` 的例外记录，其他 runtime 文件新增读盘会直接红（产物落盘原来散在 `loop.ts`，现在只在这一个文件里）。
 最新一次全量 `npm run lint:eslint` 零告警；用临时违规文件验证过三类规则（跨层、`node:child_process`、`node:fs/promises`）都会拦，且同一行只报一次（探针已删）。
 
 **5. ✅ 覆盖率基线已建立（2026-12-10 落地）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`，`coverage` 段暂时**不设阈值**（先有基线再谈门槛）。
@@ -175,7 +177,7 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 > 顺带一条环境教训：早期在旧 `node_modules`（vitest 3.2.7，而 lockfile 是 5.1.2）上跑全量时，`worktree-review.test.ts` 有一条会撞 30 s 超时；`npm install` 把依赖对齐 lockfile 后，同一套用例在 vitest 5.1.2 下 **0 失败**。遇到"数字不对劲"先确认 `npm ls vitest` 与 lockfile 一致，再去怀疑用例本身。
 
-**8. 文档与代码的漂移。** `docs/architecture.md` §5"建议代码仓库结构"仍列 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/`，`src/` 下都不存在（TUI 实际在 `cli/tui.ts`，计划逻辑在 `loop.ts` + `tools/builtin/plan.ts`）。`docs/index.md` 指向 11-29 的评审，而最新是 12-01。建议把 §5 改成"当前结构（以本文为入口）+ 规划中"两列，避免新人按图找不存在的目录。
+**8. 文档与代码的漂移。** `docs/architecture.md` §5"建议代码仓库结构"仍列 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/`，`src/` 下都不存在（TUI 实际在 `cli/tui.ts`，计划逻辑在 `loop/index.ts` + `tools/builtin/plan.ts`）。`docs/index.md` 指向 11-29 的评审，而最新是 12-01。建议把 §5 改成"当前结构（以本文为入口）+ 规划中"两列，避免新人按图找不存在的目录。
 
 **9. 可选：三个偏胖的模块。** `tools/builtin/repo.ts` 730 行 6 个工具、`policy/engine.ts` 的 `evaluateValidation` 369 行、`tools/executor.ts` 的 `execute` 273 行。都属于"读得下去但再长就难受"，建议按改动频率决定，不必为拆而拆。
 
@@ -188,7 +190,7 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 1. ✅ **边界 lint**（已完成，见 §6.4）→ `npm run lint`。
 2. ✅ **覆盖率基线**（已完成，见 §6.5）→ `npm run test:coverage`。
 3. ✅ **抽 `provider-http.ts` + `shared/casts.ts`**（已完成，见 §6.6；纯搬移、行为不变）→ `npm run typecheck && npm run test`。
-4. **拆 `loop.ts`**：先抽纯函数，再抽阶段，每步都跑 `npm test` 与 `npm run eval`。
+4. **拆 `loop.ts`**：✅ 第一阶段（把无状态辅助搬进 `runtime/loop/`）已完成，见 §6.1；**第二阶段（从 `runTask` 抽带状态的阶段）未做**，每步都跑 `npm test` 与 `npm run eval`。
 5. **同步 `architecture.md` §5 与 `docs/index.md`** → `npm run lint:links && npm run lint`。
 
-第 3 步之后才动 `loop.ts`：先把重复的 HTTP 层收掉，拆主循环时才不会两边同时改。第 4 步是纯体力活，建议单独开 PR，改动动机与影响面写清楚，避免和功能改动混在一起。
+第 3 步之后才动 `loop.ts`：先把重复的 HTTP 层收掉，拆主循环时才不会两边同时改。第 4 步是纯体力活，建议单独开 PR，改动动机与影响面写清楚，避免和功能改动混在一起。第一阶段的模块边界已经换了位置（`runtime/loop/*`），外部只经 `loop/index.ts` 的导出面访问，深路径导入一律改成了 `loop/index.js`。
