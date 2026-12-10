@@ -1,6 +1,6 @@
 # Codebase Map · 代码库地图与结构体检
 
-> 基线：`master` @ `04edb8b`，2026-12-10 实测。`src/` 共 82 个 TS 文件、26,633 行；`tests/` 41 个文件、15,813 行、787 条用例（`npm run test:coverage`：783 通过 / 4 跳过 / 0 失败，114 s，行覆盖 86.12%）。
+> 基线：`master` @ `ccdf49e`（第 3 步改动尚未提交，行数按工作区实测）。`src/` 共 85 个 TS 文件、26,677 行；`tests/` 41 个文件、15,812 行、787 条用例（`npm run test:coverage`：783 通过 / 4 跳过 / 0 失败，114 s，行覆盖 86.12%）。
 >
 > 目录、行数、依赖边都是脚本扫 `src/` 得出的，不是照抄文档。§1–§4 是"地图"，随代码更新；§5 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](./audit/CURRENT_REVIEW_2026-12-01.md)。
 
@@ -12,7 +12,7 @@
 
 | 目录             | 作用                                                               | 说明                                                                  |
 | ---------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `src/`           | 全部实现，82 文件 / 26.6k 行                                       | 见 §3 逐个目录                                                        |
+| `src/`           | 全部实现，85 文件 / 26.7k 行                                       | 见 §3 逐个目录                                                        |
 | `tests/`         | 41 文件 / 15.8k 行 / 787 条用例                                    | 离线：模型侧用 `ScriptedProvider` 回放，命令侧只跑跨平台命令          |
 | `docs/`          | VitePress 文档站（25 篇）+ `audit/`（9 份带日期的评审）+ `public/` | 站点头部、侧栏、导航表三处需与新增文档同步                            |
 | `evals/`         | `cases.json`（39 个端到端场景）+ `run.mjs` + `math/`               | 每个场景在独立临时工作区真跑一次 CLI，失败退出码 1                    |
@@ -57,12 +57,12 @@
 
 ### 3.3 上下文与模型
 
-| 目录       | 文件 | 行数  | 职责                                                                       |
-| ---------- | ---- | ----- | -------------------------------------------------------------------------- |
-| `context/` | 4    | 1,367 | 系统提示词分层、规则文件（AGENTS.md 等）收集与 import 展开、repo map、压缩 |
-| `model/`   | 9    | 2,358 | 网关（超时/重试/记账/流式）、两个 provider 适配器、模型档案、脚本回放      |
-| `mcp/`     | 4    | 1,841 | 自研 MCP 客户端（stdio + Streamable HTTP）、HTTP 安全、服务器信任指纹      |
-| `skills/`  | 1    | 170   | 项目级 `SKILL.md` 发现与转成工具                                           |
+| 目录       | 文件 | 行数  | 职责                                                                                    |
+| ---------- | ---- | ----- | --------------------------------------------------------------------------------------- |
+| `context/` | 4    | 1,367 | 系统提示词分层、规则文件（AGENTS.md 等）收集与 import 展开、repo map、压缩              |
+| `model/`   | 11   | 2,388 | 网关（超时/重试/记账/流式）、两个 provider 适配器、共用 HTTP 与消息工具、模型档案、回放 |
+| `mcp/`     | 4    | 1,841 | 自研 MCP 客户端（stdio + Streamable HTTP）、HTTP 安全、服务器信任指纹                   |
+| `skills/`  | 1    | 170   | 项目级 `SKILL.md` 发现与转成工具                                                        |
 
 `model/gateway.ts` 是可靠性的唯一收口（默认 300 s 超时、2 次重试、遵守 `Retry-After`），provider 只管协议差异。`mcp/client.ts`（1,062 行）是最大的非 runtime 文件，因为 stdio 与 HTTP 两套传输、payload 解析、schema 校验都在里面。
 
@@ -72,7 +72,7 @@
 | ---------------- | ---- | ----- | --------------------------------------------------------------- |
 | `store/`         | 3    | 1,435 | `Store` 接口、SQLite 实现（含内建 schema migration）、内存实现  |
 | `config/`        | 1    | 694   | 分层配置合并（数组并集 / 标量取最 specific）、Zod schema、读写  |
-| `shared/`        | 7    | 1,259 | 契约与 Zod schema、错误码、哈希、ID、token 估算、脱敏与注入检测 |
+| `shared/`        | 8    | 1,277 | 契约与 Zod schema、错误码、哈希、ID、token 估算、脱敏与注入检测 |
 | `observability/` | 1    | 159   | 结构化日志、指标快照                                            |
 
 `store/types.ts` 定义 30 余个方法（任务、事件、消息、检查点、审批、工具调用、产物、租约），SQLite 实现 945 行靠内建的 `MIGRATIONS` 数组演进，不需要外部迁移工具。
@@ -161,7 +161,15 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 ### P2 · 局部重复与体验问题
 
-**6. 两个 provider 适配器各写了一份 HTTP 与解析工具。** `stringifyBlocks` 在 `anthropic.ts:222` 与 `openai-compat.ts:261` 各一份；`asRecord` 在 `openai-compat.ts:597` 与 `tools/executor.ts:530` 各一份；`numberOr`、`safeReadBody`、`isAbortError`、`parseArgsSafely`、`classifyHttpError` 只存在于 openai 一侧，anthropic 有自己的一套。两个文件各自 `fetch`（`anthropic.ts:106`、`openai-compat.ts:126`），超时、错误分类、SSE 读取各写一遍，约 100–150 行重复。建议抽 `model/provider-http.ts`（fetch + 超时 + HTTP 错误分类 + SSE 迭代）与 `shared/casts.ts`。
+**6. ✅ 两个 provider 适配器的重复已消除（2026-12-10 落地）。** 抽了三个纯搬移模块，行为零变化：
+
+- `model/provider-http.ts`（103 行）——`classifyHttpError`、`parseRetryAfter`、`postJson()`，私有 `safeReadBody` / `isAbortError`。两个适配器的 `post()` 现在都是一次 `postJson({ url, headers, body, fetchImpl, signal })`：取消 → `MODEL_TIMEOUT`、网络 → `MODEL_NETWORK`、非 2xx → `classifyHttpError`，只有一份实现。文件头写明"不设超时，超时归网关"，避免和 `gateway.ts` 的 300 s 重复。
+- `model/message-blocks.ts`（27 行）——`stringifyBlocks(blocks: readonly TextualBlock[])`，用结构最小契约代替两套 `ContentBlock` 类型；`thinking` / `tool_use` 一律返回空串，和原实现一致。
+- `shared/casts.ts`（18 行）——`asRecord`、`numberOr`，同时收掉 `tools/executor.ts` 里的第三份 `asRecord`。
+
+顺带解开一处协议耦合：`anthropic.ts` 原本反过来从 `openai-compat.ts` 借 5 个 helper。结果两个适配器从 525 / 575 行降到 495 / 505 行，`model/` 净增 30 行但重复逻辑归零；`tests/model.test.ts` 的 `classifyHttpError` / `parseRetryAfter` 改从 `provider-http.js` 导入。校验：`npm run typecheck`、`npm test`（783 通过 / 4 跳过）、`npm run eval`（39/39，53.6 s）、`npm run lint` 全绿——纯搬移不改变任何可观测行为，这几条就是它的回归证据。
+
+**尚未做**：SSE 迭代没并进 `provider-http.ts`。两个适配器的事件形状、`content_block_*` 与 `choices[].delta` 的语义差异太大，强行合会造出一个带分支的"万能解析器"，不如各自留 `parseAnthropicStream` / `parseOpenAIStream`，共用底下的 `streaming.ts`。
 
 **7. 测试时长集中在少数几个重型文件。** 全量 114 s，但 `cli.test.ts` 76 条占 97 s、`worktree.test.ts` 8 条占 58 s：它们每个用例都真起 `git` 与 CLI 子进程。建议把 git fixture 改成"一份模板目录 + 复制"，而不是每条用例重新 `git init` 加重建历史；CI 双 OS 跑全量，这一项会放大成两倍成本。
 
@@ -179,7 +187,7 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 1. ✅ **边界 lint**（已完成，见 §6.4）→ `npm run lint`。
 2. ✅ **覆盖率基线**（已完成，见 §6.5）→ `npm run test:coverage`。
-3. **抽 `provider-http.ts` + `shared/casts.ts`**（纯搬移，行为不变）→ `npm run typecheck && npm run test`。
+3. ✅ **抽 `provider-http.ts` + `shared/casts.ts`**（已完成，见 §6.6；纯搬移、行为不变）→ `npm run typecheck && npm run test`。
 4. **拆 `loop.ts`**：先抽纯函数，再抽阶段，每步都跑 `npm test` 与 `npm run eval`。
 5. **同步 `architecture.md` §5 与 `docs/index.md`** → `npm run lint:links && npm run lint`。
 

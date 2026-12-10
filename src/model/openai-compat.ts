@@ -9,6 +9,7 @@
  * 拼完整后才能 `JSON.parse`（详见 model-gateway.md §1.2）。
  */
 
+import { asRecord, numberOr } from "../shared/casts.js"
 import { AppError } from "../shared/errors.js"
 import { estimateTokens } from "../shared/tokens.js"
 import {
@@ -25,6 +26,8 @@ import {
   type ModelPricing,
   type StopReason,
 } from "./types.js"
+import { stringifyBlocks } from "./message-blocks.js"
+import { postJson } from "./provider-http.js"
 import { parseSseJson, readSseEvents } from "./streaming.js"
 
 export interface OpenAICompatOptions {
@@ -121,25 +124,14 @@ export class OpenAICompatProvider implements ModelProvider {
     if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`
     if (this.organization) headers["openai-organization"] = this.organization
 
-    let response: Response
-    try {
-      response = await this.doFetch(`${this.baseUrl}/chat/completions`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-        ...(signal ? { signal } : {}),
-      })
-    } catch (err) {
-      if (isAbortError(err))
-        throw new AppError("MODEL_TIMEOUT", "Model request aborted", { cause: err })
-      throw new AppError("MODEL_NETWORK", `Model request failed: ${String(err)}`, { cause: err })
-    }
-
-    if (!response.ok) {
-      const detail = await safeReadBody(response)
-      throw classifyHttpError(response.status, detail, parseRetryAfter(response))
-    }
-    return response
+    // 错误翻译统一在 provider-http：取消 → MODEL_TIMEOUT，网络 → MODEL_NETWORK，非 2xx → classifyHttpError
+    return postJson({
+      url: `${this.baseUrl}/chat/completions`,
+      headers,
+      body,
+      fetchImpl: this.doFetch,
+      ...(signal ? { signal } : {}),
+    })
   }
 }
 
@@ -256,12 +248,6 @@ type ModelMessageLike = {
   role: "system" | "user" | "assistant" | "tool"
   content: string | ContentBlockLike[]
   toolCallId?: string
-}
-
-function stringifyBlocks(blocks: readonly ContentBlockLike[]): string {
-  return blocks
-    .map((b) => (b.type === "text" ? b.text : b.type === "tool_result" ? b.content : ""))
-    .join("\n")
 }
 
 /* ------------------------------------------------------------------ *
@@ -548,73 +534,8 @@ export function parseArgsSafely(
 }
 
 /* ------------------------------------------------------------------ *
- * 错误分类（model-gateway.md §6.2）
- * ------------------------------------------------------------------ */
-
-export function classifyHttpError(status: number, detail: string, retryAfterMs?: number): AppError {
-  const brief = detail.slice(0, 200)
-  const retryDetails = retryAfterMs !== undefined ? { details: { retryAfterMs } } : undefined
-  switch (status) {
-    case 401:
-    case 403:
-      return new AppError("MODEL_AUTH_FAILED", `Authentication failed (HTTP ${status}): ${brief}`)
-    case 429:
-      return new AppError("MODEL_RATE_LIMIT", `Rate limited (HTTP 429): ${brief}`, retryDetails)
-    case 400:
-    case 404:
-    case 422:
-      return new AppError("MODEL_BAD_REQUEST", `Request rejected (HTTP ${status}): ${brief}`)
-    case 408:
-    case 409:
-      return new AppError("MODEL_TIMEOUT", `Request timed out upstream (HTTP ${status}): ${brief}`)
-    default:
-      if (status >= 500) {
-        return new AppError(
-          "MODEL_NETWORK",
-          `Upstream error (HTTP ${status}): ${brief}`,
-          retryDetails,
-        )
-      }
-      return new AppError("MODEL_INVALID_OUTPUT", `Unexpected HTTP status ${status}: ${brief}`)
-  }
-}
-
-/** 从响应体里抽取 `Retry-After` 可解析的秒数。 */
-export function parseRetryAfter(response: Response): number | undefined {
-  const header = response.headers.get("retry-after")
-  if (!header) return undefined
-  const seconds = Number(header.trim())
-  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000
-  const date = Date.parse(header)
-  if (!Number.isNaN(date)) return Math.max(0, date - Date.now())
-  return undefined
-}
-
-/* ------------------------------------------------------------------ *
  * 小工具
  * ------------------------------------------------------------------ */
-
-export function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
-}
-
-export function numberOr(value: unknown, fallback: number): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : fallback
-}
-
-async function safeReadBody(response: Response): Promise<string> {
-  try {
-    return await response.text()
-  } catch {
-    return ""
-  }
-}
-
-function isAbortError(err: unknown): boolean {
-  return err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")
-}
 
 /**
  * 400 是不是"不认 stream_options"造成的。

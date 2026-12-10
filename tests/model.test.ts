@@ -14,13 +14,12 @@ import { describe, expect, it, vi } from "vitest"
 import { ModelGateway, backoffDelay } from "../src/model/gateway.js"
 import {
   OpenAICompatProvider,
-  classifyHttpError,
   mapFinishReason,
   parseArgsSafely,
   parseOpenAIResponse,
-  parseRetryAfter,
   toOpenAIMessages,
 } from "../src/model/openai-compat.js"
+import { classifyHttpError, parseRetryAfter } from "../src/model/provider-http.js"
 import {
   AnthropicProvider,
   mapStopReason,

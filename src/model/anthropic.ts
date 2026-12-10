@@ -8,6 +8,7 @@
  * - 结束原因叫 `stop_reason`，缓存命中在 `usage.cache_read_input_tokens`。
  */
 
+import { asRecord, numberOr } from "../shared/casts.js"
 import { AppError } from "../shared/errors.js"
 import {
   DEFAULT_PRICING,
@@ -24,13 +25,9 @@ import {
   type ModelPricing,
   type StopReason,
 } from "./types.js"
-import {
-  asRecord,
-  classifyHttpError,
-  numberOr,
-  parseArgsSafely,
-  parseRetryAfter,
-} from "./openai-compat.js"
+import { parseArgsSafely } from "./openai-compat.js"
+import { stringifyBlocks } from "./message-blocks.js"
+import { postJson } from "./provider-http.js"
 import { parseSseJson, readSseEvents } from "./streaming.js"
 
 export interface AnthropicOptions {
@@ -101,30 +98,18 @@ export class AnthropicProvider implements ModelProvider {
       throw new AppError("MODEL_AUTH_FAILED", "Anthropic provider requires an apiKey")
     }
 
-    let response: Response
-    try {
-      response = await this.doFetch(`${this.baseUrl}/v1/messages`, {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          "anthropic-version": this.version,
-          "x-api-key": this.apiKey,
-        },
-        body: JSON.stringify(body),
-        ...(signal ? { signal } : {}),
-      })
-    } catch (err) {
-      if (err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")) {
-        throw new AppError("MODEL_TIMEOUT", "Model request aborted", { cause: err })
-      }
-      throw new AppError("MODEL_NETWORK", `Model request failed: ${String(err)}`, { cause: err })
-    }
-
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "")
-      throw classifyHttpError(response.status, detail, parseRetryAfter(response))
-    }
-    return response
+    // 网络、取消、非 2xx 的错误翻译统一在 provider-http 里，两个适配器共用一套
+    return postJson({
+      url: `${this.baseUrl}/v1/messages`,
+      headers: {
+        "content-type": "application/json",
+        "anthropic-version": this.version,
+        "x-api-key": this.apiKey,
+      },
+      body,
+      fetchImpl: this.doFetch,
+      ...(signal ? { signal } : {}),
+    })
   }
 }
 
@@ -217,23 +202,6 @@ export function toAnthropicMessage(message: ModelMessage): Record<string, unknow
     }
   }
   return { role: message.role, content: blocks }
-}
-
-function stringifyBlocks(blocks: readonly ContentBlock[]): string {
-  return blocks
-    .map((block) => {
-      switch (block.type) {
-        case "text":
-          return block.text
-        case "tool_result":
-          return block.content
-        case "thinking":
-          return ""
-        default:
-          return ""
-      }
-    })
-    .join("\n")
 }
 
 export function parseAnthropicResponse(

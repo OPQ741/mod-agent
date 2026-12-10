@@ -18,6 +18,7 @@
  */
 
 import { z } from "zod"
+import { asRecord } from "../shared/casts.js"
 import type {
   AgentTool,
   CommandResult,
@@ -525,12 +526,6 @@ export function formatZodError(error: z.ZodError): string {
       return pathText ? `${pathText}: ${issue.message}` : issue.message
     })
     .join("; ")
-}
-
-export function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
 }
 
 function isTimeoutError(err: unknown): boolean {
