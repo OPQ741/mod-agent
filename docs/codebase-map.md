@@ -68,14 +68,14 @@
 
 ### 3.4 基础设施
 
-| 目录             | 文件 | 行数  | 职责                                                            |
-| ---------------- | ---- | ----- | --------------------------------------------------------------- |
-| `store/`         | 3    | 1,435 | `Store` 接口、SQLite 实现（含内建 schema migration）、内存实现  |
-| `config/`        | 1    | 694   | 分层配置合并（数组并集 / 标量取最 specific）、Zod schema、读写  |
-| `shared/`        | 8    | 1,277 | 契约与 Zod schema、错误码、哈希、ID、token 估算、脱敏与注入检测 |
-| `observability/` | 1    | 159   | 结构化日志、指标快照                                            |
+| 目录             | 文件 | 行数  | 职责                                                                       |
+| ---------------- | ---- | ----- | -------------------------------------------------------------------------- |
+| `store/`         | 4    | 1,474 | `Store` 接口、SQLite 实现（含内建 schema migration）、驱动隔离层、内存实现 |
+| `config/`        | 1    | 694   | 分层配置合并（数组并集 / 标量取最 specific）、Zod schema、读写             |
+| `shared/`        | 8    | 1,277 | 契约与 Zod schema、错误码、哈希、ID、token 估算、脱敏与注入检测            |
+| `observability/` | 1    | 159   | 结构化日志、指标快照                                                       |
 
-`store/types.ts` 定义 30 余个方法（任务、事件、消息、检查点、审批、工具调用、产物、租约），SQLite 实现 945 行靠内建的 `MIGRATIONS` 数组演进，不需要外部迁移工具。
+`store/types.ts` 定义 30 余个方法（任务、事件、消息、检查点、审批、工具调用、产物、租约），SQLite 实现 928 行靠内建的 `MIGRATIONS` 数组演进，不需要外部迁移工具。`store/driver.ts`（56 行）是唯一 `import("node:sqlite")` 的地方，换驱动只改它。
 
 ## 4. 一次任务怎么流动
 
@@ -209,6 +209,7 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 4. ✅ **拆 `loop.ts`**：第一阶段（无状态辅助进 `runtime/loop/`）与第二阶段（从 `runTask` 抽带状态阶段，`runTask` 1,731 → 551 行）都已完成，见 §6.1；每步都跑了 `npm test` 与 `npm run eval`。
 5. ✅ **同步 `architecture.md` §5 与 `docs/index.md`**（已完成）：§5 改成实际结构并列出「设计稿里有、代码里没有」的 `planner/` / `tui/` / `plugins/` / `infra/` / `.agent/`，§4 技术选型改回代码里真实在用的（`node:sqlite`、自研 MCP、自研日志、无向量库）；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](./audit/CURRENT_REVIEW_2026-12-01.md)，并修掉「monorepo 结构」这句过时描述。→ `npm run lint:links && npm run lint`。
 6. ✅ **词法检索加探测式 ripgrep**（已完成，见 §6.10 / [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 2）→ `npm test`（`tests/repo-search-ripgrep.test.ts`）。
-7. **待做**：`store/driver.ts` 把 `node:sqlite` 收在一层后面（ADR 决策 1）；MCP 对端契约测试（ADR 决策 4）。
+7. ✅ **`store/driver.ts` 把 `node:sqlite` 收在一层后面**（已完成，见 [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 1）：`sqlite.ts` 不再 `import("node:sqlite")`，只调 `openDatabase()`；驱动不可用仍返回可读原因并降级到内存 Store。→ `npm test`（`tests/store-driver.test.ts`）。
+8. **待做**：MCP 对端契约测试（ADR 决策 4）；是否把 `test:coverage` 接进 CI。
 
 第 3 步之后才动 `loop.ts`：先把重复的 HTTP 层收掉，拆主循环时才不会两边同时改。第 4 步是纯体力活，建议单独开 PR，改动动机与影响面写清楚，避免和功能改动混在一起。第一阶段的模块边界已经换了位置（`runtime/loop/*`），外部只经 `loop/index.ts` 的导出面访问，深路径导入一律改成了 `loop/index.js`。

@@ -9,8 +9,6 @@
  * `createStore()` 回落到内存实现，并显式告知调用方。
  */
 
-import path from "node:path"
-import { promises as fs } from "node:fs"
 import type {
   Budget,
   BudgetUsage,
@@ -21,6 +19,7 @@ import type {
 import { DEFAULT_BUDGET, createUsage } from "../shared/contracts.js"
 import type { ModelMessage } from "../model/types.js"
 import { MemoryStore } from "./memory.js"
+import { openDatabase, type DatabaseSyncLike } from "./driver.js"
 import {
   VersionConflictError,
   type AppendResult,
@@ -137,12 +136,6 @@ CREATE INDEX IF NOT EXISTS idx_approvals_task_hash ON approvals (task_id, parame
 CREATE INDEX IF NOT EXISTS idx_messages_task ON session_messages (task_id, seq);
 `
 
-interface StatementSyncLike {
-  run(...params: unknown[]): unknown
-  get(...params: unknown[]): unknown
-  all(...params: unknown[]): unknown[]
-}
-
 /**
  * 一条版本化迁移。
  *
@@ -217,12 +210,6 @@ export interface OpenResult {
   reason?: string
 }
 
-interface DatabaseSyncLike {
-  exec(sql: string): void
-  prepare(sql: string): StatementSyncLike
-  close(): void
-}
-
 export class SqliteStore implements Store {
   readonly kind = "sqlite" as const
 
@@ -283,23 +270,17 @@ export class SqliteStore implements Store {
   }
 
   /**
-   * 动态加载 node:sqlite。**失败时把原因带回来**：调用方据此给出可读的降级说明，
-   * 否则用户只会看到"莫名变成了内存模式"，分不清是该升级 Node 还是目录没权限。
+   * 打开库文件。驱动细节（`node:sqlite` 的加载、目录创建）在 `driver.ts` 里，
+   * 这里只负责把失败原因转成可读的降级说明——否则用户只会看到"莫名变成了内存模式"，
+   * 分不清是该升级 Node 还是目录没权限。
    */
   static async open(file: string): Promise<OpenResult> {
-    let ctor: (new (file: string) => DatabaseSyncLike) | undefined
+    const opened = await openDatabase(file)
+    if (!opened.db) return { reason: opened.reason }
     try {
-      const mod: unknown = await import("node:sqlite")
-      ctor = (mod as { DatabaseSync?: new (file: string) => DatabaseSyncLike }).DatabaseSync
+      return { store: new SqliteStore(opened.db) }
     } catch (err) {
-      return { reason: `node:sqlite 不可用（${messageOf(err)}）；需要 Node >= 22.5` }
-    }
-    if (!ctor) return { reason: "node:sqlite 没有导出 DatabaseSync" }
-    try {
-      // 目录不存在时 SQLite 会直接打不开文件（它不会自己建目录），先建出来
-      await fs.mkdir(path.dirname(file), { recursive: true })
-      return { store: new SqliteStore(new ctor(file)) }
-    } catch (err) {
+      // 构造期会跑迁移；迁移失败属于程序缺陷，但仍要带上库路径，方便定位是哪个库。
       return { reason: `无法打开 ${file}（${messageOf(err)}）` }
     }
   }

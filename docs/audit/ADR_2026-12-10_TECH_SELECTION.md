@@ -44,9 +44,15 @@
 
 代价也真实：该模块仍是 experimental（启动会打 `ExperimentalWarning`），API 无 LTS 保证。**处置不是换回去，是把风险关在一个文件里**：
 
-- 新增 `src/store/driver.ts`，只导出 `openDatabase(path)` 与 `DatabaseSyncLike`；
-- `sqlite.ts` 不再直接 `import("node:sqlite")`，改调 driver；
+- 新增 `src/store/driver.ts`，只导出 `openDatabase(file)` 与 `DatabaseSyncLike` / `StatementSyncLike`；
+- `sqlite.ts` 不再直接 `import("node:sqlite")`，改调 `openDatabase()`；
 - 将来 Node 有破坏性变更或需要 `better-sqlite3` 的高级特性，只改 driver 一个文件。
+
+**已落地（2026-12-10）**：`driver.ts` 56 行，`sqlite.ts` 928 行（少掉的 25 行是加载逻辑与目录创建）。契约细节：
+
+- `openDatabase()` 失败返回 `{ reason }` 不抛异常——用户需要"该升级 Node 还是目录没权限"这种能行动的提示；迁移失败仍在 `SqliteStore` 构造期抛出，由 `open()` 补上库路径。
+- 结构类型（`exec` / `prepare` / `close`）而非 `import type`：类型层也不绑 experimental 模块，旧 `@types/node` 上不会编译失败。
+- 验证：`tests/store-driver.test.ts`（自动建父目录并读写、父路径是文件时给可读原因）+ `tests/sandbox-store.test.ts` 原样通过（SQL 语义未动）。
 
 复核触发：Node 升到下一个 LTS 时 `node:sqlite` 仍 experimental，或出现无法绕开的 API 变更。
 
