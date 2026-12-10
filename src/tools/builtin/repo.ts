@@ -19,6 +19,7 @@ import { contentHash } from "../../shared/hash.js"
 import { clipLines, estimateTokens } from "../../shared/tokens.js"
 import { EMPTY_OUTPUT_NOTICE, withEmptyNotice } from "../executor.js"
 import type { PathGuard } from "../../policy/pathguard.js"
+import { probeRipgrep, searchWithRipgrep } from "./ripgrep.js"
 
 /** 跨平台绝对路径校验（Windows 是 `C:\...`，POSIX 是 `/...`）。 */
 const AbsolutePath = z
@@ -418,10 +419,19 @@ function searchInWorker(
 }
 
 export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTextInput> {
+  // rg 探测结果按工具实例缓存：一次任务只探一次，探测失败也不再重试。
+  let ripgrepUsable: boolean | undefined
+
+  async function canUseRipgrep(root: string, ctx: ToolExecutionContext): Promise<boolean> {
+    if (process.env.MOD_AGENT_DISABLE_RIPGREP === "1") return false
+    if (ripgrepUsable === undefined) ripgrepUsable = await probeRipgrep(ctx.runCommand, root)
+    return ripgrepUsable
+  }
+
   return {
     name: "repo.search_text",
     description:
-      "Search for a regular expression inside the authorized workspace. Matching runs in a time-limited Worker so a pathological pattern cannot block the agent event loop. Search is bounded by pattern length, file count, directory count, per-file bytes, and total bytes. By default returns only file paths with hit counts; pass withLines:true to see matching lines.",
+      "Search for a regular expression inside the authorized workspace. Uses ripgrep when available (respects .gitignore, skips binaries); otherwise falls back to a bounded in-process scan whose matching runs in a time-limited Worker so a pathological pattern cannot block the agent event loop. Either way the search is bounded by pattern length, file count and per-file bytes. By default returns only file paths with hit counts; pass withLines:true to see matching lines.",
     inputSchema: SearchTextInput,
     risk: "read",
     idempotency: "safe",
@@ -446,6 +456,61 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
         new RegExp(input.pattern, flags)
       } catch (err) {
         throw new AppError("INVALID_INPUT", `Invalid search pattern: ${String(err)}`)
+      }
+
+      const cap = Math.min(input.maxResults, 50)
+
+      // 优先走 rg（ADR 2026-12-10 决策 2）。返回 undefined 表示这条路不可用，
+      // 继续走下面的内置扫描——两条路的结果形状必须一致。
+      if (await canUseRipgrep(root, ctx)) {
+        const accelerated = await searchWithRipgrep({
+          runCommand: ctx.runCommand,
+          root,
+          pattern: input.pattern,
+          caseSensitive: input.caseSensitive,
+          ...(input.extension ? { extension: input.extension } : {}),
+          excludeDirs: deps.excludeDirs,
+          maxResults: cap,
+          withLines: input.withLines,
+        })
+        if (accelerated) {
+          const engine = "ripgrep"
+          if (accelerated.capped) {
+            return {
+              root,
+              pattern: input.pattern,
+              engine,
+              capped: true,
+              truncated: accelerated.truncated,
+              hits: [],
+              note:
+                `Found at least ${cap} matching files. Results withheld — narrow the pattern, ` +
+                "add an extension filter, or scope the search to a subdirectory.",
+            }
+          }
+          if (accelerated.hits.length === 0) {
+            return {
+              root,
+              pattern: input.pattern,
+              engine,
+              hits: [],
+              truncated: false,
+              note: "No matches found.",
+            }
+          }
+          return {
+            root,
+            pattern: input.pattern,
+            engine,
+            matchedFiles: accelerated.hits.length,
+            totalMatches: accelerated.hits.reduce((sum, hit) => sum + hit.count, 0),
+            hits: accelerated.hits,
+            truncated: false,
+            ...(ctx.budgetTokens < 1_000
+              ? { note: "Context budget is tight; only counts returned." }
+              : {}),
+          }
+        }
       }
 
       const scan = await walk(root, 8, deps.excludeDirs, {
@@ -488,7 +553,6 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
         files.push({ file: entry.rel, content })
       }
 
-      const cap = Math.min(input.maxResults, 50)
       const result =
         files.length === 0
           ? { hits: [], capped: false }
@@ -498,11 +562,13 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
               withLines: input.withLines,
               maxResults: cap,
             })
+      const engine = "builtin"
 
       if (result.capped) {
         return {
           root,
           pattern: input.pattern,
+          engine,
           capped: true,
           truncated,
           scannedFiles: files.length,
@@ -517,6 +583,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
         return {
           root,
           pattern: input.pattern,
+          engine,
           hits: [],
           truncated,
           scannedFiles: files.length,
@@ -529,6 +596,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
       return {
         root,
         pattern: input.pattern,
+        engine,
         matchedFiles: result.hits.length,
         totalMatches: result.hits.reduce((sum, hit) => sum + hit.count, 0),
         hits: result.hits,

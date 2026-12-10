@@ -2,7 +2,7 @@
 
 mod-agent 是一个基于 TypeScript + Node.js 的 AI Coding Agent CLI。它读取仓库代码和项目约定，根据任务执行分析、计划、文件修改与验证，并提供 diff 供开发者审阅。
 
-当前代码审查记录见 [审计报告](./audit/CURRENT_REVIEW_2026-11-29.md)；`docs/audit/` 中较早的报告已标注审计基线，引用其中结论前请先核对日期和适用范围。
+当前代码审查记录见 [审计报告](./audit/CURRENT_REVIEW_2026-12-01.md)；`docs/audit/` 中较早的报告已标注审计基线，引用其中结论前请先核对日期和适用范围。想知道 `src/` 每个目录放什么、真实依赖怎么走、哪里还欠账，看 [codebase-map.md](./codebase-map.md)。
 
 > 项目处于持续开发阶段。`src/` 和 `tests/` 反映当前实现；`docs/` 同时包含架构决策、目标设计和开发说明。文档中的规划能力不代表已经上线。描述当前行为时，以源码和测试为准；实现发生变化时，同步更新对应文档。
 
@@ -51,7 +51,7 @@ flowchart LR
 
 | 层次          | 当前实现                                | 说明                                                            |
 | ------------- | --------------------------------------- | --------------------------------------------------------------- |
-| 语言 / 运行时 | TypeScript + Node.js 22.5+              | ESM；SQLite 使用 Node 内置 `node:sqlite`                        |
+| 语言 / 运行时 | TypeScript + Node.js 22.12+             | ESM；SQLite 用 Node 内置 `node:sqlite`                          |
 | CLI           | Commander + 原生 ANSI                   | 命令解析、REPL、流式输出和审批交互                              |
 | 数据校验      | Zod                                     | 校验工具入参、任务计划和配置                                    |
 | 本地存储      | `node:sqlite` / 内存 Store              | 任务、消息、事件、检查点和审批记录                              |
@@ -74,7 +74,7 @@ flowchart LR
 | [research.md](./research.md)                                       | 领域调研：主流产品、评测基准、架构范式、失败模式与安全实证                                 |
 | [coding-agents.md](./coding-agents.md)                             | Coding Agent 全景图鉴：63 个产品 / 框架 / 协议的逐一对标画像，以及对 mod-agent 的设计启示  |
 | [claude-code-guide.md](./claude-code-guide.md)                     | 对标产品实战教程：Claude Code 今天怎么用、内部发生什么、每一处限制的数值是多少（逐页核实） |
-| [architecture.md](./architecture.md)                               | 总体分层架构、架构决策记录（ADR）、技术选型、monorepo 结构                                 |
+| [architecture.md](./architecture.md)                               | 总体分层、架构决策记录（ADR）、技术选型、仓库实际结构                                      |
 | [codebase-map.md](./codebase-map.md)                               | 代码库地图：`src/` 每个目录放什么、真实依赖怎么走、结构债在哪                              |
 | [agent-loop.md](./agent-loop.md)                                   | Agent Runtime：任务状态机、核心循环、停止/恢复/预算语义                                    |
 | [context-engineering.md](./context-engineering.md)                 | 代码库理解、分层检索、上下文装配与压缩、注入防护                                           |

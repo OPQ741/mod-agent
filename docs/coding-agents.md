@@ -436,7 +436,7 @@ flowchart TD
 - **值得借鉴的具体机制**：
   1. Verify 写进 runtime 而不是事后补救，与 [verification-and-multiagent.md §1](./verification-and-multiagent.md#_1-验证流水线) 同形。
   2. 并行子 agent × 独立 worktree 是 [verification-and-multiagent.md §5.4](./verification-and-multiagent.md#_5-4-交接与隔离) 的物理隔离做法，8 这个并发上限也是一个可直接借的常量。
-  3. 这次泄露事故本身是合规与供应链教材：`.env` 进仓库就等于密钥外泄，[security.md §5](./security.md#_5-网络、密钥与外部数据) 的密钥处理与 [architecture.md §5](./architecture.md#_5-建议代码仓库结构) 的仓库结构约束都要把这条当测试用例。
+  3. 这次泄露事故本身是合规与供应链教材：`.env` 进仓库就等于密钥外泄，[security.md §5](./security.md#_5-网络、密钥与外部数据) 的密钥处理与 [architecture.md §5](./architecture.md#_5-代码仓库结构) 的仓库结构约束都要把这条当测试用例。
 - **官方链接**：GitHub: https://github.com/xai-org/grok-build
 
 #### 1.13 Plandex（plandex-ai/plandex）
@@ -1344,7 +1344,7 @@ flowchart TD
 - **编辑与变更策略**：由宿主 CLI 决定，SDK 只透传沙箱与审批配置。
 - **工具与扩展**：与 CLI 共享同一套工具注册；`outputSchema` 是 SDK 侧新增的结构化出口。
 - **权限 · 审批 · 沙箱**：SDK 把 CLI 的沙箱与审批参数透传出来，判定仍在 CLI 内做，没有在 SDK 层再开一个口子。
-- **值得借鉴的具体机制**：① 「一份内核、两个出口」是 mod-agent「CLI + SDK 双出口」的现成架构范本，落点在 ADR-7 与 [architecture.md §5](./architecture.md#_5-建议代码仓库结构)：SDK 不写第二套逻辑，只做事件流的类型化包装；② 事件流是共享内核，`session_id` + result subtype 这套终止语义与 [data-and-events.md §1](./data-and-events.md#_1-eventstream-事件模型)、ADR-2 对得上，SDK 应暴露同一份事件而不是另造一套回调；③ 预算烧穿是一等终止原因（`error_max_budget_usd`）而不是调用方自己数 token，见 [agent-loop.md §6](./agent-loop.md#_6-预算与循环防护)。
+- **值得借鉴的具体机制**：① 「一份内核、两个出口」是 mod-agent「CLI + SDK 双出口」的现成架构范本，落点在 ADR-7 与 [architecture.md §5](./architecture.md#_5-代码仓库结构)：SDK 不写第二套逻辑，只做事件流的类型化包装；② 事件流是共享内核，`session_id` + result subtype 这套终止语义与 [data-and-events.md §1](./data-and-events.md#_1-eventstream-事件模型)、ADR-2 对得上，SDK 应暴露同一份事件而不是另造一套回调；③ 预算烧穿是一等终止原因（`error_max_budget_usd`）而不是调用方自己数 token，见 [agent-loop.md §6](./agent-loop.md#_6-预算与循环防护)。
 - **官方链接**：文档: https://code.claude.com/docs/en/agent-sdk/overview ｜ GitHub: https://github.com/openai/codex
 
 #### 4.21 deepagents（langchain-ai/deepagents）
@@ -1428,7 +1428,7 @@ flowchart TD
 - **编辑与变更策略**：Spec Kit 的产物是规约与任务清单，落码由被适配的 agent 完成。
 - **工具与扩展**：Spec Kit 适配多家 agent；execpolicy 是策略层组件。
 - **权限 · 审批 · 沙箱**：execpolicy 就是审批层的一个实现样本：三态 + fail-closed，策略与代码分离、可独立测试。
-- **值得借鉴的具体机制**：① 它是「高风险操作的显式审批不能只靠 prompt 约束」这条硬约束的公开参考实现，直接支撑 ADR-8 与 [security.md §4](./security.md#_4-命令执行层)：命令判定必须 fail-closed，未匹配即拒绝，而不是默认放行再补日志；② 规则自带 `match` / `not_match` 用例，把权限策略变成可测试对象，mod-agent 的策略层应按 ADR-8 单独跑一组策略用例，与 [architecture.md §5](./architecture.md#_5-建议代码仓库结构) 的契约测试并列；③ 「规约即接口」正在成为独立工具品类：Spec Kit 与本页 §2.12 Kiro 的规约三件套同源，mod-agent 的计划文件（[agent-loop.md §3.2](./agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项)）是同一趋势里的最小实现。
+- **值得借鉴的具体机制**：① 它是「高风险操作的显式审批不能只靠 prompt 约束」这条硬约束的公开参考实现，直接支撑 ADR-8 与 [security.md §4](./security.md#_4-命令执行层)：命令判定必须 fail-closed，未匹配即拒绝，而不是默认放行再补日志；② 规则自带 `match` / `not_match` 用例，把权限策略变成可测试对象，mod-agent 的策略层应按 ADR-8 单独跑一组策略用例，与 [architecture.md §5](./architecture.md#_5-代码仓库结构) 的契约测试并列；③ 「规约即接口」正在成为独立工具品类：Spec Kit 与本页 §2.12 Kiro 的规约三件套同源，mod-agent 的计划文件（[agent-loop.md §3.2](./agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项)）是同一趋势里的最小实现。
 - **官方链接**：GitHub: https://github.com/openai/codex ｜ https://github.com/github/spec-kit
 
 ---
@@ -1556,7 +1556,7 @@ Agentless 用分层定位 → 多候选补丁采样 → 测试重排选最优的
 - AutoCodeRover 是 Sonar 源码可用许可（非商业竞争性用途）、Crush 是 FSL-1.1-MIT（限期后转 MIT）、Claude Code 是自定义源码许可、Mastra 是双许可。源码可见不等于 OSI 开源，合规上必须逐项目核对 LICENSE；
 - OpenCode 迁到 anomalyco、Goose 交给 Linux 基金会 AAIF、OpenHands 改名迁组织、MetaGPT/AutoCodeRover/gpt-engineer 都换过 GitHub slug。引用仓库地址时用会自动跳转的规范 URL，并定期复核。
 
-> **对 mod-agent**：这是 [references.md](./references.md) 的维护纪律，也是 [roadmap.md](./roadmap.md) 选型阶段的检查项：每个依赖记录许可证 / 最近提交 / 归档状态 / 替代方案，锁文件固定版本（[architecture.md §5](./architecture.md#_5-建议代码仓库结构)已要求 SDK 版本锁死与契约测试）。
+> **对 mod-agent**：这是 [references.md](./references.md) 的维护纪律，也是 [roadmap.md](./roadmap.md) 选型阶段的检查项：每个依赖记录许可证 / 最近提交 / 归档状态 / 替代方案，锁文件固定版本（[architecture.md §5](./architecture.md#_5-代码仓库结构)已要求 SDK 版本锁死与契约测试）。
 
 ### 5.13 定稿之后的两条追加实证
 

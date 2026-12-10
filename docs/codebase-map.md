@@ -1,6 +1,6 @@
 # Codebase Map · 代码库地图与结构体检
 
-> 基线：`master` @ `628bcd9` + 未提交的 loop 第二阶段（行数按工作区实测，计非空行）。`src/` 共 96 个 TS 文件、27,007 行；`tests/` 41 个文件、15,816 行、787 条用例（`npm run test:coverage`：783 通过 / 4 跳过 / 0 失败，114 s，行覆盖 86.12%）。
+> 基线：`master` @ `04022d2`（行数按工作区实测，计非空行）。`src/` 共 96 个 TS 文件、27,007 行；`tests/` 41 个文件、15,816 行、787 条用例（`npm run test:coverage`：783 通过 / 4 跳过 / 0 失败，114 s，行覆盖 86.12%）。
 >
 > 目录、行数、依赖边都是脚本扫 `src/` 得出的，不是照抄文档。§1–§4 是"地图"，随代码更新；§5 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](./audit/CURRENT_REVIEW_2026-12-01.md)。
 
@@ -191,7 +191,9 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 > 顺带一条环境教训：早期在旧 `node_modules`（vitest 3.2.7，而 lockfile 是 5.1.2）上跑全量时，`worktree-review.test.ts` 有一条会撞 30 s 超时；`npm install` 把依赖对齐 lockfile 后，同一套用例在 vitest 5.1.2 下 **0 失败**。遇到"数字不对劲"先确认 `npm ls vitest` 与 lockfile 一致，再去怀疑用例本身。
 
-**8. 文档与代码的漂移。** `docs/architecture.md` §5"建议代码仓库结构"仍列 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/`，`src/` 下都不存在（TUI 实际在 `cli/tui.ts`，计划逻辑在 `loop/index.ts` + `tools/builtin/plan.ts`）。`docs/index.md` 指向 11-29 的评审，而最新是 12-01。建议把 §5 改成"当前结构（以本文为入口）+ 规划中"两列，避免新人按图找不存在的目录。
+**8. ✅ 文档与代码的漂移（2026-12-10 已修）。** `docs/architecture.md` §5 原列 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/`，`src/` 下都不存在。现在 §5 是实际结构 + 单列"设计稿里有、代码里没有"（TUI 在 `cli/tui.ts`，计划逻辑在 `tools/builtin/plan.ts` + plan 模式，Skills 在 `.mod/skills`），§4 技术选型逐行改成代码里真在用的值；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](./audit/CURRENT_REVIEW_2026-12-01.md)。取舍过程记在 [ADR_2026-12-10_TECH_SELECTION.md](./audit/ADR_2026-12-10_TECH_SELECTION.md)。
+
+**10. ✅ 词法检索加探测式 ripgrep（2026-12-10 落地，ADR 决策 2）。** 内置 `walk()` 只按目录名过滤、不读 `.gitignore`、有 10,000 文件上限，大仓库会把预算花在产物目录上。现在 `repo.search_text` 先探 `rg --version`：可用就走 rg（`-c` 取精确计数 + `-n` 取正文，两轮），不可用或输出不可解析就回退内置实现，两条路结果形状一致，响应里用 `engine` 标注走的哪条。逃生阀是 `MOD_AGENT_DISABLE_RIPGREP=1`。回归证据：`tests/repo-search-ripgrep.test.ts` 11 条（fake runner 回放 rg 输出，不依赖机器装没装 rg）。
 
 **9. 可选：三个偏胖的模块。** `tools/builtin/repo.ts` 730 行 6 个工具、`policy/engine.ts` 的 `evaluateValidation` 369 行、`tools/executor.ts` 的 `execute` 273 行。都属于"读得下去但再长就难受"，建议按改动频率决定，不必为拆而拆。
 
@@ -205,6 +207,8 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 2. ✅ **覆盖率基线**（已完成，见 §6.5）→ `npm run test:coverage`。
 3. ✅ **抽 `provider-http.ts` + `shared/casts.ts`**（已完成，见 §6.6；纯搬移、行为不变）→ `npm run typecheck && npm run test`。
 4. ✅ **拆 `loop.ts`**：第一阶段（无状态辅助进 `runtime/loop/`）与第二阶段（从 `runTask` 抽带状态阶段，`runTask` 1,731 → 551 行）都已完成，见 §6.1；每步都跑了 `npm test` 与 `npm run eval`。
-5. **同步 `architecture.md` §5 与 `docs/index.md`** → `npm run lint:links && npm run lint`。
+5. ✅ **同步 `architecture.md` §5 与 `docs/index.md`**（已完成）：§5 改成实际结构并列出「设计稿里有、代码里没有」的 `planner/` / `tui/` / `plugins/` / `infra/` / `.agent/`，§4 技术选型改回代码里真实在用的（`node:sqlite`、自研 MCP、自研日志、无向量库）；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](./audit/CURRENT_REVIEW_2026-12-01.md)，并修掉「monorepo 结构」这句过时描述。→ `npm run lint:links && npm run lint`。
+6. ✅ **词法检索加探测式 ripgrep**（已完成，见 §6.10 / [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 2）→ `npm test`（`tests/repo-search-ripgrep.test.ts`）。
+7. **待做**：`store/driver.ts` 把 `node:sqlite` 收在一层后面（ADR 决策 1）；MCP 对端契约测试（ADR 决策 4）。
 
 第 3 步之后才动 `loop.ts`：先把重复的 HTTP 层收掉，拆主循环时才不会两边同时改。第 4 步是纯体力活，建议单独开 PR，改动动机与影响面写清楚，避免和功能改动混在一起。第一阶段的模块边界已经换了位置（`runtime/loop/*`），外部只经 `loop/index.ts` 的导出面访问，深路径导入一律改成了 `loop/index.js`。

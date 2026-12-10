@@ -161,66 +161,91 @@ flowchart TB
 | Model Gateway      | Provider 适配、路由、用量统计、结构化输出校验                                                                     | 不与任务持久化耦合成一个大类         |
 | Plugin Loader      | 声明式 plugin 与函数级 mod 的加载、审计与信任分级（详见 [tools-and-extensions.md §7](./tools-and-extensions.md)） | 不越 Policy 授权、不静默改写引擎事件 |
 
+> 上表是**职责边界（目标态）**。已落地与否见 §5：`Planner` 与 `Plugin Loader` 目前没有对应代码，`Session Manager` 只是 `cli/session.ts` 的一次会话组装（不做 fork / branch / export）。
+
 ## 4. 技术选型
 
-| 层次          | MVP 选型                                        | 备选 / 升级            | 理由                                     |
-| ------------- | ----------------------------------------------- | ---------------------- | ---------------------------------------- |
-| 语言 / 运行时 | TypeScript + Node.js                            | —                      | 流式原生、生态成熟                       |
-| CLI 框架      | Commander                                       | —                      | 子命令组合标准方案                       |
-| 终端渲染      | 原生 ANSI                                       | —                      | 备用屏幕 + 分区重绘，不新增运行时依赖    |
-| 数据校验      | Zod                                             | TypeBox                | 入参 / 计划 / 模型输出统一校验           |
-| 本地存储      | SQLite（better-sqlite3）                        | PostgreSQL（团队阶段） | 零运维本地持久化                         |
-| 代码解析      | TypeScript Compiler API / ts-morph；tree-sitter | SCIP                   | 符号定义 / 引用 / 类型；多语言容错语法树 |
-| 词法检索      | ripgrep                                         | —                      | 事实标准、性能极佳                       |
-| 向量检索      | 本地嵌入式（可选）                              | LanceDB                | 项目级无需独立向量服务                   |
-| 沙箱          | Docker（默认）+ 受限子进程（降级）              | OS 级沙箱              | 命令隔离、网络默认关闭                   |
-| 协议扩展      | MCP 官方 TypeScript SDK                         | —                      | 外部工具生态事实标准                     |
-| 工作区隔离    | Git Worktree + shadow commit                    | 每任务副本             | diff 易审查、任务间不污染                |
-| 观测          | 结构化日志（pino）+ trace                       | OpenTelemetry          | 串联任务 / 模型 / 工具 / 审批            |
-| 浏览器验证    | Playwright（后期）                              | —                      | UI 复现、截图、E2E                       |
+表中"MVP 选型"是**代码里的实际选型**（`package.json` 的运行时依赖只有 `commander`、`typescript`、`zod` 三项），"备选 / 升级"才是还没做的方向。
+
+| 层次          | MVP 选型                                   | 备选 / 升级            | 理由                                          |
+| ------------- | ------------------------------------------ | ---------------------- | --------------------------------------------- |
+| 语言 / 运行时 | TypeScript + Node.js                       | —                      | 流式原生、生态成熟                            |
+| CLI 框架      | Commander                                  | —                      | 子命令组合标准方案                            |
+| 终端渲染      | 原生 ANSI                                  | —                      | 备用屏幕 + 分区重绘，不新增运行时依赖         |
+| 数据校验      | Zod                                        | TypeBox                | 入参 / 计划 / 模型输出统一校验                |
+| 本地存储      | `node:sqlite`（Node 22.5+ 内置）           | PostgreSQL（团队阶段） | 零运维本地持久化，不引原生模块                |
+| 代码解析      | TypeScript Compiler API（按需加载）        | tree-sitter / SCIP     | 符号定义 / 引用 / 类型；多语言再补语法树      |
+| 词法检索      | 自研 walk（默认）+ 探测式 ripgrep          | ripgrep 硬依赖         | 零依赖能跑；有 rg 时自动提速并尊重 .gitignore |
+| 向量检索      | 未实现（词法 + 符号 + repo map）           | LanceDB                | 先证明词法不够用，再引向量服务                |
+| 沙箱          | 受限子进程（默认）+ Docker（显式启用）     | OS 级沙箱              | Docker 需显式开启，未开启时不宣称隔离         |
+| 协议扩展      | 自研 MCP Client（stdio / Streamable HTTP） | 官方 TypeScript SDK    | 需要 DNS pin 与私网校验，SDK 表达不了         |
+| 工作区隔离    | Git Worktree + shadow commit               | 每任务副本             | diff 易审查、任务间不污染                     |
+| 观测          | 自研结构化日志（脱敏）+ metrics            | OpenTelemetry          | 串联任务 / 模型 / 工具 / 审批                 |
+| 浏览器验证    | Playwright（后期）                         | —                      | UI 复现、截图、E2E                            |
 
 > 框架取舍：先实现清晰的领域状态机与轻量 Agent Loop，再按需评估 Agents SDK / LangGraph.js。无论是否引入图框架，任务状态、权限与业务审计都要留在本系统手里。
 
-## 5. 建议代码仓库结构
+## 5. 代码仓库结构
+
+下面是**当前仓库实际结构**（`master` @ `04022d2`）。目录即 `ls src/` 的结果，不是设想；每一项都能在 `src/` 里点到文件。
 
 ```text
 src/
-  cli/                  # Commander 入口、子命令
-  tui/                  # ANSI 组件：流式输出、工具状态、Diff、审批
-  runtime/              # Agent loop、状态转换、停止条件、预算防护
-  planner/              # 需求归一化、计划生成与校验、replan
-  context/              # RepoProfile、检索、上下文装配与压缩
-  tools/                # 内部工具：file/search/patch/command/test
-  mcp/                  # MCP Client
-  skills/               # Skill 加载、选择与版本
-  policy/               # 风险判定、审批规则、注入检测
-  sandbox/              # Docker / 受限子进程、命令生命周期
-  patch/                # Diff、补丁校验、安全路径写入
-  validation/           # typecheck / lint / test / build
-  model/                # Model Gateway、Provider、路由、提示词
-  store/                # SQLite schema、repositories、事件追加
-  observability/        # trace、metrics、logging
-  evals/                # 数据集、评分器、回归用例
-  plugins/              # Plugin Loader：清单解析、marketplace 校验、mod 沙箱装载
-  shared/               # DTO、Zod schemas、事件类型定义
-.agent/
-  skills/
-    bug-triage/SKILL.md
-    react-feature/SKILL.md
-    test-repair/SKILL.md
-  plugins/              # 项目级声明式插件（与 skills 同目录约定，可提交）
-  mods/                 # 项目级函数级 mod（Phase 6+ 生效；须逐个显式批准）
-infra/
-  docker/
-  migrations/
-docs/
+  cli/                  # Commander 命令注册与执行、REPL、TUI 渲染、审批交互、
+                        # 凭证与首启引导、doctor / worktree-review / models 子命令
+  sdk/                  # query()：与 CLI 共用内核的编程接口
+  runtime/              # 任务生命周期、状态机、驱动器、预算、进度守卫、变更范围
+    loop/               # 唯一主循环
+      index.ts          #   runTask：编排 + 预算 / 解析决策 / ask / 检查点
+      state.ts          #   LoopState / LoopRuntime / StageResult
+      context.ts        #   上下文装配（含压缩）
+      model-call.ts     #   模型调用、流式增量、断流恢复
+      tools.ts          #   工具批处理、审批挂起与恢复
+      verify.ts         #   验证、修复回喂、交付
+      events.ts         #   EventSink、事件序号、失败事件脱敏
+      stream.ts         #   增量 / 进度合并阈值
+      messages.ts       #   种子消息、悬空 tool_use 补齐、结果渲染
+      delivery.ts       #   失败锚点、交付报告、computeDiff
+      plumbing.ts       #   工具上下文、检查点
+      artifacts.ts      #   产物落盘（runtime 里显式允许读盘的两处之一）
+  context/              # 系统提示词分层、规则收集（AGENTS.md / @import）、repo map、压缩
+  model/                # 网关（超时 / 重试 / 记账 / 流式）、anthropic 与 openai-compat
+                        # 适配器、provider-http、消息块工具、模型档案、回放
+  tools/                # registry、executor、Hook、builtin/（repo、edit、command、
+                        # plan、symbols、impact、subagent）
+  mcp/                  # 自研 MCP 客户端（stdio + Streamable HTTP）、HTTP 安全、信任指纹
+  skills/               # .mod/skills/<name>/SKILL.md 的索引加载
+  policy/               # 权限判定引擎、规则匹配、命令拆段、路径守卫、自动分类
+  sandbox/              # 受限子进程与 Docker 后端、分层路由、命令生命周期、可执行文件解析
+  patch/                # 统一 diff、编辑引擎（read-before-edit、精确替换、结构化校验）
+  validation/           # typecheck / lint / test / build 的统一执行与报告归一化
+  worktree/             # Git worktree 创建 / 清理 / 状态、结构化 diff、按 hunk 撤销
+  store/                # node:sqlite 与内存 Store、事件追加、检查点、迁移
+  observability/        # 结构化日志（脱敏）与 metrics
+  config/               # settings、profiles、permissions、用户设置落盘
+  shared/               # 契约与 Zod schema、错误、id、hash、token 估算、脱敏（唯一叶子层）
+tests/                  # 41 个文件 / 787 条离线用例（ScriptedProvider 回放）
+evals/                  # 39 个确定性端到端场景 + run.mjs
+scripts/                # 文档链接校验、AGENTS.md 命令校验、压测
+docs/                   # VitePress 站点（含 audit/ 下带日期的评审）
 ```
 
-模块边界约束：
+### 设计稿里有、代码里没有
+
+早期设计稿里的 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/` 都**不存在**，别照着找：
+
+- **`planner/`**：没有独立的规划器或重规划器。计划能力是 `tools/builtin/plan.ts`（`enter_plan_mode` / `exit_plan_mode`）加 runtime 的 plan 模式判定；计划文本由模型产出、由工具校验。
+- **`tui/`**：TUI 是 `cli/tui.ts` 一个文件（765 行），不拆组件目录。
+- **`plugins/`**：没有 Plugin Loader。扩展面只有两条——MCP Server 与项目级 Skills；没有声明式 plugin 清单，也没有函数级 mod。
+- **`infra/`、`Dockerfile`**：仓库根目录没有 `infra/`，也没有入库的镜像定义。Docker 沙箱是 `sandbox/` 里的一个后端，需显式启用；未启用时退化为受限子进程，不提供文件系统与网络隔离。
+- **`.agent/skills/`**：实际约定是 `.mod/skills/<name>/SKILL.md`（`src/skills/loader.ts:42`），整个 `.mod/` 被 gitignore，所以 Skills 属于本地 / 运行期资产，不随仓库提交。
+
+模块边界约束（由 `eslint.boundaries.mjs` 在 CI 里检查，不是口头约定）：
 
 - `runtime` 不直接 `import fs` / `child_process` / 模型厂商 SDK，一律通过接口注入；
+- `node:fs` 在 `runtime` 里只有两处显式例外：`loop/artifacts.ts` 与 `runtime.ts`，其余 runtime 文件新增读盘会直接报错；
 - `policy` 不依赖模型输出的自然语言来决定授权；
 - `sandbox/command` 不知道 Agent 的提示词，只执行收到且通过策略的结构化请求；
 - `context` 返回的每个证据片段都带来源、路径、行范围、hash；
 - `store` 通过事务同时做状态转换与事件追加；
-- Provider SDK、MCP SDK 版本在锁文件中固定，升级时跑契约与安全回归。
+- Provider SDK、MCP SDK 版本在锁文件中固定，升级时跑契约与安全回归（当前 MCP 是自研客户端，不依赖官方 SDK）。
