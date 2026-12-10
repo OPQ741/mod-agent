@@ -65,6 +65,7 @@ export default defineConfig({
       { text: "23 · 开发实现指南", link: "/development-guide" },
       { text: "24 · 参考来源", link: "/references" },
       { text: "25 · 测试指南", link: "/testing-guide" },
+      { text: "26 · 代码库地图", link: "/codebase-map" },
     ],
     socialLinks: [{ icon: "github", link: "https://github.com/OPQ741/mod-agent" }],
   },
