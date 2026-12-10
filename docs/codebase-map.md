@@ -1,6 +1,6 @@
 # Codebase Map · 代码库地图与结构体检
 
-> 基线：`master` @ `04edb8b`。`src/` 共 82 个 TS 文件、26,633 行；`tests/` 41 个文件、15,813 行、787 条用例（本机 `npm test`：782 通过 / 1 超时 / 4 跳过，145 s）。
+> 基线：`master` @ `04edb8b`，2026-12-10 实测。`src/` 共 82 个 TS 文件、26,633 行；`tests/` 41 个文件、15,813 行、787 条用例（`npm run test:coverage`：783 通过 / 4 跳过 / 0 失败，114 s，行覆盖 86.12%）。
 >
 > 目录、行数、依赖边都是脚本扫 `src/` 得出的，不是照抄文档。§1–§4 是"地图"，随代码更新；§5 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](./audit/CURRENT_REVIEW_2026-12-01.md)。
 
@@ -119,7 +119,7 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 | `cli`     | 几乎全部                                                                                                               | 14         |
 | `sdk`     | runtime, model, config, observability, validation, shared                                                              | 1          |
 
-结论：**无环，方向基本正确**，`shared` 是干净叶子，`runtime` 不直接碰 `node:fs` / `node:child_process`（实测 0 处），provider SDK 差异完全关在 `model/` 内。有 4 条边属于"借道"，可消除：
+结论：**无环，方向基本正确**，`shared` 是干净叶子，`runtime` 不碰 `node:child_process`（0 处）、也不直连厂商适配器，provider 差异完全关在 `model/` 内。唯一越界的是 `node:fs`：`loop.ts:20`（落产物）与 `runtime.ts:14`（写计划文件、`realpath` 工作区、读 `package.json`）——这两处本该走注入的 workspace I/O，现在被边界规则钉成显式例外。有 4 条边属于"借道"，可消除：
 
 | 边                                   | 实际引用                                             | 性质                                                    |
 | ------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------- |
@@ -140,15 +140,32 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 **3. `cli/index.ts` 1,327 行同时做命令注册与业务执行。** `runCli` 340 行、`executeMain` 306 行，另有 9 个 `execute*`。`models-command.ts` 已经证明"一个子命令一个文件"可行，可以照此推进。
 
-**4. 分层约束只写在文档里，没有 CI 校验。** `AGENTS.md` §7 要求 runtime 不 import fs/child_process —— 现在确实守住了，但 `eslint.config.mjs` 只用了 `js.recommended` + `tseslint.recommended`，没有任何 import 边界规则。下一次退化只能靠 code review 抓到。建议按目录加 `no-restricted-imports`：`runtime` 禁 `node:fs`、`node:child_process`、`**/model/anthropic*`；`shared` 禁跨层；`store` 禁 `model`。这是投入最小、收益最长的一条。
+**4. ✅ 分层约束已进 CI（2026-12-10 落地）。** 规则表在 `eslint.boundaries.mjs`，`eslint.config.mjs` 只做 `...boundaryConfigs()` 展开（不然根配置要从 67 行涨到 430 行）。表里按目录声明"不能依赖谁"：`shared` 禁一切跨层 + 禁 fs/child_process/http/net（它是纯函数层）；`store`、`model`、`policy`、`context`、`tools`、`sandbox`、`validation`、`mcp`、`sdk` 各自禁掉不该依赖的上层；`runtime` 禁 `node:child_process`、禁直连厂商适配器、禁反向依赖 `cli`/`sdk`。规则只覆盖"今天成立"的边，留白的就是 §5 表里那 4 条借道——把它们消除后再收紧。`runtime` 的 `node:fs` 单列成一条针对 `loop.ts`、`runtime.ts` 的例外记录，其他 runtime 文件新增读盘会直接红。
+最新一次全量 `npm run lint:eslint` 零告警；用临时违规文件验证过三类规则（跨层、`node:child_process`、`node:fs/promises`）都会拦，且同一行只报一次（探针已删）。
 
-**5. 覆盖率没有基线。** `vitest.config.ts` 没配 coverage，787 条用例里没人知道哪些模块是 0 覆盖。`skills/loader.ts`、`policy/classifier.ts`、`runtime/progress.ts`、`patch/diff.ts` 都没有独立测试文件（只被其他用例间接覆盖）。建议先接 `@vitest/coverage-v8` 只出报告不设阈值，看清基线后再上"只降不升"的 ratchet——一上来定 80% 只会逼出凑数的断言。
+**5. ✅ 覆盖率基线已建立（2026-12-10 落地）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`，`coverage` 段暂时**不设阈值**（先有基线再谈门槛）。
+
+当前基线：语句 83.28%、分支 71.08%、函数 86.99%、行 86.12%。
+
+| 层              | 行覆盖 | 层        | 行覆盖 |
+| --------------- | ------ | --------- | ------ |
+| `observability` | 68.4%  | `mcp`     | 85.9%  |
+| `cli`           | 78.9%  | `runtime` | 86.6%  |
+| `skills`        | 82.5%  | `sandbox` | 87.2%  |
+| `config`        | 84.0%  | `model`   | 89.2%  |
+| `tools`         | 84.0%  | `store`   | 90.2%  |
+
+`policy` 91.9%、`context` 93.6%、`patch` 96.1%、`validation` 98.2%，安全与上下文这两块反而最扎实。真正薄的是**前端交互**：`cli/render.ts` 56.9%、`cli/models-command.ts` 61.4%、`cli/repl.ts` 63.4%，而 `cli/` 恰好是改动最频繁的层。0 覆盖只有两个文件：`cli/main.ts`（1 行入口）与 `sandbox/types.ts`（纯类型，无可执行行）。
+
+分支 71% 是比行覆盖更值得看的口径——差在防御性分支（超时、断流、并发冲突的 `catch` 路径）。要抬就抬分支：先盯 `cli/repl`、`render` 与 `tools/builtin`，别用行覆盖刷数字。
 
 ### P2 · 局部重复与体验问题
 
 **6. 两个 provider 适配器各写了一份 HTTP 与解析工具。** `stringifyBlocks` 在 `anthropic.ts:222` 与 `openai-compat.ts:261` 各一份；`asRecord` 在 `openai-compat.ts:597` 与 `tools/executor.ts:530` 各一份；`numberOr`、`safeReadBody`、`isAbortError`、`parseArgsSafely`、`classifyHttpError` 只存在于 openai 一侧，anthropic 有自己的一套。两个文件各自 `fetch`（`anthropic.ts:106`、`openai-compat.ts:126`），超时、错误分类、SSE 读取各写一遍，约 100–150 行重复。建议抽 `model/provider-http.ts`（fetch + 超时 + HTTP 错误分类 + SSE 迭代）与 `shared/casts.ts`。
 
-**7. 测试时长与一条环境敏感的用例。** 全量 145 s（collect 累计 203 s）。`tests/worktree-review.test.ts` 单跑 4 条 21 s，满负载并发时其中一条撞 30 s 超时失败、单跑通过——说明它对机器负载敏感，而不是逻辑错。建议该文件单独 `testTimeout: 60_000` 或改用串行池；git fixture 用一次性模板目录复制，而不是每个用例重新 `git init` + 提交。CI 上双 OS 跑全量，这条会放大成两倍成本。
+**7. 测试时长集中在少数几个重型文件。** 全量 114 s，但 `cli.test.ts` 76 条占 97 s、`worktree.test.ts` 8 条占 58 s：它们每个用例都真起 `git` 与 CLI 子进程。建议把 git fixture 改成"一份模板目录 + 复制"，而不是每条用例重新 `git init` 加重建历史；CI 双 OS 跑全量，这一项会放大成两倍成本。
+
+> 顺带一条环境教训：早期在旧 `node_modules`（vitest 3.2.7，而 lockfile 是 5.1.2）上跑全量时，`worktree-review.test.ts` 有一条会撞 30 s 超时；`npm install` 把依赖对齐 lockfile 后，同一套用例在 vitest 5.1.2 下 **0 失败**。遇到"数字不对劲"先确认 `npm ls vitest` 与 lockfile 一致，再去怀疑用例本身。
 
 **8. 文档与代码的漂移。** `docs/architecture.md` §5"建议代码仓库结构"仍列 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/`，`src/` 下都不存在（TUI 实际在 `cli/tui.ts`，计划逻辑在 `loop.ts` + `tools/builtin/plan.ts`）。`docs/index.md` 指向 11-29 的评审，而最新是 12-01。建议把 §5 改成"当前结构（以本文为入口）+ 规划中"两列，避免新人按图找不存在的目录。
 
@@ -160,10 +177,10 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 ## 7. 如果要动手，按这个顺序
 
-1. **加边界 lint**（一个配置文件，零行为变化）→ `npm run lint`。
-2. **接覆盖率报告**（只记录不卡）→ `npm run test -- --coverage`，把基线数字写进本文 §6。
+1. ✅ **边界 lint**（已完成，见 §6.4）→ `npm run lint`。
+2. ✅ **覆盖率基线**（已完成，见 §6.5）→ `npm run test:coverage`。
 3. **抽 `provider-http.ts` + `shared/casts.ts`**（纯搬移，行为不变）→ `npm run typecheck && npm run test`。
 4. **拆 `loop.ts`**：先抽纯函数，再抽阶段，每步都跑 `npm test` 与 `npm run eval`。
 5. **同步 `architecture.md` §5 与 `docs/index.md`** → `npm run lint:links && npm run lint`。
 
-前两步一周内能落地且没有回归风险；第 4 步是纯体力活，建议单独开 PR，改动动机与影响面写清楚，避免和功能改动混在一起。
+第 3 步之后才动 `loop.ts`：先把重复的 HTTP 层收掉，拆主循环时才不会两边同时改。第 4 步是纯体力活，建议单独开 PR，改动动机与影响面写清楚，避免和功能改动混在一起。
