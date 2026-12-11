@@ -6,7 +6,7 @@ on:
   pull_request:
     branches: [master]
   schedule:
-    - cron: "23 3 * * 1"
+    - cron: '23 3 * * 1'
 
 permissions:
   contents: read
@@ -32,4 +32,4 @@ jobs:
       - name: Perform analysis
         uses: github/codeql-action/analyze@v3
         with:
-          category: "/language:javascript-typescript"
+          category: '/language:javascript-typescript'

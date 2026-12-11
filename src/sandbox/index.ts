@@ -8,21 +8,21 @@
  * 不知道自己从未被隔离。
  */
 
-import path from "node:path"
-import { stat } from "node:fs/promises"
+import path from 'node:path'
+import { stat } from 'node:fs/promises'
 import {
   normalizeCommandRequest,
   type CommandOutputChunk,
   type CommandRequestInput,
   type CommandResult,
   type NetworkProfile,
-} from "../shared/contracts.js"
-import { AppError } from "../shared/errors.js"
-import type { Settings } from "../config/settings.js"
-import { runProcess, OutputBudget, type RunProcessResult } from "./process-runner.js"
-import { TieredSandboxBackend } from "./tiered.js"
-import { selectSandboxImage } from "./image.js"
-import type { SandboxBackend, SandboxProbeResult } from "./types.js"
+} from '../shared/contracts.js'
+import { AppError } from '../shared/errors.js'
+import type { Settings } from '../config/settings.js'
+import { runProcess, OutputBudget, type RunProcessResult } from './process-runner.js'
+import { TieredSandboxBackend } from './tiered.js'
+import { selectSandboxImage } from './image.js'
+import type { SandboxBackend, SandboxProbeResult } from './types.js'
 
 export type { SandboxBackend, SandboxProbeResult }
 
@@ -61,7 +61,7 @@ export function applyWorkspaceSandboxPolicy(
  * 不能让人把"跑了沙箱后端"读成"全都隔离了"。
  */
 export class RestrictedSubprocessBackend implements SandboxBackend {
-  readonly id = "restricted-subprocess"
+  readonly id = 'restricted-subprocess'
 
   /**
    * 诚实的自我描述：**没有**网络隔离，也**没有**文件系统隔离。
@@ -75,7 +75,7 @@ export class RestrictedSubprocessBackend implements SandboxBackend {
    * 默认 `none` 会制造一个持续存在的假象：每条命令都"要求断网"，而实际阻断完全不存在，
    * 只剩一个正则在做意图拦截。默认值应当描述事实 —— 这里的事实是"没有隔离"。
    */
-  readonly defaultNetworkProfile = "inherit" as const
+  readonly defaultNetworkProfile = 'inherit' as const
 
   constructor(
     private readonly options: {
@@ -116,12 +116,12 @@ export class RestrictedSubprocessBackend implements SandboxBackend {
      * 这类间接联网 —— 所以错误码叫 `NETWORK_INTENT_BLOCKED` 而不是 `NETWORK_BLOCKED`，
      * 文案也写明"启发式"。要真断网请用 Docker 后端（`--network none`）。
      */
-    if (req.networkProfile === "none" && this.capabilities.networkIsolation === false) {
+    if (req.networkProfile === 'none' && this.capabilities.networkIsolation === false) {
       if (networkIntentGuard(req)) {
         throw new AppError(
-          "NETWORK_INTENT_BLOCKED",
-          "Command looks like it needs network access, and the active sandbox backend cannot enforce network isolation " +
-            "(heuristic intent guard, not a hard block). Use the Docker sandbox backend for real network isolation.",
+          'NETWORK_INTENT_BLOCKED',
+          'Command looks like it needs network access, and the active sandbox backend cannot enforce network isolation ' +
+            '(heuristic intent guard, not a hard block). Use the Docker sandbox backend for real network isolation.',
           { details: { executable: req.executable, networkProfile: req.networkProfile } },
         )
       }
@@ -140,7 +140,7 @@ export class RestrictedSubprocessBackend implements SandboxBackend {
     )
 
     if (result.spawnError) {
-      throw new AppError("COMMAND_EXIT_NONZERO", result.spawnError, {
+      throw new AppError('COMMAND_EXIT_NONZERO', result.spawnError, {
         details: { executable: req.executable, args: req.args },
       })
     }
@@ -179,7 +179,7 @@ const NETWORK_INTENT_PATTERN =
   /\b(curl|wget|nc|netcat|ssh|scp|rsync|git\s+(clone|fetch|pull|push)|npm\s+(install|publish)|pip\s+install|apt-get|apk\s+add)\b/i
 
 function networkIntentGuard(request: { executable: string; args?: string[] }): boolean {
-  const line = `${request.executable} ${(request.args ?? []).join(" ")}`
+  const line = `${request.executable} ${(request.args ?? []).join(' ')}`
   return NETWORK_INTENT_PATTERN.test(line)
 }
 
@@ -190,13 +190,13 @@ function networkIntentGuard(request: { executable: string; args?: string[] }): b
  * 是拒绝执行还是回落到受限子进程，默认**拒绝**。
  */
 export class DockerBackend implements SandboxBackend {
-  readonly id = "docker"
+  readonly id = 'docker'
 
   /** 容器是真的隔离：`--network none` 断出口，只挂载授权工作区。 */
   readonly capabilities = { networkIsolation: true, filesystemIsolation: true } as const
 
   /** 有真隔离才能把 `none` 作为默认 —— 这时默认值描述的是事实。 */
-  readonly defaultNetworkProfile = "none" as const
+  readonly defaultNetworkProfile = 'none' as const
 
   /** 实际使用的镜像（探测结果或显式配置），供 doctor 与测试断言。 */
   readonly image: string
@@ -210,18 +210,18 @@ export class DockerBackend implements SandboxBackend {
       envAllowlist?: readonly string[]
     },
   ) {
-    this.image = options.image ?? "node:22-alpine"
+    this.image = options.image ?? 'node:22-alpine'
   }
 
   async isAvailable(): Promise<boolean> {
     const probe = await runProcess(
       normalizeCommandRequest({
-        executable: "docker",
-        args: ["info"],
+        executable: 'docker',
+        args: ['info'],
         cwd: this.options.workspaceRoot,
         timeoutMs: 10_000,
-        networkProfile: "none",
-        reason: "probe docker availability",
+        networkProfile: 'none',
+        reason: 'probe docker availability',
       }),
       { maxOutputChars: 4096, maxTotalOutputBytes: 4096 },
     )
@@ -231,12 +231,12 @@ export class DockerBackend implements SandboxBackend {
   async isRootless(): Promise<boolean> {
     const probe = await runProcess(
       normalizeCommandRequest({
-        executable: "docker",
-        args: ["info", "--format", "{{json .SecurityOptions}}"],
+        executable: 'docker',
+        args: ['info', '--format', '{{json .SecurityOptions}}'],
         cwd: this.options.workspaceRoot,
         timeoutMs: 10_000,
-        networkProfile: "none",
-        reason: "probe rootless docker mode",
+        networkProfile: 'none',
+        reason: 'probe rootless docker mode',
       }),
       { maxOutputChars: 4096, maxTotalOutputBytes: 4096 },
     )
@@ -263,7 +263,7 @@ export class DockerBackend implements SandboxBackend {
     })
     const result = await runProcess(
       normalizeCommandRequest({
-        executable: "docker",
+        executable: 'docker',
         args,
         cwd: this.options.workspaceRoot,
         timeoutMs: req.timeoutMs,
@@ -279,7 +279,7 @@ export class DockerBackend implements SandboxBackend {
       },
     )
     if (result.spawnError) {
-      throw new AppError("SANDBOX_FAILURE", `Docker sandbox failed to start: ${result.spawnError}`)
+      throw new AppError('SANDBOX_FAILURE', `Docker sandbox failed to start: ${result.spawnError}`)
     }
     return {
       exitCode: result.exitCode,
@@ -302,8 +302,8 @@ export function isRootlessDockerInfo(output: string): boolean {
       Array.isArray(options) &&
       options.some(
         (option) =>
-          typeof option === "string" &&
-          (option === "name=rootless" || option.startsWith("name=rootless,")),
+          typeof option === 'string' &&
+          (option === 'name=rootless' || option.startsWith('name=rootless,')),
       )
     )
   } catch {
@@ -335,33 +335,33 @@ export function buildDockerRunArgs(spec: {
   user?: { uid: number; gid: number }
 }): string[] {
   return [
-    "run",
-    "--rm",
-    "-i",
-    "--network",
-    spec.networkProfile === "none" ? "none" : "bridge",
-    "--cap-drop=ALL",
-    "--security-opt=no-new-privileges",
-    "--read-only",
-    "--tmpfs",
-    "/tmp:rw,nosuid,nodev,size=512m",
-    "--tmpfs",
-    "/var/tmp:rw,nosuid,nodev,size=128m",
-    "--tmpfs",
-    "/run:rw,nosuid,nodev,size=64m",
-    "--pids-limit",
-    "256",
-    "--memory",
-    "2g",
-    "--cpus",
-    "1",
-    ...(spec.user ? ["--user", `${spec.user.uid}:${spec.user.gid}`, "-e", "HOME=/tmp"] : []),
-    "-v",
+    'run',
+    '--rm',
+    '-i',
+    '--network',
+    spec.networkProfile === 'none' ? 'none' : 'bridge',
+    '--cap-drop=ALL',
+    '--security-opt=no-new-privileges',
+    '--read-only',
+    '--tmpfs',
+    '/tmp:rw,nosuid,nodev,size=512m',
+    '--tmpfs',
+    '/var/tmp:rw,nosuid,nodev,size=128m',
+    '--tmpfs',
+    '/run:rw,nosuid,nodev,size=64m',
+    '--pids-limit',
+    '256',
+    '--memory',
+    '2g',
+    '--cpus',
+    '1',
+    ...(spec.user ? ['--user', `${spec.user.uid}:${spec.user.gid}`, '-e', 'HOME=/tmp'] : []),
+    '-v',
     `${spec.workspaceRoot}:/workspace:rw`,
-    "-w",
+    '-w',
     `/workspace/${toPosixRelative(spec.workspaceRoot, spec.cwd)}`,
     // End Docker option parsing before the image, which may come from project settings.
-    "--",
+    '--',
     spec.image,
     spec.executable,
     ...spec.args,
@@ -371,7 +371,7 @@ export function buildDockerRunArgs(spec: {
 async function resolveWorkspaceOwner(
   workspaceRoot: string,
 ): Promise<{ uid: number; gid: number } | undefined> {
-  if (process.platform === "win32") return undefined
+  if (process.platform === 'win32') return undefined
   try {
     const owner = await stat(workspaceRoot)
     return { uid: owner.uid, gid: owner.gid }
@@ -385,8 +385,8 @@ async function resolveWorkspaceOwner(
 
 function toPosixRelative(root: string, target: string): string {
   const rel = path.relative(root, target)
-  if (rel === "") return "."
-  return rel.split(path.sep).join("/")
+  if (rel === '') return '.'
+  return rel.split(path.sep).join('/')
 }
 
 /* ------------------------------------------------------------------ *
@@ -430,16 +430,16 @@ export async function selectSandbox(options: {
 
   if (settings.sandbox.requireRootless && !settings.sandbox.requireIsolation) {
     throw new AppError(
-      "SANDBOX_UNAVAILABLE",
-      "sandbox.requireRootless requires sandbox.requireIsolation; refusing to use a host backend.",
+      'SANDBOX_UNAVAILABLE',
+      'sandbox.requireRootless requires sandbox.requireIsolation; refusing to use a host backend.',
     )
   }
 
   if (settings.sandbox.requireIsolation && !settings.sandbox.enabled) {
     throw new AppError(
-      "SANDBOX_UNAVAILABLE",
-      "Required OS-level isolation is enabled, but sandbox.enabled is false. " +
-        "Enable the Docker sandbox; refusing to run on the host.",
+      'SANDBOX_UNAVAILABLE',
+      'Required OS-level isolation is enabled, but sandbox.enabled is false. ' +
+        'Enable the Docker sandbox; refusing to run on the host.',
     )
   }
 
@@ -447,11 +447,11 @@ export async function selectSandbox(options: {
     return {
       backend: restricted,
       coverage: [
-        "process lifecycle (timeout / cancel kills the whole process tree)",
-        "output size limits (per-command and session total)",
-        "cwd confined to the authorized workspace",
-        "NOT covered: filesystem visibility, network egress",
-        "default network profile: inherit (no egress blocking; `none` only triggers a heuristic intent guard)",
+        'process lifecycle (timeout / cancel kills the whole process tree)',
+        'output size limits (per-command and session total)',
+        'cwd confined to the authorized workspace',
+        'NOT covered: filesystem visibility, network egress',
+        'default network profile: inherit (no egress blocking; `none` only triggers a heuristic intent guard)',
       ],
       degraded: false,
     }
@@ -483,13 +483,13 @@ export async function selectSandbox(options: {
       return {
         backend: docker,
         coverage: [
-          "REQUIRED isolation: every command runs in the Docker container; no host Git light tier",
-          "network off by default, all capabilities dropped, no-new-privileges",
-          ...(settings.sandbox.requireRootless ? ["rootless Docker daemon verified"] : []),
+          'REQUIRED isolation: every command runs in the Docker container; no host Git light tier',
+          'network off by default, all capabilities dropped, no-new-privileges',
+          ...(settings.sandbox.requireRootless ? ['rootless Docker daemon verified'] : []),
           `container image: ${imageChoice.image} (${imageChoice.reason})`,
-          "mount: only the authorized workspace",
-          "pids / memory / cpu limits",
-          "process lifecycle and output limits",
+          'mount: only the authorized workspace',
+          'pids / memory / cpu limits',
+          'process lifecycle and output limits',
         ],
         degraded: false,
       }
@@ -502,13 +502,13 @@ export async function selectSandbox(options: {
        */
       backend: new TieredSandboxBackend({ light: restricted, isolated: docker }),
       coverage: [
-        "tiered sandbox: read-only git inspection runs on the host (process limits only; no fs/network isolation)",
-        "all other commands run in the container: network off by default, all capabilities dropped, no-new-privileges",
+        'tiered sandbox: read-only git inspection runs on the host (process limits only; no fs/network isolation)',
+        'all other commands run in the container: network off by default, all capabilities dropped, no-new-privileges',
         `container image: ${imageChoice.image} (${imageChoice.reason})`,
-        "mount: only the authorized workspace (container tier); dependencies already installed in the workspace stay visible",
-        "pids / memory / cpu limits (container tier)",
-        "process lifecycle and output limits (both tiers)",
-        "NOT covered: the light tier has no network or filesystem isolation; explicit networkProfile=none always routes to the container tier",
+        'mount: only the authorized workspace (container tier); dependencies already installed in the workspace stay visible',
+        'pids / memory / cpu limits (container tier)',
+        'process lifecycle and output limits (both tiers)',
+        'NOT covered: the light tier has no network or filesystem isolation; explicit networkProfile=none always routes to the container tier',
       ],
       degraded: false,
     }
@@ -516,8 +516,8 @@ export async function selectSandbox(options: {
 
   if (settings.sandbox.requireRootless && available && !rootless) {
     throw new AppError(
-      "SANDBOX_UNAVAILABLE",
-      "Rootless Docker is required, but the active daemon does not advertise the rootless security option.",
+      'SANDBOX_UNAVAILABLE',
+      'Rootless Docker is required, but the active daemon does not advertise the rootless security option.',
     )
   }
 
@@ -525,27 +525,27 @@ export async function selectSandbox(options: {
     let message: string
     if (settings.sandbox.requireRootless) {
       message =
-        "Required rootless Docker isolation is unavailable; refusing to run on a rootful daemon or the host."
+        'Required rootless Docker isolation is unavailable; refusing to run on a rootful daemon or the host.'
     } else if (settings.sandbox.requireIsolation) {
       message =
-        "Required OS-level isolation is unavailable because Docker is not available; refusing to run unsandboxed."
+        'Required OS-level isolation is unavailable because Docker is not available; refusing to run unsandboxed.'
     } else {
       message = [
-        "Sandbox is enabled but Docker is not available; refusing to run unsandboxed (fail-closed).",
-        "Set sandbox.enabled=false explicitly if you accept restricted-subprocess execution.",
-      ].join(" ")
+        'Sandbox is enabled but Docker is not available; refusing to run unsandboxed (fail-closed).',
+        'Set sandbox.enabled=false explicitly if you accept restricted-subprocess execution.',
+      ].join(' ')
     }
-    throw new AppError("SANDBOX_UNAVAILABLE", message)
+    throw new AppError('SANDBOX_UNAVAILABLE', message)
   }
   return {
     backend: restricted,
     coverage: [
-      "DEGRADED: Docker unavailable, fell back to restricted subprocess",
-      "NOT covered: filesystem visibility, network egress",
-      "default network profile: inherit (no egress blocking)",
+      'DEGRADED: Docker unavailable, fell back to restricted subprocess',
+      'NOT covered: filesystem visibility, network egress',
+      'default network profile: inherit (no egress blocking)',
     ],
     degraded: true,
   }
 }
 
-export { OutputBudget, runProcess, killTree } from "./process-runner.js"
+export { OutputBudget, runProcess, killTree } from './process-runner.js'

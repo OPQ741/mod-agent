@@ -4,15 +4,15 @@
  * 必须证明恶意正则无法阻塞 Runtime 主线程，扫描也有确定的资源上限。
  */
 
-import { describe, expect, it } from "vitest"
-import { createSearchTextTool } from "../src/tools/builtin/repo.js"
-import { createTempWorkspace, makePathGuard, makeToolContext } from "./helpers.js"
+import { describe, expect, it } from 'vitest'
+import { createSearchTextTool } from '../src/tools/builtin/repo.js'
+import { createTempWorkspace, makePathGuard, makeToolContext } from './helpers.js'
 
-describe("repo.search_text 安全边界", () => {
-  it("病态正则超时后终止 Worker，不阻塞主线程", async () => {
+describe('repo.search_text 安全边界', () => {
+  it('病态正则超时后终止 Worker，不阻塞主线程', async () => {
     const ws = await createTempWorkspace()
     try {
-      await ws.write("re2d.txt", `${"a".repeat(30_000)}!`)
+      await ws.write('re2d.txt', `${'a'.repeat(30_000)}!`)
       const tool = createSearchTextTool({ pathGuard: makePathGuard(ws), excludeDirs: [] })
       const startedAt = Date.now()
 
@@ -20,7 +20,7 @@ describe("repo.search_text 安全边界", () => {
         tool.execute(
           {
             path: ws.root,
-            pattern: "^(a|aa)+$",
+            pattern: '^(a|aa)+$',
             withLines: false,
             maxResults: 10,
             caseSensitive: true,
@@ -37,16 +37,16 @@ describe("repo.search_text 安全边界", () => {
     }
   })
 
-  it("正常正则搜索结果与 withLines 语义保持不变", async () => {
+  it('正常正则搜索结果与 withLines 语义保持不变', async () => {
     const ws = await createTempWorkspace()
     try {
-      await ws.write("src/a.ts", "needle one\nneedle two\n")
-      await ws.write("src/b.ts", "other\n")
+      await ws.write('src/a.ts', 'needle one\nneedle two\n')
+      await ws.write('src/b.ts', 'other\n')
       const tool = createSearchTextTool({ pathGuard: makePathGuard(ws), excludeDirs: [] })
       const result = (await tool.execute(
         {
           path: ws.root,
-          pattern: "needle\\s+one",
+          pattern: 'needle\\s+one',
           withLines: true,
           maxResults: 10,
           caseSensitive: true,
@@ -61,23 +61,23 @@ describe("repo.search_text 安全边界", () => {
 
       expect(result.matchedFiles).toBe(1)
       expect(result.totalMatches).toBe(1)
-      expect(result.hits[0]?.file).toBe("src/a.ts")
-      expect(result.hits[0]?.lines[0]).toContain("needle one")
+      expect(result.hits[0]?.file).toBe('src/a.ts')
+      expect(result.hits[0]?.lines[0]).toContain('needle one')
       expect(result.truncated).toBe(false)
     } finally {
       await ws.cleanup()
     }
   })
 
-  it("跳过超大文件时明确标记搜索不完整", async () => {
+  it('跳过超大文件时明确标记搜索不完整', async () => {
     const ws = await createTempWorkspace()
     try {
-      await ws.write("large.txt", "x".repeat(2 * 1024 * 1024 + 1))
+      await ws.write('large.txt', 'x'.repeat(2 * 1024 * 1024 + 1))
       const tool = createSearchTextTool({ pathGuard: makePathGuard(ws), excludeDirs: [] })
       const result = (await tool.execute(
         {
           path: ws.root,
-          pattern: "needle",
+          pattern: 'needle',
           withLines: false,
           maxResults: 10,
           caseSensitive: true,
@@ -93,13 +93,13 @@ describe("repo.search_text 安全边界", () => {
     }
   })
 
-  it("限制正则长度，避免把超长模式输入到 Worker", async () => {
+  it('限制正则长度，避免把超长模式输入到 Worker', async () => {
     const ws = await createTempWorkspace()
     try {
       const tool = createSearchTextTool({ pathGuard: makePathGuard(ws), excludeDirs: [] })
       const parsed = tool.inputSchema.safeParse({
         path: ws.root,
-        pattern: "x".repeat(257),
+        pattern: 'x'.repeat(257),
         withLines: false,
         maxResults: 10,
         caseSensitive: true,

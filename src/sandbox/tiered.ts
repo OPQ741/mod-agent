@@ -21,25 +21,25 @@ import type {
   CommandRequestInput,
   CommandResult,
   NetworkProfile,
-} from "../shared/contracts.js"
-import type { SandboxBackend } from "./types.js"
-import { parseCommandLine } from "../policy/command.js"
-import path from "node:path"
+} from '../shared/contracts.js'
+import type { SandboxBackend } from './types.js'
+import { parseCommandLine } from '../policy/command.js'
+import path from 'node:path'
 
 /** 允许在宿主机执行的只读 Git 子命令。 */
 const LIGHT_GIT_SUBCOMMANDS: ReadonlySet<string> = new Set([
-  "status",
-  "diff",
-  "log",
-  "show",
-  "rev-parse",
-  "branch",
-  "ls-files",
-  "blame",
-  "describe",
-  "shortlog",
-  "ls-tree",
-  "cat-file",
+  'status',
+  'diff',
+  'log',
+  'show',
+  'rev-parse',
+  'branch',
+  'ls-files',
+  'blame',
+  'describe',
+  'shortlog',
+  'ls-tree',
+  'cat-file',
 ])
 
 /**
@@ -49,35 +49,35 @@ const LIGHT_GIT_SUBCOMMANDS: ReadonlySet<string> = new Set([
  * 漏一个就是一条逃逸。新参数要进来，必须有人看过它"最坏能做什么"。
  */
 const LIGHT_FLAGS: ReadonlySet<string> = new Set([
-  "--oneline",
-  "--stat",
-  "--short",
-  "--porcelain",
-  "--porcelain=v1",
-  "--name-only",
-  "--name-status",
-  "--numstat",
-  "--no-color",
-  "--no-pager",
-  "--no-ext-diff",
-  "--no-renames",
-  "--all",
-  "--decorate",
-  "--graph",
-  "--abbrev-commit",
-  "--relative",
-  "--quiet",
-  "--verify",
-  "--abbrev-ref",
-  "--pretty=oneline",
-  "--format=oneline",
-  "--",
-  "-a",
-  "-b",
+  '--oneline',
+  '--stat',
+  '--short',
+  '--porcelain',
+  '--porcelain=v1',
+  '--name-only',
+  '--name-status',
+  '--numstat',
+  '--no-color',
+  '--no-pager',
+  '--no-ext-diff',
+  '--no-renames',
+  '--all',
+  '--decorate',
+  '--graph',
+  '--abbrev-commit',
+  '--relative',
+  '--quiet',
+  '--verify',
+  '--abbrev-ref',
+  '--pretty=oneline',
+  '--format=oneline',
+  '--',
+  '-a',
+  '-b',
 ])
 const COUNT_FLAG = /^-\d+$/u
 
-export type SandboxTier = "light" | "isolated"
+export type SandboxTier = 'light' | 'isolated'
 
 /**
  * 判定一条命令该走哪一档。
@@ -86,28 +86,28 @@ export type SandboxTier = "light" | "isolated"
  * 显式 `none` 则必须重档 —— 见文件头的边界 ②。
  */
 export function routeSandboxTier(
-  request: Pick<CommandRequestInput, "executable" | "args" | "networkProfile">,
+  request: Pick<CommandRequestInput, 'executable' | 'args' | 'networkProfile'>,
 ): SandboxTier {
-  if (request.networkProfile === "none") return "isolated"
+  if (request.networkProfile === 'none') return 'isolated'
 
-  const segments = parseCommandLine([request.executable, ...(request.args ?? [])].join(" "))
-  if (segments.length !== 1) return "isolated"
+  const segments = parseCommandLine([request.executable, ...(request.args ?? [])].join(' '))
+  if (segments.length !== 1) return 'isolated'
   const segment = segments[0]
-  if (!segment) return "isolated"
+  if (!segment) return 'isolated'
 
   const executable = path.basename(segment.executable).toLowerCase()
-  if (executable !== "git" && executable !== "git.exe") return "isolated"
+  if (executable !== 'git' && executable !== 'git.exe') return 'isolated'
 
   const [subcommand, ...rest] = segment.args
-  if (!subcommand || !LIGHT_GIT_SUBCOMMANDS.has(subcommand.toLowerCase())) return "isolated"
+  if (!subcommand || !LIGHT_GIT_SUBCOMMANDS.has(subcommand.toLowerCase())) return 'isolated'
   for (const arg of rest) {
-    if (arg.includes("..")) return "isolated"
-    if (path.isAbsolute(arg)) return "isolated"
-    if (!arg.startsWith("-")) continue
+    if (arg.includes('..')) return 'isolated'
+    if (path.isAbsolute(arg)) return 'isolated'
+    if (!arg.startsWith('-')) continue
     if (LIGHT_FLAGS.has(arg) || COUNT_FLAG.test(arg)) continue
-    return "isolated"
+    return 'isolated'
   }
-  return "light"
+  return 'light'
 }
 
 export interface TieredSandboxOptions {
@@ -120,8 +120,8 @@ export interface TieredSandboxOptions {
  * 逐命令路由另由 `routeSandboxTier` 决定。
  */
 export class TieredSandboxBackend implements SandboxBackend {
-  readonly id = "tiered-light-isolated"
-  readonly capabilities: SandboxBackend["capabilities"]
+  readonly id = 'tiered-light-isolated'
+  readonly capabilities: SandboxBackend['capabilities']
   readonly defaultNetworkProfile: NetworkProfile
 
   constructor(private readonly options: TieredSandboxOptions) {
@@ -139,7 +139,7 @@ export class TieredSandboxBackend implements SandboxBackend {
     options?: { onOutput?: (chunk: CommandOutputChunk) => void },
   ): Promise<CommandResult> {
     const backend =
-      routeSandboxTier(request) === "light" ? this.options.light : this.options.isolated
+      routeSandboxTier(request) === 'light' ? this.options.light : this.options.isolated
     return backend.exec(request, signal, options)
   }
 }

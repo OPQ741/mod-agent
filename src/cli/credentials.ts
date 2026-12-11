@@ -13,16 +13,16 @@
  * 环境变量仍然优先：CI 用 env 覆盖，本地开发才落到这个文件。
  */
 
-import { promises as fs } from "node:fs"
-import path from "node:path"
-import os from "node:os"
-import { z } from "zod"
-import { HttpUrlSchema } from "../config/settings.js"
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import { z } from 'zod'
+import { HttpUrlSchema } from '../config/settings.js'
 
-export type StoredProviderId = "anthropic" | "openai-compat"
+export type StoredProviderId = 'anthropic' | 'openai-compat'
 
 /** 凭证文件里的槽位名（`openai` 槽服后 `openai-compat` 后端）。 */
-export type CredentialSlot = "anthropic" | "openai"
+export type CredentialSlot = 'anthropic' | 'openai'
 
 const StoredProviderSchema = z.object({
   apiKey: z.string().min(1).optional(),
@@ -39,7 +39,7 @@ const ProfileCredentialSchema = z
 export const StoredCredentialsSchema = z.object({
   version: z.union([z.literal(1), z.literal(2)]).default(1),
   /** @deprecated provider 已迁移到 settings.provider；保留仅为读取旧文件。 */
-  provider: z.enum(["anthropic", "openai-compat"]).optional(),
+  provider: z.enum(['anthropic', 'openai-compat']).optional(),
   anthropic: StoredProviderSchema.optional(),
   openai: StoredProviderSchema.optional(),
   /** 按 Model Profile 独立保存的凭证，避免多个 OpenAI-compatible 网关共用一个 Key。 */
@@ -61,11 +61,11 @@ export interface LoadedCredentials {
 
 /** 展示给用户的固定路径，不暴露实际 HOME。 */
 export function displayCredentialsPath(): string {
-  return "~/.mod/credentials"
+  return '~/.mod/credentials'
 }
 
 export function credentialsFilePath(homeDir: string = os.homedir()): string {
-  return path.join(homeDir, ".mod", "credentials")
+  return path.join(homeDir, '.mod', 'credentials')
 }
 
 /**
@@ -78,19 +78,19 @@ export async function loadCredentials(homeDir: string = os.homedir()): Promise<L
   const file = credentialsFilePath(homeDir)
   let raw: string
   try {
-    raw = await fs.readFile(file, "utf8")
+    raw = await fs.readFile(file, 'utf8')
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return { path: file }
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { path: file }
     return { path: file, error: err instanceof Error ? err.message : String(err) }
   }
 
   try {
     const parsed = StoredCredentialsSchema.safeParse(JSON.parse(raw))
     if (!parsed.success)
-      return { path: file, error: "格式不合法（需要 version/provider/API Key 字段）" }
+      return { path: file, error: '格式不合法（需要 version/provider/API Key 字段）' }
     return { path: file, values: parsed.data }
   } catch {
-    return { path: file, error: "不是合法的 JSON" }
+    return { path: file, error: '不是合法的 JSON' }
   }
 }
 
@@ -111,11 +111,11 @@ export async function saveProfileCredential(
 ): Promise<string> {
   const credentialRef = input.credentialRef.trim()
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(credentialRef)) {
-    throw new Error("credentialRef 必须是 1-64 位字母、数字、点、下划线或连字符")
+    throw new Error('credentialRef 必须是 1-64 位字母、数字、点、下划线或连字符')
   }
   const apiKey = input.apiKey.trim()
   if (apiKey.length === 0 || apiKey.length > 4_096) {
-    throw new Error("API Key 不能为空且不能超过 4096 个字符")
+    throw new Error('API Key 不能为空且不能超过 4096 个字符')
   }
   const existing = await loadCredentials(homeDir)
   if (existing.error) {
@@ -176,7 +176,7 @@ export async function saveCredentials(
     throw new Error(`凭证文件无法安全更新：${existing.error}`)
   }
   const next = withoutLegacyFields(existing.values)
-  if (input.provider === "anthropic") next.anthropic = { apiKey: input.apiKey }
+  if (input.provider === 'anthropic') next.anthropic = { apiKey: input.apiKey }
   else next.openai = { apiKey: input.apiKey }
   return writeCredentials(next, homeDir)
 }
@@ -200,14 +200,14 @@ export async function stripDeprecatedCredentialFields(
   const keep = new Set(keepBaseUrl)
   const hasLegacy =
     values.provider !== undefined ||
-    (values.anthropic?.baseUrl !== undefined && !keep.has("anthropic")) ||
-    (values.openai?.baseUrl !== undefined && !keep.has("openai"))
+    (values.anthropic?.baseUrl !== undefined && !keep.has('anthropic')) ||
+    (values.openai?.baseUrl !== undefined && !keep.has('openai'))
   if (!hasLegacy) return false
   const next = withoutLegacyFields(values)
-  if (keep.has("anthropic") && values.anthropic?.baseUrl) {
+  if (keep.has('anthropic') && values.anthropic?.baseUrl) {
     next.anthropic = { ...next.anthropic, baseUrl: values.anthropic.baseUrl }
   }
-  if (keep.has("openai") && values.openai?.baseUrl) {
+  if (keep.has('openai') && values.openai?.baseUrl) {
     next.openai = { ...next.openai, baseUrl: values.openai.baseUrl }
   }
   await writeCredentials(next, homeDir)

@@ -10,7 +10,7 @@
  * 同时发起请求，形成重试风暴。
  */
 
-import { AppError, isRetryableCode } from "../shared/errors.js"
+import { AppError, isRetryableCode } from '../shared/errors.js'
 import {
   isModelStreamEnd,
   type ModelDelta,
@@ -18,7 +18,7 @@ import {
   type ModelRequest,
   type ModelResponse,
   type ModelUsage,
-} from "./types.js"
+} from './types.js'
 
 export interface RetryEvent {
   attempt: number
@@ -36,9 +36,9 @@ export interface RetryEvent {
  * 与 `generate()` 的返回值完全同形状 —— 主循环两条路径可以共用后面的决策代码。
  */
 export type ModelStreamEvent =
-  | { type: "delta"; delta: ModelDelta }
-  | { type: "retry"; event: RetryEvent }
-  | { type: "done"; response: ModelResponse }
+  | { type: 'delta'; delta: ModelDelta }
+  | { type: 'retry'; event: RetryEvent }
+  | { type: 'done'; response: ModelResponse }
 
 export interface GatewayOptions {
   provider: ModelProvider
@@ -124,7 +124,7 @@ export class ModelGateway {
    * 主循环只问这一处"能不能流"。若这里原样透传 provider 的 `streaming: true`，
    * `--no-stream` 就只关掉了 `stream()` 的分支，主循环照样走流式路径。
    */
-  get capabilities(): ModelProvider["capabilities"] {
+  get capabilities(): ModelProvider['capabilities'] {
     if (this.streamingEnabled) return this.provider.capabilities
     return { ...this.provider.capabilities, streaming: false }
   }
@@ -157,7 +157,7 @@ export class ModelGateway {
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
       if (signal?.aborted) {
-        throw abortError("Model request aborted before sending")
+        throw abortError('Model request aborted before sending')
       }
 
       try {
@@ -166,7 +166,7 @@ export class ModelGateway {
         return response
       } catch (err) {
         const appError =
-          err instanceof AppError ? err : new AppError("MODEL_NETWORK", String(err), { cause: err })
+          err instanceof AppError ? err : new AppError('MODEL_NETWORK', String(err), { cause: err })
         lastError = appError
 
         if (!isRetryableCode(appError.code) || attempt >= this.maxRetries) {
@@ -193,7 +193,7 @@ export class ModelGateway {
 
     throw (
       lastError ??
-      new AppError("MODEL_EXHAUSTED", "Model gateway exhausted retries without a result")
+      new AppError('MODEL_EXHAUSTED', 'Model gateway exhausted retries without a result')
     )
   }
 
@@ -216,7 +216,7 @@ export class ModelGateway {
       : undefined
     if (!generateStream || this.provider.capabilities.streaming !== true) {
       const response = await this.generate(input, signal, options)
-      yield { type: "done", response }
+      yield { type: 'done', response }
       return
     }
 
@@ -224,41 +224,41 @@ export class ModelGateway {
     let delayMs = this.baseBackoffMs
 
     for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
-      if (signal?.aborted) throw abortError("Model request aborted before streaming")
+      if (signal?.aborted) throw abortError('Model request aborted before streaming')
 
       let sawDelta = false
       const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(new Error("model timeout")), this.timeoutMs)
+      const timer = setTimeout(() => controller.abort(new Error('model timeout')), this.timeoutMs)
       const onOuterAbort = (): void => controller.abort(signal?.reason)
-      signal?.addEventListener("abort", onOuterAbort, { once: true })
+      signal?.addEventListener('abort', onOuterAbort, { once: true })
       if (signal?.aborted) onOuterAbort()
 
-      let iterator: AsyncIterator<import("./types.js").ModelStreamChunk> | undefined
+      let iterator: AsyncIterator<import('./types.js').ModelStreamChunk> | undefined
       try {
         iterator = generateStream(input, controller.signal)[Symbol.asyncIterator]()
         while (true) {
           const step = await nextWithAbort(iterator, controller.signal)
           if (step.done) break
-          if (signal?.aborted) throw abortError("Model request aborted while streaming")
+          if (signal?.aborted) throw abortError('Model request aborted while streaming')
 
           const chunk = step.value
           if (isModelStreamEnd(chunk)) {
             this.accumulate(chunk.response.usage, chunk.response.costUsd)
-            yield { type: "done", response: chunk.response }
+            yield { type: 'done', response: chunk.response }
             return
           }
           sawDelta = true
-          yield { type: "delta", delta: chunk }
+          yield { type: 'delta', delta: chunk }
         }
         throw new AppError(
-          "MODEL_INVALID_OUTPUT",
-          "Model stream ended without a final response chunk",
+          'MODEL_INVALID_OUTPUT',
+          'Model stream ended without a final response chunk',
         )
       } catch (err) {
-        if (signal?.aborted) throw abortError("Model request aborted while streaming")
+        if (signal?.aborted) throw abortError('Model request aborted while streaming')
         if (controller.signal.aborted && !signal?.aborted) {
           lastError = new AppError(
-            "MODEL_TIMEOUT",
+            'MODEL_TIMEOUT',
             `Model request timed out after ${this.timeoutMs}ms (streaming)`,
             { cause: err },
           )
@@ -266,7 +266,7 @@ export class ModelGateway {
           lastError =
             err instanceof AppError
               ? err
-              : new AppError("MODEL_NETWORK", String(err), { cause: err })
+              : new AppError('MODEL_NETWORK', String(err), { cause: err })
         }
 
         // 已经吐出增量就不能重试（见上面的方法注释）
@@ -278,11 +278,11 @@ export class ModelGateway {
         delayMs = backoff.delayMs
         this.onRetry?.(backoff.event)
         options?.onRetry?.(backoff.event)
-        yield { type: "retry", event: backoff.event }
+        yield { type: 'retry', event: backoff.event }
         await this.sleepFn(backoff.event.retryDelayMs, signal)
       } finally {
         clearTimeout(timer)
-        signal?.removeEventListener("abort", onOuterAbort)
+        signal?.removeEventListener('abort', onOuterAbort)
         if (controller.signal.aborted && iterator?.return) {
           // Do not await provider cleanup: a broken iterator may ignore both abort and return().
           void iterator.return().catch(() => undefined)
@@ -292,7 +292,7 @@ export class ModelGateway {
 
     throw (
       lastError ??
-      new AppError("MODEL_EXHAUSTED", "Model gateway exhausted retries without a result")
+      new AppError('MODEL_EXHAUSTED', 'Model gateway exhausted retries without a result')
     )
   }
 
@@ -320,22 +320,22 @@ export class ModelGateway {
 
   private async withTimeout(input: ModelRequest, signal?: AbortSignal): Promise<ModelResponse> {
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(new Error("model timeout")), this.timeoutMs)
+    const timer = setTimeout(() => controller.abort(new Error('model timeout')), this.timeoutMs)
     const onOuterAbort = () => controller.abort(signal?.reason)
-    signal?.addEventListener("abort", onOuterAbort, { once: true })
+    signal?.addEventListener('abort', onOuterAbort, { once: true })
 
     try {
       return await this.provider.generate(input, controller.signal)
     } catch (err) {
       if (controller.signal.aborted && !signal?.aborted) {
-        throw new AppError("MODEL_TIMEOUT", `Model request timed out after ${this.timeoutMs}ms`, {
+        throw new AppError('MODEL_TIMEOUT', `Model request timed out after ${this.timeoutMs}ms`, {
           cause: err,
         })
       }
       throw err
     } finally {
       clearTimeout(timer)
-      signal?.removeEventListener("abort", onOuterAbort)
+      signal?.removeEventListener('abort', onOuterAbort)
     }
   }
 
@@ -356,7 +356,7 @@ function extractStatus(err: AppError): number | undefined {
 
 function readRetryAfterMs(err: AppError): number | undefined {
   const value = err.details?.retryAfterMs
-  return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : undefined
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined
 }
 
 /**
@@ -372,12 +372,12 @@ function nextWithAbort<T>(
     const finish = (callback: () => void): void => {
       if (settled) return
       settled = true
-      signal.removeEventListener("abort", onAbort)
+      signal.removeEventListener('abort', onAbort)
       callback()
     }
     const onAbort = (): void =>
-      finish(() => reject(signal.reason ?? new Error("Model stream aborted")))
-    signal.addEventListener("abort", onAbort, { once: true })
+      finish(() => reject(signal.reason ?? new Error('Model stream aborted')))
+    signal.addEventListener('abort', onAbort, { once: true })
     if (signal.aborted) {
       onAbort()
       return
@@ -392,23 +392,23 @@ function nextWithAbort<T>(
 }
 
 function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  if (signal?.aborted) return Promise.reject(abortError("Retry backoff aborted"))
+  if (signal?.aborted) return Promise.reject(abortError('Retry backoff aborted'))
   return new Promise((resolve, reject) => {
     const onAbort = (): void => {
       clearTimeout(timer)
-      reject(abortError("Retry backoff aborted"))
+      reject(abortError('Retry backoff aborted'))
     }
     const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort)
+      signal?.removeEventListener('abort', onAbort)
       resolve()
     }, ms)
-    signal?.addEventListener("abort", onAbort, { once: true })
+    signal?.addEventListener('abort', onAbort, { once: true })
   })
 }
 
 /** 取消是**用户意图**，不与其他可重试错误混用一个码。`CANCELLED` 不在 RETRYABLE 里。 */
 function abortError(message: string): AppError {
-  return new AppError("CANCELLED", message)
+  return new AppError('CANCELLED', message)
 }
 
 /** 指数退避计算（导出以便单测，不依赖 sleep）。 */

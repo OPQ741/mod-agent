@@ -8,35 +8,35 @@
  * 3. 交付报告落盘（`persistArtifact`）后才发 `task.completed`。
  */
 
-import type { Decision, TaskEvent, ValidationReport } from "../../shared/contracts.js"
-import { normalizeCommandRequest } from "../../shared/contracts.js"
-import { AppError } from "../../shared/errors.js"
+import type { Decision, TaskEvent, ValidationReport } from '../../shared/contracts.js'
+import { normalizeCommandRequest } from '../../shared/contracts.js'
+import { AppError } from '../../shared/errors.js'
 import {
   VALIDATION_TIMEOUT_MS,
   mapAcceptance,
   runChecks,
   summarizeReport,
-} from "../../validation/runner.js"
-import { persistArtifact } from "./artifacts.js"
-import { saveCheckpoint } from "./plumbing.js"
-import { pickFailureAnchor, buildDeliverySummary } from "./delivery.js"
-import type { LoopRuntime, StageResult } from "./state.js"
+} from '../../validation/runner.js'
+import { persistArtifact } from './artifacts.js'
+import { saveCheckpoint } from './plumbing.js'
+import { pickFailureAnchor, buildDeliverySummary } from './delivery.js'
+import type { LoopRuntime, StageResult } from './state.js'
 
 export async function* validateAndDeliver(
   rt: LoopRuntime,
-  decided: Extract<Decision, { type: "final" }>,
+  decided: Extract<Decision, { type: 'final' }>,
 ): AsyncGenerator<TaskEvent, StageResult, void> {
   const messages = rt.s.messages
   const changedFiles = rt.s.changedFiles
-  messages.push({ role: "assistant", content: decided.summary })
+  messages.push({ role: 'assistant', content: decided.summary })
   await rt.flushMessages()
 
   let validation: ValidationReport | undefined
   if (rt.options.validationChecks && rt.options.validationChecks.length > 0) {
     // 验证是一个独立阶段：状态机上它是 `validating`，不是"还在 executing"
-    const toValidating = await rt.moveTo("validating")
+    const toValidating = await rt.moveTo('validating')
     if (toValidating) yield toValidating
-    yield await rt.sink.emit("validation.started", {
+    yield await rt.sink.emit('validation.started', {
       checks: rt.options.validationChecks.map((c) => c.id),
     })
     validation = await runChecks(rt.options.validationChecks, {
@@ -59,8 +59,8 @@ export async function* validateAndDeliver(
           {
             // 与 `test.run` 同名同形，这样"模型跑过一次并获批"能直接复用
             // 会话放行记录，不必在验证阶段再问一遍。
-            toolName: "test.run",
-            risk: "command",
+            toolName: 'test.run',
+            risk: 'command',
             args: {
               cwd: check.cwd,
               command: check.command,
@@ -71,17 +71,17 @@ export async function* validateAndDeliver(
               args: check.command.slice(1),
               cwd: check.cwd,
               timeoutMs: VALIDATION_TIMEOUT_MS,
-              networkProfile: "none",
+              networkProfile: 'none',
               reason: `Validation check: ${check.kind}`,
             }),
             paths: [check.cwd],
             permissionMode: rt.options.permissionMode,
             taskMode: rt.effectiveTaskMode(),
           },
-          { userProvided: check.source !== "discovered" },
+          { userProvided: check.source !== 'discovered' },
         )
-        if (decision.effect !== "allow") {
-          throw new AppError("TOOL_PERMISSION_DENIED", decision.reason, {
+        if (decision.effect !== 'allow') {
+          throw new AppError('TOOL_PERMISSION_DENIED', decision.reason, {
             details: { matchedRule: decision.matchedRule },
           })
         }
@@ -93,7 +93,7 @@ export async function* validateAndDeliver(
     if (rt.options.acceptanceCriteria) mapAcceptance(rt.options.acceptanceCriteria, validation)
     // 失败锚点跟着最新一次验证走：修好后自动消失，不会留着旧错误误导下一轮
     rt.s.lastFailure = pickFailureAnchor(validation)
-    yield await rt.sink.emit("validation.completed", {
+    yield await rt.sink.emit('validation.completed', {
       status: validation.status,
       checks: validation.checks.length,
     })
@@ -105,26 +105,26 @@ export async function* validateAndDeliver(
      * 于是"必过检查挂了"也能交付成功 —— 交付报告里那行 Status: failed 是唯一痕迹，
      * 退出码还是 0，流水线照样往下走。验证的意义就在于它能拦住交付。
      */
-    if (validation.status === "failed") {
+    if (validation.status === 'failed') {
       const diagnosis = summarizeReport(validation)
       if (rt.s.usage.repairRounds < rt.task.budget.maxRepairRounds) {
         rt.s.usage.repairRounds += 1
-        rt.deps.metrics.increment("loop.repair")
-        yield await rt.sink.emit("task.warning", {
-          reason: "validation_failed",
+        rt.deps.metrics.increment('loop.repair')
+        yield await rt.sink.emit('task.warning', {
+          reason: 'validation_failed',
           attempt: rt.s.usage.repairRounds,
           limit: rt.task.budget.maxRepairRounds,
           diagnosis,
         })
-        const toRepairing = await rt.moveTo("repairing")
+        const toRepairing = await rt.moveTo('repairing')
         if (toRepairing) yield toRepairing
         messages.push({
-          role: "user",
+          role: 'user',
           content:
             `[validation-failed] The delivery checks did not pass (repair ${rt.s.usage.repairRounds}/${rt.task.budget.maxRepairRounds}).\n\n` +
             `${diagnosis}\n\n` +
-            "Fix the root cause, then reply with a final summary when you believe it passes. " +
-            "Do not weaken or skip the checks to make them green.",
+            'Fix the root cause, then reply with a final summary when you believe it passes. ' +
+            'Do not weaken or skip the checks to make them green.',
         })
         rt.s.progressGuard.reset()
         await rt.flushMessages()
@@ -138,35 +138,35 @@ export async function* validateAndDeliver(
           rt.s.activePlan,
         )
         yield repaired
-        return { kind: "continue" }
+        return { kind: 'continue' }
       }
-      yield await rt.sink.emit("task.failed", {
-        code: "TEST_FAILED",
+      yield await rt.sink.emit('task.failed', {
+        code: 'TEST_FAILED',
         message: `Validation failed after ${rt.s.usage.repairRounds} repair round(s)`,
         diagnosis,
       })
       const settled = await rt.finish(
-        "failed",
-        "error_during_execution",
+        'failed',
+        'error_during_execution',
         `Validation did not pass and repair budget (${rt.task.budget.maxRepairRounds}) is exhausted.\n\n${diagnosis}`,
         validation,
       )
       if (settled.event) yield settled.event
-      return { kind: "finished", outcome: settled.outcome }
+      return { kind: 'finished', outcome: settled.outcome }
     }
   }
 
   const report = buildDeliverySummary(decided.summary, validation, [...changedFiles])
-  await persistArtifact(rt.deps, rt.options.taskId, report, "delivery-report")
-  yield await rt.sink.emit("task.completed", {
-    subtype: "success",
+  await persistArtifact(rt.deps, rt.options.taskId, report, 'delivery-report')
+  yield await rt.sink.emit('task.completed', {
+    subtype: 'success',
     summary: decided.summary,
-    validationStatus: validation?.status ?? "not_run",
+    validationStatus: validation?.status ?? 'not_run',
     changedFiles: [...changedFiles],
     turns: rt.s.turns,
     permissionDenials: rt.s.permissionDenials,
   })
-  const settled = await rt.finish("completed", "success", decided.summary, validation)
+  const settled = await rt.finish('completed', 'success', decided.summary, validation)
   if (settled.event) yield settled.event
-  return { kind: "finished", outcome: settled.outcome }
+  return { kind: 'finished', outcome: settled.outcome }
 }

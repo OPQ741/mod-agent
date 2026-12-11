@@ -11,15 +11,15 @@ import type {
   ExecutionPlan,
   TaskEvent,
   ToolExecutionContext,
-} from "../../shared/contracts.js"
-import type { Checkpoint } from "../../store/types.js"
-import { isTerminalStatus, type TaskStatus } from "../../shared/contracts.js"
-import { newCheckpointId } from "../../shared/ids.js"
-import type { ModelMessage } from "../../model/types.js"
-import { assertTransition } from "../state-machine.js"
-import { persistArtifact } from "./artifacts.js"
-import type { EventSink } from "./events.js"
-import type { LoopDeps, LoopOptions } from "./index.js"
+} from '../../shared/contracts.js'
+import type { Checkpoint } from '../../store/types.js'
+import { isTerminalStatus, type TaskStatus } from '../../shared/contracts.js'
+import { newCheckpointId } from '../../shared/ids.js'
+import type { ModelMessage } from '../../model/types.js'
+import { assertTransition } from '../state-machine.js'
+import { persistArtifact } from './artifacts.js'
+import type { EventSink } from './events.js'
+import type { LoopDeps, LoopOptions } from './index.js'
 
 /** 该状态迁移是否合法（非法迁移只返回 false，不抛）。 */
 export function assertSafeTransition(from: TaskStatus, to: TaskStatus): boolean {
@@ -44,7 +44,7 @@ export function buildToolContext(
   if (options.signal) {
     if (options.signal.aborted) controller.abort(options.signal.reason)
     else
-      options.signal.addEventListener("abort", () => controller.abort(options.signal?.reason), {
+      options.signal.addEventListener('abort', () => controller.abort(options.signal?.reason), {
         once: true,
       })
   }
@@ -104,7 +104,7 @@ export async function saveCheckpoint(
      * 没有传新计划的调用点（压缩前）沿用上一个检查点的值。
      */
     completedStepIds: plan
-      ? plan.steps.filter((step) => step.status === "done").map((step) => step.id)
+      ? plan.steps.filter((step) => step.status === 'done').map((step) => step.id)
       : (existing?.completedStepIds ?? []),
     changedFiles: [...changedFiles],
     messageCount: messages.length,
@@ -121,5 +121,5 @@ export async function saveCheckpoint(
   } satisfies Checkpoint
   await deps.store.saveCheckpoint(checkpoint)
   // 返回事件由调用方 yield：异步函数里不能 yield，否则消费端永远看不到检查点
-  return sink.emit("checkpoint.created", { checkpointId: checkpoint.id, version })
+  return sink.emit('checkpoint.created', { checkpointId: checkpoint.id, version })
 }

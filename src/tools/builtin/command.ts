@@ -8,24 +8,24 @@
  * 因此 API 不暴露“超时后转后台”选项，避免声明一个执行器并不支持的行为。
  */
 
-import { z } from "zod"
-import { NetworkProfileSchema } from "../../shared/contracts.js"
+import { z } from 'zod'
+import { NetworkProfileSchema } from '../../shared/contracts.js'
 import type {
   AgentTool,
   CommandRequestInput,
   ToolExecutionContext,
-} from "../../shared/contracts.js"
-import { AppError } from "../../shared/errors.js"
-import { EMPTY_OUTPUT_NOTICE, renderCommandResult, withEmptyNotice } from "../executor.js"
-import type { PathGuard } from "../../policy/pathguard.js"
+} from '../../shared/contracts.js'
+import { AppError } from '../../shared/errors.js'
+import { EMPTY_OUTPUT_NOTICE, renderCommandResult, withEmptyNotice } from '../executor.js'
+import type { PathGuard } from '../../policy/pathguard.js'
 
 const AbsolutePath = z
   .string()
   .min(1)
   .refine(
-    (value) => value.startsWith("/") || value.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(value),
+    (value) => value.startsWith('/') || value.startsWith('\\') || /^[A-Za-z]:[\\/]/.test(value),
     {
-      message: "cwd must be an absolute path",
+      message: 'cwd must be an absolute path',
     },
   )
 
@@ -40,7 +40,7 @@ const CommandRunInput = z.object({
    * 补齐与封顶；schema 里写死默认值和上限会让配置完全失效。
    */
   timeoutMs: z.number().int().positive().optional(),
-  reason: z.string().min(1, "reason is required: explain why this command is needed"),
+  reason: z.string().min(1, 'reason is required: explain why this command is needed'),
   /**
    * 网络档位。**不在这里写默认值**：省略时由运行时按沙箱后端能力补齐
    * （Docker → `none`，受限子进程 → `inherit`），见 `normalizeCommandRequest`。
@@ -75,12 +75,12 @@ export function createCommandRunTool(deps: {
 }): AgentTool<CommandRunInput> {
   const limits: CommandLimits = { ...DEFAULT_COMMAND_LIMITS, ...deps.limits }
   return {
-    name: "command.run",
+    name: 'command.run',
     description:
-      "Run a single command inside the authorized workspace. Pass the executable and an args array (never a shell string). The command is subject to policy review, runs in the sandbox, and is killed as a whole process group on timeout.",
+      'Run a single command inside the authorized workspace. Pass the executable and an args array (never a shell string). The command is subject to policy review, runs in the sandbox, and is killed as a whole process group on timeout.',
     inputSchema: CommandRunInput,
-    risk: "command",
-    idempotency: "non_idempotent",
+    risk: 'command',
+    idempotency: 'non_idempotent',
     timeoutMs: 600_000,
     isReadOnly: false,
     isConcurrencySafe: () => false,
@@ -170,15 +170,15 @@ export function discoverChecks(packageJson: unknown): DiscoveredCheck[] {
   const scripts = readScripts(packageJson)
   const checks: DiscoveredCheck[] = []
   const candidates: Array<{ id: string; script: string; confidence: number }> = [
-    { id: "typecheck", script: "typecheck", confidence: 0.95 },
-    { id: "lint", script: "lint", confidence: 0.9 },
-    { id: "test", script: "test", confidence: 0.95 },
-    { id: "build", script: "build", confidence: 0.8 },
+    { id: 'typecheck', script: 'typecheck', confidence: 0.95 },
+    { id: 'lint', script: 'lint', confidence: 0.9 },
+    { id: 'test', script: 'test', confidence: 0.95 },
+    { id: 'build', script: 'build', confidence: 0.8 },
   ]
   const runner = detectRunner(packageJson)
   for (const candidate of candidates) {
     const value = scripts[candidate.script]
-    if (typeof value !== "string") continue
+    if (typeof value !== 'string') continue
     checks.push({
       id: candidate.id,
       command: toArgs(runner, candidate.script),
@@ -190,12 +190,12 @@ export function discoverChecks(packageJson: unknown): DiscoveredCheck[] {
 }
 
 function readScripts(packageJson: unknown): Record<string, string> {
-  if (typeof packageJson !== "object" || packageJson === null) return {}
+  if (typeof packageJson !== 'object' || packageJson === null) return {}
   const scripts = (packageJson as { scripts?: unknown }).scripts
-  if (typeof scripts !== "object" || scripts === null) return {}
+  if (typeof scripts !== 'object' || scripts === null) return {}
   const out: Record<string, string> = {}
   for (const [key, value] of Object.entries(scripts as Record<string, unknown>)) {
-    if (typeof value === "string") out[key] = value
+    if (typeof value === 'string') out[key] = value
   }
   return out
 }
@@ -208,27 +208,27 @@ function readScripts(packageJson: unknown): Record<string, string> {
  * 只看脚本文案会在后者上错选 npm —— 装了 pnpm 的项目里多跑一层 npm 未必错，
  * 但会绕过 ci/setup 阶段锁定的那个包管理器版本。
  */
-function detectRunner(packageJson: unknown): "npm" | "pnpm" | "yarn" | "bun" {
+function detectRunner(packageJson: unknown): 'npm' | 'pnpm' | 'yarn' | 'bun' {
   const declared =
-    typeof packageJson === "object" && packageJson !== null
+    typeof packageJson === 'object' && packageJson !== null
       ? (packageJson as { packageManager?: unknown }).packageManager
       : undefined
-  if (typeof declared === "string") {
-    const name = declared.split("@", 1)[0]?.toLowerCase()
-    if (name === "pnpm" || name === "yarn" || name === "bun") return name
+  if (typeof declared === 'string') {
+    const name = declared.split('@', 1)[0]?.toLowerCase()
+    if (name === 'pnpm' || name === 'yarn' || name === 'bun') return name
   }
 
   const scripts = readScripts(packageJson)
-  const all = Object.values(scripts).join(" ")
-  if (/\bpnpm\b/.test(all)) return "pnpm"
-  if (/\byarn\b/.test(all)) return "yarn"
-  if (/\bbun\b/.test(all)) return "bun"
-  return "npm"
+  const all = Object.values(scripts).join(' ')
+  if (/\bpnpm\b/.test(all)) return 'pnpm'
+  if (/\byarn\b/.test(all)) return 'yarn'
+  if (/\bbun\b/.test(all)) return 'bun'
+  return 'npm'
 }
 
-function toArgs(runner: "npm" | "pnpm" | "yarn" | "bun", script: string): string[] {
-  if (runner === "yarn") return ["yarn", script]
-  return [runner, "run", script]
+function toArgs(runner: 'npm' | 'pnpm' | 'yarn' | 'bun', script: string): string[] {
+  if (runner === 'yarn') return ['yarn', script]
+  return [runner, 'run', script]
 }
 
 export function createTestRunTool(deps: {
@@ -243,12 +243,12 @@ export function createTestRunTool(deps: {
     ...deps.limits,
   }
   return {
-    name: "test.run",
+    name: 'test.run',
     description:
       "Run the project's verification command (typecheck / lint / test / build) inside the authorized workspace. Omit `command` to auto-discover from package.json scripts. Commands are terminated as a process tree on timeout. Returns exit code, duration and a trimmed failure summary.",
     inputSchema: TestRunInput,
-    risk: "command",
-    idempotency: "keyed",
+    risk: 'command',
+    idempotency: 'keyed',
     timeoutMs: 600_000,
     isReadOnly: false,
     isConcurrencySafe: () => false,
@@ -256,14 +256,14 @@ export function createTestRunTool(deps: {
     // 验证命令通常最慢，增量输出最有价值
     streamsOutput: true,
     policyCommand: (input) => ({
-      executable: input.command?.[0] ?? "npm",
+      executable: input.command?.[0] ?? 'npm',
       // filter 会被拼进真实 argv，判定时必须一起算上，否则"批准的命令"和
       // "执行的命令"差一个参数，审批绑定就形同虚设。
-      args: [...(input.command?.slice(1) ?? ["test"]), ...(input.filter ? [input.filter] : [])],
+      args: [...(input.command?.slice(1) ?? ['test']), ...(input.filter ? [input.filter] : [])],
       cwd: input.cwd,
       timeoutMs: resolvedCommandTimeout(input.timeoutMs, limits),
-      networkProfile: "none",
-      reason: "Run project verification",
+      networkProfile: 'none',
+      reason: 'Run project verification',
     }),
     /**
      * 把"自动发现的命令"提前到校验阶段落定。
@@ -276,11 +276,11 @@ export function createTestRunTool(deps: {
       if (input.command && input.command.length > 0) return
       const packageJson = await deps.readPackageJson(input.cwd)
       const checks = discoverChecks(packageJson).sort((a, b) => b.confidence - a.confidence)
-      const chosen = checks.find((c) => c.id === "test") ?? checks[0]
+      const chosen = checks.find((c) => c.id === 'test') ?? checks[0]
       if (!chosen) {
         throw new AppError(
-          "INVALID_INPUT",
-          "No test command could be discovered in package.json. " +
+          'INVALID_INPUT',
+          'No test command could be discovered in package.json. ' +
             'Pass `command` explicitly, e.g. ["npm", "run", "test"].',
         )
       }
@@ -290,14 +290,14 @@ export function createTestRunTool(deps: {
       const cwd = deps.pathGuard.assertCwd(input.cwd)
 
       let command = input.command
-      let source = "explicit"
+      let source = 'explicit'
       if (!command) {
         const packageJson = await deps.readPackageJson(cwd)
         const checks = discoverChecks(packageJson).sort((a, b) => b.confidence - a.confidence)
-        const chosen = checks.find((c) => c.id === "test") ?? checks[0]
+        const chosen = checks.find((c) => c.id === 'test') ?? checks[0]
         if (!chosen) {
           throw new AppError(
-            "COMMAND_EXIT_NONZERO",
+            'COMMAND_EXIT_NONZERO',
             'No test command could be discovered. Pass `command` explicitly, e.g. ["npm", "run", "test"].',
           )
         }
@@ -308,7 +308,7 @@ export function createTestRunTool(deps: {
       const executable = command[0]
       const args = command.slice(1)
       if (executable === undefined) {
-        throw new AppError("INVALID_INPUT", "command must not be empty")
+        throw new AppError('INVALID_INPUT', 'command must not be empty')
       }
       if (input.filter) args.push(input.filter)
 
@@ -321,8 +321,8 @@ export function createTestRunTool(deps: {
             resolvedCommandTimeout(input.timeoutMs, limits),
             ctx.timeoutMs || resolvedCommandTimeout(input.timeoutMs, limits),
           ),
-          networkProfile: "none",
-          reason: "Run project verification",
+          networkProfile: 'none',
+          reason: 'Run project verification',
         },
         ctx.onOutput ? { onOutput: ctx.onOutput } : undefined,
       )
@@ -342,8 +342,8 @@ export function createTestRunTool(deps: {
           ? {
               failureSummary: extractFailureSummary(result.stdout, result.stderr),
               hint:
-                "Tests failed. Identify the failing assertion, form a hypothesis about the cause, " +
-                "make the minimal fix, then re-run. Do not edit tests to make them pass.",
+                'Tests failed. Identify the failing assertion, form a hypothesis about the cause, ' +
+                'make the minimal fix, then re-run. Do not edit tests to make them pass.',
             }
           : {}),
       }
@@ -357,7 +357,7 @@ export function createTestRunTool(deps: {
  */
 export function extractFailureSummary(stdout: string, stderr: string): string {
   const combined = `${stdout}\n${stderr}`
-  const lines = combined.split("\n")
+  const lines = combined.split('\n')
   const interesting = lines.filter((line) => {
     const trimmed = line.trim()
     if (trimmed.length === 0) return false
@@ -365,7 +365,7 @@ export function extractFailureSummary(stdout: string, stderr: string): string {
       trimmed,
     )
   })
-  const head = interesting.slice(0, 30).join("\n")
+  const head = interesting.slice(0, 30).join('\n')
   if (head.trim().length === 0) {
     return withEmptyNotice(
       stdout.trim().length === 0 && stderr.trim().length === 0

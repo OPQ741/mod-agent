@@ -11,19 +11,19 @@
  * - 拒绝上限是唯一的"不许再试"信号，必须在组结束点收口，不能只回喂给模型。
  */
 
-import type { CommandOutputChunk, ExecutionPlan, TaskEvent } from "../../shared/contracts.js"
-import type { ContentBlock } from "../../model/types.js"
-import type { ExecutionOutcome } from "../../tools/executor.js"
-import { ToolRegistry } from "../../tools/registry.js"
-import { parameterHash, sha256, stableStringify } from "../../shared/hash.js"
-import { normalizeCommandRequest } from "../../shared/contracts.js"
-import { AppError, toAppError } from "../../shared/errors.js"
-import { fingerprintResult } from "../progress.js"
-import { buildToolContext, saveCheckpoint } from "./plumbing.js"
-import { renderToolResultForModel, toolCallStatusFor } from "./messages.js"
-import { inspectChangeScope } from "./delivery.js"
-import { progressTick, takeProgress } from "./stream.js"
-import type { LoopRuntime, StageResult } from "./state.js"
+import type { CommandOutputChunk, ExecutionPlan, TaskEvent } from '../../shared/contracts.js'
+import type { ContentBlock } from '../../model/types.js'
+import type { ExecutionOutcome } from '../../tools/executor.js'
+import { ToolRegistry } from '../../tools/registry.js'
+import { parameterHash, sha256, stableStringify } from '../../shared/hash.js'
+import { normalizeCommandRequest } from '../../shared/contracts.js'
+import { AppError, toAppError } from '../../shared/errors.js'
+import { fingerprintResult } from '../progress.js'
+import { buildToolContext, saveCheckpoint } from './plumbing.js'
+import { renderToolResultForModel, toolCallStatusFor } from './messages.js'
+import { inspectChangeScope } from './delivery.js'
+import { progressTick, takeProgress } from './stream.js'
+import type { LoopRuntime, StageResult } from './state.js'
 
 /** 本轮要执行的一次工具调用（已补齐 id、已通过字段校验）。 */
 export interface PreparedCall {
@@ -50,9 +50,9 @@ export async function* runToolBatch(
    * 未执行的那几条补成失败结果，否则这一批历史就永久损坏了。
    */
   messages.push({
-    role: "assistant",
+    role: 'assistant',
     content: batch.map((call) => ({
-      type: "tool_use" as const,
+      type: 'tool_use' as const,
       id: call.callId,
       name: call.toolName,
       input: call.args,
@@ -75,7 +75,7 @@ export async function* runToolBatch(
       const rest = batch[j]
       if (!rest) continue
       batchResults.push({
-        type: "tool_result",
+        type: 'tool_result',
         toolUseId: rest.callId,
         content: reason,
         isError: true,
@@ -87,11 +87,11 @@ export async function* runToolBatch(
   const flushBatch = async (): Promise<void> => {
     if (batchResults.length === 0 && batchNotes.length === 0) return
     messages.push({
-      role: "user",
+      role: 'user',
       content: [
         ...batchResults.splice(0, batchResults.length),
         ...batchNotes.splice(0, batchNotes.length).map((text) => ({
-          type: "text" as const,
+          type: 'text' as const,
           text,
         })),
       ],
@@ -110,18 +110,18 @@ export async function* runToolBatch(
    * - 上限 6 条，避免一次模型返回几十个调用把所有文件描述符和事件表同时压满。
    */
   const parallelAllowed =
-    rt.options.permissionMode !== "auto" && (rt.deps.settings.permissions.ask?.length ?? 0) === 0
+    rt.options.permissionMode !== 'auto' && (rt.deps.settings.permissions.ask?.length ?? 0) === 0
   const maxParallelReads = 6
   const collectParallelReads = (
     start: number,
   ): Array<{
     call: PreparedCall
-    tool: NonNullable<ReturnType<ToolRegistry["get"]>>
+    tool: NonNullable<ReturnType<ToolRegistry['get']>>
     index: number
   }> => {
     const group: Array<{
       call: PreparedCall
-      tool: NonNullable<ReturnType<ToolRegistry["get"]>>
+      tool: NonNullable<ReturnType<ToolRegistry['get']>>
       index: number
     }> = []
     for (let j = start; j < batch.length && group.length < maxParallelReads; j += 1) {
@@ -129,7 +129,7 @@ export async function* runToolBatch(
       if (!call || call.argsParseError || !availableToolNames.has(call.toolName)) break
       const tool = rt.deps.registry.get(call.toolName)
       if (!tool) break
-      if (tool.risk !== "read" || !ToolRegistry.isReadOnly(tool)) break
+      if (tool.risk !== 'read' || !ToolRegistry.isReadOnly(tool)) break
       if (tool.streamsOutput) break
       if (!ToolRegistry.isConcurrencySafe(tool, call.args)) break
       group.push({ call, tool, index: j })
@@ -144,14 +144,14 @@ export async function* runToolBatch(
       const startedAtByCall = new Map<string, Date>()
       for (const item of parallelGroup) {
         const callId = item.call.callId
-        yield await rt.sink.emit("tool.started", {
+        yield await rt.sink.emit('tool.started', {
           callId,
           tool: item.call.toolName,
           risk: item.tool.risk,
         })
         const startedAt = rt.now()
         startedAtByCall.set(callId, startedAt)
-        rt.deps.metrics.increment("tool.invoked")
+        rt.deps.metrics.increment('tool.invoked')
         rt.deps.metrics.increment(`tool.${item.call.toolName}.invoked`)
         await rt.deps.store.startToolCall({
           id: callId,
@@ -159,8 +159,8 @@ export async function* runToolBatch(
           toolName: item.call.toolName,
           inputHash: sha256(stableStringify(item.call.args)),
           idempotencyKey: parameterHash({ tool: item.call.toolName, args: item.call.args }),
-          idempotency: item.tool.idempotency ?? "non_idempotent",
-          status: "started",
+          idempotency: item.tool.idempotency ?? 'non_idempotent',
+          status: 'started',
           startedAt: startedAt.toISOString(),
           retryCount: 0,
         })
@@ -183,7 +183,7 @@ export async function* runToolBatch(
               const command = item.tool.policyCommand?.(args)
               return rt.deps.policy.evaluate({
                 toolName: item.call.toolName,
-                risk: item.tool.risk ?? "read",
+                risk: item.tool.risk ?? 'read',
                 args,
                 ...(command ? { command: normalizeCommandRequest(command) } : {}),
                 ...(item.tool.policyPaths ? { paths: item.tool.policyPaths(args) } : {}),
@@ -200,15 +200,15 @@ export async function* runToolBatch(
 
       type GroupControl =
         | {
-            kind: "approval"
+            kind: 'approval'
             index: number
             callId: string
             startedAt: Date
-            outcome: Extract<ExecutionOutcome, { kind: "approval" }>
+            outcome: Extract<ExecutionOutcome, { kind: 'approval' }>
           }
-        | { kind: "denial"; index: number; message: string }
+        | { kind: 'denial'; index: number; message: string }
         | {
-            kind: "no-progress"
+            kind: 'no-progress'
             index: number
             message: string
             diagnosis: string
@@ -220,8 +220,8 @@ export async function* runToolBatch(
         const item = parallelGroup[g]!
         const callId = item.call.callId
         const settledItem = settled[g]
-        if (!settledItem || settledItem.status === "rejected") {
-          throw settledItem?.reason ?? new Error("parallel tool execution failed")
+        if (!settledItem || settledItem.status === 'rejected') {
+          throw settledItem?.reason ?? new Error('parallel tool execution failed')
         }
         const outcome = settledItem.value
         rt.s.usage.toolCalls += 1
@@ -229,40 +229,40 @@ export async function* runToolBatch(
         // 已经决定停止后，后续 executor 若返回 approval，说明它并没有真的执行：
         // 补一条"未执行"，不能谎报成成功，也不能留下一个假的 started 记录。
         if (control && control.index < g) {
-          if (outcome.kind === "approval") {
+          if (outcome.kind === 'approval') {
             batchResults.push({
-              type: "tool_result",
+              type: 'tool_result',
               toolUseId: callId,
               content:
-                control.kind === "approval"
-                  ? "Not executed: an earlier tool call in this batch is awaiting approval. Re-issue it after the decision."
-                  : "Not executed: the task stopped earlier in this batch.",
+                control.kind === 'approval'
+                  ? 'Not executed: an earlier tool call in this batch is awaiting approval. Re-issue it after the decision.'
+                  : 'Not executed: the task stopped earlier in this batch.',
               isError: true,
             })
             await rt.deps.store.finishToolCall(callId, {
-              status: "failed",
+              status: 'failed',
               finishedAt: rt.now().toISOString(),
               durationMs: 0,
-              errorCode: "NOT_EXECUTED",
+              errorCode: 'NOT_EXECUTED',
             })
-            yield await rt.sink.emit("tool.completed", {
+            yield await rt.sink.emit('tool.completed', {
               callId,
               tool: item.call.toolName,
-              status: "failed",
+              status: 'failed',
               durationMs: 0,
-              errorCode: "NOT_EXECUTED",
+              errorCode: 'NOT_EXECUTED',
               truncated: false,
             })
             continue
           }
         }
 
-        if (outcome.kind === "approval") {
+        if (outcome.kind === 'approval') {
           /* 只读调用只有在显式规则下才会走到这里；防御性保留，语义与串行路径一致。 */
           const startedAt = startedAtByCall.get(callId) ?? rt.now()
           if (!control) {
             control = {
-              kind: "approval",
+              kind: 'approval',
               index: g,
               callId,
               startedAt,
@@ -270,7 +270,7 @@ export async function* runToolBatch(
             }
           }
           batchResults.push({
-            type: "tool_result",
+            type: 'tool_result',
             toolUseId: callId,
             content: `Approval required: ${outcome.approval.reason}. The task is paused pending a decision.`,
             isError: true,
@@ -279,7 +279,7 @@ export async function* runToolBatch(
         }
 
         const result = outcome.result
-        yield await rt.sink.emit("tool.completed", {
+        yield await rt.sink.emit('tool.completed', {
           callId,
           tool: result.toolName,
           status: result.status,
@@ -287,35 +287,35 @@ export async function* runToolBatch(
           errorCode: result.error?.code,
           truncated: result.truncated,
         })
-        rt.deps.metrics.recordTiming("tool.duration_ms", result.durationMs)
+        rt.deps.metrics.recordTiming('tool.duration_ms', result.durationMs)
         await rt.deps.store.finishToolCall(callId, {
           status: toolCallStatusFor(result.status),
           finishedAt: rt.now().toISOString(),
           durationMs: result.durationMs,
           ...(result.error ? { errorCode: result.error.code } : {}),
         })
-        if (result.status === "succeeded") rt.deps.metrics.increment("tool.succeeded")
-        else rt.deps.metrics.increment("tool.failed")
+        if (result.status === 'succeeded') rt.deps.metrics.increment('tool.succeeded')
+        else rt.deps.metrics.increment('tool.failed')
 
         if (
-          result.error?.code === "TOOL_PERMISSION_DENIED" ||
-          result.error?.code === "DENIAL_LIMIT_REACHED"
+          result.error?.code === 'TOOL_PERMISSION_DENIED' ||
+          result.error?.code === 'DENIAL_LIMIT_REACHED'
         ) {
           rt.s.permissionDenials.push({ toolName: result.toolName, reason: result.error.message })
-          rt.deps.metrics.increment("policy.decision.deny")
+          rt.deps.metrics.increment('policy.decision.deny')
         } else {
-          rt.deps.metrics.increment("policy.decision.allow")
+          rt.deps.metrics.increment('policy.decision.allow')
         }
 
         batchResults.push({
-          type: "tool_result",
+          type: 'tool_result',
           toolUseId: callId,
           content: renderToolResultForModel(result),
-          isError: result.status !== "succeeded",
+          isError: result.status !== 'succeeded',
         })
 
-        if (result.error?.code === "DENIAL_LIMIT_REACHED" && !control) {
-          control = { kind: "denial", index: g, message: result.error.message }
+        if (result.error?.code === 'DENIAL_LIMIT_REACHED' && !control) {
+          control = { kind: 'denial', index: g, message: result.error.message }
         }
 
         if (control && control.index < g) continue
@@ -325,17 +325,17 @@ export async function* runToolBatch(
             toolName: result.toolName,
             argsFingerprint: sha256(stableStringify(item.call.args)),
             resultFingerprint: fingerprintResult(result.output ?? result.error),
-            ok: result.status === "succeeded",
+            ok: result.status === 'succeeded',
             changedFiles: [],
             ...(result.error ? { errorCode: result.error.code } : {}),
           })
         } catch (err) {
-          const appError = toAppError(err, "NO_PROGRESS")
+          const appError = toAppError(err, 'NO_PROGRESS')
           const diagnosis = rt.s.progressGuard.buildDiagnosis()
-          if (appError.details?.action === "stop-and-escalate") {
+          if (appError.details?.action === 'stop-and-escalate') {
             if (!control) {
               control = {
-                kind: "no-progress",
+                kind: 'no-progress',
                 index: g,
                 message: appError.message,
                 diagnosis,
@@ -347,21 +347,21 @@ export async function* runToolBatch(
             `[progress-guard] ${appError.message}\n\n${diagnosis}\n\nForm a new hypothesis and change your approach.`,
           )
           rt.s.progressGuard.reset()
-          rt.deps.metrics.increment("loop.no_progress")
-          yield await rt.sink.emit("task.warning", { reason: "no_progress_compressed", diagnosis })
+          rt.deps.metrics.increment('loop.no_progress')
+          yield await rt.sink.emit('task.warning', { reason: 'no_progress_compressed', diagnosis })
         }
       }
 
       if (control) {
         closeBatch(
           groupEnd + 1,
-          control.kind === "approval"
-            ? "Not executed: an earlier tool call in this batch is awaiting approval. Re-issue it after the decision."
-            : "Not executed: the task stopped earlier in this batch.",
+          control.kind === 'approval'
+            ? 'Not executed: an earlier tool call in this batch is awaiting approval. Re-issue it after the decision.'
+            : 'Not executed: the task stopped earlier in this batch.',
         )
         await flushBatch()
 
-        if (control.kind === "approval") {
+        if (control.kind === 'approval') {
           const approvalId = `apr_${sha256(`${rt.options.taskId}:${control.callId}`).slice(0, 12)}`
           await rt.deps.store.createApproval({
             id: approvalId,
@@ -371,68 +371,68 @@ export async function* runToolBatch(
             requestSummary: control.outcome.approval.reason,
             parameterHash: control.outcome.approval.parameterHash,
             policyVersion: control.outcome.approval.policyVersion,
-            status: "pending",
+            status: 'pending',
             requestedAt: control.startedAt.toISOString(),
             expiresAt: new Date(control.startedAt.getTime() + 30 * 60_000).toISOString(),
           })
           const awaiting = await saveCheckpoint(
             rt.deps,
             rt.options,
-            "awaiting_approval",
+            'awaiting_approval',
             messages,
             changedFiles,
             rt.sink,
             rt.s.activePlan,
           )
           yield awaiting
-          yield await rt.sink.emit("approval.required", {
+          yield await rt.sink.emit('approval.required', {
             approvalId,
             tool: control.outcome.approval.toolName,
             parameterHash: control.outcome.approval.parameterHash,
             reason: control.outcome.approval.reason,
           })
-          rt.deps.metrics.increment("policy.decision.ask")
+          rt.deps.metrics.increment('policy.decision.ask')
           /**
            * 不再这里单独写 `awaiting_approval`。那次写入不带事件，随后 `finish`
            * 又因为"已经是目标状态"而拒绝转换 —— 结果是状态变了、事件流里却没记录。
            * 统一交给 `finish`：状态与事件同事务落地，一条不少。
            */
           const settledTask = await rt.finish(
-            "awaiting_approval",
-            "approval_required",
+            'awaiting_approval',
+            'approval_required',
             control.outcome.approval.reason,
           )
           if (settledTask.event) yield settledTask.event
-          return { kind: "finished", outcome: settledTask.outcome }
+          return { kind: 'finished', outcome: settledTask.outcome }
         }
 
-        if (control.kind === "denial") {
-          yield await rt.sink.emit("task.warning", {
-            reason: "denial_limit_reached",
+        if (control.kind === 'denial') {
+          yield await rt.sink.emit('task.warning', {
+            reason: 'denial_limit_reached',
             message: control.message,
             denials: rt.s.permissionDenials.length,
           })
-          const settledTask = await rt.finish("failed", "error_during_execution", control.message)
+          const settledTask = await rt.finish('failed', 'error_during_execution', control.message)
           if (settledTask.event) yield settledTask.event
-          return { kind: "finished", outcome: settledTask.outcome }
+          return { kind: 'finished', outcome: settledTask.outcome }
         }
 
-        yield await rt.sink.emit("task.warning", {
-          reason: "no_progress",
+        yield await rt.sink.emit('task.warning', {
+          reason: 'no_progress',
           diagnosis: control.diagnosis,
         })
-        yield await rt.sink.emit("task.failed", {
-          code: "NO_PROGRESS",
+        yield await rt.sink.emit('task.failed', {
+          code: 'NO_PROGRESS',
           message: control.message,
           diagnosis: control.diagnosis,
         })
         const settledTask = await rt.finish(
-          "failed",
-          "error_no_progress",
+          'failed',
+          'error_no_progress',
           `${control.message}\n\n${control.diagnosis}`,
         )
         if (settledTask.event) yield settledTask.event
-        return { kind: "finished", outcome: settledTask.outcome }
+        return { kind: 'finished', outcome: settledTask.outcome }
       }
 
       index = groupEnd
@@ -452,14 +452,14 @@ export async function* runToolBatch(
      */
     if (call.argsParseError) {
       batchResults.push({
-        type: "tool_result",
+        type: 'tool_result',
         toolUseId: callId,
         content:
           `Your tool call arguments were not valid JSON: ${call.argsParseError}. ` +
-          "Nothing was executed. Re-issue the call with valid JSON.",
+          'Nothing was executed. Re-issue the call with valid JSON.',
         isError: true,
       })
-      rt.deps.metrics.increment("tool.invalid_args")
+      rt.deps.metrics.increment('tool.invalid_args')
       continue
     }
 
@@ -479,25 +479,25 @@ export async function* runToolBatch(
     if (tool && !availableToolNames.has(call.toolName)) {
       const deferredNotActivated = tool?.deferred === true
       batchResults.push({
-        type: "tool_result",
+        type: 'tool_result',
         toolUseId: callId,
         content: deferredNotActivated
           ? `Tool "${call.toolName}" is deferred and has not been activated for this task. ` +
-            "Call tool_search with a keyword to activate it, then re-issue this call on your next turn."
+            'Call tool_search with a keyword to activate it, then re-issue this call on your next turn.'
           : `Tool "${call.toolName}" is not available in the current task mode (write/command tools are filtered out). ` +
-            "Nothing was executed. Choose a read-only approach.",
+            'Nothing was executed. Choose a read-only approach.',
         isError: true,
       })
-      rt.deps.metrics.increment("tool.unavailable")
+      rt.deps.metrics.increment('tool.unavailable')
       /**
        * 只有"被模式过滤"才算一次权限拒绝；延迟工具未激活是流程问题，
        * 混进 rt.s.permissionDenials 会让交付报告多出一条并不存在的策略拒绝。
        */
       if (!deferredNotActivated) {
-        rt.deps.metrics.increment("policy.decision.deny")
+        rt.deps.metrics.increment('policy.decision.deny')
         rt.s.permissionDenials.push({
           toolName: call.toolName,
-          reason: "Tool is filtered out by the current mode",
+          reason: 'Tool is filtered out by the current mode',
         })
       }
       continue
@@ -505,10 +505,10 @@ export async function* runToolBatch(
 
     const argsRecord = call.args
 
-    yield await rt.sink.emit("tool.started", {
+    yield await rt.sink.emit('tool.started', {
       callId,
       tool: call.toolName,
-      risk: tool?.risk ?? "read",
+      risk: tool?.risk ?? 'read',
     })
     const startedAt = rt.now()
     rt.deps.metrics.increment(`tool.invoked`)
@@ -528,8 +528,8 @@ export async function* runToolBatch(
       toolName: call.toolName,
       inputHash: sha256(stableStringify(argsRecord)),
       idempotencyKey: parameterHash({ tool: call.toolName, args: argsRecord }),
-      idempotency: tool?.idempotency ?? "non_idempotent",
-      status: "started",
+      idempotency: tool?.idempotency ?? 'non_idempotent',
+      status: 'started',
       startedAt: startedAt.toISOString(),
       retryCount: 0,
     })
@@ -580,7 +580,7 @@ export async function* runToolBatch(
         const command = tool?.policyCommand?.(args)
         return rt.deps.policy.evaluate({
           toolName: call.toolName,
-          risk: tool?.risk ?? "read",
+          risk: tool?.risk ?? 'read',
           args,
           ...(command ? { command: normalizeCommandRequest(command) } : {}),
           ...(tool?.policyPaths ? { paths: tool.policyPaths(args) } : {}),
@@ -618,7 +618,7 @@ export async function* runToolBatch(
       while (outcome === undefined && execError === undefined) {
         await Promise.race([execPromise.catch(() => undefined), progressTick()])
         for (const chunk of takeProgress(progressQueue)) {
-          yield await rt.sink.emit("tool.progress", { callId, tool: call.toolName, ...chunk })
+          yield await rt.sink.emit('tool.progress', { callId, tool: call.toolName, ...chunk })
         }
       }
     } else {
@@ -631,17 +631,17 @@ export async function* runToolBatch(
 
     // 结束前最后 200ms 的输出不能被丢掉
     for (const chunk of takeProgress(progressQueue)) {
-      yield await rt.sink.emit("tool.progress", { callId, tool: call.toolName, ...chunk })
+      yield await rt.sink.emit('tool.progress', { callId, tool: call.toolName, ...chunk })
     }
     if (execError !== undefined) throw execError
     if (outcome === undefined) {
-      throw new AppError("TOOL_FAILED", "Tool execution finished without returning a result")
+      throw new AppError('TOOL_FAILED', 'Tool execution finished without returning a result')
     }
 
     rt.s.usage.toolCalls += 1
 
     /* ---- ⑦-a 需要审批：存下请求就退出，不阻塞 ---- */
-    if (outcome.kind === "approval") {
+    if (outcome.kind === 'approval') {
       const approvalId = `apr_${sha256(`${rt.options.taskId}:${callId}`).slice(0, 12)}`
       await rt.deps.store.createApproval({
         id: approvalId,
@@ -651,51 +651,51 @@ export async function* runToolBatch(
         requestSummary: outcome.approval.reason,
         parameterHash: outcome.approval.parameterHash,
         policyVersion: outcome.approval.policyVersion,
-        status: "pending",
+        status: 'pending',
         requestedAt: startedAt.toISOString(),
         expiresAt: new Date(startedAt.getTime() + 30 * 60_000).toISOString(),
       })
       batchResults.push({
-        type: "tool_result",
+        type: 'tool_result',
         toolUseId: callId,
         content: `Approval required: ${outcome.approval.reason}. The task is paused pending a decision.`,
         isError: true,
       })
       closeBatch(
         index + 1,
-        "Not executed: an earlier tool call in this batch is awaiting approval. Re-issue it after the decision.",
+        'Not executed: an earlier tool call in this batch is awaiting approval. Re-issue it after the decision.',
       )
       await flushBatch()
       const awaiting = await saveCheckpoint(
         rt.deps,
         rt.options,
-        "awaiting_approval",
+        'awaiting_approval',
         messages,
         changedFiles,
         rt.sink,
         rt.s.activePlan,
       )
       yield awaiting
-      yield await rt.sink.emit("approval.required", {
+      yield await rt.sink.emit('approval.required', {
         approvalId,
         tool: outcome.approval.toolName,
         parameterHash: outcome.approval.parameterHash,
         reason: outcome.approval.reason,
       })
-      rt.deps.metrics.increment("policy.decision.ask")
+      rt.deps.metrics.increment('policy.decision.ask')
 
       // 状态转换交给 `finish` 原子完成（状态 + 事件同事务），这里不预写。
       const settled = await rt.finish(
-        "awaiting_approval",
-        "approval_required",
+        'awaiting_approval',
+        'approval_required',
         outcome.approval.reason,
       )
       if (settled.event) yield settled.event
-      return { kind: "finished", outcome: settled.outcome }
+      return { kind: 'finished', outcome: settled.outcome }
     }
 
     const result = outcome.result
-    yield await rt.sink.emit("tool.completed", {
+    yield await rt.sink.emit('tool.completed', {
       callId,
       tool: result.toolName,
       status: result.status,
@@ -703,7 +703,7 @@ export async function* runToolBatch(
       errorCode: result.error?.code,
       truncated: result.truncated,
     })
-    rt.deps.metrics.recordTiming("tool.duration_ms", result.durationMs)
+    rt.deps.metrics.recordTiming('tool.duration_ms', result.durationMs)
 
     // 闭合调用记录：未闭合 = 恢复时要按 outcome_unknown 处理
     await rt.deps.store.finishToolCall(callId, {
@@ -718,7 +718,7 @@ export async function* runToolBatch(
     for (const file of changedFiles) {
       if (rt.s.emittedChangedFiles.has(file)) continue
       rt.s.emittedChangedFiles.add(file)
-      yield await rt.sink.emit("file.changed", { path: file }, callId)
+      yield await rt.sink.emit('file.changed', { path: file }, callId)
     }
 
     /**
@@ -732,33 +732,33 @@ export async function* runToolBatch(
       changedFiles.size,
     )
     if (scopeViolation) {
-      yield await rt.sink.emit("task.failed", {
-        code: "CHANGE_SCOPE_EXCEEDED",
+      yield await rt.sink.emit('task.failed', {
+        code: 'CHANGE_SCOPE_EXCEEDED',
         message: scopeViolation,
       })
-      const settled = await rt.finish("failed", "error_during_execution", scopeViolation)
+      const settled = await rt.finish('failed', 'error_during_execution', scopeViolation)
       if (settled.event) yield settled.event
-      return { kind: "finished", outcome: settled.outcome }
+      return { kind: 'finished', outcome: settled.outcome }
     }
 
-    if (result.status === "succeeded") rt.deps.metrics.increment("tool.succeeded")
-    else rt.deps.metrics.increment("tool.failed")
+    if (result.status === 'succeeded') rt.deps.metrics.increment('tool.succeeded')
+    else rt.deps.metrics.increment('tool.failed')
 
     if (
-      result.error?.code === "TOOL_PERMISSION_DENIED" ||
-      result.error?.code === "DENIAL_LIMIT_REACHED"
+      result.error?.code === 'TOOL_PERMISSION_DENIED' ||
+      result.error?.code === 'DENIAL_LIMIT_REACHED'
     ) {
       rt.s.permissionDenials.push({ toolName: result.toolName, reason: result.error.message })
-      rt.deps.metrics.increment("policy.decision.deny")
+      rt.deps.metrics.increment('policy.decision.deny')
     } else {
-      rt.deps.metrics.increment("policy.decision.allow")
+      rt.deps.metrics.increment('policy.decision.allow')
     }
 
     // 计划提交/修订成功 → 对外发一条可审计事件
-    if (call.toolName === "plan.exit_plan_mode" && result.status === "succeeded") {
+    if (call.toolName === 'plan.exit_plan_mode' && result.status === 'succeeded') {
       const submitted = result.output as
         | {
-            status?: "submitted" | "revised"
+            status?: 'submitted' | 'revised'
             revision?: number
             steps?: number
             done?: number
@@ -787,19 +787,19 @@ export async function* runToolBatch(
         // 计划文件是给人看的落点；事件里带上它，CLI 才能直接指路。
         planFilePath: submitted?.planFilePath ?? null,
       }
-      if (submitted?.status === "revised") {
-        yield await rt.sink.emit("task.plan_updated", payload)
+      if (submitted?.status === 'revised') {
+        yield await rt.sink.emit('task.plan_updated', payload)
       } else {
-        yield await rt.sink.emit("task.plan_ready", payload)
+        yield await rt.sink.emit('task.plan_ready', payload)
       }
     }
 
     /* ---- ⑧ 结果回灌（错误也是数据） ---- */
     batchResults.push({
-      type: "tool_result",
+      type: 'tool_result',
       toolUseId: callId,
       content: renderToolResultForModel(result),
-      isError: result.status !== "succeeded",
+      isError: result.status !== 'succeeded',
     })
 
     /**
@@ -809,17 +809,17 @@ export async function* runToolBatch(
      * 再试"，于是拒绝数继续涨，任务无限空转。也不能像之前那样从策略层抛异常：
      * 那会抛穿生成器，任务死在 `executing`，库里状态再也不会更新。
      */
-    if (result.error?.code === "DENIAL_LIMIT_REACHED") {
-      closeBatch(index + 1, "Not executed: the cumulative denial limit was reached.")
+    if (result.error?.code === 'DENIAL_LIMIT_REACHED') {
+      closeBatch(index + 1, 'Not executed: the cumulative denial limit was reached.')
       await flushBatch()
-      yield await rt.sink.emit("task.warning", {
-        reason: "denial_limit_reached",
+      yield await rt.sink.emit('task.warning', {
+        reason: 'denial_limit_reached',
         message: result.error.message,
         denials: rt.s.permissionDenials.length,
       })
-      const settled = await rt.finish("failed", "error_during_execution", result.error.message)
+      const settled = await rt.finish('failed', 'error_during_execution', result.error.message)
       if (settled.event) yield settled.event
-      return { kind: "finished", outcome: settled.outcome }
+      return { kind: 'finished', outcome: settled.outcome }
     }
 
     /* ---- ⑨ 进度守卫 ---- */
@@ -828,41 +828,41 @@ export async function* runToolBatch(
         toolName: result.toolName,
         argsFingerprint: sha256(stableStringify(argsRecord)),
         resultFingerprint: fingerprintResult(result.output ?? result.error),
-        ok: result.status === "succeeded",
+        ok: result.status === 'succeeded',
         changedFiles: [...callChangedFiles],
         ...(result.error ? { errorCode: result.error.code } : {}),
       })
     } catch (err) {
-      const appError = toAppError(err, "NO_PROGRESS")
+      const appError = toAppError(err, 'NO_PROGRESS')
       const diagnosis = rt.s.progressGuard.buildDiagnosis()
-      if (appError.details?.action === "stop-and-escalate") {
-        closeBatch(index + 1, "Not executed: the task stopped because it made no progress.")
+      if (appError.details?.action === 'stop-and-escalate') {
+        closeBatch(index + 1, 'Not executed: the task stopped because it made no progress.')
         await flushBatch()
-        yield await rt.sink.emit("task.warning", { reason: "no_progress", diagnosis })
-        yield await rt.sink.emit("task.failed", {
+        yield await rt.sink.emit('task.warning', { reason: 'no_progress', diagnosis })
+        yield await rt.sink.emit('task.failed', {
           code: appError.code,
           message: appError.message,
           diagnosis,
         })
         const settled = await rt.finish(
-          "failed",
-          "error_no_progress",
+          'failed',
+          'error_no_progress',
           `${appError.message}\n\n${diagnosis}`,
         )
         if (settled.event) yield settled.event
-        return { kind: "finished", outcome: settled.outcome }
+        return { kind: 'finished', outcome: settled.outcome }
       }
       // 压成诊断重新规划，而不是放任它原地空转
       batchNotes.push(
         `[progress-guard] ${appError.message}\n\n${diagnosis}\n\nForm a new hypothesis and change your approach.`,
       )
       rt.s.progressGuard.reset()
-      rt.deps.metrics.increment("loop.no_progress")
-      yield await rt.sink.emit("task.warning", { reason: "no_progress_compressed", diagnosis })
+      rt.deps.metrics.increment('loop.no_progress')
+      yield await rt.sink.emit('task.warning', { reason: 'no_progress_compressed', diagnosis })
     }
   }
 
   await flushBatch()
 
-  return { kind: "continue" }
+  return { kind: 'continue' }
 }

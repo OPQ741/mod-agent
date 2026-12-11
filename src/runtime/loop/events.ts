@@ -6,9 +6,9 @@
  * 读全量事件再 +1 的路径必然撞 `(task_id, seq)` 唯一约束。
  */
 
-import type { TaskEvent } from "../../shared/contracts.js"
-import { redactSecrets } from "../../shared/sanitize.js"
-import type { Store } from "../../store/types.js"
+import type { TaskEvent } from '../../shared/contracts.js'
+import { redactSecrets } from '../../shared/sanitize.js'
+import type { Store } from '../../store/types.js'
 
 /**
  * 失败事件的 `message` 会原样落库，并被 CLI 和 `--resume` 历史再次打印。
@@ -18,9 +18,9 @@ import type { Store } from "../../store/types.js"
  * 不改变事件结构。
  */
 function redactFailurePayload(payload: unknown): unknown {
-  if (typeof payload !== "object" || payload === null) return payload
+  if (typeof payload !== 'object' || payload === null) return payload
   const record = payload as Record<string, unknown>
-  if (typeof record.message !== "string") return payload
+  if (typeof record.message !== 'string') return payload
   const { text } = redactSecrets(record.message)
   return text === record.message ? payload : { ...record, message: text }
 }
@@ -36,7 +36,7 @@ export class EventSink {
   }
 
   async emit(
-    type: TaskEvent["type"],
+    type: TaskEvent['type'],
     payload: unknown,
     parentCallId?: string | null,
   ): Promise<TaskEvent> {
@@ -72,7 +72,7 @@ export class EventSink {
    * 所在的事务里；只有事务提交成功，调用方才允许 `commit()` 推进游标。失败路径
    * 不推进，于是不会在事件表里留下空洞（下一顺位会被下一条事件正常用掉）。
    */
-  reserve(type: TaskEvent["type"], payload: unknown, parentCallId?: string | null): TaskEvent {
+  reserve(type: TaskEvent['type'], payload: unknown, parentCallId?: string | null): TaskEvent {
     const seq = this.seq + 1
     return {
       eventId: `${this.taskId}:${seq}`,
@@ -80,7 +80,7 @@ export class EventSink {
       seq,
       type,
       timestamp: new Date().toISOString(),
-      payload: type === "task.failed" ? redactFailurePayload(payload) : payload,
+      payload: type === 'task.failed' ? redactFailurePayload(payload) : payload,
       parentCallId: parentCallId ?? null,
     }
   }

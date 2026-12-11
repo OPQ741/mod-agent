@@ -7,9 +7,9 @@
  * 这样用户想换 endpoint、加 header 或本地起服务时不必关掉预设。
  */
 
-import type { McpHttpConfig, McpServerConfig, McpStdioConfig } from "./client.js"
+import type { McpHttpConfig, McpServerConfig, McpStdioConfig } from './client.js'
 
-export type McpPresetName = "browser" | "github"
+export type McpPresetName = 'browser' | 'github'
 
 export interface ResolvedMcpServers {
   servers: Record<string, McpServerConfig>
@@ -17,16 +17,16 @@ export interface ResolvedMcpServers {
   warnings: string[]
 }
 
-const PRESET_NAMES: ReadonlySet<string> = new Set(["browser", "github"])
+const PRESET_NAMES: ReadonlySet<string> = new Set(['browser', 'github'])
 
 /**
  * 浏览器预设走 Playwright MCP 的 stdio 入口。
  * `-y` 让 npx 不再交互确认；Windows 上由 executable-resolver 解析到 `npx.cmd`。
  */
 const BROWSER_PRESET: McpStdioConfig = {
-  transport: "stdio",
-  command: "npx",
-  args: ["-y", "@playwright/mcp@latest", "--headless"],
+  transport: 'stdio',
+  command: 'npx',
+  args: ['-y', '@playwright/mcp@latest', '--headless'],
   timeoutMs: 20_000,
 }
 
@@ -35,9 +35,9 @@ const BROWSER_PRESET: McpStdioConfig = {
  * 连接时由 MCP 客户端从环境变量展开；缺 token 时跳过并给出 warning。
  */
 const GITHUB_PRESET: McpHttpConfig = {
-  transport: "http",
-  url: "https://api.githubcopilot.com/mcp/",
-  headers: { Authorization: "Bearer ${GITHUB_TOKEN}" },
+  transport: 'http',
+  url: 'https://api.githubcopilot.com/mcp/',
+  headers: { Authorization: 'Bearer ${GITHUB_TOKEN}' },
   timeoutMs: 20_000,
 }
 
@@ -50,12 +50,12 @@ export function resolveMcpServers(
   const servers: Record<string, McpServerConfig> = {}
   const warnings: string[] = []
 
-  if (selected.has("browser")) {
+  if (selected.has('browser')) {
     servers.browser = { ...BROWSER_PRESET, args: [...(BROWSER_PRESET.args ?? [])] }
   }
-  if (selected.has("github")) {
+  if (selected.has('github')) {
     if (env.GITHUB_TOKEN === undefined || env.GITHUB_TOKEN.length === 0) {
-      warnings.push("mcp preset github skipped: GITHUB_TOKEN is not set")
+      warnings.push('mcp preset github skipped: GITHUB_TOKEN is not set')
     } else {
       servers.github = {
         ...GITHUB_PRESET,

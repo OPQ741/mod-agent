@@ -14,14 +14,14 @@
  * 它声明的 MCP server 一样要走启动审批。
  */
 
-import { promises as fs } from "node:fs"
-import os from "node:os"
-import path from "node:path"
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
-import type { McpServerConfig } from "../mcp/client.js"
-import { PluginManifestSchema, type PluginManifest } from "./manifest.js"
+import type { McpServerConfig } from '../mcp/client.js'
+import { PluginManifestSchema, type PluginManifest } from './manifest.js'
 
-export type PluginSource = "project" | "user"
+export type PluginSource = 'project' | 'user'
 
 export interface PluginBundle {
   name: string
@@ -48,7 +48,7 @@ export interface PluginDiscoveryOptions {
   env?: NodeJS.ProcessEnv
 }
 
-const MANIFEST_FILE = "plugin.json"
+const MANIFEST_FILE = 'plugin.json'
 
 export async function discoverPlugins(options: PluginDiscoveryOptions): Promise<PluginDiscovery> {
   const warnings: string[] = []
@@ -56,10 +56,10 @@ export async function discoverPlugins(options: PluginDiscoveryOptions): Promise<
 
   const roots: { source: PluginSource; dir: string }[] = [
     {
-      source: "project",
-      dir: path.join(path.resolve(options.workspaceRoot), ".mod", "plugins"),
+      source: 'project',
+      dir: path.join(path.resolve(options.workspaceRoot), '.mod', 'plugins'),
     },
-    { source: "user", dir: path.join(options.homeDir ?? os.homedir(), ".mod", "plugins") },
+    { source: 'user', dir: path.join(options.homeDir ?? os.homedir(), '.mod', 'plugins') },
   ]
 
   for (const root of roots) {
@@ -114,8 +114,8 @@ async function scanRoot(
     const parsed = PluginManifestSchema.safeParse(raw)
     if (!parsed.success) {
       const issues = parsed.error.issues
-        .map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.message}`)
-        .join("; ")
+        .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
+        .join('; ')
       warnings.push(`plugin ${entry.name}: invalid manifest (${issues})`)
       continue
     }
@@ -162,7 +162,7 @@ async function resolveInside(root: string, relative: string): Promise<string | u
   const target = await realpathOrUndefined(path.resolve(root, relative))
   if (target === undefined) return undefined
   const rel = path.relative(root, target)
-  if (rel.length === 0 || rel.startsWith("..") || path.isAbsolute(rel)) return undefined
+  if (rel.length === 0 || rel.startsWith('..') || path.isAbsolute(rel)) return undefined
   return target
 }
 
@@ -180,7 +180,7 @@ async function readIfFile(candidate: string): Promise<string | undefined> {
     if (!stat.isFile()) return undefined
     // manifest 是配置，不是数据仓库：2MB 已经远超合理范围
     if (stat.size > 2 * 1024 * 1024) return undefined
-    return await fs.readFile(candidate, "utf8")
+    return await fs.readFile(candidate, 'utf8')
   } catch {
     return undefined
   }

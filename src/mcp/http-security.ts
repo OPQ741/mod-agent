@@ -5,10 +5,10 @@
  * callback. Redirects are not followed by the native HTTP client.
  */
 
-import { lookup as dnsLookup } from "node:dns/promises"
-import { request as httpRequest, type IncomingMessage, type RequestOptions } from "node:http"
-import { request as httpsRequest } from "node:https"
-import { isIP } from "node:net"
+import { lookup as dnsLookup } from 'node:dns/promises'
+import { request as httpRequest, type IncomingMessage, type RequestOptions } from 'node:http'
+import { request as httpsRequest } from 'node:https'
+import { isIP } from 'node:net'
 
 export interface McpDnsAddress {
   address: string
@@ -35,47 +35,47 @@ export interface McpHttpResponse {
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
 const LOCAL_IPV4_NETWORKS: ReadonlyArray<readonly [string, number]> = [
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10],
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16],
-  ["172.16.0.0", 12],
-  ["192.168.0.0", 16],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.168.0.0', 16],
 ]
 
 const ALWAYS_BLOCKED_IPV4_NETWORKS: ReadonlyArray<readonly [string, number]> = [
-  ["0.0.0.0", 8],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24],
-  ["192.88.99.0", 24],
-  ["198.18.0.0", 15],
-  ["198.51.100.0", 24],
-  ["203.0.113.0", 24],
-  ["224.0.0.0", 4],
-  ["240.0.0.0", 4],
+  ['0.0.0.0', 8],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
 ]
 
 const LOCAL_IPV6_NETWORKS: ReadonlyArray<readonly [string, number]> = [
-  ["::1", 128],
-  ["::ffff:0:0", 96],
-  ["fc00::", 7],
-  ["fe80::", 10],
+  ['::1', 128],
+  ['::ffff:0:0', 96],
+  ['fc00::', 7],
+  ['fe80::', 10],
 ]
 
 const ALWAYS_BLOCKED_IPV6_NETWORKS: ReadonlyArray<readonly [string, number]> = [
-  ["::", 128],
-  ["64:ff9b::", 96],
-  ["64:ff9b:1::", 48],
-  ["100::", 64],
-  ["2001::", 23],
-  ["2001:db8::", 32],
-  ["2002::", 16],
-  ["3fff::", 20],
-  ["ff00::", 8],
+  ['::', 128],
+  ['64:ff9b::', 96],
+  ['64:ff9b:1::', 48],
+  ['100::', 64],
+  ['2001::', 23],
+  ['2001:db8::', 32],
+  ['2002::', 16],
+  ['3fff::', 20],
+  ['ff00::', 8],
 ]
 
 function parseIpv4(address: string): bigint | undefined {
-  const parts = address.split(".")
+  const parts = address.split('.')
   if (parts.length !== 4) return undefined
   let result = 0n
   for (const part of parts) {
@@ -89,29 +89,29 @@ function parseIpv4(address: string): bigint | undefined {
 
 function parseIpv6(address: string): bigint | undefined {
   let normalized = address.toLowerCase()
-  if (normalized.includes(".")) {
-    const separator = normalized.lastIndexOf(":")
+  if (normalized.includes('.')) {
+    const separator = normalized.lastIndexOf(':')
     if (separator < 0) return undefined
     const ipv4 = parseIpv4(normalized.slice(separator + 1))
     if (ipv4 === undefined) return undefined
     const high = Number((ipv4 >> 16n) & 0xffffn).toString(16)
     const low = Number(ipv4 & 0xffffn).toString(16)
-    normalized = normalized.slice(0, separator + 1) + high + ":" + low
+    normalized = normalized.slice(0, separator + 1) + high + ':' + low
   }
 
-  const compression = normalized.indexOf("::")
+  const compression = normalized.indexOf('::')
   let groups: string[]
   if (compression >= 0) {
-    const left = normalized.slice(0, compression).split(":").filter(Boolean)
+    const left = normalized.slice(0, compression).split(':').filter(Boolean)
     const right = normalized
       .slice(compression + 2)
-      .split(":")
+      .split(':')
       .filter(Boolean)
     const missing = 8 - left.length - right.length
     if (missing < 1) return undefined
-    groups = [...left, ...Array.from({ length: missing }, () => "0"), ...right]
+    groups = [...left, ...Array.from({ length: missing }, () => '0'), ...right]
   } else {
-    groups = normalized.split(":")
+    groups = normalized.split(':')
   }
   if (groups.length !== 8) return undefined
 
@@ -152,7 +152,7 @@ function matchesAnySubnet(
 }
 
 function normalizedHostname(hostname: string): string {
-  return hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname
+  return hostname.startsWith('[') && hostname.endsWith(']') ? hostname.slice(1, -1) : hostname
 }
 
 function isAlwaysBlockedMcpAddress(address: string, family: number): boolean {
@@ -186,17 +186,17 @@ export async function resolveMcpHttpTarget(
   try {
     url = new URL(rawUrl)
   } catch (error) {
-    throw new Error("MCP HTTP endpoint must be a valid absolute URL", { cause: error })
+    throw new Error('MCP HTTP endpoint must be a valid absolute URL', { cause: error })
   }
 
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    throw new Error("MCP HTTP endpoint must use http or https")
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error('MCP HTTP endpoint must use http or https')
   }
   if (url.username || url.password) {
-    throw new Error("MCP HTTP endpoint must not contain URL credentials")
+    throw new Error('MCP HTTP endpoint must not contain URL credentials')
   }
   if (url.hash) {
-    throw new Error("MCP HTTP endpoint must not contain a fragment")
+    throw new Error('MCP HTTP endpoint must not contain a fragment')
   }
 
   const hostname = normalizedHostname(url.hostname)
@@ -208,28 +208,28 @@ export async function resolveMcpHttpTarget(
     try {
       addresses = await resolver(hostname)
     } catch (error) {
-      throw new Error("MCP HTTP endpoint DNS lookup failed for " + hostname, { cause: error })
+      throw new Error('MCP HTTP endpoint DNS lookup failed for ' + hostname, { cause: error })
     }
   }
 
   if (addresses.length === 0) {
-    throw new Error("MCP HTTP endpoint resolved to no addresses")
+    throw new Error('MCP HTTP endpoint resolved to no addresses')
   }
 
   for (const entry of addresses) {
     if (entry.family !== 4 && entry.family !== 6) {
-      throw new Error("MCP HTTP endpoint resolved to an unsupported address family")
+      throw new Error('MCP HTTP endpoint resolved to an unsupported address family')
     }
     if (isIP(entry.address) !== entry.family) {
-      throw new Error("MCP HTTP endpoint DNS result did not contain a valid IP address")
+      throw new Error('MCP HTTP endpoint DNS result did not contain a valid IP address')
     }
     if (
       isAlwaysBlockedMcpAddress(entry.address, entry.family) ||
       (!allowPrivateNetwork && isLocalMcpAddress(entry.address, entry.family))
     ) {
       throw new Error(
-        "MCP HTTP endpoint resolves to a loopback, private, link-local, or reserved address; " +
-          "set allowPrivateNetwork only when access to local networks is intentional",
+        'MCP HTTP endpoint resolves to a loopback, private, link-local, or reserved address; ' +
+          'set allowPrivateNetwork only when access to local networks is intentional',
       )
     }
   }
@@ -239,7 +239,7 @@ export async function resolveMcpHttpTarget(
 
 function createPinnedLookup(
   addresses: readonly McpDnsAddress[],
-): NonNullable<RequestOptions["lookup"]> {
+): NonNullable<RequestOptions['lookup']> {
   return (hostname, options, callback) => {
     if (options.all) {
       callback(
@@ -250,10 +250,10 @@ function createPinnedLookup(
     }
     const first = addresses[0]
     if (!first) {
-      const error = Object.assign(new Error("MCP HTTP endpoint has no resolved address"), {
-        code: "ENOTFOUND",
+      const error = Object.assign(new Error('MCP HTTP endpoint has no resolved address'), {
+        code: 'ENOTFOUND',
       })
-      callback(error, "", 0)
+      callback(error, '', 0)
       return
     }
     callback(null, first.address, first.family)
@@ -262,12 +262,12 @@ function createPinnedLookup(
 
 function headerValue(response: IncomingMessage, name: string): string | null {
   const value = response.headers[name.toLowerCase()]
-  if (Array.isArray(value)) return value.join(", ")
-  return typeof value === "string" ? value : null
+  if (Array.isArray(value)) return value.join(', ')
+  return typeof value === 'string' ? value : null
 }
 
 function responseStatusText(response: IncomingMessage): string {
-  return response.statusMessage ?? ""
+  return response.statusMessage ?? ''
 }
 
 /**
@@ -275,7 +275,7 @@ function responseStatusText(response: IncomingMessage): string {
  * redirects; the custom lookup pins the connection to the validated DNS result.
  */
 export async function requestMcpHttp(
-  method: "GET" | "POST",
+  method: 'GET' | 'POST',
   rawUrl: string,
   headers: Readonly<Record<string, string>>,
   body: string | undefined,
@@ -315,13 +315,13 @@ export async function requestMcpHttp(
 
     const onResponse = (response: IncomingMessage): void => {
       let bytes = 0
-      let text = ""
-      response.setEncoding("utf8")
-      response.on("data", (chunk: string) => {
-        bytes += Buffer.byteLength(chunk, "utf8")
+      let text = ''
+      response.setEncoding('utf8')
+      response.on('data', (chunk: string) => {
+        bytes += Buffer.byteLength(chunk, 'utf8')
         if (bytes > MAX_RESPONSE_BYTES) {
           const error = new Error(
-            "MCP HTTP response exceeded the " + MAX_RESPONSE_BYTES + "-byte limit",
+            'MCP HTTP response exceeded the ' + MAX_RESPONSE_BYTES + '-byte limit',
           )
           response.destroy(error)
           fail(error)
@@ -329,16 +329,16 @@ export async function requestMcpHttp(
         }
         text += chunk
       })
-      response.on("error", fail)
-      response.on("end", () => complete(response, text))
+      response.on('error', fail)
+      response.on('end', () => complete(response, text))
     }
 
     const request =
-      target.url.protocol === "https:"
+      target.url.protocol === 'https:'
         ? httpsRequest(target.url, requestOptions, onResponse)
         : httpRequest(target.url, requestOptions, onResponse)
 
-    request.on("error", fail)
+    request.on('error', fail)
     request.end(body)
   })
 }
@@ -350,7 +350,7 @@ export function getMcpHttp(
   signal: AbortSignal,
   allowPrivateNetwork = false,
 ): Promise<McpHttpResponse> {
-  return requestMcpHttp("GET", rawUrl, headers, undefined, signal, allowPrivateNetwork)
+  return requestMcpHttp('GET', rawUrl, headers, undefined, signal, allowPrivateNetwork)
 }
 
 /** POST one MCP JSON-RPC message. */
@@ -361,5 +361,5 @@ export function postMcpHttp(
   signal: AbortSignal,
   allowPrivateNetwork = false,
 ): Promise<McpHttpResponse> {
-  return requestMcpHttp("POST", rawUrl, headers, body, signal, allowPrivateNetwork)
+  return requestMcpHttp('POST', rawUrl, headers, body, signal, allowPrivateNetwork)
 }

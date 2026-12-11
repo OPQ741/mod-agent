@@ -20,8 +20,8 @@ import type {
   TaskEvent,
   TaskMode,
   TaskStatus,
-} from "../shared/contracts.js"
-import type { ModelMessage } from "../model/types.js"
+} from '../shared/contracts.js'
+import type { ModelMessage } from '../model/types.js'
 
 export interface TaskState {
   id: string
@@ -69,7 +69,7 @@ export interface Checkpoint {
   createdAt: string
 }
 
-export type ApprovalStatus = "pending" | "allowed" | "denied" | "expired"
+export type ApprovalStatus = 'pending' | 'allowed' | 'denied' | 'expired'
 
 export interface ApprovalRecord {
   id: string
@@ -88,7 +88,7 @@ export interface ApprovalRecord {
 }
 
 export type ToolCallStatus =
-  "started" | "succeeded" | "failed" | "timed_out" | "cancelled" | "outcome_unknown"
+  'started' | 'succeeded' | 'failed' | 'timed_out' | 'cancelled' | 'outcome_unknown'
 
 export interface ToolCallRecord {
   id: string
@@ -96,7 +96,7 @@ export interface ToolCallRecord {
   toolName: string
   inputHash: string
   idempotencyKey: string
-  idempotency: "safe" | "keyed" | "non_idempotent"
+  idempotency: 'safe' | 'keyed' | 'non_idempotent'
   status: ToolCallStatus
   startedAt: string
   finishedAt?: string
@@ -132,11 +132,11 @@ export interface TaskLease {
 }
 
 export interface Store {
-  readonly kind: "memory" | "sqlite"
+  readonly kind: 'memory' | 'sqlite'
 
   /* 任务 */
   createTask(
-    input: Omit<TaskState, "stateVersion" | "createdAt" | "updatedAt" | "messages">,
+    input: Omit<TaskState, 'stateVersion' | 'createdAt' | 'updatedAt' | 'messages'>,
   ): Promise<TaskState>
   getTask(taskId: string): Promise<TaskState | undefined>
   /** 乐观锁更新：版本不匹配抛错，本次转换作废。 */
@@ -181,7 +181,7 @@ export interface Store {
   findPendingApproval(taskId: string, parameterHash: string): Promise<ApprovalRecord | undefined>
   decideApproval(
     id: string,
-    decision: "allowed" | "denied",
+    decision: 'allowed' | 'denied',
     by: string,
     reason?: string,
   ): Promise<ApprovalRecord>
@@ -192,7 +192,7 @@ export interface Store {
   finishToolCall(
     id: string,
     patch: Partial<
-      Pick<ToolCallRecord, "status" | "finishedAt" | "durationMs" | "errorCode" | "resultRef">
+      Pick<ToolCallRecord, 'status' | 'finishedAt' | 'durationMs' | 'errorCode' | 'resultRef'>
     >,
   ): Promise<void>
   bumpToolCallRetry(id: string): Promise<void>
@@ -211,8 +211,8 @@ export class VersionConflictError extends Error {
   constructor(taskId: string, expected: number, actual: number) {
     super(
       `Task ${taskId} version conflict: expected ${expected}, found ${actual}. ` +
-        "Another executor advanced this task; this transition is void.",
+        'Another executor advanced this task; this transition is void.',
     )
-    this.name = "VersionConflictError"
+    this.name = 'VersionConflictError'
   }
 }

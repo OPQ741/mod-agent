@@ -10,8 +10,8 @@
  * 2. 结构契约只有三个方法，换成 `better-sqlite3` 这类驱动时更容易对齐差异。
  */
 
-import { promises as fs } from "node:fs"
-import path from "node:path"
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
 
 export interface StatementSyncLike {
   run(...params: unknown[]): unknown
@@ -32,7 +32,7 @@ export interface OpenDatabaseResult {
 }
 
 /** 驱动不可用时的版本提示。和 `package.json` 的 `engines.node` 一起看。 */
-const MIN_NODE_HINT = "需要 Node >= 22.5"
+const MIN_NODE_HINT = '需要 Node >= 22.5'
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
@@ -47,12 +47,12 @@ function messageOf(err: unknown): string {
 export async function openDatabase(file: string): Promise<OpenDatabaseResult> {
   let ctor: (new (file: string) => DatabaseSyncLike) | undefined
   try {
-    const mod: unknown = await import("node:sqlite")
+    const mod: unknown = await import('node:sqlite')
     ctor = (mod as { DatabaseSync?: new (file: string) => DatabaseSyncLike }).DatabaseSync
   } catch (err) {
     return { reason: `node:sqlite 不可用（${messageOf(err)}）；${MIN_NODE_HINT}` }
   }
-  if (!ctor) return { reason: "node:sqlite 没有导出 DatabaseSync" }
+  if (!ctor) return { reason: 'node:sqlite 没有导出 DatabaseSync' }
 
   try {
     // 目录不存在时 SQLite 会直接打不开文件（它不会自己建目录），先建出来。

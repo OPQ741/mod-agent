@@ -20,8 +20,8 @@
  * - 退出时一定恢复光标与主屏幕（异常路径由 `close()` 兜底）。
  */
 
-import type { CliIo } from "./io.js"
-import type { TaskEvent } from "../shared/contracts.js"
+import type { CliIo } from './io.js'
+import type { TaskEvent } from '../shared/contracts.js'
 
 export interface TuiOptions {
   workspace: string
@@ -40,39 +40,39 @@ export interface TuiIo extends CliIo {
 }
 
 interface LogLine {
-  kind: "log"
+  kind: 'log'
   text: string
-  tone: "normal" | "warn"
+  tone: 'normal' | 'warn'
 }
 
 interface TuiMessage {
-  kind: "message"
+  kind: 'message'
   id: string
-  role: "assistant" | "tool" | "system"
-  status: "streaming" | "running" | "completed" | "failed" | "pending" | "resolved"
+  role: 'assistant' | 'tool' | 'system'
+  status: 'streaming' | 'running' | 'completed' | 'failed' | 'pending' | 'resolved'
   text: string
-  tone: "normal" | "warn"
+  tone: 'normal' | 'warn'
 }
 
 type TuiEntry = LogLine | TuiMessage
 const MAX_TUI_ENTRIES = 1_000
 
-const ALT_SCREEN_ON = "\x1b[?1049h"
-const ALT_SCREEN_OFF = "\x1b[?1049l"
-const HIDE_CURSOR = "\x1b[?25l"
-const SHOW_CURSOR = "\x1b[?25h"
+const ALT_SCREEN_ON = '\x1b[?1049h'
+const ALT_SCREEN_OFF = '\x1b[?1049l'
+const HIDE_CURSOR = '\x1b[?25l'
+const SHOW_CURSOR = '\x1b[?25h'
 
 /** 强制退出前兜底：只对真实终端输出，避免污染 headless 的 stdout。 */
 export function restoreTerminal(): void {
   if (!process.stdout.isTTY) return
   process.stdout.write(`${SHOW_CURSOR}${ALT_SCREEN_OFF}`)
 }
-const CLEAR = "\x1b[2J\x1b[H"
-const RESET = "\x1b[0m"
-const REVERSE = "\x1b[7m"
-const WARN = "\x1b[33m"
+const CLEAR = '\x1b[2J\x1b[H'
+const RESET = '\x1b[0m'
+const REVERSE = '\x1b[7m'
+const WARN = '\x1b[33m'
 const MAX_LOG_LINE_CHARS = 16_000
-const LINE_TRUNCATION_MARKER = " …[line truncated]"
+const LINE_TRUNCATION_MARKER = ' …[line truncated]'
 
 /**
  * Scrollback-first renderer: keep the terminal's native history instead of owning
@@ -82,11 +82,11 @@ const LINE_TRUNCATION_MARKER = " …[line truncated]"
  */
 export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let closed = false
-  let status = "就绪"
+  let status = '就绪'
   let mode = options.mode
   let assistantOpen = false
   type ProgressState = {
-    stream: "stdout" | "stderr"
+    stream: 'stdout' | 'stderr'
     buffer: string
     shownLines: number
     omittedLines: number
@@ -104,8 +104,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       return
     }
     const truncated =
-      value.length > maxProgressLineChars ? value.slice(0, maxProgressLineChars - 1) + "…" : value
-    line(`  ${state.stream} │ ${truncated}`, state.stream === "stderr")
+      value.length > maxProgressLineChars ? value.slice(0, maxProgressLineChars - 1) + '…' : value
+    line(`  ${state.stream} │ ${truncated}`, state.stream === 'stderr')
     state.shownLines += 1
   }
 
@@ -114,23 +114,23 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     if (!state) return
     if (state.buffer.length > 0) emitProgressLine(state, state.buffer)
     if (state.omittedLines > 0) {
-      line(`  … ${state.omittedLines} additional output lines omitted`, state.stream === "stderr")
+      line(`  … ${state.omittedLines} additional output lines omitted`, state.stream === 'stderr')
     }
     progressByCall.delete(callId)
   }
 
-  const consumeProgress = (callId: string, stream: "stdout" | "stderr", chunk: string): void => {
+  const consumeProgress = (callId: string, stream: 'stdout' | 'stderr', chunk: string): void => {
     let state = progressByCall.get(callId)
     if (!state) {
       if (progressByCall.size >= maxProgressCalls) {
         const oldest = progressByCall.keys().next().value
         if (oldest !== undefined) flushProgress(oldest)
       }
-      state = { stream, buffer: "", shownLines: 0, omittedLines: 0 }
+      state = { stream, buffer: '', shownLines: 0, omittedLines: 0 }
       progressByCall.set(callId, state)
     } else if (state.stream !== stream) {
       if (state.buffer.length > 0) emitProgressLine(state, state.buffer)
-      state.buffer = ""
+      state.buffer = ''
       state.stream = stream
     }
 
@@ -141,7 +141,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     if (combined.length > maxProgressBufferChars) state.omittedLines += 1
     state.buffer = combined.slice(-maxProgressBufferChars)
     const parts = state.buffer.split(/\r\n|\n|\r/)
-    state.buffer = parts.pop() ?? ""
+    state.buffer = parts.pop() ?? ''
     for (const part of parts) emitProgressLine(state, part)
   }
 
@@ -160,12 +160,12 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   }
   const closeAssistant = (): void => {
     if (!assistantOpen) return
-    write("\n")
+    write('\n')
     assistantOpen = false
   }
 
   line(`mod-agent · ${options.workspace} · ${mode} · ${status}`)
-  line("输入需求开始任务；/help 查看命令，Ctrl-C 中断，Ctrl-D 退出。")
+  line('输入需求开始任务；/help 查看命令，Ctrl-C 中断，Ctrl-D 退出。')
 
   return {
     isTty: base.isTty,
@@ -174,121 +174,121 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     ask: (question) => base.ask(question),
     event(item) {
       const payload = isRecord(item.payload) ? item.payload : {}
-      const stringValue = (key: string, fallback = ""): string =>
-        typeof payload[key] === "string" ? (payload[key] as string) : fallback
+      const stringValue = (key: string, fallback = ''): string =>
+        typeof payload[key] === 'string' ? (payload[key] as string) : fallback
       const numberValue = (key: string): number | undefined =>
-        typeof payload[key] === "number" ? (payload[key] as number) : undefined
+        typeof payload[key] === 'number' ? (payload[key] as number) : undefined
 
       switch (item.type) {
-        case "agent.message_delta": {
-          const delta = stringValue("text")
+        case 'agent.message_delta': {
+          const delta = stringValue('text')
           if (delta.length === 0) return
           if (!assistantOpen) {
-            line("assistant")
+            line('assistant')
             assistantOpen = true
           }
           write(delta)
           return
         }
-        case "tool.started": {
+        case 'tool.started': {
           closeAssistant()
-          const callId = `${item.taskId}:${stringValue("callId", item.eventId)}`
+          const callId = `${item.taskId}:${stringValue('callId', item.eventId)}`
           progressByCall.delete(callId)
-          line(`▶ ${stringValue("tool", "tool")} · 执行中`)
+          line(`▶ ${stringValue('tool', 'tool')} · 执行中`)
           return
         }
-        case "tool.progress": {
-          const callId = `${item.taskId}:${stringValue("callId", item.eventId)}`
-          const stream = stringValue("stream") === "stderr" ? "stderr" : "stdout"
-          consumeProgress(callId, stream, stringValue("text"))
+        case 'tool.progress': {
+          const callId = `${item.taskId}:${stringValue('callId', item.eventId)}`
+          const stream = stringValue('stream') === 'stderr' ? 'stderr' : 'stdout'
+          consumeProgress(callId, stream, stringValue('text'))
           return
         }
-        case "tool.completed": {
-          const callId = `${item.taskId}:${stringValue("callId", item.eventId)}`
+        case 'tool.completed': {
+          const callId = `${item.taskId}:${stringValue('callId', item.eventId)}`
           flushProgress(callId)
-          const duration = numberValue("durationMs")
-          const failed = stringValue("status") !== "succeeded"
+          const duration = numberValue('durationMs')
+          const failed = stringValue('status') !== 'succeeded'
           line(
-            `${failed ? "✗" : "✓"} ${stringValue("tool", "tool")} · ${failed ? "失败" : "完成"}${duration === undefined ? "" : ` · ${duration}ms`}${stringValue("errorCode") ? ` · ${stringValue("errorCode")}` : ""}`,
+            `${failed ? '✗' : '✓'} ${stringValue('tool', 'tool')} · ${failed ? '失败' : '完成'}${duration === undefined ? '' : ` · ${duration}ms`}${stringValue('errorCode') ? ` · ${stringValue('errorCode')}` : ''}`,
             failed,
           )
           return
         }
-        case "approval.required":
+        case 'approval.required':
           closeAssistant()
           line(
-            `⚠ 需要确认：${stringValue("tool", "tool")} · ${stringValue("reason", "请检查操作后决定")}`,
+            `⚠ 需要确认：${stringValue('tool', 'tool')} · ${stringValue('reason', '请检查操作后决定')}`,
             true,
           )
           return
-        case "approval.decided":
+        case 'approval.decided':
           line(
-            `${stringValue("decision") === "allowed" ? "✓" : "✗"} 审批：${stringValue("tool", "tool")} · ${stringValue("decision", "已处理")}`,
+            `${stringValue('decision') === 'allowed' ? '✓' : '✗'} 审批：${stringValue('tool', 'tool')} · ${stringValue('decision', '已处理')}`,
           )
           return
-        case "file.changed":
-          line(`✎ ${stringValue("path", "文件已修改")}`)
+        case 'file.changed':
+          line(`✎ ${stringValue('path', '文件已修改')}`)
           return
-        case "validation.started":
+        case 'validation.started':
           line(
-            `◷ 开始验证：${Array.isArray(payload.checks) ? payload.checks.join(", ") : "检查项"}`,
+            `◷ 开始验证：${Array.isArray(payload.checks) ? payload.checks.join(', ') : '检查项'}`,
           )
           return
-        case "validation.completed":
+        case 'validation.completed':
           line(
-            `${stringValue("status") === "passed" ? "✓" : "⚠"} 验证：${stringValue("status", "已完成")}`,
-            stringValue("status") !== "passed",
+            `${stringValue('status') === 'passed' ? '✓' : '⚠'} 验证：${stringValue('status', '已完成')}`,
+            stringValue('status') !== 'passed',
           )
           return
-        case "task.plan_ready":
-        case "task.plan_updated": {
+        case 'task.plan_ready':
+        case 'task.plan_updated': {
           const plan = isRecord(payload.plan) ? payload.plan : undefined
           const steps = Array.isArray(plan?.steps) ? plan.steps : []
-          const summary = typeof plan?.summary === "string" ? plan.summary : ""
+          const summary = typeof plan?.summary === 'string' ? plan.summary : ''
           const truncate = (value: string): string =>
-            value.length > 180 ? value.slice(0, 179) + "…" : value
+            value.length > 180 ? value.slice(0, 179) + '…' : value
 
-          const revision = numberValue("revision") ?? 0
-          const done = numberValue("done") ?? 0
-          const verb = item.type === "task.plan_updated" ? "计划更新" : "计划"
+          const revision = numberValue('revision') ?? 0
+          const done = numberValue('done') ?? 0
+          const verb = item.type === 'task.plan_updated' ? '计划更新' : '计划'
           const meta = [
             revision > 0 ? `v${revision}` : undefined,
             steps.length > 0 ? `${done}/${steps.length} 完成` : undefined,
           ]
             .filter((part): part is string => part !== undefined)
-            .join(" · ")
+            .join(' · ')
           line(
-            `▤ ${verb}：${truncate(summary || `${numberValue("steps") ?? steps.length} 个步骤`)}${meta ? ` · ${meta}` : ""}`,
+            `▤ ${verb}：${truncate(summary || `${numberValue('steps') ?? steps.length} 个步骤`)}${meta ? ` · ${meta}` : ''}`,
           )
           for (const [index, rawStep] of steps.slice(0, 20).entries()) {
             if (!isRecord(rawStep)) continue
             const objective =
-              typeof rawStep.objective === "string"
+              typeof rawStep.objective === 'string'
                 ? rawStep.objective
-                : typeof rawStep.id === "string"
+                : typeof rawStep.id === 'string'
                   ? rawStep.id
-                  : "未命名步骤"
+                  : '未命名步骤'
             const risk =
-              rawStep.risk === "high" || rawStep.risk === "medium" || rawStep.risk === "low"
+              rawStep.risk === 'high' || rawStep.risk === 'medium' || rawStep.risk === 'low'
                 ? rawStep.risk
-                : "low"
+                : 'low'
             const mark =
-              rawStep.status === "done"
-                ? "✓"
-                : rawStep.status === "blocked"
-                  ? "!"
-                  : rawStep.status === "in_progress"
-                    ? "▸"
-                    : " "
+              rawStep.status === 'done'
+                ? '✓'
+                : rawStep.status === 'blocked'
+                  ? '!'
+                  : rawStep.status === 'in_progress'
+                    ? '▸'
+                    : ' '
             line(`  ${mark} ${index + 1}. ${truncate(objective)} · ${risk}`)
 
             const files = Array.isArray(rawStep.filesLikelyAffected)
               ? rawStep.filesLikelyAffected.filter(
-                  (file): file is string => typeof file === "string",
+                  (file): file is string => typeof file === 'string',
                 )
               : []
             if (files.length > 0) {
-              line(`     文件：${files.slice(0, 3).map(truncate).join(", ")}`)
+              line(`     文件：${files.slice(0, 3).map(truncate).join(', ')}`)
             }
           }
           if (steps.length > 20) line(`  … 还有 ${steps.length - 20} 个步骤未展开`)
@@ -297,33 +297,33 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           for (const rawValidation of validations.slice(0, 5)) {
             if (!isRecord(rawValidation) || !Array.isArray(rawValidation.command)) continue
             const command = rawValidation.command.filter(
-              (part): part is string => typeof part === "string",
+              (part): part is string => typeof part === 'string',
             )
-            if (command.length > 0) line(`  验证：${truncate(command.join(" "))}`)
+            if (command.length > 0) line(`  验证：${truncate(command.join(' '))}`)
           }
-          if (plan?.requiresApproval === true) line("  ⚠ 该计划需要审批")
+          if (plan?.requiresApproval === true) line('  ⚠ 该计划需要审批')
           return
         }
-        case "retry.api":
+        case 'retry.api':
           line(
-            `↻ API 重试：第 ${numberValue("attempt") ?? "?"}/${numberValue("maxRetries") ?? "?"} 次，等待 ${numberValue("retryDelayMs") ?? "?"}ms`,
+            `↻ API 重试：第 ${numberValue('attempt') ?? '?'}/${numberValue('maxRetries') ?? '?'} 次，等待 ${numberValue('retryDelayMs') ?? '?'}ms`,
             true,
           )
           return
-        case "task.warning":
-          line(`⚠ ${stringValue("message", stringValue("reason", "任务警告"))}`, true)
+        case 'task.warning':
+          line(`⚠ ${stringValue('message', stringValue('reason', '任务警告'))}`, true)
           return
-        case "task.failed":
+        case 'task.failed':
           closeAssistant()
-          line(`✗ 任务失败：${stringValue("message", stringValue("code", "未知错误"))}`, true)
+          line(`✗ 任务失败：${stringValue('message', stringValue('code', '未知错误'))}`, true)
           return
-        case "task.cancelled":
+        case 'task.cancelled':
           closeAssistant()
-          line(`■ 任务已取消：${stringValue("reason", "用户中断")}`)
+          line(`■ 任务已取消：${stringValue('reason', '用户中断')}`)
           return
-        case "task.completed":
+        case 'task.completed':
           closeAssistant()
-          line("✓ 任务执行完成")
+          line('✓ 任务执行完成')
           return
         default:
           return
@@ -353,14 +353,14 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 function sanitizeTerminalText(text: string): string {
   /* eslint-disable no-control-regex */
   return text
-    .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, "")
-    .replace(/\u009d[\s\S]*?(?:\x07|\u009c)/g, "")
-    .replace(/\x1b[P^_X][\s\S]*?\x1b\\/g, "")
-    .replace(/[\u0090\u0098\u009e\u009f][\s\S]*?\u009c/g, "")
-    .replace(/(?:\x1b\[|\u009b)[0-?]*[ -/]*[@-~]/g, "")
-    .replace(/\x1b[@-_]/g, "")
-    .replace(/\t/g, " ")
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "")
+    .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, '')
+    .replace(/\u009d[\s\S]*?(?:\x07|\u009c)/g, '')
+    .replace(/\x1b[P^_X][\s\S]*?\x1b\\/g, '')
+    .replace(/[\u0090\u0098\u009e\u009f][\s\S]*?\u009c/g, '')
+    .replace(/(?:\x1b\[|\u009b)[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/\x1b[@-_]/g, '')
+    .replace(/\t/g, ' ')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '')
   /* eslint-enable no-control-regex */
 }
 
@@ -386,8 +386,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   }
 
   let mode = options.mode
-  let status = "就绪"
-  let footerPrompt = "> "
+  let status = '就绪'
+  let footerPrompt = '> '
   let reading = false
   let closed = false
   let timer: NodeJS.Timeout | undefined
@@ -426,17 +426,17 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     render(force)
   }
 
-  const append = (text: string, tone: LogLine["tone"]): void => {
-    const clean = text.replace(/\r/g, "")
-    const parts = clean.split("\n")
-    const endsWithNewline = clean.endsWith("\n")
+  const append = (text: string, tone: LogLine['tone']): void => {
+    const clean = text.replace(/\r/g, '')
+    const parts = clean.split('\n')
+    const endsWithNewline = clean.endsWith('\n')
     if (endsWithNewline) parts.pop()
 
     for (const [index, part] of parts.entries()) {
       const isFirst = index === 0
       const previous = entries[entries.length - 1]
       const incoming =
-        isFirst && lineOpen && previous?.kind === "log" && previous.tone === tone
+        isFirst && lineOpen && previous?.kind === 'log' && previous.tone === tone
           ? previous.text + part
           : part
       const bounded =
@@ -444,10 +444,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           ? incoming.slice(0, MAX_LOG_LINE_CHARS - LINE_TRUNCATION_MARKER.length) +
             LINE_TRUNCATION_MARKER
           : incoming
-      if (isFirst && lineOpen && previous?.kind === "log" && previous.tone === tone) {
+      if (isFirst && lineOpen && previous?.kind === 'log' && previous.tone === tone) {
         previous.text = bounded
       } else {
-        entries.push({ kind: "log", text: bounded, tone })
+        entries.push({ kind: 'log', text: bounded, tone })
       }
     }
 
@@ -464,7 +464,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const removeCount = activeCount - MAX_TUI_ENTRIES
     for (let index = entryOffset; index < entryOffset + removeCount; index += 1) {
       const entry = entries[index]
-      if (entry?.kind === "message") messages.delete(entry.id)
+      if (entry?.kind === 'message') messages.delete(entry.id)
     }
     entryOffset += removeCount
 
@@ -516,154 +516,154 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const payload = isRecord(item.payload) ? item.payload : {}
     const taskPrefix = item.taskId
 
-    if (item.type === "agent.message_delta") {
-      const turn = typeof payload.turn === "number" ? payload.turn : 0
+    if (item.type === 'agent.message_delta') {
+      const turn = typeof payload.turn === 'number' ? payload.turn : 0
       const id = `assistant:${taskPrefix}:${turn}`
       const current = messages.get(id)
-      const delta = typeof payload.text === "string" ? payload.text : ""
+      const delta = typeof payload.text === 'string' ? payload.text : ''
       upsertMessage({
-        kind: "message",
+        kind: 'message',
         id,
-        role: "assistant",
-        status: "streaming",
-        tone: "normal",
+        role: 'assistant',
+        status: 'streaming',
+        tone: 'normal',
         text: (current?.text ?? `assistant · turn ${turn}\n`) + delta,
       })
       return
     }
 
     if (
-      item.type === "tool.started" ||
-      item.type === "tool.progress" ||
-      item.type === "tool.completed"
+      item.type === 'tool.started' ||
+      item.type === 'tool.progress' ||
+      item.type === 'tool.completed'
     ) {
-      const callId = typeof payload.callId === "string" ? payload.callId : item.eventId
+      const callId = typeof payload.callId === 'string' ? payload.callId : item.eventId
       const id = `tool:${taskPrefix}:${callId}`
       const current = messages.get(id)
-      const tool = typeof payload.tool === "string" ? payload.tool : "tool"
+      const tool = typeof payload.tool === 'string' ? payload.tool : 'tool'
 
-      if (item.type === "tool.started") {
+      if (item.type === 'tool.started') {
         for (const message of messages.values()) {
           if (
             message.id.startsWith(`assistant:${taskPrefix}:`) &&
-            message.role === "assistant" &&
-            message.status === "streaming"
+            message.role === 'assistant' &&
+            message.status === 'streaming'
           ) {
-            message.status = "completed"
+            message.status = 'completed'
           }
         }
         upsertMessage({
-          kind: "message",
+          kind: 'message',
           id,
-          role: "tool",
-          status: "running",
-          tone: "normal",
+          role: 'tool',
+          status: 'running',
+          tone: 'normal',
           text: `tool · ${tool} · running`,
         })
-      } else if (item.type === "tool.progress") {
-        const stream = payload.stream === "stderr" ? "stderr" : "stdout"
-        const chunk = typeof payload.text === "string" ? payload.text : ""
+      } else if (item.type === 'tool.progress') {
+        const stream = payload.stream === 'stderr' ? 'stderr' : 'stdout'
+        const chunk = typeof payload.text === 'string' ? payload.text : ''
         upsertMessage({
-          kind: "message",
+          kind: 'message',
           id,
-          role: "tool",
-          status: "running",
-          tone: stream === "stderr" ? "warn" : "normal",
+          role: 'tool',
+          status: 'running',
+          tone: stream === 'stderr' ? 'warn' : 'normal',
           text: (current?.text ?? `tool · ${tool} · running\n`) + chunk,
         })
       } else {
-        const status = payload.status === "succeeded" ? "completed" : "failed"
-        const duration = typeof payload.durationMs === "number" ? ` · ${payload.durationMs}ms` : ""
-        const error = typeof payload.errorCode === "string" ? ` · ${payload.errorCode}` : ""
+        const status = payload.status === 'succeeded' ? 'completed' : 'failed'
+        const duration = typeof payload.durationMs === 'number' ? ` · ${payload.durationMs}ms` : ''
+        const error = typeof payload.errorCode === 'string' ? ` · ${payload.errorCode}` : ''
         upsertMessage({
-          kind: "message",
+          kind: 'message',
           id,
-          role: "tool",
+          role: 'tool',
           status,
-          tone: status === "failed" ? "warn" : "normal",
+          tone: status === 'failed' ? 'warn' : 'normal',
           text: (current?.text ?? `tool · ${tool}`) + `\n${status}${duration}${error}`,
         })
       }
       return
     }
 
-    if (item.type === "approval.required" || item.type === "approval.decided") {
-      const approvalId = typeof payload.approvalId === "string" ? payload.approvalId : item.eventId
+    if (item.type === 'approval.required' || item.type === 'approval.decided') {
+      const approvalId = typeof payload.approvalId === 'string' ? payload.approvalId : item.eventId
       const id = `approval:${taskPrefix}:${approvalId}`
-      const tool = typeof payload.tool === "string" ? payload.tool : "tool"
+      const tool = typeof payload.tool === 'string' ? payload.tool : 'tool'
       const decision =
-        payload.decision === "allowed" ? "approved" : payload.decision === "denied" ? "denied" : ""
-      const required = item.type === "approval.required"
+        payload.decision === 'allowed' ? 'approved' : payload.decision === 'denied' ? 'denied' : ''
+      const required = item.type === 'approval.required'
       upsertMessage({
-        kind: "message",
+        kind: 'message',
         id,
-        role: "system",
-        status: required ? "pending" : "resolved",
-        tone: required || decision === "denied" ? "warn" : "normal",
+        role: 'system',
+        status: required ? 'pending' : 'resolved',
+        tone: required || decision === 'denied' ? 'warn' : 'normal',
         text: required
           ? `approval · pending · ${tool} · ${
-              typeof payload.reason === "string" ? payload.reason : "decision required"
+              typeof payload.reason === 'string' ? payload.reason : 'decision required'
             }`
-          : `approval · ${decision || "resolved"} · ${tool}`,
+          : `approval · ${decision || 'resolved'} · ${tool}`,
       })
       return
     }
 
     if (
-      item.type === "task.completed" ||
-      item.type === "task.failed" ||
-      item.type === "task.cancelled"
+      item.type === 'task.completed' ||
+      item.type === 'task.failed' ||
+      item.type === 'task.cancelled'
     ) {
       for (const message of messages.values()) {
         const belongsToTask =
           message.id.startsWith(`assistant:${taskPrefix}:`) ||
           message.id.startsWith(`tool:${taskPrefix}:`)
-        if (belongsToTask && (message.status === "streaming" || message.status === "running")) {
-          message.status = item.type === "task.completed" ? "completed" : "failed"
+        if (belongsToTask && (message.status === 'streaming' || message.status === 'running')) {
+          message.status = item.type === 'task.completed' ? 'completed' : 'failed'
         }
       }
     }
 
     const summaries: Record<string, string> = {
-      "task.status_changed": "task status",
-      "task.plan_ready": "plan ready",
-      "task.plan_updated": "plan updated",
-      "file.changed": "file changed",
-      "validation.started": "validation started",
-      "validation.completed": "validation completed",
-      "checkpoint.created": "checkpoint created",
-      "task.warning": "warning",
-      "task.completed": "task completed",
-      "task.failed": "task failed",
-      "task.cancelled": "task cancelled",
-      "retry.api": "API retry",
+      'task.status_changed': 'task status',
+      'task.plan_ready': 'plan ready',
+      'task.plan_updated': 'plan updated',
+      'file.changed': 'file changed',
+      'validation.started': 'validation started',
+      'validation.completed': 'validation completed',
+      'checkpoint.created': 'checkpoint created',
+      'task.warning': 'warning',
+      'task.completed': 'task completed',
+      'task.failed': 'task failed',
+      'task.cancelled': 'task cancelled',
+      'retry.api': 'API retry',
     }
     const detail = Object.entries(payload)
       .filter(
         ([key, value]) =>
           [
-            "status",
-            "path",
-            "tool",
-            "command",
-            "attempt",
-            "reason",
-            "exitCode",
-            "summary",
+            'status',
+            'path',
+            'tool',
+            'command',
+            'attempt',
+            'reason',
+            'exitCode',
+            'summary',
           ].includes(key) &&
-          (typeof value === "string" || typeof value === "number"),
+          (typeof value === 'string' || typeof value === 'number'),
       )
       .map(([key, value]) => `${key}=${value}`)
-      .join(" · ")
+      .join(' · ')
 
     upsertMessage({
-      kind: "message",
+      kind: 'message',
       id: `event:${item.eventId}`,
-      role: "system",
+      role: 'system',
       status:
-        item.type === "task.failed" || item.type === "task.cancelled" ? "failed" : "completed",
-      tone: item.type === "task.failed" || item.type === "task.warning" ? "warn" : "normal",
-      text: `${summaries[item.type] ?? item.type}${detail ? ` · ${detail}` : ""}`,
+        item.type === 'task.failed' || item.type === 'task.cancelled' ? 'failed' : 'completed',
+      tone: item.type === 'task.failed' || item.type === 'task.warning' ? 'warn' : 'normal',
+      text: `${summaries[item.type] ?? item.type}${detail ? ` · ${detail}` : ''}`,
     })
   }
 
@@ -672,38 +672,38 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const { columns, rows } = size()
     const bodyRows = rows - 4
     const header = fit(` mod-agent  ${options.workspace} · ${mode} · ${status} `, columns)
-    const divider = "─".repeat(columns)
+    const divider = '─'.repeat(columns)
     // 只从尾部收集当前视口需要的行，避免每次 token / resize 都重排全部历史。
     // 历史条目仍受 MAX_TUI_ENTRIES 限制；视口渲染成本进一步收敛到 O(可见行)。
-    const visible: Array<{ text: string; tone: LogLine["tone"] }> = []
+    const visible: Array<{ text: string; tone: LogLine['tone'] }> = []
     for (let index = entries.length - 1; index >= 0 && visible.length < bodyRows; index -= 1) {
       const entry = entries[index]
       if (!entry) continue
       const text =
-        entry.kind === "message" ? `[${entry.role} · ${entry.status}] ${entry.text}` : entry.text
-      const lines = wrapPlain(text.length === 0 ? " " : text, columns)
+        entry.kind === 'message' ? `[${entry.role} · ${entry.status}] ${entry.text}` : entry.text
+      const lines = wrapPlain(text.length === 0 ? ' ' : text, columns)
       for (
         let lineIndex = lines.length - 1;
         lineIndex >= 0 && visible.length < bodyRows;
         lineIndex -= 1
       ) {
-        visible.push({ text: lines[lineIndex] ?? "", tone: entry.tone })
+        visible.push({ text: lines[lineIndex] ?? '', tone: entry.tone })
       }
     }
     visible.reverse()
-    const body: string[] = new Array(Math.max(0, bodyRows - visible.length)).fill("")
+    const body: string[] = new Array(Math.max(0, bodyRows - visible.length)).fill('')
     for (const line of visible) {
       const fitted = fit(line.text, columns)
-      body.push(line.tone === "warn" ? `${WARN}${fitted}${RESET}` : fitted)
+      body.push(line.tone === 'warn' ? `${WARN}${fitted}${RESET}` : fitted)
     }
     // footer 不能补齐整行：光标要停在提示符末尾，补齐会让输入从下一行开始。
     // 行尾残留由 `\x1b[J` 擦掉，所以这里只需要给出提示符本身。
     const fittedFooter = fit(footerPrompt, columns).trimEnd()
     const footer =
-      footerPrompt.endsWith(" ") && displayWidth(fittedFooter) < columns
+      footerPrompt.endsWith(' ') && displayWidth(fittedFooter) < columns
         ? `${fittedFooter} `
         : fittedFooter
-    const screen = [`${REVERSE}${header}${RESET}`, divider, ...body, divider, footer].join("\r\n")
+    const screen = [`${REVERSE}${header}${RESET}`, divider, ...body, divider, footer].join('\r\n')
     write(`\x1b[H${screen}\x1b[J`)
   }
 
@@ -714,23 +714,23 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     onResize = () => {
       renderNow()
     }
-    process.stdout.on("resize", onResize)
+    process.stdout.on('resize', onResize)
   }
 
   return {
     isTty: base.isTty,
-    out: (text) => append(text, "normal"),
-    err: (text) => append(text, "warn"),
+    out: (text) => append(text, 'normal'),
+    err: (text) => append(text, 'warn'),
     event,
     async ask(question: string): Promise<string | null> {
-      const prompt = question.replace(/\s+/g, " ").trim() || ">"
-      footerPrompt = prompt.endsWith(" ") ? prompt : `${prompt} `
+      const prompt = question.replace(/\s+/g, ' ').trim() || '>'
+      footerPrompt = prompt.endsWith(' ') ? prompt : `${prompt} `
       reading = true
       renderNow(true)
-      const answer = await base.ask("")
+      const answer = await base.ask('')
       reading = false
-      if (answer !== null) append(`${footerPrompt}${answer}`, "normal")
-      footerPrompt = "> "
+      if (answer !== null) append(`${footerPrompt}${answer}`, 'normal')
+      footerPrompt = '> '
       renderNow()
       return answer
     },
@@ -749,7 +749,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       closed = true
       if (timer) clearTimeout(timer)
       timer = undefined
-      if (onResize) process.stdout.off("resize", onResize)
+      if (onResize) process.stdout.off('resize', onResize)
       base.out(`${SHOW_CURSOR}${ALT_SCREEN_OFF}`)
       base.close()
     },
@@ -757,7 +757,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function stripAnsi(text: string): string {
@@ -766,18 +766,18 @@ function stripAnsi(text: string): string {
     text
       // OSC: title changes, hyperlinks, clipboard (OSC 52), and other operating-system commands.
       // Support both BEL and ST terminators, plus the 8-bit C1 OSC form.
-      .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, "")
-      .replace(/\u009d[\s\S]*?(?:\x07|\u009c)/g, "")
+      .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, '')
+      .replace(/\u009d[\s\S]*?(?:\x07|\u009c)/g, '')
       // DCS / SOS / PM / APC strings, terminated by ST.
-      .replace(/\x1b[P^_X][\s\S]*?\x1b\\/g, "")
-      .replace(/[\u0090\u0098\u009e\u009f][\s\S]*?\u009c/g, "")
+      .replace(/\x1b[P^_X][\s\S]*?\x1b\\/g, '')
+      .replace(/[\u0090\u0098\u009e\u009f][\s\S]*?\u009c/g, '')
       // CSI cursor, screen, and SGR controls (7-bit and 8-bit forms).
-      .replace(/(?:\x1b\[|\u009b)[0-?]*[ -/]*[@-~]/g, "")
+      .replace(/(?:\x1b\[|\u009b)[0-?]*[ -/]*[@-~]/g, '')
       // Remaining two-byte ESC controls.
-      .replace(/\x1b[@-_]/g, "")
+      .replace(/\x1b[@-_]/g, '')
       // Tabs are rendered as a single space; strip remaining C0 / DEL / C1 controls.
-      .replace(/\t/g, " ")
-      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, "")
+      .replace(/\t/g, ' ')
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '')
   )
   /* eslint-enable no-control-regex */
 }
@@ -809,8 +809,8 @@ function displayWidth(text: string): number {
 
 function fit(text: string, width: number): string {
   const plain = stripAnsi(text)
-  if (displayWidth(plain) <= width) return `${plain}${" ".repeat(width - displayWidth(plain))}`
-  let out = ""
+  if (displayWidth(plain) <= width) return `${plain}${' '.repeat(width - displayWidth(plain))}`
+  let out = ''
   let used = 0
   const limit = Math.max(0, width - 1)
   for (const char of plain) {
@@ -819,18 +819,18 @@ function fit(text: string, width: number): string {
     out += char
     used += w
   }
-  return `${out}…${" ".repeat(Math.max(0, width - used - 1))}`
+  return `${out}…${' '.repeat(Math.max(0, width - used - 1))}`
 }
 
 function wrapPlain(text: string, width: number): string[] {
   const lines: string[] = []
-  let current = ""
+  let current = ''
   let used = 0
   for (const char of stripAnsi(text)) {
     const w = charWidth(char)
     if (used + w > width && current.length > 0) {
       lines.push(current)
-      current = ""
+      current = ''
       used = 0
     }
     current += char

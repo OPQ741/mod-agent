@@ -6,15 +6,15 @@
  * CLI 里行为不一样"这种最难查的漂移 —— 差异只允许存在于入参与出参的形状上。
  */
 
-import { Logger, Metrics, noopLogger, type LogLevel } from "../observability/logger.js"
-import { AgentRuntime } from "../runtime/runtime.js"
-import { driveTask, type ApprovalResolver, type PendingApproval } from "../runtime/driver.js"
-import type { LoopOutcome } from "../runtime/loop/index.js"
-import type { MetricSnapshot } from "../observability/logger.js"
-import type { ModelProvider } from "../model/types.js"
-import type { Settings } from "../config/settings.js"
-import type { ValidationCheck } from "../validation/runner.js"
-import type { Budget, BudgetUsage, TaskEvent, TaskMode } from "../shared/contracts.js"
+import { Logger, Metrics, noopLogger, type LogLevel } from '../observability/logger.js'
+import { AgentRuntime } from '../runtime/runtime.js'
+import { driveTask, type ApprovalResolver, type PendingApproval } from '../runtime/driver.js'
+import type { LoopOutcome } from '../runtime/loop/index.js'
+import type { MetricSnapshot } from '../observability/logger.js'
+import type { ModelProvider } from '../model/types.js'
+import type { Settings } from '../config/settings.js'
+import type { ValidationCheck } from '../validation/runner.js'
+import type { Budget, BudgetUsage, TaskEvent, TaskMode } from '../shared/contracts.js'
 
 export interface QueryOptions {
   /** 用户需求。 */
@@ -122,5 +122,5 @@ function titleFromPrompt(prompt: string): string {
   return firstLine.length > 60 ? `${firstLine.slice(0, 59)}…` : firstLine
 }
 
-export { EXIT_OK, EXIT_ERROR, EXIT_BLOCKED } from "../runtime/driver.js"
-export type { ApprovalResolver, ApprovalResolution, PendingApproval } from "../runtime/driver.js"
+export { EXIT_OK, EXIT_ERROR, EXIT_BLOCKED } from '../runtime/driver.js'
+export type { ApprovalResolver, ApprovalResolution, PendingApproval } from '../runtime/driver.js'

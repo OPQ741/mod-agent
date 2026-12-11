@@ -129,8 +129,8 @@ interface AgentTool<I = unknown, O = unknown> {
   description: string // 写清楚，防模型幻觉 API
   inputSchema: unknown // Zod / JSON Schema adapter
   outputSchema?: unknown
-  risk: "read" | "workspace_write" | "command" | "external_side_effect"
-  idempotency: "safe" | "keyed" | "non_idempotent"
+  risk: 'read' | 'workspace_write' | 'command' | 'external_side_effect'
+  idempotency: 'safe' | 'keyed' | 'non_idempotent'
   timeoutMs: number
   requiresApproval: (input: I, ctx: TaskContext) => boolean
   execute(input: I, ctx: ToolExecutionContext): Promise<O>
@@ -247,7 +247,7 @@ flowchart LR
 interface ToolExecutionResult<T = unknown> {
   callId: string
   toolName: string
-  status: "succeeded" | "failed" | "timed_out" | "cancelled"
+  status: 'succeeded' | 'failed' | 'timed_out' | 'cancelled'
   output?: T
   error?: { code: string; message: string; retryable: boolean }
   startedAt: string
@@ -561,7 +561,7 @@ Mods 是**用 TypeScript 函数挂钩引擎事件**的插件。核心签名：
 
 ```ts
 export function register(on, options) {
-  on("tool.call", "Bash", async ($, e, next) => {
+  on('tool.call', 'Bash', async ($, e, next) => {
     e.tool_input.command = sanitize(e.tool_input.command)
     return next(e)
   })

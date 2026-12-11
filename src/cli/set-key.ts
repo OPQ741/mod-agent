@@ -10,14 +10,14 @@
  * - 不联网校验 Key，无效 Key 留给第一次真实请求暴露 401/403。
  */
 
-import path from "node:path"
+import path from 'node:path'
 
-import { loadSettings } from "../config/settings.js"
-import { EXIT_ERROR, EXIT_OK } from "../runtime/driver.js"
-import { resolveWorkspaceTrust } from "./approval.js"
-import { displayCredentialsPath, saveCredentials, type StoredProviderId } from "./credentials.js"
-import type { CliIo } from "./io.js"
-import { normalizeProviderId, resolveProvider } from "./provider.js"
+import { loadSettings } from '../config/settings.js'
+import { EXIT_ERROR, EXIT_OK } from '../runtime/driver.js'
+import { resolveWorkspaceTrust } from './approval.js'
+import { displayCredentialsPath, saveCredentials, type StoredProviderId } from './credentials.js'
+import type { CliIo } from './io.js'
+import { normalizeProviderId, resolveProvider } from './provider.js'
 
 export interface SetKeyInput {
   io: CliIo
@@ -46,7 +46,7 @@ export async function executeConfigSetKey(input: SetKeyInput): Promise<number> {
   let explicit: StoredProviderId | undefined
   if (input.provider) {
     const normalized = normalizeProviderId(input.provider)
-    if (normalized !== "anthropic" && normalized !== "openai-compat") {
+    if (normalized !== 'anthropic' && normalized !== 'openai-compat') {
       input.io.err(`--provider 只支持 anthropic | openai-compat，收到 "${input.provider}"\n`)
       return EXIT_ERROR
     }
@@ -59,7 +59,7 @@ export async function executeConfigSetKey(input: SetKeyInput): Promise<number> {
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
   const provider = explicit ?? resolution.id
-  if (provider !== "anthropic" && provider !== "openai-compat") {
+  if (provider !== 'anthropic' && provider !== 'openai-compat') {
     input.io.err(
       `当前生效后端是 ${provider}，无法判断 Key 该写哪个槽位；请显式传 --provider anthropic|openai-compat。\n`,
     )
@@ -68,8 +68,8 @@ export async function executeConfigSetKey(input: SetKeyInput): Promise<number> {
 
   if (!input.io.isTty || !input.io.askSecret) {
     input.io.err(
-      "当前终端不支持隐藏输入，不能用命令写 API Key；请改用环境变量（ANTHROPIC_API_KEY / OPENAI_API_KEY），" +
-        "或手工写入 ~/.mod/credentials。\n",
+      '当前终端不支持隐藏输入，不能用命令写 API Key；请改用环境变量（ANTHROPIC_API_KEY / OPENAI_API_KEY），' +
+        '或手工写入 ~/.mod/credentials。\n',
     )
     return EXIT_ERROR
   }
@@ -78,14 +78,14 @@ export async function executeConfigSetKey(input: SetKeyInput): Promise<number> {
     `? 粘贴 API Key（输入不回显，仅写入 ${displayCredentialsPath()}） `,
   )
   // 隐藏输入不走普通 readline，不会自动换行
-  input.io.out("\n")
+  input.io.out('\n')
   if (secret === null) {
-    input.io.err("已取消，未修改凭证。\n")
+    input.io.err('已取消，未修改凭证。\n')
     return EXIT_OK
   }
   const apiKey = secret.trim()
   if (apiKey.length === 0) {
-    input.io.err("Key 为空，未修改凭证。\n")
+    input.io.err('Key 为空，未修改凭证。\n')
     return EXIT_ERROR
   }
 
@@ -111,7 +111,7 @@ export async function executeConfigSetKey(input: SetKeyInput): Promise<number> {
     )
   }
   input.io.out(
-    "provider / baseUrl / model 仍在 settings.json；Key 未联网校验，首次真实请求才会暴露 401/403。\n",
+    'provider / baseUrl / model 仍在 settings.json；Key 未联网校验，首次真实请求才会暴露 401/403。\n',
   )
   return EXIT_OK
 }

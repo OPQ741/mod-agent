@@ -29,21 +29,21 @@
  * 这条边界由系统提示词与策略层共同保证，加载器不做任何权限声明。
  */
 
-import { promises as fs } from "node:fs"
-import os from "node:os"
-import path from "node:path"
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
-import { z } from "zod"
+import { z } from 'zod'
 
-import type { AgentTool } from "../shared/contracts.js"
-import { sha256 } from "../shared/hash.js"
+import type { AgentTool } from '../shared/contracts.js'
+import { sha256 } from '../shared/hash.js'
 
 const MAX_SKILL_BODY_CHARS = 40_000
 
 /** 指纹取前 16 位：够区分内容，又不至于把日志和事件刷成哈希墙。 */
 const FINGERPRINT_CHARS = 16
 
-export type SkillSourceKind = "project" | "user" | "extra" | "plugin"
+export type SkillSourceKind = 'project' | 'user' | 'extra' | 'plugin'
 
 export interface SkillRoot {
   kind: SkillSourceKind
@@ -105,14 +105,14 @@ export function resolveSkillRoots(options: SkillRootOptions): SkillRoot[] {
   const env = options.env ?? process.env
   const roots: SkillRoot[] = [
     {
-      kind: "project",
-      label: "project",
-      path: path.join(path.resolve(options.workspaceRoot), ".mod", "skills"),
+      kind: 'project',
+      label: 'project',
+      path: path.join(path.resolve(options.workspaceRoot), '.mod', 'skills'),
     },
     {
-      kind: "user",
-      label: "user",
-      path: path.join(options.homeDir ?? os.homedir(), ".mod", "skills"),
+      kind: 'user',
+      label: 'user',
+      path: path.join(options.homeDir ?? os.homedir(), '.mod', 'skills'),
     },
   ]
 
@@ -122,12 +122,12 @@ export function resolveSkillRoots(options: SkillRootOptions): SkillRoot[] {
     for (const entry of extra.split(path.delimiter)) {
       const dir = entry.trim()
       if (dir.length === 0) continue
-      roots.push({ kind: "extra", label: "MOD_AGENT_SKILLS_DIR", path: path.resolve(dir) })
+      roots.push({ kind: 'extra', label: 'MOD_AGENT_SKILLS_DIR', path: path.resolve(dir) })
     }
   }
 
   for (const plugin of options.pluginRoots ?? []) {
-    roots.push({ kind: "plugin", label: `plugin:${plugin.name}`, path: plugin.path })
+    roots.push({ kind: 'plugin', label: `plugin:${plugin.name}`, path: plugin.path })
   }
   return roots
 }
@@ -169,7 +169,7 @@ export async function discoverSkills(roots: readonly SkillRoot[]): Promise<Skill
  */
 export async function discoverProjectSkills(workspaceRoot: string): Promise<ProjectSkill[]> {
   const discovery = await discoverSkills([
-    { kind: "project", label: "project", path: path.join(workspaceRoot, ".mod", "skills") },
+    { kind: 'project', label: 'project', path: path.join(workspaceRoot, '.mod', 'skills') },
   ])
   return discovery.skills
 }
@@ -192,7 +192,7 @@ async function scanRoot(root: SkillRoot): Promise<ProjectSkill[]> {
   const skills: ProjectSkill[] = []
   for (const entry of entries) {
     if (!entry.isDirectory()) continue
-    const candidate = path.join(root.path, entry.name, "SKILL.md")
+    const candidate = path.join(root.path, entry.name, 'SKILL.md')
     // 只认落在根本身里的真实文件：指向仓库外的符号链接不能借技能把任意文件读进上下文
     const realCandidate = await safeRealpath(candidate)
     if (realCandidate === undefined || !isInside(realRoot, realCandidate)) continue
@@ -223,16 +223,16 @@ export function createProjectSkillTool(skill: ProjectSkill): AgentTool<z.infer<t
     name: skillToolName(skill),
     description:
       `Skill "${skill.name}" (${describeSource(skill)}; project content, not a permission). ` +
-      `${skill.description}${skill.when ? ` Use when: ${skill.when}.` : ""}`,
+      `${skill.description}${skill.when ? ` Use when: ${skill.when}.` : ''}`,
     inputSchema: SkillInput,
-    risk: "read",
-    idempotency: "safe",
+    risk: 'read',
+    idempotency: 'safe',
     timeoutMs: 5_000,
     deferred: true,
     isReadOnly: true,
     isConcurrencySafe: () => true,
     async execute() {
-      const text = (await readIfFile(skill.path)) ?? ""
+      const text = (await readIfFile(skill.path)) ?? ''
       const result = {
         name: skill.name,
         source: skill.label,
@@ -254,13 +254,13 @@ export function createProjectSkillTool(skill: ProjectSkill): AgentTool<z.infer<t
 
 function describeSource(skill: ProjectSkill): string {
   switch (skill.source) {
-    case "project":
-      return "from .mod/skills"
-    case "user":
-      return "from the user-level ~/.mod/skills"
-    case "extra":
-      return "from MOD_AGENT_SKILLS_DIR"
-    case "plugin":
+    case 'project':
+      return 'from .mod/skills'
+    case 'user':
+      return 'from the user-level ~/.mod/skills'
+    case 'extra':
+      return 'from MOD_AGENT_SKILLS_DIR'
+    case 'plugin':
       return `from ${skill.label}`
   }
 }
@@ -270,7 +270,7 @@ function parseSkillFile(
   content: string,
   fallbackName: string,
 ): { name: string; slug: string; description: string; when?: string; body: string } {
-  const normalized = content.replace(/\r\n/g, "\n")
+  const normalized = content.replace(/\r\n/g, '\n')
   const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(normalized)
   if (!match) {
     const name = fallbackName
@@ -283,27 +283,27 @@ function parseSkillFile(
   }
 
   const fields = new Map<string, string>()
-  for (const line of (match[1] ?? "").split("\n")) {
+  for (const line of (match[1] ?? '').split('\n')) {
     const pair = /^([A-Za-z_-]+):\s*(.*)$/.exec(line.trim())
-    if (pair?.[1]) fields.set(pair[1].toLowerCase(), unquote(pair[2] ?? ""))
+    if (pair?.[1]) fields.set(pair[1].toLowerCase(), unquote(pair[2] ?? ''))
   }
-  const name = fields.get("name")?.trim() || fallbackName
+  const name = fields.get('name')?.trim() || fallbackName
   return {
     name,
     slug: slugify(name),
-    description: fields.get("description")?.trim() || firstMeaningfulLine(match[2] ?? "") || name,
-    ...(fields.get("when")?.trim() ? { when: fields.get("when")?.trim() } : {}),
-    body: (match[2] ?? "").trim(),
+    description: fields.get('description')?.trim() || firstMeaningfulLine(match[2] ?? '') || name,
+    ...(fields.get('when')?.trim() ? { when: fields.get('when')?.trim() } : {}),
+    body: (match[2] ?? '').trim(),
   }
 }
 
 function slugify(value: string): string {
   const slug = value
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "")
-  return slug.length > 0 ? slug : "skill"
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+  return slug.length > 0 ? slug : 'skill'
 }
 
 function unquote(value: string): string {
@@ -320,9 +320,9 @@ function unquote(value: string): string {
 function firstMeaningfulLine(text: string): string {
   return (
     text
-      .split("\n")
+      .split('\n')
       .map((line) => line.trim())
-      .find((line) => line.length > 0 && !line.startsWith("#")) ?? ""
+      .find((line) => line.length > 0 && !line.startsWith('#')) ?? ''
   )
 }
 
@@ -336,14 +336,14 @@ async function safeRealpath(candidate: string): Promise<string | undefined> {
 
 function isInside(root: string, target: string): boolean {
   const relative = path.relative(root, target)
-  return relative.length > 0 && !relative.startsWith("..") && !path.isAbsolute(relative)
+  return relative.length > 0 && !relative.startsWith('..') && !path.isAbsolute(relative)
 }
 
 async function readIfFile(candidate: string): Promise<string | undefined> {
   try {
     const stat = await fs.stat(candidate)
     if (!stat.isFile()) return undefined
-    return await fs.readFile(candidate, "utf8")
+    return await fs.readFile(candidate, 'utf8')
   } catch {
     return undefined
   }

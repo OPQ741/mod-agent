@@ -6,7 +6,7 @@
  * 展开成模型或下游 provider 不一定支持的引用。
  */
 
-import { z } from "zod"
+import { z } from 'zod'
 
 export interface JsonSchemaObject {
   $ref?: string
@@ -49,18 +49,18 @@ export interface JsonSchemaObject {
 export function toJsonSchema(schema: z.ZodType): JsonSchemaObject {
   try {
     const output = z.toJSONSchema(schema, {
-      target: "draft-2020-12",
-      io: "input",
-      cycles: "throw",
-      reused: "inline",
-      unrepresentable: "throw",
+      target: 'draft-2020-12',
+      io: 'input',
+      cycles: 'throw',
+      reused: 'inline',
+      unrepresentable: 'throw',
     })
-    if (typeof output !== "object" || output === null || Array.isArray(output)) {
-      throw new Error("Zod conversion did not return a JSON Schema object")
+    if (typeof output !== 'object' || output === null || Array.isArray(output)) {
+      throw new Error('Zod conversion did not return a JSON Schema object')
     }
     return output as JsonSchemaObject
   } catch (err) {
-    const schemaName = schema.constructor?.name ?? "unknown"
+    const schemaName = schema.constructor?.name ?? 'unknown'
     throw new Error(
       `Unsupported Zod schema in tool input (${schemaName}): ${err instanceof Error ? err.message : String(err)}`,
       { cause: err },

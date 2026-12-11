@@ -6,16 +6,16 @@
  * daemon, container flags, workspace mount, and network isolation boundary.
  */
 
-import { promises as fs } from "node:fs"
-import os from "node:os"
-import path from "node:path"
-import { describe, expect, it } from "vitest"
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { describe, expect, it } from 'vitest'
 
-import { selectSandbox } from "../src/sandbox/index.js"
-import { PathGuard } from "../src/policy/pathguard.js"
-import { createTempWorkspace, settingsWith } from "./helpers.js"
+import { selectSandbox } from '../src/sandbox/index.js'
+import { PathGuard } from '../src/policy/pathguard.js'
+import { createTempWorkspace, settingsWith } from './helpers.js'
 
-const enabled = process.env.MOD_AGENT_DOCKER_INTEGRATION === "1"
+const enabled = process.env.MOD_AGENT_DOCKER_INTEGRATION === '1'
 
 // Keep the integration scenario's inline shell probes readable as authored.
 // prettier-ignore

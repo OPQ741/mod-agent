@@ -16,7 +16,7 @@
  *    `--hidden` 就会漏掉 `.github/`、`.mod/`，两个引擎的结果会不一致。
  */
 
-import type { CommandResult, ToolExecutionContext } from "../../shared/contracts.js"
+import type { CommandResult, ToolExecutionContext } from '../../shared/contracts.js'
 
 /** 与 `repo.ts` 的 `MAX_SEARCH_FILE_BYTES` 对齐：超过这个大小的文件不参与匹配。 */
 const RG_MAX_FILE_BYTES = 2 * 1024 * 1024
@@ -28,7 +28,7 @@ const RG_SEARCH_TIMEOUT_MS = 20_000
 const MAX_LINE_CHARS = 200
 
 /** 与 `ToolExecutionContext.runCommand` 完全同型，避免参数类型漂移。 */
-export type RunCommand = ToolExecutionContext["runCommand"]
+export type RunCommand = ToolExecutionContext['runCommand']
 
 export interface RipgrepSearchInput {
   runCommand: RunCommand
@@ -73,27 +73,27 @@ interface RipgrepArgsInput {
  * 这样 `extension: ".ts"` 不会把 exclusions 覆盖掉。
  */
 export function buildRipgrepArgs(input: RipgrepArgsInput): string[] {
-  const args = [input.withLines ? "-n" : "-c", "--no-heading", "--color", "never", "--hidden"]
-  args.push(input.caseSensitive ? "-s" : "-i")
-  args.push("--max-filesize", String(RG_MAX_FILE_BYTES))
+  const args = [input.withLines ? '-n' : '-c', '--no-heading', '--color', 'never', '--hidden']
+  args.push(input.caseSensitive ? '-s' : '-i')
+  args.push('--max-filesize', String(RG_MAX_FILE_BYTES))
   // `.git` 在 `--hidden` 下会被遍历，必须显式排除；其余按目录名在任意深度排除，
   // 对齐内置 walk 的 `excludeDirs.includes(dirent.name)`。去重，避免 `.git` 两边都出现。
-  const excluded = new Set(["**/.git", ...input.excludeDirs.map((dir) => `**/${dir}`)])
-  for (const dir of excluded) args.push("-g", `!${dir}/**`)
-  if (input.extension) args.push("-g", `*${input.extension}`)
-  if (input.withLines) args.push("--max-count", String(RG_LINES_PER_FILE))
+  const excluded = new Set(['**/.git', ...input.excludeDirs.map((dir) => `**/${dir}`)])
+  for (const dir of excluded) args.push('-g', `!${dir}/**`)
+  if (input.extension) args.push('-g', `*${input.extension}`)
+  if (input.withLines) args.push('--max-count', String(RG_LINES_PER_FILE))
   // `-e` 之后才允许 pattern 以 `-` 开头；`--` 之后才允许路径以 `-` 开头。
-  args.push("-e", input.pattern, "--")
-  args.push(...(input.files && input.files.length > 0 ? input.files : ["."]))
+  args.push('-e', input.pattern, '--')
+  args.push(...(input.files && input.files.length > 0 ? input.files : ['.']))
   return args
 }
 
 /** 归一化 rg 输出的相对路径：去掉 `./` / `.\` 前缀，分隔符统一成 `/`。 */
 function normalizeRelativePath(raw: string): string {
   let value = raw.trim()
-  if (value.startsWith("./")) value = value.slice(2)
-  else if (value.startsWith(".\\")) value = value.slice(2)
-  return value.split("\\").join("/")
+  if (value.startsWith('./')) value = value.slice(2)
+  else if (value.startsWith('.\\')) value = value.slice(2)
+  return value.split('\\').join('/')
 }
 
 /**
@@ -104,10 +104,10 @@ function normalizeRelativePath(raw: string): string {
  */
 export function parseRipgrepCounts(stdout: string): Map<string, number> | undefined {
   const counts = new Map<string, number>()
-  for (const rawLine of stdout.split("\n")) {
-    const line = rawLine.replace(/\r$/, "")
+  for (const rawLine of stdout.split('\n')) {
+    const line = rawLine.replace(/\r$/, '')
     if (line.trim().length === 0) continue
-    const split = line.lastIndexOf(":")
+    const split = line.lastIndexOf(':')
     if (split <= 0) return undefined
     const countText = line.slice(split + 1).trim()
     if (!/^\d+$/.test(countText)) return undefined
@@ -125,12 +125,12 @@ export function parseRipgrepCounts(stdout: string): Map<string, number> | undefi
  */
 export function parseRipgrepLines(stdout: string): Map<string, string[]> | undefined {
   const lines = new Map<string, string[]>()
-  for (const rawLine of stdout.split("\n")) {
-    const line = rawLine.replace(/\r$/, "")
+  for (const rawLine of stdout.split('\n')) {
+    const line = rawLine.replace(/\r$/, '')
     if (line.trim().length === 0) continue
-    const first = line.indexOf(":")
+    const first = line.indexOf(':')
     if (first <= 0) return undefined
-    const second = line.indexOf(":", first + 1)
+    const second = line.indexOf(':', first + 1)
     if (second <= first) return undefined
     const lineNumber = line.slice(first + 1, second)
     if (!/^\d+$/.test(lineNumber)) return undefined
@@ -151,11 +151,11 @@ export function parseRipgrepLines(stdout: string): Map<string, string[]> | undef
 export async function probeRipgrep(runCommand: RunCommand, root: string): Promise<boolean> {
   try {
     const result = await runCommand({
-      executable: "rg",
-      args: ["--version"],
+      executable: 'rg',
+      args: ['--version'],
       cwd: root,
       timeoutMs: RG_PROBE_TIMEOUT_MS,
-      reason: "Probe optional ripgrep acceleration for repo.search_text",
+      reason: 'Probe optional ripgrep acceleration for repo.search_text',
     })
     if (result.exitCode !== 0) return false
     return /^ripgrep\s+\d+\.\d+/i.test(result.stdout.trim())
@@ -172,7 +172,7 @@ async function runRipgrep(
 ): Promise<CommandResult | undefined> {
   try {
     const result = await runCommand({
-      executable: "rg",
+      executable: 'rg',
       args,
       cwd: root,
       timeoutMs: RG_SEARCH_TIMEOUT_MS,
@@ -208,7 +208,7 @@ export async function searchWithRipgrep(
     input.runCommand,
     input.root,
     countArgs,
-    "Search workspace text (counts) with ripgrep",
+    'Search workspace text (counts) with ripgrep',
   )
   if (!countResult) return undefined
   if (countResult.truncated || countResult.outputLimitExceeded) {
@@ -255,7 +255,7 @@ async function collectLines(
     input.runCommand,
     input.root,
     lineArgs,
-    "Search workspace text (lines) with ripgrep",
+    'Search workspace text (lines) with ripgrep',
   )
   if (!result) return empty
   return parseRipgrepLines(result.stdout) ?? empty

@@ -17,11 +17,11 @@
  * 并提示改用非 shim 入口或 Docker 后端。
  */
 
-import path from "node:path"
-import { promises as fs } from "node:fs"
-import { AppError } from "../shared/errors.js"
+import path from 'node:path'
+import { promises as fs } from 'node:fs'
+import { AppError } from '../shared/errors.js'
 
-const DEFAULT_PATHEXT = ".COM;.EXE;.BAT;.CMD"
+const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD'
 
 /**
  * Windows 的环境变量名不区分大小写，但经过 `filterEnv` 之后拿到的是普通对象，
@@ -42,7 +42,7 @@ function readEnv(env: NodeJS.ProcessEnv, name: string): string | undefined {
 const CMD_HOSTILE = /[&|<>^"!%()\r\n]/
 
 /** 需要经 `cmd.exe` 包装的扩展名。 */
-const BATCH_EXTENSIONS = new Set([".bat", ".cmd"])
+const BATCH_EXTENSIONS = new Set(['.bat', '.cmd'])
 
 export interface ExecutableResolution {
   /** 真正交给 `spawn` 的可执行文件。 */
@@ -72,7 +72,7 @@ export async function resolveExecutable(
   options: ResolveOptions = {},
 ): Promise<ExecutableResolution> {
   const platform = options.platform ?? process.platform
-  if (platform !== "win32") {
+  if (platform !== 'win32') {
     return { command: executable, args, viaCmdHost: false }
   }
 
@@ -94,8 +94,8 @@ async function findWindowsExecutable(
   context: { env: NodeJS.ProcessEnv; cwd: string },
 ): Promise<string | undefined> {
   const { env, cwd } = context
-  const pathext = (readEnv(env, "PATHEXT") ?? DEFAULT_PATHEXT)
-    .split(";")
+  const pathext = (readEnv(env, 'PATHEXT') ?? DEFAULT_PATHEXT)
+    .split(';')
     .map((part) => part.trim())
     .filter(Boolean)
 
@@ -103,7 +103,7 @@ async function findWindowsExecutable(
   if (/[\\/]/.test(executable)) {
     bases.push(path.resolve(cwd, executable))
   } else {
-    for (const dir of (readEnv(env, "PATH") ?? "").split(";")) {
+    for (const dir of (readEnv(env, 'PATH') ?? '').split(';')) {
       if (dir.trim().length > 0) bases.push(path.join(dir.trim(), executable))
     }
     // Windows 的查找顺序里当前目录优先于 PATH；显式补上，避免与 shell 行为不一致
@@ -151,7 +151,7 @@ async function findFile(candidate: string): Promise<string | undefined> {
 async function findCaseInsensitive(candidate: string): Promise<string | undefined> {
   const dir = path.dirname(candidate)
   const base = path.basename(candidate)
-  if (base.length === 0 || base === "." || base === "..") return undefined
+  if (base.length === 0 || base === '.' || base === '..') return undefined
   try {
     const entries = await fs.readdir(dir)
     const hit = entries.find((entry) => entry.toLowerCase() === base.toLowerCase())
@@ -187,20 +187,20 @@ function buildCmdHostInvocation(
   for (const arg of args) {
     if (CMD_HOSTILE.test(arg)) {
       throw new AppError(
-        "COMMAND_DENIED",
+        'COMMAND_DENIED',
         `Refusing to pass argument containing cmd.exe metacharacters to the batch shim "${path.basename(shim)}": ${arg}. ` +
-          "Batch files cannot receive such arguments without a shell, and escaping them reliably is not possible. " +
-          "Use a non-batch entry point, or run this command in the Docker sandbox backend.",
+          'Batch files cannot receive such arguments without a shell, and escaping them reliably is not possible. ' +
+          'Use a non-batch entry point, or run this command in the Docker sandbox backend.',
         { details: { shim, argument: arg } },
       )
     }
   }
 
-  const inner = [`"${shim}"`, ...args.map((arg) => `"${arg}"`)].join(" ")
+  const inner = [`"${shim}"`, ...args.map((arg) => `"${arg}"`)].join(' ')
   const commandLine = `"${inner}"`
   return {
-    command: readEnv(env, "ComSpec") ?? "cmd.exe",
-    args: ["/d", "/s", "/c", commandLine],
+    command: readEnv(env, 'ComSpec') ?? 'cmd.exe',
+    args: ['/d', '/s', '/c', commandLine],
     viaCmdHost: true,
     shimPath: shim,
   }

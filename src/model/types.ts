@@ -6,17 +6,17 @@
  * 不渗进业务代码。
  */
 
-import type { JsonSchemaObject } from "../shared/json-schema.js"
+import type { JsonSchemaObject } from '../shared/json-schema.js'
 
 export type ContentBlock =
-  | { type: "text"; text: string }
-  | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
-  | { type: "tool_result"; toolUseId: string; content: string; isError: boolean }
+  | { type: 'text'; text: string }
+  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
+  | { type: 'tool_result'; toolUseId: string; content: string; isError: boolean }
   /** 思考块：只用于维持 API 契约，不渲染、不落长期记忆（model-gateway.md §6.3）。 */
-  | { type: "thinking"; thinking: string }
+  | { type: 'thinking'; thinking: string }
 
 export interface ModelMessage {
-  role: "system" | "user" | "assistant" | "tool"
+  role: 'system' | 'user' | 'assistant' | 'tool'
   content: string | ContentBlock[]
   /** role 为 tool 时指向被回灌结果的 tool_use id。 */
   toolCallId?: string
@@ -39,7 +39,7 @@ export interface ModelUsage {
 }
 
 export type StopReason =
-  "end_turn" | "tool_use" | "max_tokens" | "stop_sequence" | "error" | "unknown"
+  'end_turn' | 'tool_use' | 'max_tokens' | 'stop_sequence' | 'error' | 'unknown'
 
 export interface ModelToolCall {
   id: string
@@ -65,7 +65,7 @@ export interface ModelResponse {
    * 于是契约里的 `ask` 决策永远走不到，任务会在模型其实在等人回答时被判成完成。
    * 只有后端/回放器能给出这个信号；给不出时一律按 final 处理（fail-safe 到"继续"。
    */
-  decisionHint?: "ask"
+  decisionHint?: 'ask'
 }
 
 export interface ModelRequest {
@@ -78,7 +78,7 @@ export interface ModelRequest {
   temperature?: number
   stopSequences?: string[]
   /** 思考预算（模型内部推理深度，与"快慢档"是两个正交轴）。 */
-  effort?: "low" | "medium" | "high"
+  effort?: 'low' | 'medium' | 'high'
 }
 
 export interface ModelCapabilities {
@@ -110,13 +110,13 @@ export interface ModelProvider {
 
 /** 统一后的单个增量。 */
 export type ModelDelta =
-  | { type: "text"; text: string }
-  | { type: "thinking"; thinking: string }
+  | { type: 'text'; text: string }
+  | { type: 'thinking'; thinking: string }
   /** 一个工具块开始。`index` 是后端给的块序号，用于并行调用时区分。 */
-  | { type: "tool_start"; index: number; id: string; name: string }
+  | { type: 'tool_start'; index: number; id: string; name: string }
   /** 工具参数 JSON 的片段：必须按 `index` 累积到完整后再 `JSON.parse`。 */
-  | { type: "tool_args"; index: number; partialJson: string }
-  | { type: "tool_stop"; index: number }
+  | { type: 'tool_args'; index: number; partialJson: string }
+  | { type: 'tool_stop'; index: number }
 
 /**
  * 流上的一个 chunk。
@@ -124,33 +124,33 @@ export type ModelDelta =
  * `end` 必须**最后**出现且只出现一次。没收到 `end` 的流是残缺的：
  * 网关会把它当错误，而不是把半截文本当成一轮完整响应。
  */
-export type ModelStreamChunk = ModelDelta | { type: "end"; response: ModelResponse }
+export type ModelStreamChunk = ModelDelta | { type: 'end'; response: ModelResponse }
 
 export function isModelStreamEnd(
   chunk: ModelStreamChunk,
-): chunk is { type: "end"; response: ModelResponse } {
-  return chunk.type === "end"
+): chunk is { type: 'end'; response: ModelResponse } {
+  return chunk.type === 'end'
 }
 
 /** 把模型消息压成纯文本（用于 token 估算、压缩与日志摘要）。 */
 export function messageToText(message: ModelMessage): string {
-  if (typeof message.content === "string") return message.content
+  if (typeof message.content === 'string') return message.content
   return message.content
     .map((block) => {
       switch (block.type) {
-        case "text":
+        case 'text':
           return block.text
-        case "thinking":
-          return ""
-        case "tool_use":
+        case 'thinking':
+          return ''
+        case 'tool_use':
           return `[tool_use ${block.name}] ${JSON.stringify(block.input)}`
-        case "tool_result":
+        case 'tool_result':
           return `[tool_result ${block.toolUseId}] ${block.content}`
         default:
-          return ""
+          return ''
       }
     })
-    .join("\n")
+    .join('\n')
 }
 
 export function estimateMessagesTokens(messages: readonly ModelMessage[]): number {

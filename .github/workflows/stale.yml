@@ -2,7 +2,7 @@ name: Stale Issues & PRs
 
 on:
   schedule:
-    - cron: "37 5 * * *"
+    - cron: '37 5 * * *'
   workflow_dispatch:
 
 permissions:
@@ -20,10 +20,10 @@ jobs:
           days-before-close: 14
           days-before-pr-stale: 45
           days-before-pr-close: 14
-          stale-issue-label: "status: stale"
-          stale-pr-label: "status: stale"
-          exempt-issue-labels: "priority: high,good first issue,help wanted"
-          exempt-pr-labels: "priority: high"
+          stale-issue-label: 'status: stale'
+          stale-pr-label: 'status: stale'
+          exempt-issue-labels: 'priority: high,good first issue,help wanted'
+          exempt-pr-labels: 'priority: high'
           stale-issue-message: >
             这条 Issue 已经 60 天没有活动，标记为 stale。
             如果问题仍然存在，请回复保留它；否则将在 14 天后自动关闭。

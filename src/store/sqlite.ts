@@ -15,11 +15,11 @@ import type {
   ExecutionPlan,
   TaskEvent,
   TaskStatus,
-} from "../shared/contracts.js"
-import { DEFAULT_BUDGET, createUsage } from "../shared/contracts.js"
-import type { ModelMessage } from "../model/types.js"
-import { MemoryStore } from "./memory.js"
-import { openDatabase, type DatabaseSyncLike } from "./driver.js"
+} from '../shared/contracts.js'
+import { DEFAULT_BUDGET, createUsage } from '../shared/contracts.js'
+import type { ModelMessage } from '../model/types.js'
+import { MemoryStore } from './memory.js'
+import { openDatabase, type DatabaseSyncLike } from './driver.js'
 import {
   VersionConflictError,
   type AppendResult,
@@ -29,7 +29,7 @@ import {
   type Store,
   type TaskState,
   type ToolCallRecord,
-} from "./types.js"
+} from './types.js'
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS coding_tasks (
@@ -161,7 +161,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
-    name: "initial-schema",
+    name: 'initial-schema',
     /**
      * 全部 `CREATE ... IF NOT EXISTS`，因此对"已经在用但没有迁移记录"的旧库也安全：
      * 它只会补上缺失的表/索引，不会覆盖已有数据。
@@ -170,14 +170,14 @@ const MIGRATIONS: readonly Migration[] = [
   },
   {
     version: 2,
-    name: "task-checkpoints-changed-files",
+    name: 'task-checkpoints-changed-files',
     /** 旧库的 `task_checkpoints` 没有 `changed_files_json`，少了它 saveCheckpoint 直接报错。 */
     apply: (db) =>
-      ensureColumnOn(db, "task_checkpoints", "changed_files_json", "TEXT NOT NULL DEFAULT '[]'"),
+      ensureColumnOn(db, 'task_checkpoints', 'changed_files_json', "TEXT NOT NULL DEFAULT '[]'"),
   },
   {
     version: 3,
-    name: "task-execution-leases",
+    name: 'task-execution-leases',
     apply: (db) =>
       db.exec(`
         CREATE TABLE IF NOT EXISTS task_leases (
@@ -211,15 +211,15 @@ export interface OpenResult {
 }
 
 export class SqliteStore implements Store {
-  readonly kind = "sqlite" as const
+  readonly kind = 'sqlite' as const
 
   private readonly db: DatabaseSyncLike
   private closed = false
 
   private constructor(db: DatabaseSyncLike) {
     this.db = db
-    this.db.exec("PRAGMA journal_mode = WAL")
-    this.db.exec("PRAGMA foreign_keys = ON")
+    this.db.exec('PRAGMA journal_mode = WAL')
+    this.db.exec('PRAGMA foreign_keys = ON')
     this.migrate()
   }
 
@@ -233,23 +233,23 @@ export class SqliteStore implements Store {
    */
   private migrate(): void {
     this.db.exec(MIGRATIONS_TABLE)
-    const rows = this.db.prepare("SELECT version FROM schema_migrations").all() as Array<{
+    const rows = this.db.prepare('SELECT version FROM schema_migrations').all() as Array<{
       version?: unknown
     }>
     const applied = new Set(rows.map((row) => Number(row.version)))
 
     for (const migration of MIGRATIONS) {
       if (applied.has(migration.version)) continue
-      this.db.exec("BEGIN IMMEDIATE")
+      this.db.exec('BEGIN IMMEDIATE')
       try {
         migration.apply(this.db)
         this.db
-          .prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)")
+          .prepare('INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)')
           .run(migration.version, migration.name, new Date().toISOString())
-        this.db.exec("COMMIT")
+        this.db.exec('COMMIT')
       } catch (err) {
         try {
-          this.db.exec("ROLLBACK")
+          this.db.exec('ROLLBACK')
         } catch {
           // 回滚失败不该掩盖原始迁移错误
         }
@@ -264,7 +264,7 @@ export class SqliteStore implements Store {
   /** 当前已应用的最高版本号（`doctor` 与测试用）。 */
   schemaVersion(): number {
     this.assertOpen()
-    const row = this.db.prepare("SELECT MAX(version) AS v FROM schema_migrations").get() as
+    const row = this.db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as
       { v?: unknown } | undefined
     return Number(row?.v ?? 0)
   }
@@ -286,7 +286,7 @@ export class SqliteStore implements Store {
   }
 
   async createTask(
-    input: Omit<TaskState, "stateVersion" | "createdAt" | "updatedAt" | "messages">,
+    input: Omit<TaskState, 'stateVersion' | 'createdAt' | 'updatedAt' | 'messages'>,
   ): Promise<TaskState> {
     const now = new Date().toISOString()
     this.assertOpen()
@@ -328,7 +328,7 @@ export class SqliteStore implements Store {
       id: String(row.id),
       title: String(row.title),
       userRequest: String(row.user_request),
-      mode: row.mode as TaskState["mode"],
+      mode: row.mode as TaskState['mode'],
       status: row.status as TaskStatus,
       stateVersion: Number(row.state_version),
       workspaceRoot: String(row.workspace_root),
@@ -440,9 +440,9 @@ export class SqliteStore implements Store {
     now = new Date(),
   ): Promise<boolean> {
     this.assertOpen()
-    if (!ownerId.trim()) throw new Error("Task lease ownerId must not be empty")
+    if (!ownerId.trim()) throw new Error('Task lease ownerId must not be empty')
     if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) {
-      throw new Error("Task lease ttlMs must be a positive safe integer")
+      throw new Error('Task lease ttlMs must be a positive safe integer')
     }
     const timestamp = now.toISOString()
     const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
@@ -465,7 +465,7 @@ export class SqliteStore implements Store {
       .run(ownerId, timestamp, timestamp, expiresAt, taskId)
     const changes = changesOf(result)
     if (changes > 0) return true
-    const exists = this.db.prepare("SELECT 1 AS present FROM coding_tasks WHERE id = ?").get(taskId)
+    const exists = this.db.prepare('SELECT 1 AS present FROM coding_tasks WHERE id = ?').get(taskId)
     if (!exists) throw new Error(`Task not found: ${taskId}`)
     return false
   }
@@ -478,9 +478,9 @@ export class SqliteStore implements Store {
     now = new Date(),
   ): Promise<boolean> {
     this.assertOpen()
-    if (!ownerId.trim()) throw new Error("Task lease ownerId must not be empty")
+    if (!ownerId.trim()) throw new Error('Task lease ownerId must not be empty')
     if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) {
-      throw new Error("Task lease ttlMs must be a positive safe integer")
+      throw new Error('Task lease ttlMs must be a positive safe integer')
     }
     const timestamp = now.toISOString()
     const expiresAt = new Date(now.getTime() + ttlMs).toISOString()
@@ -498,7 +498,7 @@ export class SqliteStore implements Store {
   async releaseTaskLease(taskId: string, ownerId: string): Promise<boolean> {
     this.assertOpen()
     const result = this.db
-      .prepare("DELETE FROM task_leases WHERE task_id = ? AND owner_id = ?")
+      .prepare('DELETE FROM task_leases WHERE task_id = ? AND owner_id = ?')
       .run(taskId, ownerId)
     return changesOf(result) > 0
   }
@@ -506,7 +506,7 @@ export class SqliteStore implements Store {
   async appendEvents(taskId: string, events: readonly TaskEvent[]): Promise<AppendResult> {
     this.assertOpen()
     let maxSeq = 0
-    this.db.exec("BEGIN IMMEDIATE")
+    this.db.exec('BEGIN IMMEDIATE')
     try {
       for (const event of events) {
         this.db
@@ -524,9 +524,9 @@ export class SqliteStore implements Store {
           )
         maxSeq = Math.max(maxSeq, event.seq)
       }
-      this.db.exec("COMMIT")
+      this.db.exec('COMMIT')
     } catch (err) {
-      this.db.exec("ROLLBACK")
+      this.db.exec('ROLLBACK')
       throw err
     }
     return { seq: maxSeq }
@@ -557,7 +557,7 @@ export class SqliteStore implements Store {
     patch: Partial<TaskState> = {},
   ): Promise<TaskState> {
     this.assertOpen()
-    this.db.exec("BEGIN IMMEDIATE")
+    this.db.exec('BEGIN IMMEDIATE')
     try {
       // 事务内重读：版本号和伴随字段都必须以库里的现状为底，不能用调用方快照
       const current = await this.getTask(taskId)
@@ -581,9 +581,9 @@ export class SqliteStore implements Store {
           event.parentCallId ?? null,
           event.timestamp,
         )
-      this.db.exec("COMMIT")
+      this.db.exec('COMMIT')
     } catch (err) {
-      this.db.exec("ROLLBACK")
+      this.db.exec('ROLLBACK')
       throw err
     }
     return (await this.getTask(taskId)) as TaskState
@@ -618,7 +618,7 @@ export class SqliteStore implements Store {
 
   async replaceMessages(taskId: string, messages: readonly ModelMessage[]): Promise<void> {
     this.assertOpen()
-    this.db.exec("BEGIN IMMEDIATE")
+    this.db.exec('BEGIN IMMEDIATE')
     try {
       this.db.prepare(`DELETE FROM session_messages WHERE task_id = ?`).run(taskId)
       let seq = 0
@@ -630,9 +630,9 @@ export class SqliteStore implements Store {
           )
           .run(taskId, seq, message.role, JSON.stringify(message))
       }
-      this.db.exec("COMMIT")
+      this.db.exec('COMMIT')
     } catch (err) {
-      this.db.exec("ROLLBACK")
+      this.db.exec('ROLLBACK')
       throw err
     }
   }
@@ -717,7 +717,7 @@ export class SqliteStore implements Store {
 
   async decideApproval(
     id: string,
-    decision: "allowed" | "denied",
+    decision: 'allowed' | 'denied',
     by: string,
     reason?: string,
   ): Promise<ApprovalRecord> {
@@ -778,7 +778,7 @@ export class SqliteStore implements Store {
   async finishToolCall(
     id: string,
     patch: Partial<
-      Pick<ToolCallRecord, "status" | "finishedAt" | "durationMs" | "errorCode" | "resultRef">
+      Pick<ToolCallRecord, 'status' | 'finishedAt' | 'durationMs' | 'errorCode' | 'resultRef'>
     >,
   ): Promise<void> {
     this.assertOpen()
@@ -858,7 +858,7 @@ export class SqliteStore implements Store {
   }
 
   private assertOpen(): void {
-    if (this.closed) throw new Error("SqliteStore is closed")
+    if (this.closed) throw new Error('SqliteStore is closed')
   }
 }
 
@@ -882,7 +882,7 @@ export async function createStore(options?: { sqliteFile?: string }): Promise<Cr
   if (opened.store) return { store: opened.store }
   return {
     store: new MemoryStore(),
-    degradedReason: `已回落内存 store（本次会话不持久化）：${opened.reason ?? "未知原因"}`,
+    degradedReason: `已回落内存 store（本次会话不持久化）：${opened.reason ?? '未知原因'}`,
   }
 }
 
@@ -891,7 +891,7 @@ function messageOf(err: unknown): string {
 }
 
 function changesOf(result: unknown): number {
-  if (typeof result === "object" && result !== null && "changes" in result) {
+  if (typeof result === 'object' && result !== null && 'changes' in result) {
     return Number((result as { changes: unknown }).changes ?? 1)
   }
   // 老版本 StatementSync.run() 返回 undefined，视为成功
@@ -922,7 +922,7 @@ function toEvent(row: Record<string, unknown>): TaskEvent {
     seq: Number(row.seq),
     type: String(row.event_type),
     timestamp: String(row.created_at),
-    payload: parseJson(String(row.payload_json ?? "{}"), {}),
+    payload: parseJson(String(row.payload_json ?? '{}'), {}),
     parentCallId:
       row.parent_call_id === null || row.parent_call_id === undefined
         ? null
@@ -940,8 +940,8 @@ function toCheckpoint(row: Record<string, unknown>): Checkpoint {
     version: Number(row.version),
     status: row.status as TaskStatus,
     ...(plan ? { plan } : {}),
-    completedStepIds: parseJson(String(row.completed_steps_json ?? "[]"), [] as string[]),
-    changedFiles: parseJson(String(row.changed_files_json ?? "[]"), [] as string[]),
+    completedStepIds: parseJson(String(row.completed_steps_json ?? '[]'), [] as string[]),
+    changedFiles: parseJson(String(row.changed_files_json ?? '[]'), [] as string[]),
     ...(row.context_summary_json ? { contextSummary: String(row.context_summary_json) } : {}),
     ...(row.workspace_snapshot_ref
       ? { workspaceSnapshotRef: String(row.workspace_snapshot_ref) }
@@ -960,7 +960,7 @@ function toApproval(row: Record<string, unknown>): ApprovalRecord {
     requestSummary: String(row.request_summary),
     parameterHash: String(row.parameter_hash),
     policyVersion: String(row.policy_version),
-    status: row.status as ApprovalRecord["status"],
+    status: row.status as ApprovalRecord['status'],
     requestedAt: String(row.requested_at),
     expiresAt: String(row.expires_at),
     ...(row.decided_by ? { decidedBy: String(row.decided_by) } : {}),
@@ -976,8 +976,8 @@ function toToolCall(row: Record<string, unknown>): ToolCallRecord {
     toolName: String(row.tool_name),
     inputHash: String(row.input_hash),
     idempotencyKey: String(row.idempotency_key),
-    idempotency: row.idempotency as ToolCallRecord["idempotency"],
-    status: row.status as ToolCallRecord["status"],
+    idempotency: row.idempotency as ToolCallRecord['idempotency'],
+    status: row.status as ToolCallRecord['status'],
     startedAt: String(row.started_at),
     ...(row.finished_at ? { finishedAt: String(row.finished_at) } : {}),
     ...(row.duration_ms !== null && row.duration_ms !== undefined

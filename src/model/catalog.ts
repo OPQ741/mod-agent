@@ -13,7 +13,7 @@
  *   不是账单级精确（真要核对账，请以服务商账单为准）。
  */
 
-import { DEFAULT_PRICING, type ModelPricing } from "./types.js"
+import { DEFAULT_PRICING, type ModelPricing } from './types.js'
 
 export interface ModelProfile {
   /** 命中的画像键（诊断用）。 */
@@ -25,7 +25,7 @@ export interface ModelProfile {
 
 /** 没命中任何画像时的保守默认值：与旧行为一致。 */
 export const DEFAULT_MODEL_PROFILE: ModelProfile = {
-  id: "default",
+  id: 'default',
   contextWindowTokens: 200_000,
   pricing: DEFAULT_PRICING,
 }
@@ -37,8 +37,8 @@ interface CatalogEntry extends ModelProfile {
 
 const CATALOG: readonly CatalogEntry[] = [
   {
-    id: "claude-sonnet-4",
-    prefix: "claude-sonnet-4",
+    id: 'claude-sonnet-4',
+    prefix: 'claude-sonnet-4',
     contextWindowTokens: 200_000,
     pricing: {
       inputUsdPerMTok: 3,
@@ -48,8 +48,8 @@ const CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
-    id: "claude-opus-4",
-    prefix: "claude-opus-4",
+    id: 'claude-opus-4',
+    prefix: 'claude-opus-4',
     contextWindowTokens: 200_000,
     pricing: {
       inputUsdPerMTok: 15,
@@ -59,8 +59,8 @@ const CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
-    id: "claude-3-5-sonnet",
-    prefix: "claude-3-5-sonnet",
+    id: 'claude-3-5-sonnet',
+    prefix: 'claude-3-5-sonnet',
     contextWindowTokens: 200_000,
     pricing: {
       inputUsdPerMTok: 3,
@@ -70,8 +70,8 @@ const CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
-    id: "gpt-4o-mini",
-    prefix: "gpt-4o-mini",
+    id: 'gpt-4o-mini',
+    prefix: 'gpt-4o-mini',
     contextWindowTokens: 128_000,
     pricing: {
       inputUsdPerMTok: 0.15,
@@ -79,8 +79,8 @@ const CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
-    id: "gpt-4o",
-    prefix: "gpt-4o",
+    id: 'gpt-4o',
+    prefix: 'gpt-4o',
     contextWindowTokens: 128_000,
     pricing: {
       inputUsdPerMTok: 2.5,
@@ -88,8 +88,8 @@ const CATALOG: readonly CatalogEntry[] = [
     },
   },
   {
-    id: "gpt-4.1",
-    prefix: "gpt-4.1",
+    id: 'gpt-4.1',
+    prefix: 'gpt-4.1',
     contextWindowTokens: 1_000_000,
     pricing: {
       inputUsdPerMTok: 2,
@@ -105,7 +105,7 @@ const CATALOG: readonly CatalogEntry[] = [
  * 本地 vLLM / Ollama 的模型名千奇百怪，硬失败会让它们没法用。
  */
 export function resolveModelProfile(model: string | undefined): ModelProfile {
-  const normalized = (model ?? "").trim().toLowerCase()
+  const normalized = (model ?? '').trim().toLowerCase()
   if (normalized.length > 0) {
     for (const entry of CATALOG) {
       if (normalized.startsWith(entry.prefix)) {

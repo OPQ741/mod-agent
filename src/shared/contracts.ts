@@ -9,19 +9,19 @@
  * 字段命名沿用 docs/ 里已定义的名字，不新造一套。
  */
 
-import { z } from "zod"
-import type { JsonSchemaObject } from "./json-schema.js"
+import { z } from 'zod'
+import type { JsonSchemaObject } from './json-schema.js'
 
 /* ------------------------------------------------------------------ *
  * 基础枚举
  * ------------------------------------------------------------------ */
 
 /** overview.md §1.2：任务模式，决定 Agent 能执行的动作范围。 */
-export const TaskModeSchema = z.enum(["ask", "plan", "edit", "autopilot"])
+export const TaskModeSchema = z.enum(['ask', 'plan', 'edit', 'autopilot'])
 export type TaskMode = z.infer<typeof TaskModeSchema>
 
 /** Output style changes response presentation, never tool or permission access. */
-export const OUTPUT_STYLES = ["default", "proactive", "concise", "explanatory", "learning"] as const
+export const OUTPUT_STYLES = ['default', 'proactive', 'concise', 'explanatory', 'learning'] as const
 export const OutputStyleSchema = z.enum(OUTPUT_STYLES)
 export type OutputStyle = z.infer<typeof OutputStyleSchema>
 
@@ -30,40 +30,40 @@ export type OutputStyle = z.infer<typeof OutputStyleSchema>
  * 模式决定"做不做"，档位决定"做的时候要不要问人"。
  */
 export const PermissionModeSchema = z.enum([
-  "default",
-  "acceptEdits",
-  "plan",
-  "auto",
-  "dontAsk",
-  "bypassPermissions",
+  'default',
+  'acceptEdits',
+  'plan',
+  'auto',
+  'dontAsk',
+  'bypassPermissions',
 ])
 export type PermissionMode = z.infer<typeof PermissionModeSchema>
 
 /** agent-loop.md §1：顶层状态机，14 态。 */
 export const TASK_STATUSES = [
-  "queued",
-  "initializing",
-  "exploring",
-  "planning",
-  "awaiting_approval",
-  "executing",
-  "validating",
-  "repairing",
-  "paused",
-  "cancelling",
-  "completed",
-  "failed",
-  "cancelled",
-  "expired",
+  'queued',
+  'initializing',
+  'exploring',
+  'planning',
+  'awaiting_approval',
+  'executing',
+  'validating',
+  'repairing',
+  'paused',
+  'cancelling',
+  'completed',
+  'failed',
+  'cancelled',
+  'expired',
 ] as const
 export const TaskStatusSchema = z.enum(TASK_STATUSES)
 export type TaskStatus = z.infer<typeof TaskStatusSchema>
 
 export const TERMINAL_STATUSES: ReadonlySet<TaskStatus> = new Set<TaskStatus>([
-  "completed",
-  "failed",
-  "cancelled",
-  "expired",
+  'completed',
+  'failed',
+  'cancelled',
+  'expired',
 ])
 
 export function isTerminalStatus(status: TaskStatus): boolean {
@@ -71,10 +71,10 @@ export function isTerminalStatus(status: TaskStatus): boolean {
 }
 
 /** tools-and-extensions.md §2：风险标签。 */
-export const ToolRiskSchema = z.enum(["read", "workspace_write", "command", "external_side_effect"])
+export const ToolRiskSchema = z.enum(['read', 'workspace_write', 'command', 'external_side_effect'])
 export type ToolRisk = z.infer<typeof ToolRiskSchema>
 
-export const ToolIdempotencySchema = z.enum(["safe", "keyed", "non_idempotent"])
+export const ToolIdempotencySchema = z.enum(['safe', 'keyed', 'non_idempotent'])
 export type ToolIdempotency = z.infer<typeof ToolIdempotencySchema>
 
 /**
@@ -89,10 +89,10 @@ export type ToolIdempotency = z.infer<typeof ToolIdempotencySchema>
  * 没有这一档时，"默认 none"等于让每个命令都声称自己被隔离了，而事实并非如此。
  */
 export const NetworkProfileSchema = z.enum([
-  "none",
-  "package_registry",
-  "approved_domains",
-  "inherit",
+  'none',
+  'package_registry',
+  'approved_domains',
+  'inherit',
 ])
 export type NetworkProfile = z.infer<typeof NetworkProfileSchema>
 
@@ -137,7 +137,7 @@ export function normalizeCommandRequest(
   const parsed = CommandRequestSchema.parse(input)
   return {
     ...parsed,
-    networkProfile: parsed.networkProfile ?? defaults.networkProfile ?? "inherit",
+    networkProfile: parsed.networkProfile ?? defaults.networkProfile ?? 'inherit',
   }
 }
 
@@ -162,7 +162,7 @@ export type CommandResult = z.infer<typeof CommandResultSchema>
  * 结果则是执行结束后清洗过、受硬上限约束的终态。消费端不该把片段当成最终结果。
  */
 export interface CommandOutputChunk {
-  stream: "stdout" | "stderr"
+  stream: 'stdout' | 'stderr'
   text: string
 }
 
@@ -188,7 +188,7 @@ export type ToolArtifact = z.infer<typeof ToolArtifactSchema>
 export const ToolExecutionResultSchema = z.object({
   callId: z.string(),
   toolName: z.string(),
-  status: z.enum(["succeeded", "failed", "timed_out", "cancelled"]),
+  status: z.enum(['succeeded', 'failed', 'timed_out', 'cancelled']),
   output: z.unknown().optional(),
   error: ToolErrorSchema.optional(),
   startedAt: z.string(),
@@ -392,23 +392,23 @@ export interface AgentTool<I = unknown> {
  * ------------------------------------------------------------------ */
 
 export const FinalDecisionSchema = z.object({
-  type: z.literal("final"),
+  type: z.literal('final'),
   summary: z.string(),
 })
 
 export const ToolUseDecisionSchema = z.object({
-  type: z.literal("tool_use"),
+  type: z.literal('tool_use'),
   callId: z.string(),
   toolName: z.string(),
   args: z.record(z.string(), z.unknown()),
 })
 
 export const AskDecisionSchema = z.object({
-  type: z.literal("ask"),
+  type: z.literal('ask'),
   question: z.string(),
 })
 
-export const DecisionSchema = z.discriminatedUnion("type", [
+export const DecisionSchema = z.discriminatedUnion('type', [
   FinalDecisionSchema,
   ToolUseDecisionSchema,
   AskDecisionSchema,
@@ -436,27 +436,27 @@ export type ToolUseDecision = z.infer<typeof ToolUseDecisionSchema>
  * 它描述的是"命令正在往外打什么"，不是工具结果 —— 结果仍然只走 `tool.completed`。
  */
 export const TASK_EVENT_TYPES = [
-  "task.status_changed",
-  "task.plan_ready",
+  'task.status_changed',
+  'task.plan_ready',
   /** 计划修订（v2 及以后）：步骤状态变了，是同一份计划的新版本，不是新计划。 */
-  "task.plan_updated",
-  "tool.started",
-  "tool.progress",
-  "tool.completed",
+  'task.plan_updated',
+  'tool.started',
+  'tool.progress',
+  'tool.completed',
   /** data-and-events.md §1.2：模型流式输出的合并增量。 */
-  "agent.message_delta",
-  "approval.required",
-  "approval.decided",
-  "file.changed",
-  "validation.started",
-  "validation.completed",
-  "checkpoint.created",
-  "task.warning",
-  "task.completed",
-  "task.failed",
-  "task.cancelled",
+  'agent.message_delta',
+  'approval.required',
+  'approval.decided',
+  'file.changed',
+  'validation.started',
+  'validation.completed',
+  'checkpoint.created',
+  'task.warning',
+  'task.completed',
+  'task.failed',
+  'task.cancelled',
   /** data-and-events.md §1.3 ②：每次模型退避重试都是一条独立事件，供恢复时判断退避时长。 */
-  "retry.api",
+  'retry.api',
 ] as const
 export const TaskEventTypeSchema = z.enum(TASK_EVENT_TYPES)
 export type TaskEventType = z.infer<typeof TaskEventTypeSchema>
@@ -486,7 +486,7 @@ export const TaskEventSchema: z.ZodType<TaskEvent> = z.object({
  * 权限判定（security.md §4.2）
  * ------------------------------------------------------------------ */
 
-export type PolicyEffect = "allow" | "ask" | "deny"
+export type PolicyEffect = 'allow' | 'ask' | 'deny'
 
 export interface PolicyDecision {
   effect: PolicyEffect
@@ -520,8 +520,8 @@ export const ExecutionPlanStepSchema = z.object({
   toolsAllowed: z.array(z.string()).default([]),
   dependencies: z.array(z.string()).default([]),
   doneWhen: z.array(z.string()).default([]),
-  risk: z.enum(["low", "medium", "high"]).default("low"),
-  status: z.enum(["pending", "in_progress", "done", "blocked"]).default("pending"),
+  risk: z.enum(['low', 'medium', 'high']).default('low'),
+  status: z.enum(['pending', 'in_progress', 'done', 'blocked']).default('pending'),
   /** 为什么卡住 / 为什么算完成；给下一轮和交付报告看，不参与校验。 */
   note: z.string().optional(),
 })
@@ -551,12 +551,12 @@ export type ExecutionPlan = z.infer<typeof ExecutionPlanSchema>
 export type ExecutionPlanStep = z.infer<typeof ExecutionPlanStepSchema>
 
 export const ValidationReportSchema = z.object({
-  status: z.enum(["passed", "failed", "partial", "not_run"]),
+  status: z.enum(['passed', 'failed', 'partial', 'not_run']),
   checks: z.array(
     z.object({
       id: z.string(),
       command: z.array(z.string()),
-      status: z.enum(["passed", "failed", "skipped", "blocked"]),
+      status: z.enum(['passed', 'failed', 'skipped', 'blocked']),
       exitCode: z.number().int().optional(),
       durationMs: z.number().int().nonnegative().optional(),
       summary: z.string(),
@@ -566,7 +566,7 @@ export const ValidationReportSchema = z.object({
   acceptance: z.array(
     z.object({
       criterionId: z.string(),
-      status: z.enum(["verified", "not_verified", "failed"]),
+      status: z.enum(['verified', 'not_verified', 'failed']),
       evidence: z.array(z.string()).optional(),
     }),
   ),

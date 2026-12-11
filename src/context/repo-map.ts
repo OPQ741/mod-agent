@@ -12,24 +12,24 @@
  *    否则动态上下文每轮抖动，前缀缓存全废。
  */
 
-import { promises as fs } from "node:fs"
-import path from "node:path"
-import type * as tsTypes from "typescript"
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+import type * as tsTypes from 'typescript'
 
-import { estimateTokens } from "../shared/tokens.js"
-import type { Logger } from "../observability/logger.js"
+import { estimateTokens } from '../shared/tokens.js'
+import type { Logger } from '../observability/logger.js'
 
-const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"])
+const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs'])
 
 const DEFAULT_EXCLUDES = [
-  "node_modules",
-  ".git",
-  "dist",
-  "build",
-  "coverage",
-  ".next",
-  ".turbo",
-  ".vitepress",
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  'coverage',
+  '.next',
+  '.turbo',
+  '.vitepress',
 ]
 
 const MAX_FILE_BYTES = 512 * 1024
@@ -146,7 +146,7 @@ export class RepoMapIndex {
     const minFiles = options.minFiles ?? DEFAULT_MIN_FILES
     if (files.length < minFiles) {
       const empty: RepoMapResult = {
-        text: "",
+        text: '',
         files,
         ranked: [],
         tokenEstimate: 0,
@@ -198,7 +198,7 @@ export async function loadRepoMap(
   try {
     return await repoMapIndexFor(root).refresh(options)
   } catch (err) {
-    options.logger?.warn("repo_map.failed", {
+    options.logger?.warn('repo_map.failed', {
       error: err instanceof Error ? err.message : String(err),
     })
     return undefined
@@ -222,7 +222,7 @@ async function walk(
   maxFiles: number,
   signal: AbortSignal | undefined,
   stats: RepoMapStats,
-  rel = "",
+  rel = '',
 ): Promise<DiscoveredFile[]> {
   const out: DiscoveredFile[] = []
   let entries
@@ -235,7 +235,7 @@ async function walk(
     signal?.throwIfAborted()
     const childRel = rel ? `${rel}/${entry.name}` : entry.name
     if (entry.isDirectory()) {
-      if (entry.name.startsWith(".") || excludes.includes(entry.name)) continue
+      if (entry.name.startsWith('.') || excludes.includes(entry.name)) continue
       if (excludes.some((excluded) => childRel === excluded)) continue
       if (stats.scanned >= maxFiles) return out
       out.push(...(await walk(root, excludes, maxFiles, signal, stats, childRel)))
@@ -267,7 +267,7 @@ async function parseFile(
 ): Promise<{ symbols: string[]; rawImports: string[] }> {
   let text: string
   try {
-    text = await fs.readFile(abs, "utf8")
+    text = await fs.readFile(abs, 'utf8')
   } catch {
     return { symbols: [], rawImports: [] }
   }
@@ -280,7 +280,7 @@ async function parseFile(
     if (symbols.size >= MAX_SYMBOLS_PER_FILE) break
   }
   for (const match of text.matchAll(EXPORT_LIST_RE)) {
-    for (const raw of (match[1] ?? "").split(",")) {
+    for (const raw of (match[1] ?? '').split(',')) {
       const name = raw
         .trim()
         .split(/\s+as\s+/u)
@@ -310,7 +310,7 @@ type TsModuleResolver = (fromRel: string, specifier: string) => string | undefin
  * Resolved paths are still constrained to indexed files inside this workspace.
  */
 async function createTsModuleResolver(root: string): Promise<TsModuleResolver | undefined> {
-  const ts = await import("typescript")
+  const ts = await import('typescript')
   const configByDirectory = new Map<string, string | null>()
   const parsedByConfig = new Map<string, tsTypes.ParsedCommandLine | null>()
 
@@ -319,11 +319,11 @@ async function createTsModuleResolver(root: string): Promise<TsModuleResolver | 
     const directory = path.dirname(fromFile)
     let configPath = configByDirectory.get(directory)
     if (configPath === undefined) {
-      configPath = ts.findConfigFile(directory, ts.sys.fileExists, "tsconfig.json") ?? null
+      configPath = ts.findConfigFile(directory, ts.sys.fileExists, 'tsconfig.json') ?? null
       if (configPath) {
         const relative = path.relative(root, configPath)
         if (
-          relative === ".." ||
+          relative === '..' ||
           relative.startsWith(`..${path.sep}`) ||
           path.isAbsolute(relative)
         ) {
@@ -339,7 +339,7 @@ async function createTsModuleResolver(root: string): Promise<TsModuleResolver | 
       const isInsideWorkspace = (candidate: string): boolean => {
         const relative = path.relative(root, path.resolve(candidate))
         return (
-          relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+          relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
         )
       }
       const configHost: tsTypes.ParseConfigFileHost = {
@@ -365,10 +365,10 @@ async function createTsModuleResolver(root: string): Promise<TsModuleResolver | 
       .resolvedModule?.resolvedFileName
     if (!resolved) return undefined
     const relative = path.relative(root, resolved)
-    if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
       return undefined
     }
-    return relative.split(path.sep).join("/")
+    return relative.split(path.sep).join('/')
   }
 }
 
@@ -381,7 +381,7 @@ function resolveImports(
 ): string[] {
   const out = new Set<string>()
   for (const spec of rawImports) {
-    if (spec.startsWith("./") || spec.startsWith("../")) {
+    if (spec.startsWith('./') || spec.startsWith('../')) {
       const dir = path.posix.dirname(fromRel)
       const joined = normalizePosix(path.posix.join(dir, spec))
       for (const candidate of candidatesOf(joined)) {
@@ -418,7 +418,7 @@ function candidatesOf(base: string): string[] {
 
 function normalizePosix(value: string): string {
   const normalized = path.posix.normalize(value)
-  return normalized.startsWith("./") ? normalized.slice(2) : normalized
+  return normalized.startsWith('./') ? normalized.slice(2) : normalized
 }
 
 /** 排序的次级键：分数相同按路径字典序，保证地图逐字节可复现。 */
@@ -473,19 +473,19 @@ export function renderRepoMap(
 ): { text: string; tokenEstimate: number; truncated: boolean } {
   const byPath = new Map(files.map((file) => [file.path, file]))
   const header = [
-    "<repo-map>",
-    "Ranked by reference count (most-imported first). Signatures only; read a file before editing it.",
+    '<repo-map>',
+    'Ranked by reference count (most-imported first). Signatures only; read a file before editing it.',
   ]
-  const footer = "</repo-map>"
+  const footer = '</repo-map>'
   const lines = [...header]
-  let tokens = estimateTokens(header.join("\n") + footer)
+  let tokens = estimateTokens(header.join('\n') + footer)
   let included = 0
   let truncated = false
 
   for (const entry of ranked) {
     const file = byPath.get(entry.path)
     if (!file) continue
-    const line = file.symbols.length > 0 ? `${file.path}: ${file.symbols.join(", ")}` : file.path
+    const line = file.symbols.length > 0 ? `${file.path}: ${file.symbols.join(', ')}` : file.path
     const cost = estimateTokens(line) + 1
     if (tokens + cost > maxTokens) {
       truncated = true
@@ -496,9 +496,9 @@ export function renderRepoMap(
     included += 1
   }
 
-  if (included === 0) return { text: "", tokenEstimate: 0, truncated }
+  if (included === 0) return { text: '', tokenEstimate: 0, truncated }
   if (truncated) lines.push(`(+${ranked.length - included} more files not shown)`)
   lines.push(footer)
-  const text = lines.join("\n")
+  const text = lines.join('\n')
   return { text, tokenEstimate: estimateTokens(text), truncated }
 }

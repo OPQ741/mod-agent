@@ -4,19 +4,19 @@ on:
   pull_request:
     branches: [master]
     paths:
-      - "src/cli/**"
-      - "src/runtime/**"
-      - "src/model/**"
-      - "src/store/**"
-      - "src/tools/**"
-      - "src/context/**"
-      - "tests/tui.test.ts"
-      - "scripts/bench-tui.mjs"
-      - "scripts/bench-agent.mjs"
-      - "package.json"
-      - ".github/workflows/tui-benchmark.yml"
+      - 'src/cli/**'
+      - 'src/runtime/**'
+      - 'src/model/**'
+      - 'src/store/**'
+      - 'src/tools/**'
+      - 'src/context/**'
+      - 'tests/tui.test.ts'
+      - 'scripts/bench-tui.mjs'
+      - 'scripts/bench-agent.mjs'
+      - 'package.json'
+      - '.github/workflows/tui-benchmark.yml'
   schedule:
-    - cron: "41 2 * * 1"
+    - cron: '41 2 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -38,16 +38,16 @@ jobs:
         run: npm ci
       - name: Build and run benchmark
         env:
-          TUI_BENCH_EVENTS: "100000"
+          TUI_BENCH_EVENTS: '100000'
         run: |
           npm run build
           node scripts/bench-tui.mjs > tui-benchmark.json
           cat tui-benchmark.json
       - name: Run end-to-end Agent benchmark
         env:
-          AGENT_BENCH_FILES: "1000"
-          AGENT_BENCH_READS: "30"
-          AGENT_BENCH_RUNS: "3"
+          AGENT_BENCH_FILES: '1000'
+          AGENT_BENCH_READS: '30'
+          AGENT_BENCH_RUNS: '3'
         run: node scripts/bench-agent.mjs > agent-benchmark.json
       - name: Preserve benchmark results
         uses: actions/upload-artifact@v4

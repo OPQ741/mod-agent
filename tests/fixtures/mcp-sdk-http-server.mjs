@@ -5,12 +5,12 @@
  * `MCP_ENDPOINT_FILE` 让测试读；探针同 stdio 那份，落到 `MCP_PROBE_FILE`。
  */
 
-import { appendFileSync, writeFileSync } from "node:fs"
-import { createServer } from "node:http"
-import { randomUUID } from "node:crypto"
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js"
-import { z } from "zod"
+import { appendFileSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { randomUUID } from 'node:crypto'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import { z } from 'zod'
 
 const probeFile = process.env.MCP_PROBE_FILE
 const endpointFile = process.env.MCP_ENDPOINT_FILE
@@ -30,7 +30,7 @@ function tapTransport(inner) {
       await inner.start()
     },
     async send(message, options) {
-      record("out", message)
+      record('out', message)
       await inner.send(message, options)
     },
     async close() {
@@ -41,7 +41,7 @@ function tapTransport(inner) {
     },
     set onmessage(handler) {
       inner.onmessage = (message) => {
-        record("in", message)
+        record('in', message)
         handler(message)
       }
     },
@@ -66,12 +66,12 @@ function tapTransport(inner) {
   }
 }
 
-const server = new McpServer({ name: "sdk-http-conformance", version: "1.0.0" })
+const server = new McpServer({ name: 'sdk-http-conformance', version: '1.0.0' })
 
 server.registerTool(
-  "echo",
-  { description: "Echo the provided text", inputSchema: { text: z.string() } },
-  async ({ text }) => ({ content: [{ type: "text", text: `ECHO:${text}` }] }),
+  'echo',
+  { description: 'Echo the provided text', inputSchema: { text: z.string() } },
+  async ({ text }) => ({ content: [{ type: 'text', text: `ECHO:${text}` }] }),
 )
 
 const transport = new StreamableHTTPServerTransport({
@@ -82,17 +82,17 @@ const transport = new StreamableHTTPServerTransport({
 await server.connect(tapTransport(transport))
 
 const httpServer = createServer((req, res) => {
-  let body = ""
-  req.on("data", (chunk) => {
+  let body = ''
+  req.on('data', (chunk) => {
     body += chunk
   })
-  req.on("end", () => {
+  req.on('end', () => {
     const parsed = body.length > 0 ? JSON.parse(body) : undefined
     void transport.handleRequest(req, res, parsed)
   })
 })
 
-await new Promise((resolve) => httpServer.listen(0, "127.0.0.1", resolve))
+await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve))
 const address = httpServer.address()
-const port = typeof address === "object" && address ? address.port : 0
+const port = typeof address === 'object' && address ? address.port : 0
 writeFileSync(endpointFile, `http://127.0.0.1:${port}/mcp\n`)

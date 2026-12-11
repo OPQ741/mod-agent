@@ -8,11 +8,11 @@
  *    venv 解释器、`.git` 元数据、CI 配置）—— 它们被沙箱外的受信任程序读取即逃逸。
  */
 
-import { promises as fs, realpathSync } from "node:fs"
-import path from "node:path"
-import os from "node:os"
-import { AppError } from "../shared/errors.js"
-import { matchesBypassImmunePath } from "./rules.js"
+import { promises as fs, realpathSync } from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import { AppError } from '../shared/errors.js'
+import { matchesBypassImmunePath } from './rules.js'
 
 export interface PathGuardOptions {
   workspaceRoot: string
@@ -37,25 +37,25 @@ export interface ResolvedPath {
  * 命中即需要审批，而不是直接放行写入。
  */
 export const CODE_LIKE_PATHS: ReadonlyArray<string> = [
-  ".git/config",
-  ".git/hooks",
-  ".git/info",
-  ".vscode/tasks.json",
-  ".vscode/settings.json",
-  ".vscode/launch.json",
-  ".idea/workspace.xml",
-  ".github/workflows",
-  ".gitlab-ci.yml",
-  ".husky",
-  ".mod/hooks",
-  ".claude/settings.json",
-  "pyvenv.cfg",
-  "venv/pyvenv.cfg",
-  ".venv/pyvenv.cfg",
+  '.git/config',
+  '.git/hooks',
+  '.git/info',
+  '.vscode/tasks.json',
+  '.vscode/settings.json',
+  '.vscode/launch.json',
+  '.idea/workspace.xml',
+  '.github/workflows',
+  '.gitlab-ci.yml',
+  '.husky',
+  '.mod/hooks',
+  '.claude/settings.json',
+  'pyvenv.cfg',
+  'venv/pyvenv.cfg',
+  '.venv/pyvenv.cfg',
 ]
 
 export function isCodeLikePath(absolutePath: string): boolean {
-  const normalized = path.resolve(absolutePath).replace(/\\/g, "/").toLowerCase()
+  const normalized = path.resolve(absolutePath).replace(/\\/g, '/').toLowerCase()
   return CODE_LIKE_PATHS.some((entry) => {
     const needle = entry.toLowerCase()
     return (
@@ -122,10 +122,10 @@ export class PathGuard {
       return await fs.realpath(lexical)
     } catch (err) {
       const code = errnoCode(err)
-      if (code !== "ENOENT" && code !== "ENOTDIR") {
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') {
         throw new AppError(
-          "PATH_POLICY_VIOLATION",
-          `Cannot resolve path (${code ?? "unknown error"}): ${lexical}`,
+          'PATH_POLICY_VIOLATION',
+          `Cannot resolve path (${code ?? 'unknown error'}): ${lexical}`,
           { details: { path: lexical, code: code ?? null } },
         )
       }
@@ -166,7 +166,7 @@ export class PathGuard {
       const parent = path.dirname(current)
       if (parent === current) {
         throw new AppError(
-          "PATH_POLICY_VIOLATION",
+          'PATH_POLICY_VIOLATION',
           `No existing ancestor directory could be resolved for: ${lexical}`,
           { details: { path: lexical } },
         )
@@ -178,10 +178,10 @@ export class PathGuard {
         return path.join(real, ...tail.reverse())
       } catch (err) {
         const code = errnoCode(err)
-        if (code !== "ENOENT" && code !== "ENOTDIR") {
+        if (code !== 'ENOENT' && code !== 'ENOTDIR') {
           throw new AppError(
-            "PATH_POLICY_VIOLATION",
-            `Cannot resolve ancestor directory (${code ?? "unknown error"}): ${current}`,
+            'PATH_POLICY_VIOLATION',
+            `Cannot resolve ancestor directory (${code ?? 'unknown error'}): ${current}`,
             { details: { path: current, code: code ?? null } },
           )
         }
@@ -195,9 +195,9 @@ export class PathGuard {
   }
 
   private isSubPath(root: string, candidate: string): boolean {
-    if (process.platform === "win32") {
-      const a = root.replace(/\\/g, "/").toLowerCase().replace(/\/+$/, "")
-      const b = candidate.replace(/\\/g, "/").toLowerCase()
+    if (process.platform === 'win32') {
+      const a = root.replace(/\\/g, '/').toLowerCase().replace(/\/+$/, '')
+      const b = candidate.replace(/\\/g, '/').toLowerCase()
       return b === a || b.startsWith(`${a}/`)
     }
     return candidate === root || candidate.startsWith(`${root}${path.sep}`)
@@ -215,7 +215,7 @@ export class PathGuard {
     const resolved = await this.resolve(target)
     if (!resolved.insideWorkspace) {
       throw new AppError(
-        "PATH_POLICY_VIOLATION",
+        'PATH_POLICY_VIOLATION',
         `Refusing to read outside the workspace: ${target}`,
         {
           details: { resolved: resolved.real, workspaceRoot: this.workspaceRoot },
@@ -224,14 +224,14 @@ export class PathGuard {
     }
     if (matchesBypassImmunePath(resolved.real)) {
       throw new AppError(
-        "PATH_POLICY_VIOLATION",
+        'PATH_POLICY_VIOLATION',
         `Refusing to read a credential-like path (bypass-immune): ${resolved.real}`,
         { details: { bypassImmune: true } },
       )
     }
     if (this.respectGitignore && this.isGitignored(resolved.real)) {
       throw new AppError(
-        "PATH_POLICY_VIOLATION",
+        'PATH_POLICY_VIOLATION',
         `Path is excluded by respectGitignore: ${resolved.real}`,
       )
     }
@@ -248,7 +248,7 @@ export class PathGuard {
     const resolved = await this.resolve(target)
     if (!resolved.insideWorkspace) {
       throw new AppError(
-        "PATH_POLICY_VIOLATION",
+        'PATH_POLICY_VIOLATION',
         `Refusing to write outside the workspace: ${target}`,
         {
           details: { resolved: resolved.real, workspaceRoot: this.workspaceRoot },
@@ -257,20 +257,20 @@ export class PathGuard {
     }
     if (matchesBypassImmunePath(resolved.real)) {
       throw new AppError(
-        "PATH_POLICY_VIOLATION",
+        'PATH_POLICY_VIOLATION',
         `Refusing to write a credential-like path (bypass-immune): ${resolved.real}`,
         { details: { bypassImmune: true } },
       )
     }
     if (this.respectGitignore && this.isGitignored(resolved.real)) {
       throw new AppError(
-        "PATH_POLICY_VIOLATION",
+        'PATH_POLICY_VIOLATION',
         `Path is excluded by respectGitignore: ${resolved.real}`,
       )
     }
     if (resolved.symlinkEscape) {
       throw new AppError(
-        "PATH_POLICY_VIOLATION",
+        'PATH_POLICY_VIOLATION',
         `Refusing to write through a symlink that escapes the workspace: ${resolved.real}`,
       )
     }
@@ -299,7 +299,7 @@ export class PathGuard {
     const candidate = real ?? resolved
     if (!this.isSubPath(this.workspaceRoot, candidate)) {
       throw new AppError(
-        "PATH_POLICY_VIOLATION",
+        'PATH_POLICY_VIOLATION',
         `Command cwd must be inside the authorized workspace: ${cwd}`,
         { details: { resolved, real: candidate, workspaceRoot: this.workspaceRoot } },
       )
@@ -309,8 +309,8 @@ export class PathGuard {
 
   private isGitignored(absolutePath: string): boolean {
     if (this.gitignorePatterns.length === 0) return false
-    const rel = path.relative(this.workspaceRoot, absolutePath).replace(/\\/g, "/")
-    if (rel.startsWith("..")) return false
+    const rel = path.relative(this.workspaceRoot, absolutePath).replace(/\\/g, '/')
+    if (rel.startsWith('..')) return false
     return this.gitignorePatterns.some((pattern) => matchSimpleIgnore(rel, pattern))
   }
 }
@@ -319,18 +319,18 @@ export class PathGuard {
 export function matchSimpleIgnore(relPath: string, pattern: string): boolean {
   const p = pattern
     .trim()
-    .replace(/^\/+/, "")
-    .replace(/\/+$/, "")
+    .replace(/^\/+/, '')
+    .replace(/\/+$/, '')
     // `**/dist` 与 `dist` 在这里等价：本函数不做完整的 gitignore 语义，
     // 只做"是否被排除"的粗筛，过度精确反而会引入一堆边角 bug。
-    .replace(/^\*\*\//, "")
+    .replace(/^\*\*\//, '')
   if (p.length === 0) return false
-  const segments = relPath.split("/")
+  const segments = relPath.split('/')
 
-  if (p.includes("/")) {
+  if (p.includes('/')) {
     return relPath === p || relPath.startsWith(`${p}/`) || relPath.includes(`/${p}/`)
   }
-  if (p.startsWith("*")) {
+  if (p.startsWith('*')) {
     const suffix = p.slice(1)
     return relPath.endsWith(suffix) || segments.some((s) => s.endsWith(suffix))
   }
@@ -345,18 +345,18 @@ export function matchSimpleIgnore(relPath: string, pattern: string): boolean {
  * 落在"多打扰"那一侧 —— 与元数据默认值 fail-closed 的取向一致。
  */
 export async function loadGitignorePatterns(root: string): Promise<string[]> {
-  const sources = [".gitignore", path.join(".git", "info", "exclude")]
+  const sources = ['.gitignore', path.join('.git', 'info', 'exclude')]
   const patterns: string[] = []
   for (const relative of sources) {
     let text: string
     try {
-      text = await fs.readFile(path.join(root, relative), "utf8")
+      text = await fs.readFile(path.join(root, relative), 'utf8')
     } catch {
       continue
     }
     for (const raw of text.split(/\r?\n/)) {
       const line = raw.trim()
-      if (line.length === 0 || line.startsWith("#") || line.startsWith("!")) continue
+      if (line.length === 0 || line.startsWith('#') || line.startsWith('!')) continue
       patterns.push(line)
     }
   }
@@ -376,7 +376,7 @@ const MAX_LINK_DEPTH = 8
 
 function errnoCode(err: unknown): string | undefined {
   const code = (err as NodeJS.ErrnoException | null | undefined)?.code
-  return typeof code === "string" ? code : undefined
+  return typeof code === 'string' ? code : undefined
 }
 
 /**
@@ -388,10 +388,10 @@ function realpathSyncOrMissing(target: string): string | undefined {
     return realpathSync(target)
   } catch (err) {
     const code = errnoCode(err)
-    if (code === "ENOENT" || code === "ENOTDIR") return undefined
+    if (code === 'ENOENT' || code === 'ENOTDIR') return undefined
     throw new AppError(
-      "PATH_POLICY_VIOLATION",
-      `Cannot resolve command cwd (${code ?? "unknown error"}): ${target}`,
+      'PATH_POLICY_VIOLATION',
+      `Cannot resolve command cwd (${code ?? 'unknown error'}): ${target}`,
       { details: { path: target, code: code ?? null } },
     )
   }

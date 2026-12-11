@@ -14,30 +14,30 @@
  * stdout 是机器可读 JSON 摘要；人读摘要与失败原因走 stderr。
  */
 
-import { execFile } from "node:child_process"
-import { promises as fs } from "node:fs"
-import os from "node:os"
-import path from "node:path"
-import { promisify } from "node:util"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { execFile } from 'node:child_process'
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { promisify } from 'node:util'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const execFileAsync = promisify(execFile)
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const distCli = path.join(repoRoot, "dist", "cli", "index.js")
-const distIo = path.join(repoRoot, "dist", "cli", "io.js")
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const distCli = path.join(repoRoot, 'dist', 'cli', 'index.js')
+const distIo = path.join(repoRoot, 'dist', 'cli', 'io.js')
 
 async function main() {
   try {
     await fs.access(distCli)
   } catch {
-    throw new Error("找不到 dist/cli/index.js：请先运行 npm run build（npm run eval 已包含）")
+    throw new Error('找不到 dist/cli/index.js：请先运行 npm run build（npm run eval 已包含）')
   }
 
   const { runCli } = await import(pathToFileURL(distCli).href)
   const { createMemoryIo } = await import(pathToFileURL(distIo).href)
-  const dataset = JSON.parse(await fs.readFile(path.join(repoRoot, "evals", "cases.json"), "utf8"))
+  const dataset = JSON.parse(await fs.readFile(path.join(repoRoot, 'evals', 'cases.json'), 'utf8'))
   if (!Array.isArray(dataset.cases) || dataset.cases.length === 0) {
-    throw new Error("evals/cases.json 没有用例")
+    throw new Error('evals/cases.json 没有用例')
   }
 
   const startedAt = Date.now()
@@ -49,7 +49,7 @@ async function main() {
   const totalCost = results.reduce((sum, result) => sum + (result.costUsd ?? 0), 0)
   const validated = results.filter((result) => result.validationStatus !== undefined)
   const firstPass = validated.filter(
-    (result) => result.validationStatus === "passed" && result.repairRounds === 0,
+    (result) => result.validationStatus === 'passed' && result.repairRounds === 0,
   )
   const metrics = {
     taskSuccessRate: results.length > 0 ? passed / results.length : 0,
@@ -72,8 +72,8 @@ async function main() {
   )
   for (const result of results) {
     process.stderr.write(
-      `${result.passed ? "✓" : "✗"} ${result.name} (${result.durationMs}ms)` +
-        `${result.failures.length > 0 ? `\n  - ${result.failures.join("\n  - ")}` : ""}\n`,
+      `${result.passed ? '✓' : '✗'} ${result.name} (${result.durationMs}ms)` +
+        `${result.failures.length > 0 ? `\n  - ${result.failures.join('\n  - ')}` : ''}\n`,
     )
   }
   if (passed !== results.length) process.exitCode = 1
@@ -82,9 +82,9 @@ async function main() {
 async function runCase(testCase, deps) {
   const startedAt = Date.now()
   const failures = []
-  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), "mod-eval-"))
-  const workspace = path.join(tempRoot, "workspace")
-  const homeDir = path.join(tempRoot, "home")
+  const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'mod-eval-'))
+  const workspace = path.join(tempRoot, 'workspace')
+  const homeDir = path.join(tempRoot, 'home')
   await fs.mkdir(workspace, { recursive: true })
   await fs.mkdir(homeDir, { recursive: true })
 
@@ -92,16 +92,16 @@ async function runCase(testCase, deps) {
     for (const [rel, content] of Object.entries(testCase.files ?? {})) {
       const target = safePath(workspace, rel)
       await fs.mkdir(path.dirname(target), { recursive: true })
-      await fs.writeFile(target, String(content), "utf8")
+      await fs.writeFile(target, String(content), 'utf8')
     }
     if (testCase.git) await initGitRepo(workspace)
     for (const rel of testCase.stage ?? []) {
-      await git(workspace, ["add", "--", rel])
+      await git(workspace, ['add', '--', rel])
     }
 
-    const scriptPath = path.join(tempRoot, "script.json")
+    const scriptPath = path.join(tempRoot, 'script.json')
     const steps = replaceTemplate(testCase.steps, { root: workspace })
-    await fs.writeFile(scriptPath, JSON.stringify(steps), "utf8")
+    await fs.writeFile(scriptPath, JSON.stringify(steps), 'utf8')
 
     const io = deps.createMemoryIo()
     // Eval workspaces are freshly generated fixtures controlled by this test runner.
@@ -111,18 +111,18 @@ async function runCase(testCase, deps) {
     try {
       exit = await deps.runCli(
         [
-          "--trust-workspace",
-          "-p",
+          '--trust-workspace',
+          '-p',
           testCase.prompt,
-          ...(testCase.bare === false ? [] : ["--bare"]),
-          "--script",
+          ...(testCase.bare === false ? [] : ['--bare']),
+          '--script',
           scriptPath,
-          "--output-format",
-          "json",
-          "--mode",
-          testCase.mode ?? "edit",
-          "--permission-mode",
-          testCase.permissionMode ?? "default",
+          '--output-format',
+          'json',
+          '--mode',
+          testCase.mode ?? 'edit',
+          '--permission-mode',
+          testCase.permissionMode ?? 'default',
         ],
         { cwd: workspace, homeDir, env: {}, io },
       )
@@ -146,15 +146,15 @@ async function runCase(testCase, deps) {
       failures.push(`stdout 不是单个 JSON 对象：${JSON.stringify(io.stdoutText().slice(0, 200))}`)
     }
     if (parsed) {
-      if (parsed.type !== "result") failures.push(`stdout type 不是 result：${parsed.type}`)
-      if (typeof parsed.task_id !== "string" || parsed.task_id.length === 0) {
-        failures.push("结果缺少 task_id")
+      if (parsed.type !== 'result') failures.push(`stdout type 不是 result：${parsed.type}`)
+      if (typeof parsed.task_id !== 'string' || parsed.task_id.length === 0) {
+        failures.push('结果缺少 task_id')
       }
-      if (expect.resultContains && !String(parsed.result ?? "").includes(expect.resultContains)) {
+      if (expect.resultContains && !String(parsed.result ?? '').includes(expect.resultContains)) {
         failures.push(`结果未包含「${expect.resultContains}」：${parsed.result}`)
       }
-      if (typeof parsed.total_cost_usd !== "number") {
-        failures.push("结果缺少 total_cost_usd")
+      if (typeof parsed.total_cost_usd !== 'number') {
+        failures.push('结果缺少 total_cost_usd')
       }
       for (const toolName of expect.permissionDenials ?? []) {
         const denials = Array.isArray(parsed.permission_denials) ? parsed.permission_denials : []
@@ -175,7 +175,7 @@ async function runCase(testCase, deps) {
 
     for (const [rel, content] of Object.entries(expect.files ?? {})) {
       try {
-        const actual = await fs.readFile(safePath(workspace, rel), "utf8")
+        const actual = await fs.readFile(safePath(workspace, rel), 'utf8')
         if (actual !== content) failures.push(`文件 ${rel} 内容不符：${JSON.stringify(actual)}`)
       } catch {
         failures.push(`文件不存在：${rel}`)
@@ -191,7 +191,7 @@ async function runCase(testCase, deps) {
     }
     if (expect.lastCommit) {
       try {
-        const subject = (await git(workspace, ["log", "-1", "--pretty=%s"])).stdout.trim()
+        const subject = (await git(workspace, ['log', '-1', '--pretty=%s'])).stdout.trim()
         if (subject !== expect.lastCommit) {
           failures.push(`最近提交：期望「${expect.lastCommit}」，实际「${subject}」`)
         }
@@ -201,7 +201,7 @@ async function runCase(testCase, deps) {
     }
     for (const needle of expect.gitStatusContains ?? []) {
       try {
-        const status = (await git(workspace, ["status", "--porcelain"])).stdout
+        const status = (await git(workspace, ['status', '--porcelain'])).stdout
         if (!status.includes(needle)) failures.push(`git status 缺少「${needle}」：${status}`)
       } catch (err) {
         failures.push(`读取 git status 失败：${err instanceof Error ? err.message : String(err)}`)
@@ -209,7 +209,7 @@ async function runCase(testCase, deps) {
     }
     if (expect.gitLogEmpty) {
       try {
-        const log = (await git(workspace, ["log", "--oneline"])).stdout.trim()
+        const log = (await git(workspace, ['log', '--oneline'])).stdout.trim()
         if (log.length > 0) failures.push(`期望没有任何提交，实际有：${log}`)
       } catch {
         // 没有 commit 时 git log 会以非 0 退出，这正是期望
@@ -245,11 +245,11 @@ async function runCase(testCase, deps) {
 }
 
 function replaceTemplate(value, context) {
-  if (typeof value === "string") {
-    return value.replaceAll("{{root}}", context.root)
+  if (typeof value === 'string') {
+    return value.replaceAll('{{root}}', context.root)
   }
   if (Array.isArray(value)) return value.map((item) => replaceTemplate(item, context))
-  if (value && typeof value === "object") {
+  if (value && typeof value === 'object') {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [key, replaceTemplate(item, context)]),
     )
@@ -266,18 +266,18 @@ function safePath(root, rel) {
 }
 
 async function initGitRepo(dir) {
-  await git(dir, ["init"])
-  await git(dir, ["config", "user.name", "mod-agent eval"])
-  await git(dir, ["config", "user.email", "eval@mod-agent.local"])
-  await git(dir, ["config", "commit.gpgsign", "false"])
+  await git(dir, ['init'])
+  await git(dir, ['config', 'user.name', 'mod-agent eval'])
+  await git(dir, ['config', 'user.email', 'eval@mod-agent.local'])
+  await git(dir, ['config', 'commit.gpgsign', 'false'])
 }
 
 async function git(cwd, args) {
-  return execFileAsync("git", args, {
+  return execFileAsync('git', args, {
     cwd,
     windowsHide: true,
     shell: false,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0" },
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
     maxBuffer: 10 * 1024 * 1024,
   })
 }

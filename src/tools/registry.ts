@@ -10,9 +10,9 @@
  * 标记出错时后果要落在"多打扰用户"这一边，而不是"静默放行"那一边。
  */
 
-import type { AgentTool, PermissionMode, TaskMode } from "../shared/contracts.js"
-import { assertConvertible } from "../shared/json-schema.js"
-import type { ToolSpec } from "../model/types.js"
+import type { AgentTool, PermissionMode, TaskMode } from '../shared/contracts.js'
+import { assertConvertible } from '../shared/json-schema.js'
+import type { ToolSpec } from '../model/types.js'
 
 export interface RegisteredTool {
   tool: AgentTool
@@ -56,7 +56,7 @@ export interface AssembledToolset {
 export class DuplicateToolError extends Error {
   constructor(name: string) {
     super(`duplicate tool: ${name}`)
-    this.name = "DuplicateToolError"
+    this.name = 'DuplicateToolError'
   }
 }
 
@@ -72,7 +72,7 @@ export class ToolRegistry {
    * 注册之后一律按 `AgentTool<unknown>` 使用（入参由 Zod 在运行期解析，
    * 类型层面的收窄到此为止），所以这里的转换只发生一次且被限制在本方法内。
    */
-  register<I>(tool: AgentTool<I>, origin = "builtin"): void {
+  register<I>(tool: AgentTool<I>, origin = 'builtin'): void {
     if (this.tools.has(tool.name)) throw new DuplicateToolError(tool.name)
     // 注册时就确认 schema 能转成 JSON Schema，避免下发阶段才炸
     assertConvertible(tool.inputSchema, tool.name)
@@ -88,7 +88,7 @@ export class ToolRegistry {
     if (tool.name.length > maxLength) {
       throw new Error(
         `MCP tool name too long: ${tool.name} (${tool.name.length} > ${maxLength}). ` +
-          "Rename it on the server side; silently dropping it would hide the tool from the model.",
+          'Rename it on the server side; silently dropping it would hide the tool from the model.',
       )
     }
     this.register(tool, origin)
@@ -150,11 +150,11 @@ export class ToolRegistry {
     const kept: Array<{ name: string; tool: AgentTool; origin: string }> = []
     for (const entry of all) {
       if (options.deniedTools?.has(entry.name)) {
-        filtered.push({ name: entry.name, reason: "denied by policy rule" })
+        filtered.push({ name: entry.name, reason: 'denied by policy rule' })
         continue
       }
       if (options.disallowTools?.has(entry.name)) {
-        filtered.push({ name: entry.name, reason: "disallowed for this agent" })
+        filtered.push({ name: entry.name, reason: 'disallowed for this agent' })
         continue
       }
       if (
@@ -162,23 +162,23 @@ export class ToolRegistry {
         options.allowTools.size > 0 &&
         !options.allowTools.has(entry.name)
       ) {
-        filtered.push({ name: entry.name, reason: "not in the allowed tool set" })
+        filtered.push({ name: entry.name, reason: 'not in the allowed tool set' })
         continue
       }
       if (this.tools.get(entry.name)?.disabledByPolicy) {
-        filtered.push({ name: entry.name, reason: "disabled by policy at registration" })
+        filtered.push({ name: entry.name, reason: 'disabled by policy at registration' })
         continue
       }
       // 只读档：写 / 命令 / 外部副作用工具不进注册表
       const writeBlocked =
-        (options.permissionMode === "plan" ||
-          options.taskMode === "plan" ||
-          options.taskMode === "ask") &&
-        entry.tool.risk !== "read"
+        (options.permissionMode === 'plan' ||
+          options.taskMode === 'plan' ||
+          options.taskMode === 'ask') &&
+        entry.tool.risk !== 'read'
       if (writeBlocked) {
         filtered.push({
           name: entry.name,
-          reason: "read-only mode: write/command tools are not registered",
+          reason: 'read-only mode: write/command tools are not registered',
         })
         continue
       }
@@ -193,7 +193,7 @@ export class ToolRegistry {
           enabled = false
         }
         if (!enabled) {
-          filtered.push({ name: entry.name, reason: "isEnabled() returned false" })
+          filtered.push({ name: entry.name, reason: 'isEnabled() returned false' })
           continue
         }
       }
@@ -202,10 +202,10 @@ export class ToolRegistry {
 
     // ③ 分区排序：内置字母序在前，MCP 追加在后
     const builtin = kept
-      .filter((e) => e.origin === "builtin")
+      .filter((e) => e.origin === 'builtin')
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     const external = kept
-      .filter((e) => e.origin !== "builtin")
+      .filter((e) => e.origin !== 'builtin')
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
 
     const ordered = [...builtin, ...external]

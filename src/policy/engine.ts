@@ -11,9 +11,9 @@
  * 因此这里刻意**不用** switch 的 fallthrough 表达三态，而是三段独立函数。
  */
 
-import type { CommandRequest, PermissionMode, TaskMode, ToolRisk } from "../shared/contracts.js"
-import type { Settings } from "../config/settings.js"
-import { parameterHash } from "../shared/hash.js"
+import type { CommandRequest, PermissionMode, TaskMode, ToolRisk } from '../shared/contracts.js'
+import type { Settings } from '../config/settings.js'
+import { parameterHash } from '../shared/hash.js'
 import {
   matchesBypassImmuneCommand,
   matchesBypassImmunePath,
@@ -25,8 +25,8 @@ import {
   type PathMatchContext,
   type PermissionRule,
   type RuleEffect,
-} from "./rules.js"
-import { isUnresolvableShape, parseCommandSegments, usesSudo } from "./command.js"
+} from './rules.js'
+import { isUnresolvableShape, parseCommandSegments, usesSudo } from './command.js'
 
 export interface PolicyRequest {
   toolName: string
@@ -47,7 +47,7 @@ export interface PolicyDecision {
   matchedRule?: string
   bypassImmune: boolean
   timeoutMs: number
-  networkProfile: CommandRequest["networkProfile"]
+  networkProfile: CommandRequest['networkProfile']
   parameterHash: string
   /**
    * 累计拒绝已达上限（`maxCumulativeDenials`）。
@@ -75,7 +75,7 @@ export interface DecisionCore {
 export interface AutoClassifier {
   /** 便于日志与诊断分辨具体实现（可选，纯描述性）。 */
   name?: string
-  classify(request: PolicyRequest): Promise<"allow" | "deny" | "ask">
+  classify(request: PolicyRequest): Promise<'allow' | 'deny' | 'ask'>
 }
 
 export interface PolicyEngineOptions {
@@ -194,7 +194,7 @@ export class PolicyEngine {
     const base = {
       timeoutMs: this.settings.limits.commandTimeoutMs,
       networkProfile: (request.command?.networkProfile ??
-        "none") as CommandRequest["networkProfile"],
+        'none') as CommandRequest['networkProfile'],
       parameterHash: parameterHash(request.args),
     }
 
@@ -213,7 +213,7 @@ export class PolicyEngine {
 
     // ③ 按权限档位裁决
     const decided = await this.decideByMode(request)
-    if (decided.effect === "deny") {
+    if (decided.effect === 'deny') {
       return this.asDenial(base, decided, false)
     }
     this.consecutiveDenials = 0
@@ -243,13 +243,13 @@ export class PolicyEngine {
     const base = {
       timeoutMs: this.settings.limits.commandTimeoutMs,
       networkProfile: (request.command?.networkProfile ??
-        "none") as CommandRequest["networkProfile"],
+        'none') as CommandRequest['networkProfile'],
       parameterHash: parameterHash(request.args),
     }
 
     const immune = this.checkBypassImmune(request)
     if (immune) {
-      return this.asDenial(base, { effect: "deny", reason: immune }, true)
+      return this.asDenial(base, { effect: 'deny', reason: immune }, true)
     }
 
     if (!options.userProvided && request.command) {
@@ -259,8 +259,8 @@ export class PolicyEngine {
           return this.asDenial(
             base,
             {
-              effect: "deny",
-              reason: `Refusing a discovered command that cannot be statically analyzed: ${shape.reason ?? "unknown"}`,
+              effect: 'deny',
+              reason: `Refusing a discovered command that cannot be statically analyzed: ${shape.reason ?? 'unknown'}`,
             },
             true,
           )
@@ -268,12 +268,12 @@ export class PolicyEngine {
       }
     }
 
-    const denyRule = this.matchAgainst(this.denyRules, request, "deny")
+    const denyRule = this.matchAgainst(this.denyRules, request, 'deny')
     if (denyRule) {
       return this.asDenial(
         base,
         {
-          effect: "deny",
+          effect: 'deny',
           reason: `Denied by policy rule: ${denyRule.raw}`,
           matchedRule: denyRule.raw,
         },
@@ -291,8 +291,8 @@ export class PolicyEngine {
       this.consecutiveDenials = 0
       return {
         ...base,
-        effect: "allow",
-        reason: "Validation command was explicitly provided by the caller",
+        effect: 'allow',
+        reason: 'Validation command was explicitly provided by the caller',
         bypassImmune: false,
       }
     }
@@ -300,10 +300,10 @@ export class PolicyEngine {
     return this.asDenial(
       base,
       {
-        effect: "deny",
+        effect: 'deny',
         reason:
-          "Discovered from repository content and not covered by an allow rule; " +
-          "add an explicit permissions.allow entry (or approve the same command once) to authorize it",
+          'Discovered from repository content and not covered by an allow rule; ' +
+          'add an explicit permissions.allow entry (or approve the same command once) to authorize it',
       },
       false,
     )
@@ -316,7 +316,7 @@ export class PolicyEngine {
    * 执行器与主循环的容错设计就全部失效。
    */
   private asDenial(
-    base: Pick<PolicyDecision, "timeoutMs" | "networkProfile" | "parameterHash">,
+    base: Pick<PolicyDecision, 'timeoutMs' | 'networkProfile' | 'parameterHash'>,
     core: DecisionCore,
     bypassImmune: boolean,
   ): PolicyDecision {
@@ -348,7 +348,7 @@ export class PolicyEngine {
   ): (DecisionCore & { bypassImmune?: boolean }) | undefined {
     // bypass-immune：即使 --dangerously-skip-permissions 也拦
     const immune = this.checkBypassImmune(request)
-    if (immune) return { effect: "deny", reason: immune, bypassImmune: true }
+    if (immune) return { effect: 'deny', reason: immune, bypassImmune: true }
 
     // 无法静态解析的命令形状（code-editing.md §3.3 规则 ④）
     if (request.command) {
@@ -356,8 +356,8 @@ export class PolicyEngine {
         const shape = isUnresolvableShape(segment)
         if (shape.unresolvable) {
           return {
-            effect: "deny",
-            reason: `Refusing a command that cannot be statically analyzed: ${shape.reason ?? "unknown"}`,
+            effect: 'deny',
+            reason: `Refusing a command that cannot be statically analyzed: ${shape.reason ?? 'unknown'}`,
             bypassImmune: true,
           }
         }
@@ -365,29 +365,29 @@ export class PolicyEngine {
     }
 
     // 只读档（taskMode=ask）：任何写 / 命令都不注册，这里再兜一层
-    if (request.taskMode === "ask" && request.risk !== "read") {
+    if (request.taskMode === 'ask' && request.risk !== 'read') {
       return {
-        effect: "deny",
+        effect: 'deny',
         reason: `Task mode "ask" is read-only; ${request.toolName} has risk "${request.risk}"`,
       }
     }
 
     // plan 档：写 / 命令 / 外部副作用一律拒绝（agent-loop.md §3.2 只读契约）
     if (
-      (request.permissionMode === "plan" || request.taskMode === "plan") &&
-      request.risk !== "read"
+      (request.permissionMode === 'plan' || request.taskMode === 'plan') &&
+      request.risk !== 'read'
     ) {
       return {
-        effect: "deny",
+        effect: 'deny',
         reason: `Plan mode is read-only; ${request.toolName} has risk "${request.risk}"`,
       }
     }
 
     // 配置里的 deny 规则
-    const rule = this.matchAgainst(this.denyRules, request, "deny")
+    const rule = this.matchAgainst(this.denyRules, request, 'deny')
     if (rule) {
       return {
-        effect: "deny",
+        effect: 'deny',
         reason: `Denied by policy rule: ${rule.raw}`,
         matchedRule: rule.raw,
       }
@@ -421,14 +421,14 @@ export class PolicyEngine {
   private evaluateAllow(request: PolicyRequest): DecisionCore | undefined {
     if (this.hasSessionAllow(request.toolName, request.args)) {
       return {
-        effect: "allow",
-        reason: "Allowed by a session-scoped approval for these exact parameters",
+        effect: 'allow',
+        reason: 'Allowed by a session-scoped approval for these exact parameters',
       }
     }
-    const rule = this.matchAgainst(this.allowRules, request, "allow")
+    const rule = this.matchAgainst(this.allowRules, request, 'allow')
     if (!rule) return undefined
     return {
-      effect: "allow",
+      effect: 'allow',
       reason: `Allowed by policy rule: ${rule.raw}`,
       matchedRule: rule.raw,
     }
@@ -438,16 +438,16 @@ export class PolicyEngine {
 
   private async decideByMode(request: PolicyRequest): Promise<DecisionCore> {
     // 命中显式 ask 规则 —— 任何模式都不会自动批准
-    const askRule = this.matchAgainst(this.askRules, request, "ask")
+    const askRule = this.matchAgainst(this.askRules, request, 'ask')
     if (askRule) {
       return {
-        effect: "ask",
+        effect: 'ask',
         reason: `Explicit ask rule: ${askRule.raw}`,
         matchedRule: askRule.raw,
       }
     }
 
-    const readOnly = request.risk === "read"
+    const readOnly = request.risk === 'read'
 
     /**
      * 外部副作用（MCP 等）在 bypassPermissions 下仍要显式点头。
@@ -456,69 +456,69 @@ export class PolicyEngine {
      * 不是"信任任意第三方 server 拿你的凭据去外面做事"。要免打扰只有一条路：
      * 在 `permissions.allow` 里点名这条规则（那一步在 ② 已经返回 allow 了）。
      */
-    if (request.risk === "external_side_effect" && request.permissionMode === "bypassPermissions") {
+    if (request.risk === 'external_side_effect' && request.permissionMode === 'bypassPermissions') {
       return {
-        effect: "ask",
+        effect: 'ask',
         reason:
-          "External side effects require explicit approval even in bypassPermissions; add an allow rule to pre-approve",
+          'External side effects require explicit approval even in bypassPermissions; add an allow rule to pre-approve',
       }
     }
 
     switch (request.permissionMode) {
-      case "bypassPermissions":
+      case 'bypassPermissions':
         return {
-          effect: "allow",
-          reason: "bypassPermissions mode (bypass-immune checks still applied above)",
+          effect: 'allow',
+          reason: 'bypassPermissions mode (bypass-immune checks still applied above)',
         }
 
-      case "dontAsk":
+      case 'dontAsk':
         // 无人值守档：本该弹框的动作一律自动拒绝，而不是全放行
         if (readOnly) {
-          return { effect: "allow", reason: "Read inside the workspace is allowed in dontAsk mode" }
+          return { effect: 'allow', reason: 'Read inside the workspace is allowed in dontAsk mode' }
         }
         return {
-          effect: "deny",
-          reason: "dontAsk mode: actions that would prompt are automatically denied",
+          effect: 'deny',
+          reason: 'dontAsk mode: actions that would prompt are automatically denied',
         }
 
-      case "acceptEdits":
-        if (readOnly || request.risk === "workspace_write") {
-          return { effect: "allow", reason: "acceptEdits mode allows reads and file edits" }
+      case 'acceptEdits':
+        if (readOnly || request.risk === 'workspace_write') {
+          return { effect: 'allow', reason: 'acceptEdits mode allows reads and file edits' }
         }
         return {
-          effect: "ask",
-          reason: "acceptEdits mode still asks for commands and external effects",
+          effect: 'ask',
+          reason: 'acceptEdits mode still asks for commands and external effects',
         }
 
-      case "auto": {
+      case 'auto': {
         const verdict = await this.classifyWithFallback(request)
-        if (verdict === "allow")
-          return { effect: "allow", reason: "Auto-mode classifier allowed this action" }
-        if (verdict === "deny")
-          return { effect: "deny", reason: "Auto-mode classifier denied this action" }
+        if (verdict === 'allow')
+          return { effect: 'allow', reason: 'Auto-mode classifier allowed this action' }
+        if (verdict === 'deny')
+          return { effect: 'deny', reason: 'Auto-mode classifier denied this action' }
         return {
-          effect: "ask",
-          reason: "Auto-mode classifier is unsure; falling back to confirmation",
+          effect: 'ask',
+          reason: 'Auto-mode classifier is unsure; falling back to confirmation',
         }
       }
 
-      case "plan":
+      case 'plan':
         // 上面 evaluateDeny 已拦掉非只读；这里剩下的都是只读
-        return { effect: "allow", reason: "Plan mode allows read-only tools" }
+        return { effect: 'allow', reason: 'Plan mode allows read-only tools' }
 
-      case "default":
+      case 'default':
       default:
         if (readOnly) {
-          return { effect: "allow", reason: "Read-only tools are allowed in default mode" }
+          return { effect: 'allow', reason: 'Read-only tools are allowed in default mode' }
         }
         // 需要交互确认；无 TTY 时拒绝而不是静默放行
         if (!this.hasTty) {
           return {
-            effect: "deny",
-            reason: "No interactive TTY available; refusing instead of silently allowing",
+            effect: 'deny',
+            reason: 'No interactive TTY available; refusing instead of silently allowing',
           }
         }
-        return { effect: "ask", reason: "Default mode requires interactive confirmation" }
+        return { effect: 'ask', reason: 'Default mode requires interactive confirmation' }
     }
   }
 
@@ -526,12 +526,12 @@ export class PolicyEngine {
    * auto 档分类器：与主模型解耦（独立模型、独立限流）。
    * 分类器不可用 / 抛错 / 拿不准，一律回落 `ask`（fail-closed），绝不直接放行。
    */
-  private async classifyWithFallback(request: PolicyRequest): Promise<"allow" | "deny" | "ask"> {
-    if (!this.classifier) return "ask"
+  private async classifyWithFallback(request: PolicyRequest): Promise<'allow' | 'deny' | 'ask'> {
+    if (!this.classifier) return 'ask'
     try {
       return await this.classifier.classify(request)
     } catch {
-      return "ask"
+      return 'ask'
     }
   }
 
@@ -553,13 +553,13 @@ export class PolicyEngine {
     // 工具名不匹配直接跳过
     if (!toolNameMatches(rule.tool, request.toolName)) return false
 
-    if (rule.kind === "all") return true
+    if (rule.kind === 'all') return true
 
-    if (rule.kind === "param") {
+    if (rule.kind === 'param') {
       return matchParam(rule, request.args)
     }
 
-    if (rule.kind === "domain") {
+    if (rule.kind === 'domain') {
       return (request.domains ?? []).some((host) => matchDomain(rule, host))
     }
 
@@ -569,7 +569,7 @@ export class PolicyEngine {
       if (segments.length === 0) return false
       return segments.every((segment) => {
         // 只能精确匹配的形状：前缀规则永远放不倒
-        if (segment.requiresExact && rule.kind !== "exact") return false
+        if (segment.requiresExact && rule.kind !== 'exact') return false
         return matchCommand(rule, segment.raw)
       })
     }
@@ -588,7 +588,7 @@ export class PolicyEngine {
        */
       const matches = (candidate: string): boolean =>
         matchPath(rule, candidate, effect, this.pathCtx)
-      return effect === "allow" ? request.paths.every(matches) : request.paths.some(matches)
+      return effect === 'allow' ? request.paths.every(matches) : request.paths.some(matches)
     }
 
     // 兜底：把参数序列化成文本做前缀/精确匹配
@@ -634,8 +634,8 @@ function collectCandidates(
 
   for (const [key, rules] of index) {
     if (key === toolName) continue
-    if (!key.includes("*")) continue
-    const regex = new RegExp(`^${key.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`)
+    if (!key.includes('*')) continue
+    const regex = new RegExp(`^${key.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`)
     if (regex.test(toolName)) out.push(...rules)
   }
   return out
@@ -643,9 +643,9 @@ function collectCandidates(
 
 function toolNameMatches(ruleTool: string, actualTool: string): boolean {
   if (ruleTool === actualTool) return true
-  if (!ruleTool.includes("*")) return false
+  if (!ruleTool.includes('*')) return false
   const regex = new RegExp(
-    `^${ruleTool.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*")}$`,
+    `^${ruleTool.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`,
   )
   return regex.test(actualTool)
 }

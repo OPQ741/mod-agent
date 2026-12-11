@@ -6,7 +6,7 @@
  * 事后极难定位的矛盾。
  */
 
-import type { TaskStatus } from "../shared/contracts.js"
+import type { TaskStatus } from '../shared/contracts.js'
 
 /**
  * 合法转换表。
@@ -15,33 +15,33 @@ import type { TaskStatus } from "../shared/contracts.js"
  * 而不是靠调用方自觉。
  */
 const TRANSITIONS: Readonly<Record<TaskStatus, readonly TaskStatus[]>> = {
-  queued: ["initializing", "cancelling", "failed", "expired"],
-  initializing: ["exploring", "planning", "failed", "expired", "cancelling", "cancelled"],
+  queued: ['initializing', 'cancelling', 'failed', 'expired'],
+  initializing: ['exploring', 'planning', 'failed', 'expired', 'cancelling', 'cancelled'],
   exploring: [
-    "planning",
-    "executing",
-    "awaiting_approval",
-    "paused",
-    "failed",
-    "expired",
-    "cancelling",
+    'planning',
+    'executing',
+    'awaiting_approval',
+    'paused',
+    'failed',
+    'expired',
+    'cancelling',
   ],
-  planning: ["awaiting_approval", "executing", "paused", "failed", "expired", "cancelling"],
-  awaiting_approval: ["executing", "paused", "cancelled", "failed", "expired", "cancelling"],
+  planning: ['awaiting_approval', 'executing', 'paused', 'failed', 'expired', 'cancelling'],
+  awaiting_approval: ['executing', 'paused', 'cancelled', 'failed', 'expired', 'cancelling'],
   executing: [
-    "validating",
-    "awaiting_approval",
-    "paused",
-    "repairing",
-    "completed",
-    "failed",
-    "expired",
-    "cancelling",
+    'validating',
+    'awaiting_approval',
+    'paused',
+    'repairing',
+    'completed',
+    'failed',
+    'expired',
+    'cancelling',
   ],
-  validating: ["repairing", "completed", "failed", "paused", "expired", "cancelling"],
-  repairing: ["validating", "executing", "failed", "paused", "expired", "cancelling"],
-  paused: ["queued", "cancelling", "cancelled", "expired"],
-  cancelling: ["cancelled", "failed"],
+  validating: ['repairing', 'completed', 'failed', 'paused', 'expired', 'cancelling'],
+  repairing: ['validating', 'executing', 'failed', 'paused', 'expired', 'cancelling'],
+  paused: ['queued', 'cancelling', 'cancelled', 'expired'],
+  cancelling: ['cancelled', 'failed'],
   completed: [],
   failed: [],
   cancelled: [],
@@ -60,48 +60,48 @@ export function canTransition(from: TaskStatus, to: TaskStatus): TransitionCheck
   if (targets.includes(to)) return { allowed: true }
   return {
     allowed: false,
-    reason: `Illegal transition ${from} → ${to}. Allowed: ${targets.join(", ") || "(terminal)"}`,
+    reason: `Illegal transition ${from} → ${to}. Allowed: ${targets.join(', ') || '(terminal)'}`,
   }
 }
 
 export class IllegalTransitionError extends Error {
   constructor(from: TaskStatus, to: TaskStatus, reason: string) {
     super(`Illegal task transition ${from} → ${to}: ${reason}`)
-    this.name = "IllegalTransitionError"
+    this.name = 'IllegalTransitionError'
   }
 }
 
 export function assertTransition(from: TaskStatus, to: TaskStatus): void {
   const check = canTransition(from, to)
-  if (!check.allowed) throw new IllegalTransitionError(from, to, check.reason ?? "not allowed")
+  if (!check.allowed) throw new IllegalTransitionError(from, to, check.reason ?? 'not allowed')
 }
 
 /** 可暂停的状态：暂停的语义是"不再开始新的工具调用"。 */
 export function isPausable(status: TaskStatus): boolean {
-  return ["exploring", "planning", "executing", "validating", "repairing"].includes(status)
+  return ['exploring', 'planning', 'executing', 'validating', 'repairing'].includes(status)
 }
 
 /** 可取消的状态。 */
 export function isCancellable(status: TaskStatus): boolean {
-  return !(["completed", "failed", "cancelled", "expired", "cancelling"] as TaskStatus[]).includes(
+  return !(['completed', 'failed', 'cancelled', 'expired', 'cancelling'] as TaskStatus[]).includes(
     status,
   )
 }
 
 /** 可恢复的状态（paused → queued → 继续跑）。 */
 export function isResumable(status: TaskStatus): boolean {
-  return ["paused", "awaiting_approval", "queued"].includes(status)
+  return ['paused', 'awaiting_approval', 'queued'].includes(status)
 }
 
 /** 处于这些状态时不应再发起新的工具调用。 */
 export function blocksNewToolCalls(status: TaskStatus): boolean {
   return [
-    "paused",
-    "awaiting_approval",
-    "cancelling",
-    "cancelled",
-    "completed",
-    "failed",
-    "expired",
+    'paused',
+    'awaiting_approval',
+    'cancelling',
+    'cancelled',
+    'completed',
+    'failed',
+    'expired',
   ].includes(status)
 }

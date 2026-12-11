@@ -9,10 +9,10 @@
  * 测试会假绿，真正的问题（循环空转）被掩盖。
  */
 
-import { AppError } from "../shared/errors.js"
-import type { Decision } from "../shared/contracts.js"
-import { newCallId } from "../shared/ids.js"
-import { estimateTokens } from "../shared/tokens.js"
+import { AppError } from '../shared/errors.js'
+import type { Decision } from '../shared/contracts.js'
+import { newCallId } from '../shared/ids.js'
+import { estimateTokens } from '../shared/tokens.js'
 import {
   DEFAULT_PRICING,
   estimateCost,
@@ -25,7 +25,7 @@ import {
   type ModelUsage,
   type ModelPricing,
   type StopReason,
-} from "./types.js"
+} from './types.js'
 
 /**
  * 一次响应里带多个 `tool_use`（并行工具调用）。
@@ -34,7 +34,7 @@ import {
  * 所以单独开一个脚本步类型 —— 否则"并行调用"这条路径在离线测试里根本走不到。
  */
 export interface ParallelToolUseStep {
-  type: "parallel_tool_use"
+  type: 'parallel_tool_use'
   calls: ReadonlyArray<{
     toolName: string
     args: Record<string, unknown>
@@ -50,7 +50,7 @@ export interface ParallelToolUseStep {
  * 才能让主循环里"截断不许当交付"这类分支在离线测试里真的走到。
  */
 export interface RawResponseStep {
-  type: "raw"
+  type: 'raw'
   text?: string
   toolCalls?: ReadonlyArray<{
     toolName: string
@@ -58,7 +58,7 @@ export interface RawResponseStep {
     callId?: string
   }>
   stopReason: StopReason
-  decisionHint?: "ask"
+  decisionHint?: 'ask'
 }
 
 export type ScriptStep =
@@ -89,15 +89,15 @@ export interface ScriptedProviderOptions {
 export class ScriptExhaustedError extends AppError {
   constructor(steps: number) {
     super(
-      "MODEL_EXHAUSTED",
+      'MODEL_EXHAUSTED',
       `ScriptedProvider exhausted after ${steps} step(s). The loop did not stop where it should have.`,
     )
-    this.name = "ScriptExhaustedError"
+    this.name = 'ScriptExhaustedError'
   }
 }
 
 export class ScriptedProvider implements ModelProvider {
-  readonly id = "scripted"
+  readonly id = 'scripted'
   private readonly caps: ModelCapabilities
 
   private index = 0
@@ -111,7 +111,7 @@ export class ScriptedProvider implements ModelProvider {
   constructor(steps: readonly ScriptStep[], options: ScriptedProviderOptions = {}) {
     this.steps = [...steps]
     this.tokensPerStep = options.tokensPerStep ?? 64
-    this.modelName = options.model ?? "scripted-model"
+    this.modelName = options.model ?? 'scripted-model'
     this.onRequest = options.onRequest
     this.streamChunkChars = Math.max(1, options.streamChunkChars ?? 40)
     this.pricing = options.pricing ?? DEFAULT_PRICING
@@ -149,7 +149,7 @@ export class ScriptedProvider implements ModelProvider {
     }
     this.index += 1
 
-    const decision = typeof step === "function" ? step(input, this.index - 1) : step
+    const decision = typeof step === 'function' ? step(input, this.index - 1) : step
     return this.render(decision, input)
   }
 
@@ -164,22 +164,22 @@ export class ScriptedProvider implements ModelProvider {
     signal?: AbortSignal,
   ): AsyncGenerator<ModelStreamChunk, void, void> {
     const response = await this.generate(input, signal)
-    if (signal?.aborted) throw new AppError("CANCELLED", "Model stream aborted before emitting")
+    if (signal?.aborted) throw new AppError('CANCELLED', 'Model stream aborted before emitting')
 
     for (let offset = 0; offset < response.text.length; offset += this.streamChunkChars) {
       const text = response.text.slice(offset, offset + this.streamChunkChars)
-      if (text.length > 0) yield { type: "text", text }
+      if (text.length > 0) yield { type: 'text', text }
     }
 
     for (let index = 0; index < response.toolCalls.length; index += 1) {
       const call = response.toolCalls[index]
       if (!call) continue
-      yield { type: "tool_start", index, id: call.id, name: call.name }
-      yield { type: "tool_args", index, partialJson: JSON.stringify(call.args) }
-      yield { type: "tool_stop", index }
+      yield { type: 'tool_start', index, id: call.id, name: call.name }
+      yield { type: 'tool_args', index, partialJson: JSON.stringify(call.args) }
+      yield { type: 'tool_stop', index }
     }
 
-    yield { type: "end", response }
+    yield { type: 'end', response }
   }
 
   private render(
@@ -196,9 +196,9 @@ export class ScriptedProvider implements ModelProvider {
       totalTokens: promptTokens + this.tokensPerStep,
     }
 
-    if (decision.type === "raw") {
+    if (decision.type === 'raw') {
       return {
-        text: decision.text ?? "",
+        text: decision.text ?? '',
         toolCalls: (decision.toolCalls ?? []).map((call) => ({
           id: call.callId || newCallId(),
           name: call.toolName,
@@ -212,15 +212,15 @@ export class ScriptedProvider implements ModelProvider {
       }
     }
 
-    if (decision.type === "parallel_tool_use") {
+    if (decision.type === 'parallel_tool_use') {
       return {
-        text: "",
+        text: '',
         toolCalls: decision.calls.map((call) => ({
           id: call.callId || newCallId(),
           name: call.toolName,
           args: call.args,
         })),
-        stopReason: "tool_use",
+        stopReason: 'tool_use',
         usage,
         model: this.modelName,
         costUsd: estimateCost(usage, this.pricing),
@@ -228,18 +228,18 @@ export class ScriptedProvider implements ModelProvider {
     }
 
     switch (decision.type) {
-      case "final":
+      case 'final':
         return {
           text: decision.summary,
           toolCalls: [],
-          stopReason: "end_turn",
+          stopReason: 'end_turn',
           usage,
           model: this.modelName,
           costUsd: estimateCost(usage, this.pricing),
         }
-      case "tool_use":
+      case 'tool_use':
         return {
-          text: "",
+          text: '',
           toolCalls: [
             {
               id: decision.callId || newCallId(),
@@ -247,26 +247,26 @@ export class ScriptedProvider implements ModelProvider {
               args: decision.args,
             },
           ],
-          stopReason: "tool_use",
+          stopReason: 'tool_use',
           usage,
           model: this.modelName,
           costUsd: estimateCost(usage, this.pricing),
         }
-      case "ask":
+      case 'ask':
         return {
           text: decision.question,
           toolCalls: [],
-          stopReason: "end_turn",
+          stopReason: 'end_turn',
           usage,
           model: this.modelName,
           costUsd: estimateCost(usage, this.pricing),
           // 显式告诉主循环：这是提问，别当成交付结论
-          decisionHint: "ask",
+          decisionHint: 'ask',
         }
       default: {
         const exhaustive: never = decision
         throw new AppError(
-          "MODEL_INVALID_OUTPUT",
+          'MODEL_INVALID_OUTPUT',
           `Unknown decision: ${JSON.stringify(exhaustive)}`,
         )
       }
@@ -280,20 +280,20 @@ export function toolUse(
   args: Record<string, unknown>,
   callId: string = newCallId(),
 ): Decision {
-  return { type: "tool_use", callId, toolName, args }
+  return { type: 'tool_use', callId, toolName, args }
 }
 
 export function final(summary: string): Decision {
-  return { type: "final", summary }
+  return { type: 'final', summary }
 }
 
 export function ask(question: string): Decision {
-  return { type: "ask", question }
+  return { type: 'ask', question }
 }
 
 /** 便捷构造器：一次响应里请求多个工具（验证并行调用链路）。 */
 export function parallelToolUse(
   ...calls: ReadonlyArray<{ toolName: string; args: Record<string, unknown>; callId?: string }>
 ): ParallelToolUseStep {
-  return { type: "parallel_tool_use", calls }
+  return { type: 'parallel_tool_use', calls }
 }

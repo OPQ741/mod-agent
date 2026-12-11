@@ -17,9 +17,9 @@
  * `completed → completed` 之外的任何目标都会被 `canTransition` 拒绝。
  */
 
-import { AppError } from "../shared/errors.js"
-import type { TaskEvent, TaskStatus } from "../shared/contracts.js"
-import { VersionConflictError, type Store, type TaskState } from "../store/types.js"
+import { AppError } from '../shared/errors.js'
+import type { TaskEvent, TaskStatus } from '../shared/contracts.js'
+import { VersionConflictError, type Store, type TaskState } from '../store/types.js'
 
 /** 冲突重试的默认退避（毫秒）。第三次之后不再等待，避免把一次取消拖成秒级。 */
 const DEFAULT_BACKOFF: readonly number[] = [0, 5, 20]
@@ -50,7 +50,7 @@ export interface TaskWriteResult {
   /** 期间观察到的版本冲突次数（可观测性用，不是错误）。 */
   conflicts: number
   /** 放弃写入的原因：状态守卫命中，或冲突重试耗尽。 */
-  reason?: "state_guard" | "version_conflict"
+  reason?: 'state_guard' | 'version_conflict'
 }
 
 export async function updateTaskWithRetry(
@@ -67,10 +67,10 @@ export async function updateTaskWithRetry(
   for (let attempt = 0; ; attempt += 1) {
     const state = await store.getTask(taskId)
     if (!state) {
-      throw new AppError("INVALID_INPUT", `Task not found: ${taskId}`, { details: { taskId } })
+      throw new AppError('INVALID_INPUT', `Task not found: ${taskId}`, { details: { taskId } })
     }
     if (options.stopIf?.(state)) {
-      return { applied: false, state, conflicts, reason: "state_guard" }
+      return { applied: false, state, conflicts, reason: 'state_guard' }
     }
 
     try {
@@ -86,7 +86,7 @@ export async function updateTaskWithRetry(
           applied: false,
           state: latest ?? state,
           conflicts,
-          reason: "version_conflict",
+          reason: 'version_conflict',
         }
       }
       const wait = backoff[Math.min(attempt, backoff.length - 1)] ?? 0
@@ -130,14 +130,14 @@ export async function transitionWithRetry(
   for (let attempt = 0; ; attempt += 1) {
     const state = await store.getTask(taskId)
     if (!state) {
-      throw new AppError("INVALID_INPUT", `Task not found: ${taskId}`, { details: { taskId } })
+      throw new AppError('INVALID_INPUT', `Task not found: ${taskId}`, { details: { taskId } })
     }
     // 已经是目标状态：另一个执行方先写成了同一件事，不需要再补一条事件
     if (state.status === to) {
-      return { applied: false, state, conflicts, reason: "state_guard" }
+      return { applied: false, state, conflicts, reason: 'state_guard' }
     }
     if (options.stopIf?.(state)) {
-      return { applied: false, state, conflicts, reason: "state_guard" }
+      return { applied: false, state, conflicts, reason: 'state_guard' }
     }
 
     const event = buildEvent(state.status)
@@ -153,7 +153,7 @@ export async function transitionWithRetry(
           applied: false,
           state: latest ?? state,
           conflicts,
-          reason: "version_conflict",
+          reason: 'version_conflict',
         }
       }
       const wait = backoff[Math.min(attempt, backoff.length - 1)] ?? 0

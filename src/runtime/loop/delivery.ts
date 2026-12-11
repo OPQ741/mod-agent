@@ -8,15 +8,15 @@
  * - `computeDiff`：按"改前/改后"读取器算统一 diff。
  */
 
-import type { ValidationReport } from "../../shared/contracts.js"
-import { diffText, summarize } from "../../patch/diff.js"
-import type { TaskAnchors } from "../../context/system-prompt.js"
-import { evaluateChangeScope, parseNumstatChangedLines } from "../change-scope.js"
-import type { LoopDeps } from "./index.js"
+import type { ValidationReport } from '../../shared/contracts.js'
+import { diffText, summarize } from '../../patch/diff.js'
+import type { TaskAnchors } from '../../context/system-prompt.js'
+import { evaluateChangeScope, parseNumstatChangedLines } from '../change-scope.js'
+import type { LoopDeps } from './index.js'
 
 /** 从最新一次验证里挑出"该记住的失败"：只取第一条 failed check。 */
-export function pickFailureAnchor(validation: ValidationReport): TaskAnchors["lastFailure"] {
-  const failed = validation.checks.find((check) => check.status === "failed")
+export function pickFailureAnchor(validation: ValidationReport): TaskAnchors['lastFailure'] {
+  const failed = validation.checks.find((check) => check.status === 'failed')
   if (!failed) return undefined
   return {
     checkId: failed.id,
@@ -32,30 +32,30 @@ export function buildDeliverySummary(
   changedFiles: readonly string[],
 ): string {
   const lines = [
-    "# Delivery report",
-    "",
+    '# Delivery report',
+    '',
     summary.trim(),
-    "",
+    '',
     `## Changed files (${changedFiles.length})`,
-    ...(changedFiles.length > 0 ? changedFiles.map((f) => `- ${f}`) : ["- (none)"]),
-    "",
-    "## Validation",
+    ...(changedFiles.length > 0 ? changedFiles.map((f) => `- ${f}`) : ['- (none)']),
+    '',
+    '## Validation',
   ]
   if (!validation) {
     lines.push(
-      "No validation commands were run for this task. This is a verification gap, not a pass.",
+      'No validation commands were run for this task. This is a verification gap, not a pass.',
     )
   } else {
     lines.push(`Status: ${validation.status}`)
     for (const check of validation.checks) {
       lines.push(
-        `- [${check.status}] ${check.id}: ${check.command.join(" ")}${
-          check.exitCode !== undefined ? ` (exit ${check.exitCode})` : ""
+        `- [${check.status}] ${check.id}: ${check.command.join(' ')}${
+          check.exitCode !== undefined ? ` (exit ${check.exitCode})` : ''
         }`,
       )
     }
   }
-  return lines.join("\n")
+  return lines.join('\n')
 }
 
 /**
@@ -79,16 +79,16 @@ export async function inspectChangeScope(
   if (limits.maxChangedLines !== undefined) {
     try {
       const result = await deps.runCommand({
-        executable: "git",
-        args: ["diff", "--numstat"],
+        executable: 'git',
+        args: ['diff', '--numstat'],
         cwd: workspaceRoot,
         timeoutMs: 10_000,
-        networkProfile: "none",
-        reason: "Change scope guard",
+        networkProfile: 'none',
+        reason: 'Change scope guard',
       })
       if (result.exitCode === 0) changedLines = parseNumstatChangedLines(result.stdout)
     } catch (err) {
-      deps.logger.warn("change_scope.numstat_failed", {
+      deps.logger.warn('change_scope.numstat_failed', {
         error: err instanceof Error ? err.message : String(err),
       })
     }
@@ -105,8 +105,8 @@ export async function computeDiff(
 ): Promise<ReturnType<typeof summarize>> {
   const diffs = []
   for (const file of changedFiles) {
-    const before = (await readBefore(file)) ?? ""
-    const after = (await readAfter(file)) ?? ""
+    const before = (await readBefore(file)) ?? ''
+    const after = (await readAfter(file)) ?? ''
     if (before === after) continue
     diffs.push(diffText(before, after, file))
   }

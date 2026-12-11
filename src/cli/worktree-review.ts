@@ -1,11 +1,11 @@
-import type { CliIo } from "./io.js"
+import type { CliIo } from './io.js'
 import {
   findRepoRoot,
   listWorktrees,
   rejectWorktreeHunk,
   worktreeDiffStructured,
   type WorktreeInfo,
-} from "../worktree/index.js"
+} from '../worktree/index.js'
 
 interface WorktreeReviewInput {
   io: CliIo
@@ -14,7 +14,7 @@ interface WorktreeReviewInput {
 }
 
 export function safeTerminalText(value: string): string {
-  let output = ""
+  let output = ''
   let index = 0
 
   while (index < value.length) {
@@ -86,7 +86,7 @@ function findTarget(infos: WorktreeInfo[], cwd: string, target: string): Worktre
 export async function runWorktreeReview(input: WorktreeReviewInput): Promise<number> {
   if (!input.io.isTty) {
     input.io.err(
-      "worktree review 需要交互式终端；请使用 worktree diff --json 查看机器可读 Diff。\n",
+      'worktree review 需要交互式终端；请使用 worktree diff --json 查看机器可读 Diff。\n',
     )
     return 1
   }
@@ -110,7 +110,7 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
       file.hunks.map((hunk) => ({ path: file.path, patchHash: hunk.patchHash })),
     )
     if (queue.length === 0) {
-      input.io.out("当前 worktree 没有可审查的文本 Hunk。\n")
+      input.io.out('当前 worktree 没有可审查的文本 Hunk。\n')
       return 0
     }
 
@@ -148,20 +148,20 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
 
       let decision: string | null
       while (true) {
-        decision = await input.io.ask("[a] 接受保留  [r] 拒绝撤销  [s] 跳过  [q] 退出审查 > ")
-        if (decision === null || decision.trim().toLowerCase() === "q") break
+        decision = await input.io.ask('[a] 接受保留  [r] 拒绝撤销  [s] 跳过  [q] 退出审查 > ')
+        if (decision === null || decision.trim().toLowerCase() === 'q') break
         const normalized = decision.trim().toLowerCase()
-        if (["a", "accept", "r", "reject", "s", "skip"].includes(normalized)) break
-        input.io.err("请输入 a、r、s 或 q。\n")
+        if (['a', 'accept', 'r', 'reject', 's', 'skip'].includes(normalized)) break
+        input.io.err('请输入 a、r、s 或 q。\n')
       }
 
-      if (decision === null || decision.trim().toLowerCase() === "q") break
+      if (decision === null || decision.trim().toLowerCase() === 'q') break
       const normalized = decision.trim().toLowerCase()
-      if (normalized === "a" || normalized === "accept") {
+      if (normalized === 'a' || normalized === 'accept') {
         accepted += 1
         continue
       }
-      if (normalized === "s" || normalized === "skip") {
+      if (normalized === 's' || normalized === 'skip') {
         skipped += 1
         continue
       }

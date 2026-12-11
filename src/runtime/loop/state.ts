@@ -23,14 +23,14 @@ import type {
   TaskEvent,
   TaskMode,
   ValidationReport,
-} from "../../shared/contracts.js"
-import type { TaskStatus } from "../../shared/contracts.js"
-import type { ModelMessage } from "../../model/types.js"
-import type { TaskAnchors } from "../../context/system-prompt.js"
-import type { LoopDeps, LoopOptions, LoopOutcome } from "./index.js"
-import type { EventSink } from "./events.js"
-import type { ProgressGuard } from "../progress.js"
-import type { Store } from "../../store/types.js"
+} from '../../shared/contracts.js'
+import type { TaskStatus } from '../../shared/contracts.js'
+import type { ModelMessage } from '../../model/types.js'
+import type { TaskAnchors } from '../../context/system-prompt.js'
+import type { LoopDeps, LoopOptions, LoopOutcome } from './index.js'
+import type { EventSink } from './events.js'
+import type { ProgressGuard } from '../progress.js'
+import type { Store } from '../../store/types.js'
 
 /** `store.getTask()` 的返回值里，主循环实际用到的那几个字段。 */
 export interface LoopTaskSnapshot {
@@ -70,7 +70,7 @@ export interface LoopState {
   /** 当前生效的计划（由检查点继承，`plan.exit_plan_mode` 可更新）。 */
   activePlan: ExecutionPlan | undefined
   /** 最近一次验证失败的锚点，每轮由 `buildAnchorsBlock` 注入。 */
-  lastFailure: TaskAnchors["lastFailure"]
+  lastFailure: TaskAnchors['lastFailure']
   /** 当前任务状态（阶段内写库后由 `moveTo` 同步）。 */
   currentStatus: TaskStatus
   /** 无进展守卫（按工具调用序列判断是否在原地打转）。 */
@@ -97,7 +97,7 @@ export interface LoopRuntime {
   /** 收尾：落库 + 状态与事件同事务 + 组装 outcome。 */
   finish: (
     status: TaskStatus,
-    subtype: LoopOutcome["subtype"],
+    subtype: LoopOutcome['subtype'],
     summary?: string,
     validation?: ValidationReport,
   ) => Promise<{ outcome: LoopOutcome; event?: TaskEvent }>
@@ -109,4 +109,4 @@ export interface LoopRuntime {
  * - `continue`：本轮结束、回到循环顶部（重建上下文再问模型）；
  * - `finished`：任务到终态，把 outcome 交回 `runTask` 直接 return。
  */
-export type StageResult = { kind: "continue" } | { kind: "finished"; outcome: LoopOutcome }
+export type StageResult = { kind: 'continue' } | { kind: 'finished'; outcome: LoopOutcome }

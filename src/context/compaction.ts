@@ -16,10 +16,10 @@
  * 做成配置项，让调用方按缓存热度权衡（model-gateway.md §5.2）。
  */
 
-import { estimateTokens } from "../shared/tokens.js"
-import type { ContentBlock, ModelMessage } from "../model/types.js"
-import { messageToText } from "../model/types.js"
-import { buildContinuationPrompt } from "./system-prompt.js"
+import { estimateTokens } from '../shared/tokens.js'
+import type { ContentBlock, ModelMessage } from '../model/types.js'
+import { messageToText } from '../model/types.js'
+import { buildContinuationPrompt } from './system-prompt.js'
 
 export interface CompactionOptions {
   contextWindowTokens: number
@@ -99,7 +99,7 @@ export async function compact(
   let folded = 0
   const foldedMiddle: ModelMessage[] = []
   for (const message of middle) {
-    if (message.role === "tool" || isToolResultUser(message)) {
+    if (message.role === 'tool' || isToolResultUser(message)) {
       const observations = observationsOf(message)
       folded += Math.max(1, observations.length)
       const lines =
@@ -112,22 +112,22 @@ export async function compact(
               })
             })
           : [foldObservation(messageToText(message), {})]
-      foldedMiddle.push({ role: "user", content: lines.join("\n") })
+      foldedMiddle.push({ role: 'user', content: lines.join('\n') })
       continue
     }
-    if (message.role === "assistant" && containsOnlyToolUse(message)) {
+    if (message.role === 'assistant' && containsOnlyToolUse(message)) {
       // 与它的结果一起折叠：只留一行轨迹，不留下悬空的 tool_use
       folded += 1
       const blocks = Array.isArray(message.content) ? message.content : []
       const calls = blocks.filter(
-        (block): block is Extract<ContentBlock, { type: "tool_use" }> => block.type === "tool_use",
+        (block): block is Extract<ContentBlock, { type: 'tool_use' }> => block.type === 'tool_use',
       )
       const lines = calls.map((call) => foldToolCall(toolCalls.get(call.id) ?? { name: call.name }))
       foldedMiddle.push({
-        role: "assistant",
+        role: 'assistant',
         content:
           lines.length > 0
-            ? lines.join("\n")
+            ? lines.join('\n')
             : `[folded tool call] ${oneLineDigest(messageToText(message))}`,
       })
       continue
@@ -152,7 +152,7 @@ export async function compact(
       summary = summaryText
       compactedMessages = [
         ...head.messages,
-        { role: "user", content: buildContinuationPrompt(summary) },
+        { role: 'user', content: buildContinuationPrompt(summary) },
         ...tailMessages,
       ]
       droppedRounds = middle.length
@@ -191,9 +191,9 @@ interface ToolCallMeta {
 function collectToolCalls(messages: readonly ModelMessage[]): Map<string, ToolCallMeta> {
   const calls = new Map<string, ToolCallMeta>()
   for (const message of messages) {
-    if (message.role !== "assistant" || !Array.isArray(message.content)) continue
+    if (message.role !== 'assistant' || !Array.isArray(message.content)) continue
     for (const block of message.content) {
-      if (block.type === "tool_use") calls.set(block.id, { name: block.name, input: block.input })
+      if (block.type === 'tool_use') calls.set(block.id, { name: block.name, input: block.input })
     }
   }
   return calls
@@ -207,7 +207,7 @@ interface Observation {
 
 /** 一条 tool 消息（或 user 里的 tool_result 块）可能承载多个并行结果。 */
 function observationsOf(message: ModelMessage): Observation[] {
-  if (typeof message.content === "string") {
+  if (typeof message.content === 'string') {
     return [
       {
         ...(message.toolCallId ? { toolUseId: message.toolCallId } : {}),
@@ -218,7 +218,7 @@ function observationsOf(message: ModelMessage): Observation[] {
   }
   const out: Observation[] = []
   for (const block of message.content) {
-    if (block.type === "tool_result") {
+    if (block.type === 'tool_result') {
       out.push({ toolUseId: block.toolUseId, text: block.content, isError: block.isError })
     }
   }
@@ -228,16 +228,16 @@ function observationsOf(message: ModelMessage): Observation[] {
 /** 从工具入参里挑最能标识"这次操作落在哪"的字段。 */
 function toolTarget(input: Record<string, unknown> | undefined): string | undefined {
   if (!input) return undefined
-  for (const key of ["path", "file_path", "file", "pattern", "query", "url"]) {
+  for (const key of ['path', 'file_path', 'file', 'pattern', 'query', 'url']) {
     const value = input[key]
-    if (typeof value === "string" && value.trim().length > 0) return value.trim()
+    if (typeof value === 'string' && value.trim().length > 0) return value.trim()
   }
-  if (Array.isArray(input.command)) return input.command.map(String).join(" ")
-  if (typeof input.executable === "string") {
+  if (Array.isArray(input.command)) return input.command.map(String).join(' ')
+  if (typeof input.executable === 'string') {
     const args = Array.isArray(input.args) ? input.args.map(String) : []
-    return [input.executable, ...args].join(" ")
+    return [input.executable, ...args].join(' ')
   }
-  return typeof input.cwd === "string" ? input.cwd : undefined
+  return typeof input.cwd === 'string' ? input.cwd : undefined
 }
 
 /**
@@ -253,21 +253,21 @@ export function foldObservation(
 ): string {
   const code = ERROR_CODE_RE.exec(text)?.[1]
   const artifact = ARTIFACT_URI_RE.exec(text)?.[1] ?? PERSISTED_TO_RE.exec(text)?.[1]
-  const status = code ? `error[${code}]` : meta.isError ? "failed" : "ok"
-  const parts: string[] = [meta.toolName ?? "tool"]
+  const status = code ? `error[${code}]` : meta.isError ? 'failed' : 'ok'
+  const parts: string[] = [meta.toolName ?? 'tool']
   if (meta.target) parts.push(oneLineDigest(meta.target))
   parts.push(status)
-  const digest = oneLineDigest(text.replace(ERROR_CODE_RE, ""))
+  const digest = oneLineDigest(text.replace(ERROR_CODE_RE, ''))
   if (digest.length > 0) parts.push(digest)
   if (artifact) parts.push(`artifact=${artifact}`)
-  const line = `[folded observation] ${parts.join(" | ")}`
+  const line = `[folded observation] ${parts.join(' | ')}`
   return line.length > MAX_FOLD_CHARS ? `${line.slice(0, MAX_FOLD_CHARS)}…` : line
 }
 
 /** 被折叠的 tool_use：只留"调了什么、落在哪"，参数全丢。 */
 export function foldToolCall(meta: ToolCallMeta): string {
   const target = toolTarget(meta.input)
-  return `[folded tool call] ${meta.name}${target ? `(${oneLineDigest(target)})` : ""}`
+  return `[folded tool call] ${meta.name}${target ? `(${oneLineDigest(target)})` : ''}`
 }
 
 /* ------------------------------------------------------------------ *
@@ -279,7 +279,7 @@ function takeHead(messages: readonly ModelMessage[]): { messages: ModelMessage[]
   const out: ModelMessage[] = []
   let count = 0
   for (const message of messages) {
-    if (message.role === "system" || message.role === "user") {
+    if (message.role === 'system' || message.role === 'user') {
       out.push(message)
       count += 1
       continue
@@ -305,7 +305,7 @@ function takeTail(
   while (index >= 0) {
     const message = messages[index]
     if (!message) break
-    if (message.role === "assistant") {
+    if (message.role === 'assistant') {
       countedRounds += 1
       if (countedRounds >= rounds) break
     }
@@ -315,7 +315,7 @@ function takeTail(
   let start = Math.max(0, index)
   for (let i = messages.length - 1; i > start; i -= 1) {
     const message = messages[i]
-    if (message && (message.role === "tool" || isToolResultUser(message))) {
+    if (message && (message.role === 'tool' || isToolResultUser(message))) {
       // 结果消息必须留在尾部，往前推 start 直到它的发起 assistant 也在
       start = Math.min(start, findOwningAssistant(messages, i))
     }
@@ -326,28 +326,28 @@ function takeTail(
 function findOwningAssistant(messages: readonly ModelMessage[], resultIndex: number): number {
   for (let i = resultIndex - 1; i >= 0; i -= 1) {
     const message = messages[i]
-    if (message?.role === "assistant") return i
+    if (message?.role === 'assistant') return i
   }
   return 0
 }
 
 function isToolResultUser(message: ModelMessage): boolean {
-  if (message.role !== "user") return false
+  if (message.role !== 'user') return false
   return (
-    Array.isArray(message.content) && message.content.some((block) => block.type === "tool_result")
+    Array.isArray(message.content) && message.content.some((block) => block.type === 'tool_result')
   )
 }
 
 function containsOnlyToolUse(message: ModelMessage): boolean {
   if (!Array.isArray(message.content)) return false
-  return message.content.every((block) => block.type === "tool_use" || block.type === "thinking")
+  return message.content.every((block) => block.type === 'tool_use' || block.type === 'thinking')
 }
 
 const MAX_DIGEST = 120
 
 /** 把一段 observation 压成一行摘要。 */
 export function oneLineDigest(text: string): string {
-  const flat = text.replace(/\s+/g, " ").trim()
+  const flat = text.replace(/\s+/g, ' ').trim()
   if (flat.length <= MAX_DIGEST) return flat
   return `${flat.slice(0, MAX_DIGEST)}…`
 }
@@ -361,7 +361,7 @@ export function dedupeMessages(messages: readonly ModelMessage[]): ModelMessage[
   let previousKey: string | undefined
   for (const message of messages) {
     const key = `${message.role}:${messageTextKey(message)}`
-    if (key === previousKey && (message.role === "tool" || message.role === "user")) continue
+    if (key === previousKey && (message.role === 'tool' || message.role === 'user')) continue
     previousKey = key
     out.push(message)
   }
@@ -369,10 +369,10 @@ export function dedupeMessages(messages: readonly ModelMessage[]): ModelMessage[
 }
 
 function messageTextKey(message: ModelMessage): string {
-  if (typeof message.content === "string") return message.content
+  if (typeof message.content === 'string') return message.content
   return message.content
     .map((block: ContentBlock) =>
-      block.type === "text" ? block.text : block.type === "tool_result" ? block.content : "",
+      block.type === 'text' ? block.text : block.type === 'tool_result' ? block.content : '',
     )
-    .join("")
+    .join('')
 }

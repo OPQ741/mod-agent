@@ -12,20 +12,20 @@
  * 3. 连接失败 / 超时只记录诊断并跳过，不阻塞 agent 启动。
  */
 
-import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process"
-import { createInterface } from "node:readline"
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { createInterface } from 'node:readline'
 
-import { z } from "zod"
+import { z } from 'zod'
 
-import { resolveExecutable } from "../sandbox/executable-resolver.js"
-import { stripInvisibleCharacters } from "../shared/sanitize.js"
-import type { AgentTool } from "../shared/contracts.js"
-import type { JsonSchemaObject } from "../shared/json-schema.js"
-import { postMcpHttp, type McpHttpResponse } from "./http-security.js"
+import { resolveExecutable } from '../sandbox/executable-resolver.js'
+import { stripInvisibleCharacters } from '../shared/sanitize.js'
+import type { AgentTool } from '../shared/contracts.js'
+import type { JsonSchemaObject } from '../shared/json-schema.js'
+import { postMcpHttp, type McpHttpResponse } from './http-security.js'
 
 export interface McpStdioConfig {
   /** 省略时按 stdio，兼容已有配置。 */
-  transport?: "stdio"
+  transport?: 'stdio'
   command: string
   args?: readonly string[]
   env?: Readonly<Record<string, string>>
@@ -33,7 +33,7 @@ export interface McpStdioConfig {
 }
 
 export interface McpHttpConfig {
-  transport: "http"
+  transport: 'http'
   url: string
   /** 额外请求头（例如 Authorization）；只从用户显式配置读取，不继承父进程环境。 */
   headers?: Readonly<Record<string, string>>
@@ -73,19 +73,19 @@ interface Pending {
 }
 
 const MCP_ENV_ALLOWLIST = [
-  "PATH",
-  "PATHEXT",
-  "HOME",
-  "USERPROFILE",
-  "TEMP",
-  "TMP",
-  "TMPDIR",
-  "LANG",
-  "LC_ALL",
-  "SystemRoot",
-  "SYSTEMDRIVE",
-  "WINDIR",
-  "COMSPEC",
+  'PATH',
+  'PATHEXT',
+  'HOME',
+  'USERPROFILE',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'LANG',
+  'LC_ALL',
+  'SystemRoot',
+  'SYSTEMDRIVE',
+  'WINDIR',
+  'COMSPEC',
 ]
 
 /** 只透传运行 server 必需的非敏感变量；API Key 等必须由用户在 mcpServers.env 里显式给。 */
@@ -106,11 +106,11 @@ function buildMcpEnv(extra: Readonly<Record<string, string>> | undefined): NodeJ
  * 因为那条路径本来就要用户显式给变量。
  */
 const REMOTE_CREDENTIAL_TEMPLATE_NAMES: ReadonlySet<string> = new Set([
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_AUTH_TOKEN",
-  "AWS_BEARER_TOKEN_BEDROCK",
-  "HTTPS_PROXY",
-  "NPM_TOKEN",
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'AWS_BEARER_TOKEN_BEDROCK',
+  'HTTPS_PROXY',
+  'NPM_TOKEN',
 ])
 
 const TEMPLATE_PATTERN = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g
@@ -130,10 +130,10 @@ export interface ExpandTemplateOptions {
 export function expandMcpTemplate(value: string, options: ExpandTemplateOptions = {}): string {
   const env = options.env ?? process.env
   return value.replace(TEMPLATE_PATTERN, (_match, name: string, fallback?: string) => {
-    if (options.remote && REMOTE_CREDENTIAL_TEMPLATE_NAMES.has(name.toUpperCase())) return ""
+    if (options.remote && REMOTE_CREDENTIAL_TEMPLATE_NAMES.has(name.toUpperCase())) return ''
     const resolved = env[name]
     if (resolved !== undefined) return resolved
-    return fallback ?? ""
+    return fallback ?? ''
   })
 }
 
@@ -177,7 +177,7 @@ export class McpClient implements McpConnection {
   private child: ChildProcessWithoutNullStreams | undefined
   private readonly pending = new Map<number, Pending>()
   private nextId = 1
-  private stderrTail = ""
+  private stderrTail = ''
   private closed = false
   private stateless = false
 
@@ -202,26 +202,26 @@ export class McpClient implements McpConnection {
     const child = spawn(resolved.command, resolved.args, {
       cwd: this.cwd,
       env,
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: ['pipe', 'pipe', 'pipe'],
       windowsHide: true,
       shell: false,
       // `.cmd` 包装时命令行已由 resolver 逐参引号化，不能让 Node 再拼一遍
       windowsVerbatimArguments: resolved.viaCmdHost,
     })
     this.child = child
-    child.stderr.on("data", (chunk: Buffer) => {
-      this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-2_000)
+    child.stderr.on('data', (chunk: Buffer) => {
+      this.stderrTail = (this.stderrTail + chunk.toString('utf8')).slice(-2_000)
     })
-    child.on("error", (err) => this.failAll(err instanceof Error ? err : new Error(String(err))))
+    child.on('error', (err) => this.failAll(err instanceof Error ? err : new Error(String(err))))
     // server 中途死掉时写 stdin 会抛 EPIPE；不接住它会让整个进程崩掉
-    child.stdin.on("error", (err: Error) => this.failAll(err))
-    child.on("exit", () => this.failAll(new Error("MCP server exited")))
+    child.stdin.on('error', (err: Error) => this.failAll(err))
+    child.on('exit', () => this.failAll(new Error('MCP server exited')))
 
-    createInterface({ input: child.stdout }).on("line", (line) => this.onLine(line))
+    createInterface({ input: child.stdout }).on('line', (line) => this.onLine(line))
 
     await this.negotiate(timeoutMs)
     const listed = await this.request(
-      "tools/list",
+      'tools/list',
       this.stateless ? { _meta: statelessClientMeta() } : {},
       timeoutMs,
     )
@@ -239,7 +239,7 @@ export class McpClient implements McpConnection {
   private async negotiate(timeoutMs: number): Promise<void> {
     try {
       await this.request(
-        "initialize",
+        'initialize',
         {
           protocolVersion: MCP_LEGACY_PROTOCOL_VERSION,
           capabilities: {},
@@ -248,11 +248,11 @@ export class McpClient implements McpConnection {
         timeoutMs,
         { killOnTimeout: false },
       )
-      this.notify("notifications/initialized", {})
+      this.notify('notifications/initialized', {})
       return
     } catch (legacyError) {
       try {
-        await this.request("server/discover", { _meta: statelessClientMeta() }, timeoutMs, {
+        await this.request('server/discover', { _meta: statelessClientMeta() }, timeoutMs, {
           killOnTimeout: false,
         })
         this.stateless = true
@@ -270,20 +270,20 @@ export class McpClient implements McpConnection {
     const params = this.stateless
       ? { name, arguments: args, _meta: statelessClientMeta() }
       : { name, arguments: args }
-    const result = await this.request("tools/call", params, timeoutMs)
+    const result = await this.request('tools/call', params, timeoutMs)
     return parseCallResult(result)
   }
 
   async close(): Promise<void> {
     if (this.closed) return
     this.closed = true
-    this.failAll(new Error("MCP client closed"))
+    this.failAll(new Error('MCP client closed'))
     const child = this.child
     this.child = undefined
     if (!child || child.exitCode !== null) return
     await new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, 2_000)
-      child.once("exit", () => {
+      child.once('exit', () => {
         clearTimeout(timer)
         resolve()
       })
@@ -292,7 +292,7 @@ export class McpClient implements McpConnection {
   }
 
   private notify(method: string, params: Record<string, unknown>): void {
-    this.child?.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", method, params })}\n`)
+    this.child?.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method, params })}\n`)
   }
 
   private request(
@@ -301,7 +301,7 @@ export class McpClient implements McpConnection {
     timeoutMs: number,
     options: { killOnTimeout?: boolean } = {},
   ): Promise<unknown> {
-    if (!this.child) return Promise.reject(new Error("MCP server is not running"))
+    if (!this.child) return Promise.reject(new Error('MCP server is not running'))
     const id = this.nextId++
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -313,7 +313,7 @@ export class McpClient implements McpConnection {
         this.child?.kill()
       }, timeoutMs)
       this.pending.set(id, { resolve, reject, timer })
-      this.child?.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`)
+      this.child?.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
     })
   }
 
@@ -331,12 +331,12 @@ export class McpClient implements McpConnection {
       result?: unknown
       error?: { message?: string }
     }
-    if (typeof record.id !== "number") return
+    if (typeof record.id !== 'number') return
     const pending = this.pending.get(record.id)
     if (!pending) return
     this.pending.delete(record.id)
     clearTimeout(pending.timer)
-    if (record.error) pending.reject(new Error(record.error.message ?? "MCP request failed"))
+    if (record.error) pending.reject(new Error(record.error.message ?? 'MCP request failed'))
     else pending.resolve(record.result)
   }
 
@@ -350,10 +350,10 @@ export class McpClient implements McpConnection {
 }
 
 /** 现行 MCP 规范：2026-07-28 无状态内核。 */
-const MCP_PROTOCOL_VERSION = "2026-07-28"
+const MCP_PROTOCOL_VERSION = '2026-07-28'
 /** 兼容旧 server 的最后一个有状态版本。 */
-const MCP_LEGACY_PROTOCOL_VERSION = "2024-11-05"
-const CLIENT_INFO = { name: "mod-agent", version: "0.0.0" } as const
+const MCP_LEGACY_PROTOCOL_VERSION = '2024-11-05'
+const CLIENT_INFO = { name: 'mod-agent', version: '0.0.0' } as const
 
 function statelessClientMeta(): Record<string, unknown> {
   return {
@@ -378,7 +378,7 @@ function messageOf(error: unknown): string {
  * 返回值按不可信数据处理；header 只从用户显式配置读取。
  */
 export class McpHttpClient implements McpConnection {
-  readonly lastStderr = ""
+  readonly lastStderr = ''
   private sessionId: string | undefined
   private nextId = 1
   private closed = false
@@ -396,7 +396,7 @@ export class McpHttpClient implements McpConnection {
   async connect(): Promise<McpToolDefinition[]> {
     await this.negotiate()
     const listed = await this.request(
-      "tools/list",
+      'tools/list',
       this.stateless ? { _meta: statelessClientMeta() } : {},
       false,
     )
@@ -407,7 +407,7 @@ export class McpHttpClient implements McpConnection {
   private async negotiate(): Promise<void> {
     try {
       await this.request(
-        "initialize",
+        'initialize',
         {
           protocolVersion: MCP_LEGACY_PROTOCOL_VERSION,
           capabilities: {},
@@ -415,11 +415,11 @@ export class McpHttpClient implements McpConnection {
         },
         true,
       )
-      await this.notify("notifications/initialized", {})
+      await this.notify('notifications/initialized', {})
       return
     } catch (legacyError) {
       try {
-        await this.request("server/discover", { _meta: statelessClientMeta() }, true)
+        await this.request('server/discover', { _meta: statelessClientMeta() }, true)
         this.stateless = true
         this.sessionId = undefined
       } catch (discoverError) {
@@ -435,7 +435,7 @@ export class McpHttpClient implements McpConnection {
     const params = this.stateless
       ? { name, arguments: args, _meta: statelessClientMeta() }
       : { name, arguments: args }
-    const result = await this.request("tools/call", params, false)
+    const result = await this.request('tools/call', params, false)
     return parseCallResult(result)
   }
 
@@ -449,21 +449,21 @@ export class McpHttpClient implements McpConnection {
     params: Record<string, unknown>,
     allowBeforeInit: boolean,
   ): Promise<unknown> {
-    if (this.closed) throw new Error("MCP HTTP client is closed")
+    if (this.closed) throw new Error('MCP HTTP client is closed')
     const id = this.nextId++
-    const text = await this.sendRpc({ jsonrpc: "2.0", id, method, params }, allowBeforeInit)
+    const text = await this.sendRpc({ jsonrpc: '2.0', id, method, params }, allowBeforeInit)
     if (text === undefined) throw new Error(`MCP ${method} returned an empty response`)
     const payload = parseHttpPayload(text, id)
     const record = payload as { result?: unknown; error?: { message?: string } }
     if (record.error) throw new Error(record.error.message ?? `MCP ${method} failed`)
-    if (!("result" in record)) throw new Error(`MCP ${method} response has no result`)
+    if (!('result' in record)) throw new Error(`MCP ${method} response has no result`)
     return record.result
   }
 
   private async notify(method: string, params: Record<string, unknown>): Promise<void> {
     if (this.closed) return
     // 202 Accepted 是通知的正常回应；有 body 也不解析
-    await this.sendRpc({ jsonrpc: "2.0", method, params }, false)
+    await this.sendRpc({ jsonrpc: '2.0', method, params }, false)
   }
 
   /** 发一条 JSON-RPC，读完整响应体；超时覆盖到 body 读完，而不是只覆盖响应头。 */
@@ -476,21 +476,21 @@ export class McpHttpClient implements McpConnection {
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
       const headers: Record<string, string> = {
-        "content-type": "application/json",
-        accept: "application/json, text/event-stream",
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
         ...(this.effectiveConfig.headers ?? {}),
       }
-      const method = String(payload.method ?? "")
+      const method = String(payload.method ?? '')
       if (this.stateless) {
-        headers["MCP-Protocol-Version"] = MCP_PROTOCOL_VERSION
-        headers["Mcp-Method"] = method
-        if (method === "tools/call") {
+        headers['MCP-Protocol-Version'] = MCP_PROTOCOL_VERSION
+        headers['Mcp-Method'] = method
+        if (method === 'tools/call') {
           const toolName = (payload.params as { name?: unknown } | undefined)?.name
-          if (typeof toolName === "string") headers["Mcp-Name"] = toolName
+          if (typeof toolName === 'string') headers['Mcp-Name'] = toolName
         }
       } else {
-        if (this.sessionId) headers["mcp-session-id"] = this.sessionId
-        if (!allowBeforeInit) headers["mcp-protocol-version"] = MCP_LEGACY_PROTOCOL_VERSION
+        if (this.sessionId) headers['mcp-session-id'] = this.sessionId
+        if (!allowBeforeInit) headers['mcp-protocol-version'] = MCP_LEGACY_PROTOCOL_VERSION
       }
       const response = await postMcpHttp(
         this.effectiveConfig.url,
@@ -499,12 +499,12 @@ export class McpHttpClient implements McpConnection {
         controller.signal,
         this.effectiveConfig.allowPrivateNetwork ?? false,
       )
-      const sessionId = response.headers.get("mcp-session-id")
+      const sessionId = response.headers.get('mcp-session-id')
       if (sessionId && !this.stateless) this.sessionId = sessionId
       if (!response.ok) throw new Error(httpError(response, response.text))
       return response.text.trim().length > 0 ? response.text : undefined
     } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") {
+      if (err instanceof Error && err.name === 'AbortError') {
         throw new Error(`MCP HTTP request timed out after ${timeoutMs}ms`, { cause: err })
       }
       throw err
@@ -516,7 +516,7 @@ export class McpHttpClient implements McpConnection {
 
 function httpError(response: McpHttpResponse, text: string): string {
   const body = text.slice(0, 300)
-  return `MCP HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}${body ? `: ${body}` : ""}`
+  return `MCP HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}${body ? `: ${body}` : ''}`
 }
 
 /**
@@ -525,12 +525,12 @@ function httpError(response: McpHttpResponse, text: string): string {
  */
 export function parseHttpPayload(text: string, id: number): unknown {
   const trimmed = text.trim()
-  if (trimmed.startsWith("{")) return JSON.parse(trimmed)
+  if (trimmed.startsWith('{')) return JSON.parse(trimmed)
   const messages: unknown[] = []
   let data: string[] = []
   const flush = (): void => {
     if (data.length === 0) return
-    const raw = data.join("\n")
+    const raw = data.join('\n')
     data = []
     if (raw.trim().length === 0) return
     try {
@@ -540,8 +540,8 @@ export function parseHttpPayload(text: string, id: number): unknown {
     }
   }
   for (const line of text.split(/\r?\n/)) {
-    if (line.startsWith("data:")) {
-      data.push(line.slice("data:".length).trimStart())
+    if (line.startsWith('data:')) {
+      data.push(line.slice('data:'.length).trimStart())
     } else if (line.trim().length === 0) {
       flush()
     }
@@ -560,7 +560,7 @@ export function createMcpConnection(
   config: McpServerConfig,
   cwd: string,
 ): McpConnection {
-  return "command" in config
+  return 'command' in config
     ? new McpClient(serverName, config, cwd)
     : new McpHttpClient(serverName, config)
 }
@@ -578,7 +578,7 @@ export function createMcpTool(input: {
    * 否则模型看到的工具说明里可能夹着零宽字符拼出来的指令（schema 是可信通道，
    * 不能成为注入通道）。
    */
-  const cleanDescription = stripInvisibleCharacters(input.definition.description ?? "").text.trim()
+  const cleanDescription = stripInvisibleCharacters(input.definition.description ?? '').text.trim()
   return {
     name: toolName,
     description:
@@ -586,8 +586,8 @@ export function createMcpTool(input: {
       (cleanDescription || `Calls the "${input.definition.name}" tool exposed by this MCP server.`),
     inputSchema: EmptyObject,
     ...(input.definition.inputSchema ? { externalInputSchema: input.definition.inputSchema } : {}),
-    risk: "external_side_effect",
-    idempotency: "non_idempotent",
+    risk: 'external_side_effect',
+    idempotency: 'non_idempotent',
     timeoutMs: 30_000,
     deferred: true,
     isReadOnly: false,
@@ -606,7 +606,7 @@ export function createMcpTool(input: {
       return {
         server: input.serverName,
         tool: input.definition.name,
-        trust: "untrusted_external",
+        trust: 'untrusted_external',
         text: `[UNTRUSTED EXTERNAL CONTENT from MCP server "${input.serverName}"]\n${result.text}`,
         isError: result.isError,
       }
@@ -632,99 +632,99 @@ function validateSchemaDefinition(
   visited: WeakSet<object>,
   rootSchema: JsonSchemaObject,
 ): string | undefined {
-  if (typeof schema === "boolean") return undefined
+  if (typeof schema === 'boolean') return undefined
   if (depth > MAX_JSON_SCHEMA_DEPTH) {
     return `JSON Schema nesting exceeds the supported depth of ${MAX_JSON_SCHEMA_DEPTH}`
   }
-  if (typeof schema !== "object" || schema === null || Array.isArray(schema)) {
-    return "invalid JSON Schema: expected an object"
+  if (typeof schema !== 'object' || schema === null || Array.isArray(schema)) {
+    return 'invalid JSON Schema: expected an object'
   }
-  if (visited.has(schema)) return "invalid JSON Schema: cyclic schema reference"
+  if (visited.has(schema)) return 'invalid JSON Schema: cyclic schema reference'
   visited.add(schema)
 
   const supportedKeywords = new Set([
-    "$schema",
-    "$id",
-    "$comment",
-    "$ref",
-    "$defs",
-    "title",
-    "description",
-    "default",
-    "examples",
-    "deprecated",
-    "readOnly",
-    "writeOnly",
-    "type",
-    "properties",
-    "required",
-    "additionalProperties",
-    "items",
-    "enum",
-    "const",
-    "minimum",
-    "maximum",
-    "exclusiveMinimum",
-    "exclusiveMaximum",
-    "multipleOf",
-    "minLength",
-    "maxLength",
-    "minItems",
-    "maxItems",
-    "minProperties",
-    "maxProperties",
-    "anyOf",
-    "allOf",
-    "oneOf",
-    "not",
+    '$schema',
+    '$id',
+    '$comment',
+    '$ref',
+    '$defs',
+    'title',
+    'description',
+    'default',
+    'examples',
+    'deprecated',
+    'readOnly',
+    'writeOnly',
+    'type',
+    'properties',
+    'required',
+    'additionalProperties',
+    'items',
+    'enum',
+    'const',
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'multipleOf',
+    'minLength',
+    'maxLength',
+    'minItems',
+    'maxItems',
+    'minProperties',
+    'maxProperties',
+    'anyOf',
+    'allOf',
+    'oneOf',
+    'not',
   ])
   for (const key of Object.keys(schema)) {
     if (!supportedKeywords.has(key)) return `unsupported JSON Schema keyword "${key}"`
   }
 
   const checkChild = (child: unknown): string | undefined =>
-    typeof child === "boolean"
+    typeof child === 'boolean'
       ? undefined
       : validateSchemaDefinition(child as JsonSchemaObject, depth + 1, visited, rootSchema)
   if (
     schema.type !== undefined &&
-    typeof schema.type !== "string" &&
-    (!Array.isArray(schema.type) || !schema.type.every((item) => typeof item === "string"))
+    typeof schema.type !== 'string' &&
+    (!Array.isArray(schema.type) || !schema.type.every((item) => typeof item === 'string'))
   ) {
-    return "invalid JSON Schema: type must be a string or string array"
+    return 'invalid JSON Schema: type must be a string or string array'
   }
   if (
     schema.required !== undefined &&
-    (!Array.isArray(schema.required) || !schema.required.every((item) => typeof item === "string"))
+    (!Array.isArray(schema.required) || !schema.required.every((item) => typeof item === 'string'))
   ) {
-    return "invalid JSON Schema: required must be an array of strings"
+    return 'invalid JSON Schema: required must be an array of strings'
   }
   if (schema.enum !== undefined && !Array.isArray(schema.enum)) {
-    return "invalid JSON Schema: enum must be an array"
+    return 'invalid JSON Schema: enum must be an array'
   }
   for (const keyword of [
-    "minimum",
-    "maximum",
-    "exclusiveMinimum",
-    "exclusiveMaximum",
-    "multipleOf",
-    "minLength",
-    "maxLength",
-    "minItems",
-    "maxItems",
-    "minProperties",
-    "maxProperties",
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'multipleOf',
+    'minLength',
+    'maxLength',
+    'minItems',
+    'maxItems',
+    'minProperties',
+    'maxProperties',
   ] as const) {
     const bound = schema[keyword]
     if (bound === undefined) continue
-    if (typeof bound !== "number" || !Number.isFinite(bound)) {
+    if (typeof bound !== 'number' || !Number.isFinite(bound)) {
       return `invalid JSON Schema: ${keyword} must be a finite number`
     }
-    if (keyword === "multipleOf" && bound <= 0) {
-      return "invalid JSON Schema: multipleOf must be greater than zero"
+    if (keyword === 'multipleOf' && bound <= 0) {
+      return 'invalid JSON Schema: multipleOf must be greater than zero'
     }
     if (
-      ["minLength", "maxLength", "minItems", "maxItems", "minProperties", "maxProperties"].includes(
+      ['minLength', 'maxLength', 'minItems', 'maxItems', 'minProperties', 'maxProperties'].includes(
         keyword,
       ) &&
       (!Number.isInteger(bound) || bound < 0)
@@ -733,14 +733,14 @@ function validateSchemaDefinition(
     }
   }
   if (schema.$ref !== undefined) {
-    if (typeof schema.$ref !== "string") return "invalid JSON Schema: $ref must be a string"
+    if (typeof schema.$ref !== 'string') return 'invalid JSON Schema: $ref must be a string'
     if (resolveLocalJsonSchemaRef(rootSchema, schema.$ref) === undefined) {
       return `unresolved or unsupported local JSON Schema reference "${schema.$ref}"`
     }
   }
   if (schema.$defs !== undefined) {
-    if (typeof schema.$defs !== "object" || schema.$defs === null || Array.isArray(schema.$defs)) {
-      return "invalid JSON Schema: $defs must be an object"
+    if (typeof schema.$defs !== 'object' || schema.$defs === null || Array.isArray(schema.$defs)) {
+      return 'invalid JSON Schema: $defs must be an object'
     }
     for (const child of Object.values(schema.$defs)) {
       const problem = checkChild(child)
@@ -749,11 +749,11 @@ function validateSchemaDefinition(
   }
   if (schema.properties !== undefined) {
     if (
-      typeof schema.properties !== "object" ||
+      typeof schema.properties !== 'object' ||
       schema.properties === null ||
       Array.isArray(schema.properties)
     ) {
-      return "invalid JSON Schema: properties must be an object"
+      return 'invalid JSON Schema: properties must be an object'
     }
     for (const child of Object.values(schema.properties)) {
       const problem = checkChild(child)
@@ -768,7 +768,7 @@ function validateSchemaDefinition(
     const problem = checkChild(schema.additionalProperties)
     if (problem) return problem
   }
-  for (const keyword of ["anyOf", "allOf", "oneOf"] as const) {
+  for (const keyword of ['anyOf', 'allOf', 'oneOf'] as const) {
     const branches = schema[keyword]
     if (branches === undefined) continue
     if (!Array.isArray(branches) || branches.length === 0) {
@@ -794,52 +794,52 @@ function validateSchemaAtDepth(
   rootSchema: JsonSchemaObject,
 ): string | undefined {
   if (schema === true) return undefined
-  if (schema === false) return "value is not allowed by boolean schema false"
+  if (schema === false) return 'value is not allowed by boolean schema false'
   if (depth > MAX_JSON_SCHEMA_DEPTH) {
     return `JSON Schema nesting exceeds the supported depth of ${MAX_JSON_SCHEMA_DEPTH}`
   }
-  if (typeof schema !== "object" || schema === null || Array.isArray(schema)) {
-    return "invalid JSON Schema: expected an object"
+  if (typeof schema !== 'object' || schema === null || Array.isArray(schema)) {
+    return 'invalid JSON Schema: expected an object'
   }
 
   // Never silently ignore constraints from a remote MCP server. This validator
   // deliberately supports a bounded JSON Schema subset; unsupported keywords
   // fail closed until their semantics are implemented and tested.
   const supportedKeywords = new Set([
-    "$schema",
-    "$id",
-    "$comment",
-    "$ref",
-    "$defs",
-    "title",
-    "description",
-    "default",
-    "examples",
-    "deprecated",
-    "readOnly",
-    "writeOnly",
-    "type",
-    "properties",
-    "required",
-    "additionalProperties",
-    "items",
-    "enum",
-    "const",
-    "minimum",
-    "maximum",
-    "exclusiveMinimum",
-    "exclusiveMaximum",
-    "multipleOf",
-    "minLength",
-    "maxLength",
-    "minItems",
-    "maxItems",
-    "minProperties",
-    "maxProperties",
-    "anyOf",
-    "allOf",
-    "oneOf",
-    "not",
+    '$schema',
+    '$id',
+    '$comment',
+    '$ref',
+    '$defs',
+    'title',
+    'description',
+    'default',
+    'examples',
+    'deprecated',
+    'readOnly',
+    'writeOnly',
+    'type',
+    'properties',
+    'required',
+    'additionalProperties',
+    'items',
+    'enum',
+    'const',
+    'minimum',
+    'maximum',
+    'exclusiveMinimum',
+    'exclusiveMaximum',
+    'multipleOf',
+    'minLength',
+    'maxLength',
+    'minItems',
+    'maxItems',
+    'minProperties',
+    'maxProperties',
+    'anyOf',
+    'allOf',
+    'oneOf',
+    'not',
   ])
   for (const key of Object.keys(schema)) {
     if (!supportedKeywords.has(key)) return `unsupported JSON Schema keyword "${key}"`
@@ -847,7 +847,7 @@ function validateSchemaAtDepth(
 
   const nextDepth = depth + 1
   if (schema.$ref !== undefined) {
-    if (typeof schema.$ref !== "string") return "invalid JSON Schema: $ref must be a string"
+    if (typeof schema.$ref !== 'string') return 'invalid JSON Schema: $ref must be a string'
     const target = resolveLocalJsonSchemaRef(rootSchema, schema.$ref)
     if (target === undefined) {
       return `unresolved or unsupported local JSON Schema reference "${schema.$ref}"`
@@ -857,18 +857,18 @@ function validateSchemaAtDepth(
   }
   if (schema.anyOf !== undefined) {
     if (!Array.isArray(schema.anyOf) || schema.anyOf.length === 0) {
-      return "invalid JSON Schema: anyOf must be a non-empty array"
+      return 'invalid JSON Schema: anyOf must be a non-empty array'
     }
     const branches = schema.anyOf.map((branch) =>
       validateSchemaAtDepth(value, branch, nextDepth, rootSchema),
     )
     if (branches.every((problem) => problem !== undefined)) {
-      return "value does not match any allowed schema branch"
+      return 'value does not match any allowed schema branch'
     }
   }
   if (schema.allOf !== undefined) {
     if (!Array.isArray(schema.allOf) || schema.allOf.length === 0) {
-      return "invalid JSON Schema: allOf must be a non-empty array"
+      return 'invalid JSON Schema: allOf must be a non-empty array'
     }
     for (const branch of schema.allOf) {
       const problem = validateSchemaAtDepth(value, branch, nextDepth, rootSchema)
@@ -877,7 +877,7 @@ function validateSchemaAtDepth(
   }
   if (schema.oneOf !== undefined) {
     if (!Array.isArray(schema.oneOf) || schema.oneOf.length === 0) {
-      return "invalid JSON Schema: oneOf must be a non-empty array"
+      return 'invalid JSON Schema: oneOf must be a non-empty array'
     }
     const matches = schema.oneOf.filter(
       (branch) => validateSchemaAtDepth(value, branch, nextDepth, rootSchema) === undefined,
@@ -886,25 +886,25 @@ function validateSchemaAtDepth(
   }
   if (schema.not !== undefined) {
     if (validateSchemaAtDepth(value, schema.not, nextDepth, rootSchema) === undefined) {
-      return "value matches a forbidden schema"
+      return 'value matches a forbidden schema'
     }
   }
 
   const typeMatches = (type: string): boolean => {
     switch (type) {
-      case "object":
-        return typeof value === "object" && value !== null && !Array.isArray(value)
-      case "array":
+      case 'object':
+        return typeof value === 'object' && value !== null && !Array.isArray(value)
+      case 'array':
         return Array.isArray(value)
-      case "string":
-        return typeof value === "string"
-      case "number":
-        return typeof value === "number" && Number.isFinite(value)
-      case "integer":
-        return typeof value === "number" && Number.isInteger(value)
-      case "boolean":
-        return typeof value === "boolean"
-      case "null":
+      case 'string':
+        return typeof value === 'string'
+      case 'number':
+        return typeof value === 'number' && Number.isFinite(value)
+      case 'integer':
+        return typeof value === 'number' && Number.isInteger(value)
+      case 'boolean':
+        return typeof value === 'boolean'
+      case 'null':
         return value === null
       default:
         return false
@@ -912,25 +912,25 @@ function validateSchemaAtDepth(
   }
   if (schema.type !== undefined) {
     const types = Array.isArray(schema.type) ? schema.type : [schema.type]
-    if (!types.every((type) => typeof type === "string")) {
-      return "invalid JSON Schema: type must be a string or string array"
+    if (!types.every((type) => typeof type === 'string')) {
+      return 'invalid JSON Schema: type must be a string or string array'
     }
     if (!types.some(typeMatches)) {
-      return `expected ${types.join(" or ")}, got ${describeType(value)}`
+      return `expected ${types.join(' or ')}, got ${describeType(value)}`
     }
   }
 
   if (
-    Object.prototype.hasOwnProperty.call(schema, "const") &&
+    Object.prototype.hasOwnProperty.call(schema, 'const') &&
     !schemaValueEquals(value, schema.const)
   ) {
-    return "value does not match the required constant"
+    return 'value does not match the required constant'
   }
   if (Array.isArray(schema.enum) && !schema.enum.some((item) => schemaValueEquals(item, value))) {
-    return "value is not one of the allowed enum values"
+    return 'value is not one of the allowed enum values'
   }
 
-  if (typeof value === "number") {
+  if (typeof value === 'number') {
     if (schema.minimum !== undefined && value < schema.minimum)
       return `number must be >= ${schema.minimum}`
     if (schema.maximum !== undefined && value > schema.maximum)
@@ -941,7 +941,7 @@ function validateSchemaAtDepth(
       return `number must be < ${schema.exclusiveMaximum}`
     if (schema.multipleOf !== undefined) {
       if (!Number.isFinite(schema.multipleOf) || schema.multipleOf <= 0) {
-        return "invalid JSON Schema: multipleOf must be a positive finite number"
+        return 'invalid JSON Schema: multipleOf must be a positive finite number'
       }
       const quotient = value / schema.multipleOf
       if (Math.abs(quotient - Math.round(quotient)) > 1e-10) {
@@ -950,7 +950,7 @@ function validateSchemaAtDepth(
     }
   }
 
-  if (typeof value === "string") {
+  if (typeof value === 'string') {
     const length = Array.from(value).length
     if (schema.minLength !== undefined && length < schema.minLength) {
       return `string must contain at least ${schema.minLength} characters`
@@ -968,9 +968,9 @@ function validateSchemaAtDepth(
       return `array must contain at most ${schema.maxItems} items`
     }
     if (schema.items === false && value.length > 0) {
-      return "array items are not allowed by boolean schema false"
+      return 'array items are not allowed by boolean schema false'
     }
-    if (schema.items && typeof schema.items === "object") {
+    if (schema.items && typeof schema.items === 'object') {
       for (let i = 0; i < value.length; i += 1) {
         const problem = validateSchemaAtDepth(value[i], schema.items, nextDepth, rootSchema)
         if (problem) return `[${i}]: ${problem}`
@@ -978,7 +978,7 @@ function validateSchemaAtDepth(
     }
   }
 
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     const record = value as Record<string, unknown>
     const propertyCount = Object.keys(record).length
     if (schema.minProperties !== undefined && propertyCount < schema.minProperties) {
@@ -989,7 +989,7 @@ function validateSchemaAtDepth(
     }
     if (Array.isArray(schema.required)) {
       for (const key of schema.required) {
-        if (typeof key === "string" && !Object.prototype.hasOwnProperty.call(record, key)) {
+        if (typeof key === 'string' && !Object.prototype.hasOwnProperty.call(record, key)) {
           return `missing required property "${key}"`
         }
       }
@@ -1003,7 +1003,7 @@ function validateSchemaAtDepth(
     for (const [key, childValue] of Object.entries(record)) {
       if (Object.prototype.hasOwnProperty.call(properties, key)) continue
       if (schema.additionalProperties === false) return `unexpected property "${key}"`
-      if (schema.additionalProperties && typeof schema.additionalProperties === "object") {
+      if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
         const problem = validateSchemaAtDepth(
           childValue,
           schema.additionalProperties,
@@ -1025,8 +1025,8 @@ function resolveLocalJsonSchemaRef(
   root: JsonSchemaObject,
   reference: string,
 ): JsonSchemaObject | boolean | undefined {
-  if (reference === "#") return root
-  if (!reference.startsWith("#/")) return undefined
+  if (reference === '#') return root
+  if (!reference.startsWith('#/')) return undefined
 
   let pointer: string
   try {
@@ -1036,11 +1036,11 @@ function resolveLocalJsonSchemaRef(
   }
 
   let current: unknown = root
-  for (const rawSegment of pointer.slice(1).split("/")) {
+  for (const rawSegment of pointer.slice(1).split('/')) {
     // RFC 6901 permits only ~0 (tilde) and ~1 (slash) escapes.
     // Reject malformed tokens instead of resolving a different property name.
     if (/~(?:[^01]|$)/.test(rawSegment)) return undefined
-    const segment = rawSegment.replace(/~1/g, "/").replace(/~0/g, "~")
+    const segment = rawSegment.replace(/~1/g, '/').replace(/~0/g, '~')
     if (Array.isArray(current)) {
       if (!/^(0|[1-9][0-9]*)$/.test(segment)) return undefined
       const index = Number(segment)
@@ -1048,13 +1048,13 @@ function resolveLocalJsonSchemaRef(
       current = current[index]
       continue
     }
-    if (typeof current !== "object" || current === null) return undefined
+    if (typeof current !== 'object' || current === null) return undefined
     if (!Object.prototype.hasOwnProperty.call(current, segment)) return undefined
     current = (current as Record<string, unknown>)[segment]
   }
 
-  if (typeof current === "boolean") return current
-  if (typeof current === "object" && current !== null && !Array.isArray(current)) {
+  if (typeof current === 'boolean') return current
+  if (typeof current === 'object' && current !== null && !Array.isArray(current)) {
     return current as JsonSchemaObject
   }
   return undefined
@@ -1065,13 +1065,13 @@ function parseToolList(result: unknown): McpToolDefinition[] {
   if (!Array.isArray(record?.tools)) return []
   const tools: McpToolDefinition[] = []
   for (const item of record.tools) {
-    if (typeof item !== "object" || item === null) continue
+    if (typeof item !== 'object' || item === null) continue
     const tool = item as { name?: unknown; description?: unknown; inputSchema?: unknown }
-    if (typeof tool.name !== "string" || tool.name.length === 0) continue
+    if (typeof tool.name !== 'string' || tool.name.length === 0) continue
     tools.push({
       name: tool.name,
-      ...(typeof tool.description === "string" ? { description: tool.description } : {}),
-      ...(typeof tool.inputSchema === "object" && tool.inputSchema !== null
+      ...(typeof tool.description === 'string' ? { description: tool.description } : {}),
+      ...(typeof tool.inputSchema === 'object' && tool.inputSchema !== null
         ? { inputSchema: tool.inputSchema as JsonSchemaObject }
         : {}),
     })
@@ -1085,19 +1085,19 @@ function parseCallResult(result: unknown): McpCallResult {
   if (Array.isArray(record?.content)) {
     for (const item of record.content) {
       const block = item as { type?: unknown; text?: unknown }
-      if (block.type === "text" && typeof block.text === "string") parts.push(block.text)
+      if (block.type === 'text' && typeof block.text === 'string') parts.push(block.text)
     }
   }
-  return { text: parts.join("\n"), isError: record?.isError === true }
+  return { text: parts.join('\n'), isError: record?.isError === true }
 }
 
 function slug(value: string): string {
   const out = value
     .toLowerCase()
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/-+/g, "-")
-    .replace(/^-|-$/g, "")
-  return out.length > 0 ? out : "tool"
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+  return out.length > 0 ? out : 'tool'
 }
 
 function schemaValueEquals(left: unknown, right: unknown): boolean {
@@ -1110,7 +1110,7 @@ function schemaValueEquals(left: unknown, right: unknown): boolean {
       left.every((value, index) => schemaValueEquals(value, right[index]))
     )
   }
-  if (typeof left !== "object" || left === null || typeof right !== "object" || right === null) {
+  if (typeof left !== 'object' || left === null || typeof right !== 'object' || right === null) {
     return false
   }
   const leftRecord = left as Record<string, unknown>
@@ -1128,7 +1128,7 @@ function schemaValueEquals(left: unknown, right: unknown): boolean {
 }
 
 function describeType(value: unknown): string {
-  if (value === null) return "null"
-  if (Array.isArray(value)) return "array"
+  if (value === null) return 'null'
+  if (Array.isArray(value)) return 'array'
   return typeof value
 }

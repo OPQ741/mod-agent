@@ -9,10 +9,10 @@
  * 两前端只是入参与输出适配，避免同一 loop 因入口不同而行为漂移。
  */
 
-import path from "node:path"
-import { randomUUID } from "node:crypto"
-import { promises as fs } from "node:fs"
-import os from "node:os"
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
 import type {
   Budget,
   CommandResult,
@@ -20,36 +20,36 @@ import type {
   PermissionMode,
   TaskEvent,
   TaskMode,
-} from "../shared/contracts.js"
-import { DEFAULT_BUDGET, isTerminalStatus } from "../shared/contracts.js"
-import { AppError } from "../shared/errors.js"
-import { newTaskId } from "../shared/ids.js"
-import { sha256 } from "../shared/hash.js"
-import { DEFAULT_SETTINGS, type Settings } from "../config/settings.js"
-import { PathGuard, loadGitignorePatterns } from "../policy/pathguard.js"
-import { PolicyEngine } from "../policy/engine.js"
-import { createAutoClassifier } from "../policy/classifier.js"
-import { EditEngine } from "../patch/edit.js"
-import { ToolRegistry } from "../tools/registry.js"
-import { ToolExecutor } from "../tools/executor.js"
-import { HookManager, type HookDefinition } from "../tools/hooks.js"
+} from '../shared/contracts.js'
+import { DEFAULT_BUDGET, isTerminalStatus } from '../shared/contracts.js'
+import { AppError } from '../shared/errors.js'
+import { newTaskId } from '../shared/ids.js'
+import { sha256 } from '../shared/hash.js'
+import { DEFAULT_SETTINGS, type Settings } from '../config/settings.js'
+import { PathGuard, loadGitignorePatterns } from '../policy/pathguard.js'
+import { PolicyEngine } from '../policy/engine.js'
+import { createAutoClassifier } from '../policy/classifier.js'
+import { EditEngine } from '../patch/edit.js'
+import { ToolRegistry } from '../tools/registry.js'
+import { ToolExecutor } from '../tools/executor.js'
+import { HookManager, type HookDefinition } from '../tools/hooks.js'
 import {
   createCommandRunTool,
   createTestRunTool,
   type DiscoveredCheck,
-} from "../tools/builtin/command.js"
-import { createEditFileTool, createWriteFileTool } from "../tools/builtin/edit.js"
+} from '../tools/builtin/command.js'
+import { createEditFileTool, createWriteFileTool } from '../tools/builtin/edit.js'
 import {
   createProjectSkillTool,
   discoverSkills,
   resolveSkillRoots,
   skillToolName,
   type ProjectSkill,
-} from "../skills/loader.js"
-import { discoverPlugins, mergeBundleMcpServers, type PluginBundle } from "../plugins/discovery.js"
-import { createMcpConnection, createMcpTool, type McpConnection } from "../mcp/client.js"
-import { resolveMcpServers } from "../mcp/presets.js"
-import { createMcpServerStartupRequest, type McpServerStartupRequest } from "../mcp/trust.js"
+} from '../skills/loader.js'
+import { discoverPlugins, mergeBundleMcpServers, type PluginBundle } from '../plugins/discovery.js'
+import { createMcpConnection, createMcpTool, type McpConnection } from '../mcp/client.js'
+import { resolveMcpServers } from '../mcp/presets.js'
+import { createMcpServerStartupRequest, type McpServerStartupRequest } from '../mcp/trust.js'
 import {
   createGitCommitTool,
   createGitStatusTool,
@@ -57,7 +57,7 @@ import {
   createReadDiffTool,
   createReadFileTool,
   createSearchTextTool,
-} from "../tools/builtin/repo.js"
+} from '../tools/builtin/repo.js'
 import {
   createEnterPlanModeTool,
   createExitPlanModeTool,
@@ -65,50 +65,50 @@ import {
   planProgress,
   type DeferredToolEntry,
   type PlanController,
-} from "../tools/builtin/plan.js"
-import { createDefinitionTool, createSymbolsTool } from "../tools/builtin/symbols.js"
-import { createRepoImpactTool } from "../tools/builtin/impact.js"
+} from '../tools/builtin/plan.js'
+import { createDefinitionTool, createSymbolsTool } from '../tools/builtin/symbols.js'
+import { createRepoImpactTool } from '../tools/builtin/impact.js'
 import {
   createSubagentTool,
   SUBAGENT_READ_ONLY_TOOLS,
   SUBAGENT_WORKTREE_TOOLS,
   type SubagentResult,
   type SpawnInput,
-} from "../tools/builtin/subagent.js"
-import { selectSandbox, type SandboxBackend } from "../sandbox/index.js"
-import type { SandboxSelection } from "../sandbox/index.js"
-import { ModelGateway } from "../model/gateway.js"
-import type { ModelProvider } from "../model/types.js"
-import { createStore } from "../store/sqlite.js"
-import type { Store, TaskState } from "../store/types.js"
-import { Logger, Metrics } from "../observability/logger.js"
-import { bundleRules } from "../context/rules.js"
+} from '../tools/builtin/subagent.js'
+import { selectSandbox, type SandboxBackend } from '../sandbox/index.js'
+import type { SandboxSelection } from '../sandbox/index.js'
+import { ModelGateway } from '../model/gateway.js'
+import type { ModelProvider } from '../model/types.js'
+import { createStore } from '../store/sqlite.js'
+import type { Store, TaskState } from '../store/types.js'
+import { Logger, Metrics } from '../observability/logger.js'
+import { bundleRules } from '../context/rules.js'
 import {
   buildDynamicContext,
   buildProjectMemoryReminder,
   buildStaticSystemPrompt,
-} from "../context/system-prompt.js"
-import { loadRepoMap } from "../context/repo-map.js"
-import type { ValidationCheck } from "../validation/runner.js"
-import { discoverChecks } from "../tools/builtin/command.js"
-import { runTask, type LoopDeps, type LoopOptions, type LoopOutcome } from "./loop/index.js"
-import { createUsage, type OutputStyle, type ToolExecutionContext } from "../shared/contracts.js"
-import { canTransition, isResumable } from "./state-machine.js"
-import { updateTaskWithRetry } from "./task-write.js"
-import { redactSecrets, stripInvisibleCharacters } from "../shared/sanitize.js"
-import { createWorktree, removeWorktree } from "../worktree/index.js"
-import { SubagentConcurrencyGate } from "./subagent-concurrency.js"
+} from '../context/system-prompt.js'
+import { loadRepoMap } from '../context/repo-map.js'
+import type { ValidationCheck } from '../validation/runner.js'
+import { discoverChecks } from '../tools/builtin/command.js'
+import { runTask, type LoopDeps, type LoopOptions, type LoopOutcome } from './loop/index.js'
+import { createUsage, type OutputStyle, type ToolExecutionContext } from '../shared/contracts.js'
+import { canTransition, isResumable } from './state-machine.js'
+import { updateTaskWithRetry } from './task-write.js'
+import { redactSecrets, stripInvisibleCharacters } from '../shared/sanitize.js'
+import { createWorktree, removeWorktree } from '../worktree/index.js'
+import { SubagentConcurrencyGate } from './subagent-concurrency.js'
 
 const TASK_LEASE_TTL_MS = 30_000
 const TASK_LEASE_HEARTBEAT_MS = 10_000
 /** A process may die without changing its last active task status. */
 const INTERRUPTED_TASK_STATUSES = new Set([
-  "initializing",
-  "exploring",
-  "planning",
-  "executing",
-  "validating",
-  "repairing",
+  'initializing',
+  'exploring',
+  'planning',
+  'executing',
+  'validating',
+  'repairing',
 ])
 
 /**
@@ -118,17 +118,17 @@ const INTERRUPTED_TASK_STATUSES = new Set([
  * 不能把历史读取记录伪装成对当前磁盘内容的新鲜读取。
  */
 async function collectPreviouslyReadPaths(
-  messages: readonly import("../model/types.js").ModelMessage[],
+  messages: readonly import('../model/types.js').ModelMessage[],
   workspaceRoot: string,
 ): Promise<string[]> {
   const root = await fs.realpath(workspaceRoot).catch(() => path.resolve(workspaceRoot))
   const paths = new Set<string>()
   for (const message of messages) {
-    if (message.role !== "assistant" || !Array.isArray(message.content)) continue
+    if (message.role !== 'assistant' || !Array.isArray(message.content)) continue
     for (const block of message.content) {
-      if (block.type !== "tool_use" || block.name !== "repo.read_file") continue
+      if (block.type !== 'tool_use' || block.name !== 'repo.read_file') continue
       const requestedPath = block.input.path
-      if (typeof requestedPath !== "string" || !path.isAbsolute(requestedPath)) continue
+      if (typeof requestedPath !== 'string' || !path.isAbsolute(requestedPath)) continue
 
       const absolute = path.resolve(requestedPath)
       // Resolve the parent directory, not the file itself: a file may have been
@@ -137,7 +137,7 @@ async function collectPreviouslyReadPaths(
       const realParent = await fs.realpath(path.dirname(absolute)).catch(() => undefined)
       if (!realParent) continue
       const relative = path.relative(root, realParent)
-      if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
         continue
       }
       paths.add(path.join(realParent, path.basename(absolute)))
@@ -309,7 +309,7 @@ export class AgentRuntime {
     this.sandbox = assembled.sandboxSelection.backend
     this.storeDegradedReason = assembled.degradedReason
     this.approveMcpServer = options.approveMcpServer
-    this.logger = options.logger ?? new Logger({ level: "warn" })
+    this.logger = options.logger ?? new Logger({ level: 'warn' })
     this.metrics = options.metrics ?? new Metrics()
     this.now = options.now ?? (() => new Date())
 
@@ -344,8 +344,8 @@ export class AgentRuntime {
       maxRetries: this.settings.limits.modelMaxRetries,
       ...(options.streaming === false ? { streaming: false } : {}),
       onRetry: (event) => {
-        this.metrics.increment("model.retry")
-        this.logger.info("retry.api", { ...event })
+        this.metrics.increment('model.retry')
+        this.logger.info('retry.api', { ...event })
       },
     })
     this.streamingEnabled = options.streaming !== false
@@ -456,8 +456,8 @@ export class AgentRuntime {
     )
 
     const planController = this.planController()
-    this.registry.registerWithLengthCheck(createEnterPlanModeTool(planController), "builtin")
-    this.registry.registerWithLengthCheck(createExitPlanModeTool(planController), "builtin")
+    this.registry.registerWithLengthCheck(createEnterPlanModeTool(planController), 'builtin')
+    this.registry.registerWithLengthCheck(createExitPlanModeTool(planController), 'builtin')
     this.registry.register(
       createSubagentTool({
         spawn: (input, ctx) => this.spawnSubagent(input, ctx),
@@ -495,7 +495,7 @@ export class AgentRuntime {
       enter: async (taskId) => {
         taskState(taskId).planModeActive = true
         const planFilePath = await this.writePlanFile(taskId, taskState(taskId).activePlan)
-        this.logger.info("plan.entered", {
+        this.logger.info('plan.entered', {
           taskId,
           workspaceRoot: this.workspaceRoot,
           planFilePath,
@@ -512,8 +512,8 @@ export class AgentRuntime {
          */
         if (!state.planModeActive && !previous) {
           throw new AppError(
-            "INVALID_INPUT",
-            "Not in plan mode and this task has no plan yet. Enter plan mode first.",
+            'INVALID_INPUT',
+            'Not in plan mode and this task has no plan yet. Enter plan mode first.',
           )
         }
         state.planModeActive = false
@@ -523,7 +523,7 @@ export class AgentRuntime {
         state.activePlan = normalized
         const planFilePath = await this.writePlanFile(taskId, normalized)
         const progress = planProgress(normalized)
-        this.logger.info("plan.submitted", {
+        this.logger.info('plan.submitted', {
           taskId,
           revision,
           steps: progress.steps,
@@ -532,7 +532,7 @@ export class AgentRuntime {
           planFilePath,
         })
         return {
-          status: revision === 1 ? ("submitted" as const) : ("revised" as const),
+          status: revision === 1 ? ('submitted' as const) : ('revised' as const),
           revision,
           steps: progress.steps,
           done: progress.done,
@@ -556,10 +556,10 @@ export class AgentRuntime {
    * 任务结束后直接打开这个文件就能 review。
    */
   private async writePlanFile(taskId: string, plan?: ExecutionPlan): Promise<string> {
-    const dir = path.join(this.workspaceRoot, ".mod", "plans")
+    const dir = path.join(this.workspaceRoot, '.mod', 'plans')
     await fs.mkdir(dir, { recursive: true })
-    const file = path.join(dir, `${taskId.replace(/[^A-Za-z0-9_-]/g, "_")}.md`)
-    await fs.writeFile(file, renderPlanMarkdown(taskId, plan, this.now()), "utf8")
+    const file = path.join(dir, `${taskId.replace(/[^A-Za-z0-9_-]/g, '_')}.md`)
+    await fs.writeFile(file, renderPlanMarkdown(taskId, plan, this.now()), 'utf8')
     return file
   }
 
@@ -573,16 +573,16 @@ export class AgentRuntime {
     if (this.pluginBundles) return this.pluginBundles
     try {
       const discovery = await discoverPlugins({ workspaceRoot: this.workspaceRoot })
-      for (const warning of discovery.warnings) this.logger.warn("plugins.warning", { warning })
+      for (const warning of discovery.warnings) this.logger.warn('plugins.warning', { warning })
       this.pluginBundles = discovery.bundles
       if (discovery.bundles.length > 0) {
-        this.logger.info("plugins.loaded", {
+        this.logger.info('plugins.loaded', {
           count: discovery.bundles.length,
           names: discovery.bundles.map((bundle) => bundle.name),
         })
       }
     } catch (err) {
-      this.logger.warn("plugins.discovery_failed", {
+      this.logger.warn('plugins.discovery_failed', {
         error: err instanceof Error ? err.message : String(err),
       })
       this.pluginBundles = []
@@ -609,7 +609,7 @@ export class AgentRuntime {
       for (const shadow of discovery.shadowed) {
         // 内容一致 = 同一份技能被复制到多处，静默即可；内容不同必须留痕
         if (shadow.sameContent) continue
-        this.logger.warn("skills.shadowed", {
+        this.logger.warn('skills.shadowed', {
           name: shadow.name,
           winner: shadow.winner,
           shadowed: shadow.shadowed,
@@ -617,7 +617,7 @@ export class AgentRuntime {
       }
       this.projectSkills = discovery.skills
     } catch (err) {
-      this.logger.warn("skills.discovery_failed", {
+      this.logger.warn('skills.discovery_failed', {
         error: err instanceof Error ? err.message : String(err),
       })
       this.projectSkills = []
@@ -626,21 +626,21 @@ export class AgentRuntime {
     for (const skill of this.projectSkills) {
       const name = skillToolName(skill)
       if (this.registry.get(name)) {
-        this.logger.warn("skills.duplicate_tool_name", { name })
+        this.logger.warn('skills.duplicate_tool_name', { name })
         continue
       }
       try {
-        this.registry.registerWithLengthCheck(createProjectSkillTool(skill), "skill")
+        this.registry.registerWithLengthCheck(createProjectSkillTool(skill), 'skill')
       } catch (err) {
         // 技能名过长等问题只丢掉这一个技能，不能让启动失败
-        this.logger.warn("skills.register_failed", {
+        this.logger.warn('skills.register_failed', {
           name,
           error: err instanceof Error ? err.message : String(err),
         })
       }
     }
     if (this.projectSkills.length > 0) {
-      this.logger.info("skills.loaded", { count: this.projectSkills.length })
+      this.logger.info('skills.loaded', { count: this.projectSkills.length })
     }
   }
 
@@ -664,7 +664,7 @@ export class AgentRuntime {
       this.settings.mcpPresets ?? [],
     )
     for (const warning of resolved.warnings) {
-      this.logger.warn("mcp.preset_skipped", { reason: warning })
+      this.logger.warn('mcp.preset_skipped', { reason: warning })
     }
     /**
      * bundle 里的 server 只能**补空**：settings 显式声明的同名 server 永远优先。
@@ -672,7 +672,7 @@ export class AgentRuntime {
      */
     const merged = mergeBundleMcpServers(await this.loadPluginBundles(), resolved.servers)
     for (const conflict of merged.conflicts) {
-      this.logger.warn("mcp.bundle_conflict", { reason: conflict })
+      this.logger.warn('mcp.bundle_conflict', { reason: conflict })
     }
     const servers = merged.servers
     for (const [serverName, config] of Object.entries(servers)) {
@@ -687,15 +687,15 @@ export class AgentRuntime {
           connected: false,
           error: `MCP startup approval failed: ${reason}`,
         })
-        this.logger.warn("mcp.startup_approval_failed", { server: serverName, error: reason })
+        this.logger.warn('mcp.startup_approval_failed', { server: serverName, error: reason })
         continue
       }
       if (!approved) {
         const reason = this.approveMcpServer
-          ? "MCP server startup was not approved"
-          : "No MCP startup approval handler was provided; server was not started"
+          ? 'MCP server startup was not approved'
+          : 'No MCP startup approval handler was provided; server was not started'
         this.mcpServerStatus.push({ name: serverName, connected: false, error: reason })
-        this.logger.warn("mcp.startup_denied", { server: serverName, transport: request.transport })
+        this.logger.warn('mcp.startup_denied', { server: serverName, transport: request.transport })
         continue
       }
 
@@ -709,7 +709,7 @@ export class AgentRuntime {
         // 一个 server 声明的工具数不设上限会把工具表和系统提示词一起撑爆
         const limit = 100
         if (definitions.length > limit) {
-          this.logger.warn("mcp.too_many_tools", {
+          this.logger.warn('mcp.too_many_tools', {
             server: serverName,
             declared: definitions.length,
             limit,
@@ -718,15 +718,15 @@ export class AgentRuntime {
         for (const definition of definitions.slice(0, limit)) {
           const tool = createMcpTool({ serverName, definition, client })
           if (this.registry.get(tool.name)) {
-            this.logger.warn("mcp.duplicate_tool_name", { server: serverName, tool: tool.name })
+            this.logger.warn('mcp.duplicate_tool_name', { server: serverName, tool: tool.name })
             continue
           }
           try {
-            this.registry.registerWithLengthCheck(tool, "mcp")
+            this.registry.registerWithLengthCheck(tool, 'mcp')
             registered.push(tool.name)
           } catch (err) {
             // 超长工具名不能进工具表；显式记录，doctor 里能看到，而不是静默消失
-            this.logger.error("mcp.tool_registration_failed", {
+            this.logger.error('mcp.tool_registration_failed', {
               server: serverName,
               tool: tool.name,
               error: err instanceof Error ? err.message : String(err),
@@ -738,12 +738,12 @@ export class AgentRuntime {
           connected: true,
           tools: registered,
         })
-        this.logger.info("mcp.connected", { server: serverName, tools: registered.length })
+        this.logger.info('mcp.connected', { server: serverName, tools: registered.length })
       } catch (err) {
         await client.close()
         const reason = err instanceof Error ? err.message : String(err)
         this.mcpServerStatus.push({ name: serverName, connected: false, error: reason })
-        this.logger.warn("mcp.connection_failed", {
+        this.logger.warn('mcp.connection_failed', {
           server: serverName,
           error: reason,
           stderr: client.lastStderr,
@@ -783,7 +783,7 @@ export class AgentRuntime {
   /** 只改变后续任务的系统提示词，不修改权限或任务模式。 */
   setOutputStyle(style: OutputStyle): void {
     this.outputStyle = style
-    this.logger.info("output_style.changed", { style })
+    this.logger.info('output_style.changed', { style })
   }
 
   get gateway(): ModelGateway {
@@ -804,13 +804,13 @@ export class AgentRuntime {
    */
   private assertModelConfigured(): void {
     const providerId = this.gateway.providerId
-    if (providerId !== "anthropic" && providerId !== "openai-compat") return
+    if (providerId !== 'anthropic' && providerId !== 'openai-compat') return
     if (this.settings.model?.trim()) return
     throw new AppError(
-      "INVALID_INPUT",
-      "[missing model] settings.model is not set; the real provider needs an explicit model id " +
+      'INVALID_INPUT',
+      '[missing model] settings.model is not set; the real provider needs an explicit model id ' +
         '(CLI: --model <id>, or settings.model). Without it the request falls back to "default".',
-      { details: { provider: providerId, reason: "missing_model" } },
+      { details: { provider: providerId, reason: 'missing_model' } },
     )
   }
 
@@ -830,11 +830,11 @@ export class AgentRuntime {
       maxRetries: this.settings.limits.modelMaxRetries,
       ...(this.streamingEnabled ? {} : { streaming: false }),
       onRetry: (event) => {
-        this.metrics.increment("model.retry")
-        this.logger.info("retry.api", { ...event })
+        this.metrics.increment('model.retry')
+        this.logger.info('retry.api', { ...event })
       },
     })
-    this.logger.info("model.changed", { model, provider: provider.id })
+    this.logger.info('model.changed', { model, provider: provider.id })
   }
 
   /* ---------------- 任务生命周期 ---------------- */
@@ -847,8 +847,8 @@ export class AgentRuntime {
       id: taskId,
       title: input.title,
       userRequest: sanitized.text,
-      mode: input.mode ?? this.settings.mode ?? "plan",
-      status: "queued",
+      mode: input.mode ?? this.settings.mode ?? 'plan',
+      status: 'queued',
       workspaceRoot: this.workspaceRoot,
       // 三层来源，后者覆盖前者：schema 默认值 → 配置文件 budget → 调用方显式预算。
       // 之前只合并了后两者，`settings.budget`（配置文件里写的 maxRounds / maxCostUsd）
@@ -856,7 +856,7 @@ export class AgentRuntime {
       budget: { ...DEFAULT_BUDGET, ...this.settings.budget, ...input.budget },
       usage: createUsage(this.now().getTime()),
     })
-    this.logger.info("task.created", { taskId, mode: input.mode })
+    this.logger.info('task.created', { taskId, mode: input.mode })
     return taskId
   }
 
@@ -885,21 +885,21 @@ export class AgentRuntime {
     const parentDepth = this.subagentDepth.get(ctx.taskId) ?? 0
     if (parentDepth >= 1) {
       throw new AppError(
-        "SUBAGENT_DEPTH_EXCEEDED",
-        "sub-agents cannot spawn another sub-agent in this version (max depth 1)",
+        'SUBAGENT_DEPTH_EXCEEDED',
+        'sub-agents cannot spawn another sub-agent in this version (max depth 1)',
       )
     }
     if (ctx.signal.aborted)
-      throw new AppError("TOOL_CANCELLED", "sub-agent was cancelled before it started")
+      throw new AppError('TOOL_CANCELLED', 'sub-agent was cancelled before it started')
 
-    if (input.mode === "worktree") {
+    if (input.mode === 'worktree') {
       return this.spawnWorktreeSubagent(input, ctx, parentDepth)
     }
 
     const childTaskId = await this.createTask({
       title: `subagent: ${input.task.slice(0, 80)}`,
       userRequest: input.task,
-      mode: "plan",
+      mode: 'plan',
       budget: {
         maxRounds: input.maxRounds,
         maxToolCalls: 40,
@@ -910,7 +910,7 @@ export class AgentRuntime {
       },
     })
     this.subagentDepth.set(childTaskId, parentDepth + 1)
-    this.logger.info("subagent.started", { parentTaskId: ctx.taskId, childTaskId })
+    this.logger.info('subagent.started', { parentTaskId: ctx.taskId, childTaskId })
 
     try {
       const run = this.run(childTaskId, {
@@ -935,17 +935,17 @@ export class AgentRuntime {
       }
 
       const state = await this.store.getTask(childTaskId)
-      const status: SubagentResult["status"] =
-        outcome.status === "completed"
-          ? "completed"
-          : outcome.status === "failed"
-            ? "failed"
-            : "blocked"
-      this.logger.info("subagent.finished", { childTaskId, status })
+      const status: SubagentResult['status'] =
+        outcome.status === 'completed'
+          ? 'completed'
+          : outcome.status === 'failed'
+            ? 'failed'
+            : 'blocked'
+      this.logger.info('subagent.finished', { childTaskId, status })
       return {
         childTaskId,
         status,
-        summary: outcome.summary ?? "",
+        summary: outcome.summary ?? '',
         changedFiles: outcome.changedFiles,
         turns: outcome.turns,
         ...(state?.usage
@@ -960,7 +960,7 @@ export class AgentRuntime {
       }
     } catch (err) {
       if (err instanceof AppError) throw err
-      throw new AppError("TOOL_FAILED", err instanceof Error ? err.message : String(err), {
+      throw new AppError('TOOL_FAILED', err instanceof Error ? err.message : String(err), {
         cause: err,
       })
     } finally {
@@ -985,7 +985,7 @@ export class AgentRuntime {
     let childTaskCreated = false
     try {
       if (ctx.signal.aborted) {
-        throw new AppError("TOOL_CANCELLED", "sub-agent was cancelled before it started")
+        throw new AppError('TOOL_CANCELLED', 'sub-agent was cancelled before it started')
       }
       childRuntime = await AgentRuntime.create({
         workspaceRoot: worktree.path,
@@ -999,7 +999,7 @@ export class AgentRuntime {
       const childTaskId = await childRuntime.createTask({
         title: `subagent: ${input.task.slice(0, 80)}`,
         userRequest: input.task,
-        mode: "edit",
+        mode: 'edit',
         budget: {
           maxRounds: input.maxRounds,
           maxToolCalls: 40,
@@ -1011,7 +1011,7 @@ export class AgentRuntime {
       })
       childTaskCreated = true
       this.subagentDepth.set(childTaskId, parentDepth + 1)
-      this.logger.info("subagent.worktree_started", {
+      this.logger.info('subagent.worktree_started', {
         parentTaskId: ctx.taskId,
         childTaskId,
         worktreePath: worktree.path,
@@ -1037,13 +1037,13 @@ export class AgentRuntime {
       }
 
       const state = await this.store.getTask(childTaskId)
-      const status: SubagentResult["status"] =
-        outcome.status === "completed"
-          ? "completed"
-          : outcome.status === "failed"
-            ? "failed"
-            : "blocked"
-      this.logger.info("subagent.worktree_finished", {
+      const status: SubagentResult['status'] =
+        outcome.status === 'completed'
+          ? 'completed'
+          : outcome.status === 'failed'
+            ? 'failed'
+            : 'blocked'
+      this.logger.info('subagent.worktree_finished', {
         childTaskId,
         status,
         changedFiles: outcome.changedFiles.length,
@@ -1052,7 +1052,7 @@ export class AgentRuntime {
       return {
         childTaskId,
         status,
-        summary: outcome.summary ?? "",
+        summary: outcome.summary ?? '',
         changedFiles: outcome.changedFiles,
         turns: outcome.turns,
         worktree: {
@@ -1090,13 +1090,13 @@ export class AgentRuntime {
     options: RunOptions = {},
   ): AsyncGenerator<TaskEvent, LoopOutcome, void> {
     const existing = await this.store.getTask(taskId)
-    if (!existing) throw new AppError("INVALID_INPUT", `Task not found: ${taskId}`)
+    if (!existing) throw new AppError('INVALID_INPUT', `Task not found: ${taskId}`)
     if (this.runningTasks.has(taskId)) {
       throw new AppError(
-        "INVALID_INPUT",
+        'INVALID_INPUT',
         `Task ${taskId} is already running in this runtime. ` +
-          "Two concurrent loops on the same task would duplicate tool side effects and collide on event seq. " +
-          "Wait for the current run to finish (or cancel it) before starting another.",
+          'Two concurrent loops on the same task would duplicate tool side effects and collide on event seq. ' +
+          'Wait for the current run to finish (or cancel it) before starting another.',
         { details: { taskId } },
       )
     }
@@ -1116,7 +1116,7 @@ export class AgentRuntime {
       )
       if (!leaseAcquired) {
         throw new AppError(
-          "INVALID_INPUT",
+          'INVALID_INPUT',
           `Task ${taskId} is already leased by another Runtime. Wait for its lease to expire or finish before retrying.`,
           { details: { taskId } },
         )
@@ -1134,20 +1134,20 @@ export class AgentRuntime {
           .then((renewed) => {
             if (renewed) return
             const error = new AppError(
-              "INVALID_INPUT",
+              'INVALID_INPUT',
               `Runtime lost the execution lease for task ${taskId}; stopping this run to avoid duplicate side effects.`,
               { details: { taskId } },
             )
-            this.logger.warn("runtime.task_lease_lost", { taskId, ownerId: this.leaseOwnerId })
+            this.logger.warn('runtime.task_lease_lost', { taskId, ownerId: this.leaseOwnerId })
             leaseController?.abort(error)
           })
           .catch((cause: unknown) => {
             const error = new AppError(
-              "INTERNAL_ERROR",
+              'INTERNAL_ERROR',
               `Could not renew the execution lease for task ${taskId}; stopping this run.`,
               { cause, details: { taskId } },
             )
-            this.logger.error("runtime.task_lease_renew_failed", {
+            this.logger.error('runtime.task_lease_renew_failed', {
               taskId,
               ownerId: this.leaseOwnerId,
               error: cause instanceof Error ? cause.message : String(cause),
@@ -1169,7 +1169,7 @@ export class AgentRuntime {
         try {
           await this.store.releaseTaskLease(taskId, this.leaseOwnerId)
         } catch (error) {
-          this.logger.warn("runtime.task_lease_release_failed", {
+          this.logger.warn('runtime.task_lease_release_failed', {
             taskId,
             ownerId: this.leaseOwnerId,
             error: error instanceof Error ? error.message : String(error),
@@ -1210,12 +1210,12 @@ export class AgentRuntime {
       : undefined
     const rules = wantRules
       ? await bundleRules(this.workspaceRoot, ruleTarget)
-      : { combined: "", files: [], memory: undefined }
+      : { combined: '', files: [], memory: undefined }
     if (wantRules) await this.loadProjectSkills()
     if (options.skipMcp !== true) await this.loadMcpServers()
     const assembled = this.registry.assemble({
       taskMode: state.mode,
-      permissionMode: this.settings.permissionMode ?? "default",
+      permissionMode: this.settings.permissionMode ?? 'default',
       activatedDeferred: scoped.activatedDeferred,
       ...(options.allowedTools ? { allowTools: options.allowedTools } : {}),
     })
@@ -1226,7 +1226,7 @@ export class AgentRuntime {
       deferredToolNames: assembled.deferredNames,
       toolPrompts: assembled.executable
         .map((name) => this.registry.get(name)?.prompt?.())
-        .filter((p): p is string => typeof p === "string" && p.length > 0),
+        .filter((p): p is string => typeof p === 'string' && p.length > 0),
       ...(this.projectSkills.length > 0
         ? {
             skillIndex: this.projectSkills.map((skill) => `${skill.name}: ${skill.description}`),
@@ -1306,7 +1306,7 @@ export class AgentRuntime {
     const loopOptions: LoopOptions = {
       taskId,
       mode: state.mode,
-      permissionMode: this.settings.permissionMode ?? "default",
+      permissionMode: this.settings.permissionMode ?? 'default',
       systemPrompt,
       dynamicContext: (round, plan) =>
         buildDynamicContext({
@@ -1325,9 +1325,9 @@ export class AgentRuntime {
           ...(plan && plan.steps.length > 0
             ? {
                 pendingSteps: plan.steps
-                  .filter((step) => step.status !== "done")
+                  .filter((step) => step.status !== 'done')
                   .map((step) =>
-                    step.status === "pending"
+                    step.status === 'pending'
                       ? `${step.id}: ${step.objective}`
                       : `${step.id} (${step.status}): ${step.objective}`,
                   ),
@@ -1345,7 +1345,7 @@ export class AgentRuntime {
             path.dirname(path.resolve(file)),
           ),
         )
-        if (targetDirs.size === 0) return ""
+        if (targetDirs.size === 0) return ''
         const current = new Map<string, (typeof rules.files)[number]>()
         let refreshComplete = true
         for (const targetDir of targetDirs) {
@@ -1354,7 +1354,7 @@ export class AgentRuntime {
             for (const file of bundle.files) current.set(file.path, file)
           } catch (error) {
             refreshComplete = false
-            this.logger.warn("rules.refresh_failed", {
+            this.logger.warn('rules.refresh_failed', {
               targetDir,
               error: error instanceof Error ? error.message : String(error),
             })
@@ -1376,7 +1376,7 @@ export class AgentRuntime {
             knownRuleHashes.delete(filePath)
           }
         }
-        return updates.join("\n\n")
+        return updates.join('\n\n')
       },
       ...(options.compactionEnabled !== undefined
         ? { compactionEnabled: options.compactionEnabled }
@@ -1400,23 +1400,23 @@ export class AgentRuntime {
     const result = await updateTaskWithRetry(
       this.store,
       taskId,
-      { status: "paused" },
+      { status: 'paused' },
       {
         stopIf: (state) =>
-          state.status === "paused" || !canTransition(state.status, "paused").allowed,
+          state.status === 'paused' || !canTransition(state.status, 'paused').allowed,
       },
     )
     if (!result.applied) {
-      await this.appendEvent(taskId, "task.warning", {
-        reason: "pause_ignored",
+      await this.appendEvent(taskId, 'task.warning', {
+        reason: 'pause_ignored',
         status: result.state.status,
         detail: result.reason,
       })
       return
     }
-    await this.appendEvent(taskId, "task.status_changed", {
+    await this.appendEvent(taskId, 'task.status_changed', {
       from: result.previous?.status ?? result.state.status,
-      to: "paused",
+      to: 'paused',
     })
   }
 
@@ -1430,27 +1430,27 @@ export class AgentRuntime {
    * 取消是**幂等**的：任务已在 `cancelling` 或已到终态时不再改状态，只留一条告警，
    * 不抛错 —— 用户连点两次取消不该收到一个异常。
    */
-  async cancel(taskId: string, reason = "cancelled by user"): Promise<void> {
+  async cancel(taskId: string, reason = 'cancelled by user'): Promise<void> {
     const result = await updateTaskWithRetry(
       this.store,
       taskId,
-      { status: "cancelling", cancelRequestedAt: this.now().toISOString() },
+      { status: 'cancelling', cancelRequestedAt: this.now().toISOString() },
       {
         stopIf: (state) =>
           isTerminalStatus(state.status) ||
-          state.status === "cancelling" ||
-          !canTransition(state.status, "cancelling").allowed,
+          state.status === 'cancelling' ||
+          !canTransition(state.status, 'cancelling').allowed,
       },
     )
     if (!result.applied) {
-      await this.appendEvent(taskId, "task.warning", {
-        reason: "cancel_ignored",
+      await this.appendEvent(taskId, 'task.warning', {
+        reason: 'cancel_ignored',
         status: result.state.status,
         detail: result.reason,
       })
       return
     }
-    await this.appendEvent(taskId, "task.cancelled", { reason, phase: "requested" })
+    await this.appendEvent(taskId, 'task.cancelled', { reason, phase: 'requested' })
   }
 
   /** 恢复：先检查未闭合的工具调用，再决定重跑 / 查证 / 标记未知。 */
@@ -1459,10 +1459,10 @@ export class AgentRuntime {
   ): Promise<{ resumed: boolean; openCalls: number; unknownOutcomes: string[] }> {
     this.assertModelConfigured()
     const initial = await this.store.getTask(taskId)
-    if (!initial) throw new AppError("INVALID_INPUT", `Task not found: ${taskId}`)
+    if (!initial) throw new AppError('INVALID_INPUT', `Task not found: ${taskId}`)
     if (!sameWorkspace(initial.workspaceRoot, this.workspaceRoot)) {
       throw new AppError(
-        "INVALID_INPUT",
+        'INVALID_INPUT',
         `Task ${taskId} belongs to workspace ${initial.workspaceRoot}, not ${this.workspaceRoot}. ` +
           `Resume it from that directory (for example \`mod -C "${initial.workspaceRoot}" --resume ${taskId}\`).`,
       )
@@ -1484,16 +1484,16 @@ export class AgentRuntime {
     )
     if (!acquired) {
       throw new AppError(
-        "INVALID_INPUT",
+        'INVALID_INPUT',
         `Task ${taskId} is still leased by another Runtime. Wait for it to finish or its lease to expire before resuming.`,
-        { details: { taskId, reason: "active_task_lease" } },
+        { details: { taskId, reason: 'active_task_lease' } },
       )
     }
 
     let keepLease = false
     try {
       const state = await this.store.getTask(taskId)
-      if (!state) throw new AppError("INVALID_INPUT", `Task not found: ${taskId}`)
+      if (!state) throw new AppError('INVALID_INPUT', `Task not found: ${taskId}`)
 
       /**
        * A killed process leaves the task in an active state. The lease above
@@ -1501,26 +1501,26 @@ export class AgentRuntime {
        * the queue. Terminal states remain non-resumable.
        */
       const interrupted = INTERRUPTED_TASK_STATUSES.has(state.status)
-      if (state.status === "cancelling") {
+      if (state.status === 'cancelling') {
         await updateTaskWithRetry(
           this.store,
           taskId,
-          { status: "cancelled" },
+          { status: 'cancelled' },
           { stopIf: (current) => isTerminalStatus(current.status) },
         )
-        await this.appendEvent(taskId, "task.status_changed", {
-          from: "cancelling",
-          to: "cancelled",
-          reason: "closed_dangling_cancelling",
+        await this.appendEvent(taskId, 'task.status_changed', {
+          from: 'cancelling',
+          to: 'cancelled',
+          reason: 'closed_dangling_cancelling',
         })
         throw new AppError(
-          "INVALID_INPUT",
+          'INVALID_INPUT',
           `Task ${taskId} had a pending cancel request; it is now closed as cancelled`,
         )
       }
       if (!isResumable(state.status) && !interrupted) {
         throw new AppError(
-          "INVALID_INPUT",
+          'INVALID_INPUT',
           `Task ${taskId} is in status "${state.status}" and cannot be resumed`,
         )
       }
@@ -1529,15 +1529,15 @@ export class AgentRuntime {
       const openCalls = await this.store.openToolCalls(taskId)
       const unknownOutcomes: string[] = []
       for (const call of openCalls) {
-        if (call.idempotency === "safe") {
+        if (call.idempotency === 'safe') {
           // Read-only tools may be replayed safely after the process restart.
           continue
         }
         // Never replay an external side effect whose outcome cannot be established.
         await this.store.finishToolCall(call.id, {
-          status: "outcome_unknown",
+          status: 'outcome_unknown',
           finishedAt: this.now().toISOString(),
-          errorCode: "PROCESS_INTERRUPTED",
+          errorCode: 'PROCESS_INTERRUPTED',
         })
         unknownOutcomes.push(call.id)
       }
@@ -1545,18 +1545,18 @@ export class AgentRuntime {
       const requeued = await updateTaskWithRetry(
         this.store,
         taskId,
-        { status: "queued" },
+        { status: 'queued' },
         {
           stopIf: (current) =>
             isTerminalStatus(current.status) ||
-            current.status === "cancelling" ||
+            current.status === 'cancelling' ||
             (!isResumable(current.status) && !INTERRUPTED_TASK_STATUSES.has(current.status)),
         },
       )
-      await this.appendEvent(taskId, "task.status_changed", {
+      await this.appendEvent(taskId, 'task.status_changed', {
         from: state.status,
-        to: "queued",
-        reason: interrupted ? "recovered_after_process_exit" : "resume_requested",
+        to: 'queued',
+        reason: interrupted ? 'recovered_after_process_exit' : 'resume_requested',
         openCalls: openCalls.length,
         unknownOutcomes,
       })
@@ -1583,33 +1583,33 @@ export class AgentRuntime {
    */
   async decideApproval(
     approvalId: string,
-    decision: "allowed" | "denied",
+    decision: 'allowed' | 'denied',
     by: string,
     options?: { parameterHash?: string; reason?: string },
-  ): Promise<"allowed" | "denied" | "expired"> {
+  ): Promise<'allowed' | 'denied' | 'expired'> {
     await this.store.expireApprovals(this.now())
     const approval = await this.store.getApproval(approvalId)
-    if (!approval) throw new AppError("INVALID_INPUT", `Approval not found: ${approvalId}`)
-    if (approval.status === "expired") {
-      await this.appendEvent(approval.taskId, "approval.expired", {
+    if (!approval) throw new AppError('INVALID_INPUT', `Approval not found: ${approvalId}`)
+    if (approval.status === 'expired') {
+      await this.appendEvent(approval.taskId, 'approval.expired', {
         approvalId,
         tool: approval.toolName,
         expiresAt: approval.expiresAt,
       })
-      return "expired"
+      return 'expired'
     }
     if (options?.parameterHash && options.parameterHash !== approval.parameterHash) {
       throw new AppError(
-        "APPROVAL_DENIED",
-        "Parameter hash mismatch: the action changed since it was requested. Re-approval is required.",
+        'APPROVAL_DENIED',
+        'Parameter hash mismatch: the action changed since it was requested. Re-approval is required.',
       )
     }
     const record = await this.store.decideApproval(approvalId, decision, by, options?.reason)
-    if (decision === "allowed") {
+    if (decision === 'allowed') {
       // 会话级放行：只在本会话有效、不写回配置，且按 parameterHash 记账
       this.policy.grantSessionAllowHash(approval.toolName, approval.parameterHash)
     }
-    await this.appendEvent(approval.taskId, "approval.decided", {
+    await this.appendEvent(approval.taskId, 'approval.decided', {
       approvalId,
       tool: approval.toolName,
       decision,
@@ -1642,12 +1642,12 @@ export class AgentRuntime {
     return this.sandbox.exec(
       normalize(
         {
-          executable: "git",
-          args: options.statOnly ? ["diff", "--stat"] : ["diff"],
+          executable: 'git',
+          args: options.statOnly ? ['diff', '--stat'] : ['diff'],
           cwd: options.cwd ?? this.workspaceRoot,
           timeoutMs: 30_000,
-          networkProfile: "none",
-          reason: "Show the current workspace diff to the user",
+          networkProfile: 'none',
+          reason: 'Show the current workspace diff to the user',
         },
         this.sandbox.defaultNetworkProfile,
       ),
@@ -1662,13 +1662,13 @@ export class AgentRuntime {
       id: check.id,
       kind: toKind(check.id),
       command: check.command,
-      required: check.id === "test" || check.id === "typecheck",
+      required: check.id === 'test' || check.id === 'typecheck',
       cwd: this.workspaceRoot,
       /**
        * 来源必须标出来。这些命令来自仓库里的 `package.json`，属于**仓库内容**，
        * 不能自己授权自己去执行 —— 判定见 `PolicyEngine.evaluateValidation`。
        */
-      source: "discovered" as const,
+      source: 'discovered' as const,
     }))
   }
 
@@ -1737,7 +1737,7 @@ export interface DoctorReport {
   workspaceRoot: string
   node: string
   platform: NodeJS.Platform
-  storeKind: "memory" | "sqlite"
+  storeKind: 'memory' | 'sqlite'
   storeDegradedReason?: string
   sandbox: { backend: string; degraded: boolean; coverage: string[] }
   tools: string[]
@@ -1763,7 +1763,7 @@ export interface DoctorReport {
 function sameWorkspace(left: string, right: string): boolean {
   const a = path.resolve(left)
   const b = path.resolve(right)
-  return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
 }
 
 /** 计划文件的人类可读渲染；骨架与完整计划共用一套格式，diff 更直观。 */
@@ -1771,51 +1771,51 @@ function renderPlanMarkdown(taskId: string, plan: ExecutionPlan | undefined, now
   const progress = plan ? planProgress(plan) : undefined
   const lines = [
     `# 执行计划 · ${taskId}`,
-    "",
-    `- 状态：${plan ? (progress?.done === progress?.steps ? "已完成" : "执行中") : "草拟中"}`,
+    '',
+    `- 状态：${plan ? (progress?.done === progress?.steps ? '已完成' : '执行中') : '草拟中'}`,
     ...(plan
       ? [`- 修订：v${plan.revision}`, `- 进度：${progress?.done}/${progress?.steps} 完成`]
       : []),
     `- 更新时间：${now.toISOString()}`,
-    "",
+    '',
   ]
   if (!plan) {
     lines.push(
-      "## 摘要",
-      "",
-      "（等待模型提交：`plan.exit_plan_mode`）",
-      "",
-      "## 步骤",
-      "",
-      "- [ ] 提交后会在这里列出步骤、依赖、完成标准与风险",
-      "",
+      '## 摘要',
+      '',
+      '（等待模型提交：`plan.exit_plan_mode`）',
+      '',
+      '## 步骤',
+      '',
+      '- [ ] 提交后会在这里列出步骤、依赖、完成标准与风险',
+      '',
     )
-    return lines.join("\n")
+    return lines.join('\n')
   }
-  lines.push("## 摘要", "", plan.summary || "（未填写）", "")
+  lines.push('## 摘要', '', plan.summary || '（未填写）', '')
   if (plan.assumptions.length > 0) {
-    lines.push("## 假设", "", ...plan.assumptions.map((item) => `- ${item}`), "")
+    lines.push('## 假设', '', ...plan.assumptions.map((item) => `- ${item}`), '')
   }
-  lines.push("## 步骤", "")
+  lines.push('## 步骤', '')
   for (const step of plan.steps) {
     // 计划文件是给人 review 的：勾选框直接反映步骤状态，不用再去翻事件流
-    const box = step.status === "done" ? "[x]" : step.status === "blocked" ? "[!]" : "[ ]"
-    const marker = step.status === "in_progress" ? "（进行中）" : ""
+    const box = step.status === 'done' ? '[x]' : step.status === 'blocked' ? '[!]' : '[ ]'
+    const marker = step.status === 'in_progress' ? '（进行中）' : ''
     lines.push(`- ${box} ${step.id}：${step.objective}${marker}`)
-    if (step.dependencies.length > 0) lines.push(`  - 依赖：${step.dependencies.join(", ")}`)
+    if (step.dependencies.length > 0) lines.push(`  - 依赖：${step.dependencies.join(', ')}`)
     lines.push(`  - 风险：${step.risk}`)
-    if (step.status !== "pending") lines.push(`  - 状态：${step.status}`)
+    if (step.status !== 'pending') lines.push(`  - 状态：${step.status}`)
     if (step.note) lines.push(`  - 备注：${step.note}`)
     if (step.filesLikelyAffected.length > 0)
-      lines.push(`  - 可能改动：${step.filesLikelyAffected.join(", ")}`)
-    if (step.toolsAllowed.length > 0) lines.push(`  - 工具：${step.toolsAllowed.join(", ")}`)
+      lines.push(`  - 可能改动：${step.filesLikelyAffected.join(', ')}`)
+    if (step.toolsAllowed.length > 0) lines.push(`  - 工具：${step.toolsAllowed.join(', ')}`)
     for (const criterion of step.doneWhen) lines.push(`  - 完成标准：${criterion}`)
   }
-  lines.push("")
+  lines.push('')
   if (plan.validation.length > 0) {
-    lines.push("## 验证", "", ...plan.validation.map((item) => `- ${item}`), "")
+    lines.push('## 验证', '', ...plan.validation.map((item) => `- ${item}`), '')
   }
-  return lines.join("\n")
+  return lines.join('\n')
 }
 
 /**
@@ -1866,7 +1866,7 @@ async function inferRuleTarget(
 /** `candidate` 是否等于根或位于根内部（大小写按平台语义）。 */
 function sameWorkspaceOrInside(candidate: string, root: string): boolean {
   const rel = path.relative(root, candidate)
-  return rel === "" || (!rel.startsWith("..") && !path.isAbsolute(rel))
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
 }
 
 function commonAncestor(left: string, right: string): string {
@@ -1874,8 +1874,8 @@ function commonAncestor(left: string, right: string): string {
   const b = path.resolve(right).split(path.sep)
   const shared: string[] = []
   for (let i = 0; i < Math.min(a.length, b.length); i += 1) {
-    const segmentA = process.platform === "win32" ? a[i]?.toLowerCase() : a[i]
-    const segmentB = process.platform === "win32" ? b[i]?.toLowerCase() : b[i]
+    const segmentA = process.platform === 'win32' ? a[i]?.toLowerCase() : a[i]
+    const segmentB = process.platform === 'win32' ? b[i]?.toLowerCase() : b[i]
     if (segmentA !== segmentB) break
     shared.push(a[i] as string)
   }
@@ -1883,23 +1883,23 @@ function commonAncestor(left: string, right: string): string {
   return joined.length > 0 ? joined : path.parse(left).root
 }
 
-function toKind(id: string): ValidationCheck["kind"] {
+function toKind(id: string): ValidationCheck['kind'] {
   switch (id) {
-    case "typecheck":
-      return "typecheck"
-    case "lint":
-      return "lint"
-    case "build":
-      return "build"
+    case 'typecheck':
+      return 'typecheck'
+    case 'lint':
+      return 'lint'
+    case 'build':
+      return 'build'
     default:
-      return "test"
+      return 'test'
   }
 }
 
 function normalize(
-  req: import("../shared/contracts.js").CommandRequestInput,
-  defaultNetworkProfile: import("../shared/contracts.js").NetworkProfile,
-): import("../shared/contracts.js").CommandRequest {
+  req: import('../shared/contracts.js').CommandRequestInput,
+  defaultNetworkProfile: import('../shared/contracts.js').NetworkProfile,
+): import('../shared/contracts.js').CommandRequest {
   return {
     executable: req.executable,
     args: req.args ?? [],
@@ -1917,7 +1917,7 @@ function normalize(
 
 async function readPackageJson(cwd: string): Promise<unknown> {
   try {
-    const raw = await fs.readFile(path.join(cwd, "package.json"), "utf8")
+    const raw = await fs.readFile(path.join(cwd, 'package.json'), 'utf8')
     return JSON.parse(raw) as unknown
   } catch {
     return {}

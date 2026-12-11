@@ -26,42 +26,42 @@ import type {
   ExecutionPlan,
   TaskMode,
   ValidationReport,
-} from "../../shared/contracts.js"
+} from '../../shared/contracts.js'
 import {
   DecisionSchema,
   ToolUseDecisionSchema,
   isTerminalStatus,
   type TaskStatus,
-} from "../../shared/contracts.js"
-import { AppError, toAppError } from "../../shared/errors.js"
-import { newCallId } from "../../shared/ids.js"
-import { parameterHash } from "../../shared/hash.js"
-import type { ModelMessage } from "../../model/types.js"
-import { messageToText } from "../../model/types.js"
-import { clipByTokens } from "../../shared/tokens.js"
-import { resolveContextWindowTokens } from "../../model/catalog.js"
-import type { ModelGateway } from "../../model/gateway.js"
-import type { Store } from "../../store/types.js"
-import { transitionWithRetry } from "../task-write.js"
-import type { ToolExecutor } from "../../tools/executor.js"
-import { ToolRegistry } from "../../tools/registry.js"
-import type { PolicyEngine } from "../../policy/engine.js"
-import type { PathGuard } from "../../policy/pathguard.js"
-import type { EditEngine } from "../../patch/edit.js"
-import type { Settings } from "../../config/settings.js"
-import type { Logger, Metrics } from "../../observability/logger.js"
-import { assertWithinBudget, budgetPressure } from "../budget.js"
-import { ProgressGuard } from "../progress.js"
-import type { ValidationCheck } from "../../validation/runner.js"
-import { EventSink, nextEventSeq } from "./events.js"
-import { MAX_TRUNCATION_RECOVERIES, OUTPUT_TRUNCATED_CONTINUE } from "./stream.js"
-import { closeDanglingToolUses, seedMessages } from "./messages.js"
-import { assertSafeTransition, saveCheckpoint } from "./plumbing.js"
-import type { LoopRuntime, LoopState } from "./state.js"
-import { assembleTurn } from "./context.js"
-import { callModel } from "./model-call.js"
-import { validateAndDeliver } from "./verify.js"
-import { runToolBatch, type PreparedCall } from "./tools.js"
+} from '../../shared/contracts.js'
+import { AppError, toAppError } from '../../shared/errors.js'
+import { newCallId } from '../../shared/ids.js'
+import { parameterHash } from '../../shared/hash.js'
+import type { ModelMessage } from '../../model/types.js'
+import { messageToText } from '../../model/types.js'
+import { clipByTokens } from '../../shared/tokens.js'
+import { resolveContextWindowTokens } from '../../model/catalog.js'
+import type { ModelGateway } from '../../model/gateway.js'
+import type { Store } from '../../store/types.js'
+import { transitionWithRetry } from '../task-write.js'
+import type { ToolExecutor } from '../../tools/executor.js'
+import { ToolRegistry } from '../../tools/registry.js'
+import type { PolicyEngine } from '../../policy/engine.js'
+import type { PathGuard } from '../../policy/pathguard.js'
+import type { EditEngine } from '../../patch/edit.js'
+import type { Settings } from '../../config/settings.js'
+import type { Logger, Metrics } from '../../observability/logger.js'
+import { assertWithinBudget, budgetPressure } from '../budget.js'
+import { ProgressGuard } from '../progress.js'
+import type { ValidationCheck } from '../../validation/runner.js'
+import { EventSink, nextEventSeq } from './events.js'
+import { MAX_TRUNCATION_RECOVERIES, OUTPUT_TRUNCATED_CONTINUE } from './stream.js'
+import { closeDanglingToolUses, seedMessages } from './messages.js'
+import { assertSafeTransition, saveCheckpoint } from './plumbing.js'
+import type { LoopRuntime, LoopState } from './state.js'
+import { assembleTurn } from './context.js'
+import { callModel } from './model-call.js'
+import { validateAndDeliver } from './verify.js'
+import { runToolBatch, type PreparedCall } from './tools.js'
 
 export interface LoopDeps {
   store: Store
@@ -148,13 +148,13 @@ export interface LoopOutcome {
   status: TaskStatus
   /** 终止原因枚举（data-and-events.md §1.2 第 3 条：终止原因是枚举，不是布尔）。 */
   subtype:
-    | "success"
-    | "error_max_turns"
-    | "error_during_execution"
-    | "error_max_budget_usd"
-    | "error_no_progress"
-    | "approval_required"
-    | "cancelled"
+    | 'success'
+    | 'error_max_turns'
+    | 'error_during_execution'
+    | 'error_max_budget_usd'
+    | 'error_no_progress'
+    | 'approval_required'
+    | 'cancelled'
   summary?: string
   turns: number
   /** 本轮被拒清单（data-and-events.md §1.3 ③）。 */
@@ -182,15 +182,15 @@ export interface LoopOutcome {
  */
 const COMPACTION_SUMMARY_PROMPT = [
   "You compress an AI coding agent's earlier conversation turns into a continuation note.",
-  "The agent will keep working from this note alone, so keep only what it needs:",
-  "- the objective and hard constraints (do not restate the full user request);",
-  "- decisions made and why, including approaches that were rejected;",
-  "- files read or edited (write paths as they appear in the conversation) and what changed;",
-  "- failures: error codes, failing commands, and where the full output was persisted;",
-  "- immediate next steps and open questions.",
-  "Drop chit-chat, tool-call mechanics, and repeated content. Never invent facts.",
-  "Write in the language of the conversation, at most ~300 words.",
-].join("\n")
+  'The agent will keep working from this note alone, so keep only what it needs:',
+  '- the objective and hard constraints (do not restate the full user request);',
+  '- decisions made and why, including approaches that were rejected;',
+  '- files read or edited (write paths as they appear in the conversation) and what changed;',
+  '- failures: error codes, failing commands, and where the full output was persisted;',
+  '- immediate next steps and open questions.',
+  'Drop chit-chat, tool-call mechanics, and repeated content. Never invent facts.',
+  'Write in the language of the conversation, at most ~300 words.',
+].join('\n')
 
 export async function* runTask(
   deps: LoopDeps,
@@ -198,7 +198,7 @@ export async function* runTask(
 ): AsyncGenerator<TaskEvent, LoopOutcome, void> {
   const now = deps.now ?? (() => new Date())
   const state = await deps.store.getTask(options.taskId)
-  if (!state) throw new AppError("INVALID_INPUT", `Task not found: ${options.taskId}`)
+  if (!state) throw new AppError('INVALID_INPUT', `Task not found: ${options.taskId}`)
 
   const events = await deps.store.readAllEvents(options.taskId)
   const sink = new EventSink(deps.store, options.taskId, nextEventSeq(events))
@@ -248,7 +248,7 @@ export async function* runTask(
      */
     activePlan: resumedCheckpoint?.plan,
     lastFailure: undefined,
-    currentStatus: "executing",
+    currentStatus: 'executing',
     progressGuard: new ProgressGuard({ maxNoProgressRounds: state.budget.maxNoProgressRounds }),
     isFreshTask,
   }
@@ -269,7 +269,7 @@ export async function* runTask(
    */
   const repairedDangling = !isFreshTask && closeDanglingToolUses(messages)
   if (repairedDangling) {
-    deps.logger.warn("loop.dangling_tool_use_repaired", { taskId: options.taskId })
+    deps.logger.warn('loop.dangling_tool_use_repaired', { taskId: options.taskId })
   }
 
   /**
@@ -300,7 +300,7 @@ export async function* runTask(
 
   const finish = async (
     status: TaskStatus,
-    subtype: LoopOutcome["subtype"],
+    subtype: LoopOutcome['subtype'],
     summary?: string,
     validation?: ValidationReport,
   ): Promise<{ outcome: LoopOutcome; event?: TaskEvent }> => {
@@ -333,13 +333,13 @@ export async function* runTask(
         options.taskId,
         status,
         (observedFrom) =>
-          sink.reserve("task.status_changed", { from: observedFrom, to: status, subtype }),
+          sink.reserve('task.status_changed', { from: observedFrom, to: status, subtype }),
         { stopIf: (current) => !assertSafeTransition(current.status, status), patch: { usage } },
       )
       if (written.applied && written.event) {
         event = sink.commit(written.event)
       } else {
-        deps.logger.warn("task.finish_write_abandoned", {
+        deps.logger.warn('task.finish_write_abandoned', {
           taskId: options.taskId,
           attempted: status,
           actual: written.state.status,
@@ -353,8 +353,8 @@ export async function* runTask(
          * CLI 报成功、`--continue` 却认为任务还没结束。`cancelling → cancelled`
          * 是合法转换，再走一次 `finish` 就能收敛，且只递归一层。
          */
-        if (written.state.status === "cancelling") {
-          return finish("cancelled", "cancelled", "Cancelled while finishing the task", validation)
+        if (written.state.status === 'cancelling') {
+          return finish('cancelled', 'cancelled', 'Cancelled while finishing the task', validation)
         }
       }
     } else if (latest && from !== status) {
@@ -366,7 +366,7 @@ export async function* runTask(
        * 任务看起来"还在跑"，`--continue` 还会把它当成可恢复任务重新跑一遍。
        * 静默的失败比崩溃更难查，所以这里至少留下一条可诊断的告警。
        */
-      deps.logger.warn("task.status_transition_refused", {
+      deps.logger.warn('task.status_transition_refused', {
         taskId: options.taskId,
         from,
         to: status,
@@ -385,7 +385,7 @@ export async function* runTask(
   }
 
   // 进入执行态
-  if (!isTerminalStatus(state.status) && state.status !== "executing") {
+  if (!isTerminalStatus(state.status) && state.status !== 'executing') {
     /**
      * `state` 是循环开始时的快照，版本号可能已经旧了（创建与开跑之间还有一次写入）。
      * 用重试写入，避免"刚开跑就撞乐观锁"表现为任务卡在 queued。
@@ -400,18 +400,18 @@ export async function* runTask(
     const started = await transitionWithRetry(
       deps.store,
       options.taskId,
-      "executing",
+      'executing',
       (observedFrom) =>
-        sink.reserve("task.status_changed", { from: observedFrom, to: "executing" }),
+        sink.reserve('task.status_changed', { from: observedFrom, to: 'executing' }),
       {
-        stopIf: (current) => isTerminalStatus(current.status) || current.status === "cancelling",
+        stopIf: (current) => isTerminalStatus(current.status) || current.status === 'cancelling',
         patch: { usage },
       },
     )
     if (started.applied && started.event) {
       yield sink.commit(started.event)
     } else {
-      deps.logger.warn("task.start_write_abandoned", {
+      deps.logger.warn('task.start_write_abandoned', {
         taskId: options.taskId,
         actual: started.state.status,
         reason: started.reason,
@@ -435,14 +435,14 @@ export async function* runTask(
       deps.store,
       options.taskId,
       to,
-      (observedFrom) => sink.reserve("task.status_changed", { from: observedFrom, to }),
+      (observedFrom) => sink.reserve('task.status_changed', { from: observedFrom, to }),
       // 重读后若已不允许转到 `to`（例如中途被取消），放弃而不是硬写
       { stopIf: (current) => !assertSafeTransition(current.status, to), patch: { usage } },
     )
     if (!written.applied) {
       // 竞态下别人已经写成了目标状态：不算失败，也不必刷一条误导性的告警
       if (written.state.status !== to) {
-        deps.logger.warn("task.transition_abandoned", {
+        deps.logger.warn('task.transition_abandoned', {
           taskId: options.taskId,
           attempted: to,
           actual: written.state.status,
@@ -465,7 +465,7 @@ export async function* runTask(
    * 于是写工具一直可用 —— 而工具描述在告诉模型"写工具已不可用"。
    */
   const effectiveTaskMode = (): TaskMode =>
-    options.mode === "plan" || deps.isPlanModeActive?.() === true ? "plan" : options.mode
+    options.mode === 'plan' || deps.isPlanModeActive?.() === true ? 'plan' : options.mode
 
   /**
    * 压缩的兜底摘要器（规则折叠后仍超窗口 60% 时才会被调用）。
@@ -479,15 +479,15 @@ export async function* runTask(
    */
   const summarizeMiddle = async (middle: readonly ModelMessage[]): Promise<string> => {
     const digest = clipByTokens(
-      middle.map((message) => messageToText(message)).join("\n\n"),
+      middle.map((message) => messageToText(message)).join('\n\n'),
       Math.min(8_000, Math.floor(contextWindowTokens * 0.25)),
     ).text
     try {
       const response = await deps.gateway.generate(
         {
-          model: deps.settings.model ?? "default",
+          model: deps.settings.model ?? 'default',
           system: COMPACTION_SUMMARY_PROMPT,
-          messages: [{ role: "user", content: digest }],
+          messages: [{ role: 'user', content: digest }],
           tools: [],
           maxTokens: 1_500,
           temperature: 0,
@@ -497,13 +497,13 @@ export async function* runTask(
       usage.inputTokens += response.usage.inputTokens
       usage.outputTokens += response.usage.outputTokens
       usage.costUsd = Number((usage.costUsd + (response.costUsd ?? 0)).toFixed(6))
-      deps.metrics.increment("context.summarized")
+      deps.metrics.increment('context.summarized')
       return response.text
     } catch (err) {
-      deps.logger.warn("compaction.summary_failed", {
+      deps.logger.warn('compaction.summary_failed', {
         error: err instanceof Error ? err.message : String(err),
       })
-      return ""
+      return ''
     }
   }
 
@@ -525,23 +525,23 @@ export async function* runTask(
   while (!isTerminalStatus(s.currentStatus)) {
     /* ---- ① 取消与预算 ---- */
     if (options.signal?.aborted) {
-      yield await sink.emit("task.warning", {
-        reason: "cancelled",
-        message: "Abort signal received",
+      yield await sink.emit('task.warning', {
+        reason: 'cancelled',
+        message: 'Abort signal received',
       })
       // 状态机里 `executing` 等运行态只能经 `cancelling` 到 `cancelled`；
       // 跳过中间态会让终态写不进库（见 finish 里的告警）。
-      const toCancelling = await moveTo("cancelling")
+      const toCancelling = await moveTo('cancelling')
       if (toCancelling) yield toCancelling
-      const settled = await finish("cancelled", "cancelled", "Cancelled by user or caller")
+      const settled = await finish('cancelled', 'cancelled', 'Cancelled by user or caller')
       if (settled.event) yield settled.event
       return settled.outcome
     }
     const latest = await deps.store.getTask(options.taskId)
     if (latest?.cancelRequestedAt) {
-      const toCancelling = await moveTo("cancelling")
+      const toCancelling = await moveTo('cancelling')
       if (toCancelling) yield toCancelling
-      const settled = await finish("cancelled", "cancelled", "Cancel was requested")
+      const settled = await finish('cancelled', 'cancelled', 'Cancel was requested')
       if (settled.event) yield settled.event
       return settled.outcome
     }
@@ -549,13 +549,13 @@ export async function* runTask(
     try {
       assertWithinBudget(state.budget, usage, now().getTime())
     } catch (err) {
-      const appError = toAppError(err, "BUDGET_EXCEEDED")
-      yield await sink.emit("task.failed", { code: appError.code, message: appError.message })
+      const appError = toAppError(err, 'BUDGET_EXCEEDED')
+      yield await sink.emit('task.failed', { code: appError.code, message: appError.message })
       const settled = await finish(
-        appError.code === "BUDGET_EXCEEDED" && usage.costUsd >= state.budget.maxCostUsd
-          ? "failed"
-          : "expired",
-        usage.costUsd >= state.budget.maxCostUsd ? "error_max_budget_usd" : "error_max_turns",
+        appError.code === 'BUDGET_EXCEEDED' && usage.costUsd >= state.budget.maxCostUsd
+          ? 'failed'
+          : 'expired',
+        usage.costUsd >= state.budget.maxCostUsd ? 'error_max_budget_usd' : 'error_max_turns',
         appError.message,
       )
       if (settled.event) yield settled.event
@@ -567,8 +567,8 @@ export async function* runTask(
 
     /* ---- ③ 模型决策 ---- */
     const step = yield* callModel(rt, turn)
-    if (step.kind === "finished") return step.outcome
-    if (step.kind === "continue") continue
+    if (step.kind === 'finished') return step.outcome
+    if (step.kind === 'continue') continue
     const response = step.response
 
     /* ---- ④ 解析决策 ---- */
@@ -587,7 +587,7 @@ export async function* runTask(
       for (const call of response.toolCalls) {
         const callId = call.id || newCallId()
         const check = ToolUseDecisionSchema.safeParse({
-          type: "tool_use",
+          type: 'tool_use',
           callId,
           toolName: call.name,
           args: call.args,
@@ -616,25 +616,25 @@ export async function* runTask(
      * 实测（ScriptedProvider 回放 `stopReason: "max_tokens"` + 半截文本）
      * 拿到的就是 `completed / success`。
      */
-    if (response.stopReason === "error") {
+    if (response.stopReason === 'error') {
       const message =
-        "The model reported an error stop reason; this response carries no usable decision."
-      yield await sink.emit("task.failed", { code: "MODEL_INVALID_OUTPUT", message })
-      const settled = await finish("failed", "error_during_execution", message)
+        'The model reported an error stop reason; this response carries no usable decision.'
+      yield await sink.emit('task.failed', { code: 'MODEL_INVALID_OUTPUT', message })
+      const settled = await finish('failed', 'error_during_execution', message)
       if (settled.event) yield settled.event
       return settled.outcome
     }
 
-    if (response.stopReason === "max_tokens" && batch.length === 0) {
+    if (response.stopReason === 'max_tokens' && batch.length === 0) {
       s.truncationRecoveries += 1
-      deps.metrics.increment("model.output_truncated")
+      deps.metrics.increment('model.output_truncated')
       if (s.truncationRecoveries > MAX_TRUNCATION_RECOVERIES) {
         const message =
           `Model output was truncated by the token limit ${s.truncationRecoveries} time(s) in a row. ` +
-          "This task cannot be delivered: the last response was cut off mid-thought. " +
-          "Reduce the requested output size (split the work into smaller steps) and rerun."
-        yield await sink.emit("task.failed", { code: "MODEL_INVALID_OUTPUT", message })
-        const settled = await finish("failed", "error_during_execution", message)
+          'This task cannot be delivered: the last response was cut off mid-thought. ' +
+          'Reduce the requested output size (split the work into smaller steps) and rerun.'
+        yield await sink.emit('task.failed', { code: 'MODEL_INVALID_OUTPUT', message })
+        const settled = await finish('failed', 'error_during_execution', message)
         if (settled.event) yield settled.event
         return settled.outcome
       }
@@ -644,74 +644,74 @@ export async function* runTask(
        * 空文本（纯思考被截断）不落空消息 —— 后端会拒绝空 content。
        */
       if (response.text.trim().length > 0) {
-        messages.push({ role: "assistant", content: response.text })
+        messages.push({ role: 'assistant', content: response.text })
       }
-      messages.push({ role: "user", content: OUTPUT_TRUNCATED_CONTINUE })
+      messages.push({ role: 'user', content: OUTPUT_TRUNCATED_CONTINUE })
       await flushMessages()
-      yield await sink.emit("task.warning", {
-        reason: "output_truncated",
+      yield await sink.emit('task.warning', {
+        reason: 'output_truncated',
         attempt: s.truncationRecoveries,
         limit: MAX_TRUNCATION_RECOVERIES,
       })
       continue
     }
 
-    if (response.stopReason === "unknown") {
+    if (response.stopReason === 'unknown') {
       // 原因不明时不猜：留一条可诊断的记录，仍按常规路径推进（文本通常是完整的）
-      deps.logger.warn("model.stop_reason_unknown", { taskId: options.taskId, turn: s.turns })
+      deps.logger.warn('model.stop_reason_unknown', { taskId: options.taskId, turn: s.turns })
     }
 
     if (response.toolCalls.length === 0) {
       const single: Decision =
-        response.decisionHint === "ask"
+        response.decisionHint === 'ask'
           ? // 只有后端显式标注"这是提问"才走 ask 分支；猜文本里有没有问号是靠不住的
-            { type: "ask" as const, question: response.text }
-          : { type: "final" as const, summary: response.text }
+            { type: 'ask' as const, question: response.text }
+          : { type: 'final' as const, summary: response.text }
       const parsed = DecisionSchema.safeParse(single)
       if (!parsed.success) {
         // 格式错误是模型自己能纠的，不该终止：回喂一条纠错消息，并把重试计入步数
         messages.push({
-          role: "user",
+          role: 'user',
           content: `Your last output could not be parsed: ${parsed.error.message}. Reply with a single tool call or a final summary.`,
         })
-        deps.metrics.increment("model.format_error")
+        deps.metrics.increment('model.format_error')
         continue
       }
       decided = parsed.data
     } else if (invalidCall !== undefined) {
       messages.push({
-        role: "user",
+        role: 'user',
         content:
           `Your last output contained a malformed tool call: ${invalidCall}. ` +
-          "Nothing was executed. Reply with well-formed tool calls or a final summary.",
+          'Nothing was executed. Reply with well-formed tool calls or a final summary.',
       })
-      deps.metrics.increment("model.format_error")
+      deps.metrics.increment('model.format_error')
       continue
     }
 
     /* ---- ⑤ final：验证并交付 ---- */
-    if (decided?.type === "final") {
+    if (decided?.type === 'final') {
       const delivered = yield* validateAndDeliver(rt, decided)
-      if (delivered.kind === "finished") return delivered.outcome
+      if (delivered.kind === 'finished') return delivered.outcome
       continue
     }
 
     /* ---- ⑥ ask：暂等人 ---- */
-    if (decided?.type === "ask") {
-      messages.push({ role: "assistant", content: decided.question })
+    if (decided?.type === 'ask') {
+      messages.push({ role: 'assistant', content: decided.question })
       await flushMessages()
-      yield await sink.emit("task.warning", {
-        reason: "clarification_required",
+      yield await sink.emit('task.warning', {
+        reason: 'clarification_required',
         question: decided.question,
       })
-      const settled = await finish("paused", "approval_required", decided.question)
+      const settled = await finish('paused', 'approval_required', decided.question)
       if (settled.event) yield settled.event
       return settled.outcome
     }
 
     /* ---- ⑦ 工具执行：本轮所有 tool_use 按序执行 ---- */
     const tools = yield* runToolBatch(rt, batch, turn.availableToolNames)
-    if (tools.kind === "finished") return tools.outcome
+    if (tools.kind === 'finished') return tools.outcome
 
     /* ---- ⑩ 检查点 ---- */
     s.currentStatus = (await deps.store.getTask(options.taskId))?.status ?? s.currentStatus
@@ -728,18 +728,18 @@ export async function* runTask(
 
     const pressure = budgetPressure(state.budget, usage, now().getTime())
     if (pressure >= 1) {
-      yield await sink.emit("task.failed", { code: "BUDGET_EXCEEDED", message: "Budget exhausted" })
+      yield await sink.emit('task.failed', { code: 'BUDGET_EXCEEDED', message: 'Budget exhausted' })
       const settled = await finish(
-        "expired",
-        "error_max_turns",
-        "Budget exhausted before completion",
+        'expired',
+        'error_max_turns',
+        'Budget exhausted before completion',
       )
       if (settled.event) yield settled.event
       return settled.outcome
     }
   }
 
-  const settled = await finish(s.currentStatus, "error_max_turns", "Loop exited")
+  const settled = await finish(s.currentStatus, 'error_max_turns', 'Loop exited')
   if (settled.event) yield settled.event
   return settled.outcome
 }
@@ -751,8 +751,8 @@ export async function* runTask(
  * （测试与外部深路径导入都在用），所以从 `loop/index.ts` 继续转出去。
  * ------------------------------------------------------------------ */
 
-export { nextEventSeq } from "./events.js"
-export { closeDanglingToolUses, renderToolResultForModel } from "./messages.js"
-export { computeDiff } from "./delivery.js"
+export { nextEventSeq } from './events.js'
+export { closeDanglingToolUses, renderToolResultForModel } from './messages.js'
+export { computeDiff } from './delivery.js'
 
 export { parameterHash }

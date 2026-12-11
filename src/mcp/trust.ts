@@ -6,22 +6,22 @@
  * canonical workspace path, server name, and effective server configuration.
  */
 
-import { randomUUID } from "node:crypto"
-import { constants as fsConstants, promises as fs } from "node:fs"
-import os from "node:os"
-import path from "node:path"
+import { randomUUID } from 'node:crypto'
+import { constants as fsConstants, promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
-import { sha256 } from "../shared/hash.js"
-import { resolveHttpConfig, resolveStdioConfig, type McpServerConfig } from "./client.js"
+import { sha256 } from '../shared/hash.js'
+import { resolveHttpConfig, resolveStdioConfig, type McpServerConfig } from './client.js'
 
-const TRUST_FILE = "trust-store.json"
+const TRUST_FILE = 'trust-store.json'
 const TRUST_VERSION = 1
 const MAX_TRUST_FILE_BYTES = 2 * 1024 * 1024
 const MAX_TRUST_ENTRIES = 10_000
 
 export interface McpServerStartupRequest {
   serverName: string
-  transport: "stdio" | "http"
+  transport: 'stdio' | 'http'
   /** Hash of the effective config. Secrets are included in the hash, never stored or displayed. */
   fingerprint: string
   command?: string
@@ -45,7 +45,7 @@ interface TrustFile {
 
 function stableValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stableValue)
-  if (typeof value !== "object" || value === null) return value
+  if (typeof value !== 'object' || value === null) return value
   const record = value as Record<string, unknown>
   return Object.fromEntries(
     Object.keys(record)
@@ -55,7 +55,7 @@ function stableValue(value: unknown): unknown {
 }
 
 export function fingerprintMcpServer(serverName: string, config: McpServerConfig): string {
-  const effective = "command" in config ? resolveStdioConfig(config) : resolveHttpConfig(config)
+  const effective = 'command' in config ? resolveStdioConfig(config) : resolveHttpConfig(config)
   return sha256(JSON.stringify(stableValue({ serverName, config: effective })))
 }
 
@@ -71,7 +71,7 @@ function redactArgs(args: readonly string[]): string[] {
     if (redactNext || redactScriptNext || arg.length > 512) {
       redactNext = false
       redactScriptNext = false
-      return "[REDACTED]"
+      return '[REDACTED]'
     }
     if (sensitiveFlag.test(arg)) {
       redactNext = true
@@ -84,14 +84,14 @@ function redactArgs(args: readonly string[]): string[] {
     if (/^https?:\/\//i.test(arg) && /[?&](?:token|secret|key|password)=/i.test(arg)) {
       try {
         const url = new URL(arg)
-        url.search = ""
-        url.hash = ""
+        url.search = ''
+        url.hash = ''
         return url.toString()
       } catch {
-        return "[REDACTED URL]"
+        return '[REDACTED URL]'
       }
     }
-    return arg.replace(/(Bearer\s+)\S+/gi, "$1[REDACTED]").replace(assignment, "$1[REDACTED]")
+    return arg.replace(/(Bearer\s+)\S+/gi, '$1[REDACTED]').replace(assignment, '$1[REDACTED]')
   })
 }
 
@@ -100,17 +100,17 @@ function safeHttpUrl(raw: string): string {
     const url = new URL(raw)
     // Credentials, query strings, and token-like path segments are not shown.
     const safePath = url.pathname
-      .split("/")
+      .split('/')
       .map((segment) =>
         /(?:token|secret|password|credential|authorization|api[-_]?key)/i.test(segment) ||
         segment.length > 24
-          ? "[REDACTED]"
+          ? '[REDACTED]'
           : segment,
       )
-      .join("/")
+      .join('/')
     return url.origin + safePath
   } catch {
-    return "(invalid URL)"
+    return '(invalid URL)'
   }
 }
 
@@ -119,13 +119,13 @@ export function createMcpServerStartupRequest(
   config: McpServerConfig,
 ): McpServerStartupRequest {
   const fingerprint = fingerprintMcpServer(serverName, config)
-  if ("command" in config) {
+  if ('command' in config) {
     const effective = resolveStdioConfig(config)
     return {
       serverName,
-      transport: "stdio",
+      transport: 'stdio',
       fingerprint,
-      command: redactArgs([effective.command])[0] ?? "[REDACTED]",
+      command: redactArgs([effective.command])[0] ?? '[REDACTED]',
       args: redactArgs(effective.args ?? []),
       environmentKeys: Object.keys(effective.env ?? {}).sort(),
     }
@@ -134,7 +134,7 @@ export function createMcpServerStartupRequest(
   const effective = resolveHttpConfig(config)
   return {
     serverName,
-    transport: "http",
+    transport: 'http',
     fingerprint,
     url: safeHttpUrl(effective.url),
     headerNames: Object.keys(effective.headers ?? {}).sort(),
@@ -142,7 +142,7 @@ export function createMcpServerStartupRequest(
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function emptyTrustFile(): TrustFile {
@@ -155,7 +155,7 @@ function parseTrustFile(raw: string): TrustFile {
     parsed = JSON.parse(raw)
   } catch (error) {
     throw new Error(
-      "Trust store file is invalid JSON: " +
+      'Trust store file is invalid JSON: ' +
         (error instanceof Error ? error.message : String(error)),
       { cause: error },
     )
@@ -166,27 +166,27 @@ function parseTrustFile(raw: string): TrustFile {
     !Array.isArray(parsed.entries) ||
     (parsed.workspaces !== undefined && !Array.isArray(parsed.workspaces))
   ) {
-    throw new Error("Trust store has an unsupported or invalid format")
+    throw new Error('Trust store has an unsupported or invalid format')
   }
   const workspaces = (parsed.workspaces ?? []) as unknown[]
-  if (workspaces.some((workspace) => typeof workspace !== "string" || workspace.length === 0)) {
-    throw new Error("Trust store contains an invalid workspace entry")
+  if (workspaces.some((workspace) => typeof workspace !== 'string' || workspace.length === 0)) {
+    throw new Error('Trust store contains an invalid workspace entry')
   }
   if (parsed.entries.length + workspaces.length > MAX_TRUST_ENTRIES) {
-    throw new Error("Trust store exceeds " + MAX_TRUST_ENTRIES + " entries")
+    throw new Error('Trust store exceeds ' + MAX_TRUST_ENTRIES + ' entries')
   }
   const entries: TrustEntry[] = []
   for (const item of parsed.entries) {
     if (
       !isRecord(item) ||
-      typeof item.workspaceRoot !== "string" ||
-      typeof item.serverName !== "string" ||
-      typeof item.fingerprint !== "string" ||
+      typeof item.workspaceRoot !== 'string' ||
+      typeof item.serverName !== 'string' ||
+      typeof item.fingerprint !== 'string' ||
       item.workspaceRoot.length === 0 ||
       item.serverName.length === 0 ||
       !/^[a-f0-9]{64}$/i.test(item.fingerprint)
     ) {
-      throw new Error("Trust store contains an invalid MCP entry")
+      throw new Error('Trust store contains an invalid MCP entry')
     }
     entries.push({
       workspaceRoot: item.workspaceRoot,
@@ -215,7 +215,7 @@ export class TrustStore {
     const file = await this.read()
     if (file.workspaces.includes(canonicalWorkspace)) return
     if (file.entries.length + file.workspaces.length >= MAX_TRUST_ENTRIES) {
-      throw new Error("Trust store reached its " + MAX_TRUST_ENTRIES + "-entry limit")
+      throw new Error('Trust store reached its ' + MAX_TRUST_ENTRIES + '-entry limit')
     }
     await this.write({
       ...file,
@@ -253,7 +253,7 @@ export class TrustStore {
   async trust(workspaceRoot: string, serverName: string, fingerprint: string): Promise<void> {
     const canonicalWorkspace = await fs.realpath(workspaceRoot)
     if (!/^[a-f0-9]{64}$/i.test(fingerprint)) {
-      throw new Error("Invalid MCP configuration fingerprint")
+      throw new Error('Invalid MCP configuration fingerprint')
     }
     const file = await this.read()
     const entries = file.entries.filter(
@@ -261,7 +261,7 @@ export class TrustStore {
     )
     entries.push({ workspaceRoot: canonicalWorkspace, serverName, fingerprint })
     if (entries.length + file.workspaces.length > MAX_TRUST_ENTRIES) {
-      throw new Error("Trust store reached its " + MAX_TRUST_ENTRIES + "-entry limit")
+      throw new Error('Trust store reached its ' + MAX_TRUST_ENTRIES + '-entry limit')
     }
     await this.write({ ...file, entries })
   }
@@ -277,7 +277,7 @@ export class TrustStore {
   }
 
   private get directory(): string {
-    return path.join(this.homeDir, ".mod")
+    return path.join(this.homeDir, '.mod')
   }
 
   private get filePath(): string {
@@ -289,11 +289,11 @@ export class TrustStore {
     const expectedDirectory = path.join(canonicalParent, path.basename(this.directory))
     const canonicalDirectory = await fs.realpath(this.directory)
     if (canonicalDirectory !== expectedDirectory) {
-      throw new Error("Trust store directory must be a real directory, not a symlink")
+      throw new Error('Trust store directory must be a real directory, not a symlink')
     }
     const stat = await fs.stat(canonicalDirectory)
     if (!stat.isDirectory()) {
-      throw new Error("Trust store directory must be a real directory")
+      throw new Error('Trust store directory must be a real directory')
     }
     return canonicalDirectory
   }
@@ -305,20 +305,20 @@ export class TrustStore {
    */
   private async verifyOpenedFile(
     filePath: string,
-    openedStat: Awaited<ReturnType<Awaited<ReturnType<typeof fs.open>>["stat"]>>,
+    openedStat: Awaited<ReturnType<Awaited<ReturnType<typeof fs.open>>['stat']>>,
     expectedDirectory: string,
   ): Promise<void> {
     const currentDirectory = await this.canonicalDirectory()
     if (currentDirectory !== expectedDirectory) {
-      throw new Error("Trust store directory changed while it was being accessed")
+      throw new Error('Trust store directory changed while it was being accessed')
     }
     const canonicalFile = await fs.realpath(filePath)
     if (path.dirname(canonicalFile) !== expectedDirectory) {
-      throw new Error("Trust store file must remain inside the trust directory")
+      throw new Error('Trust store file must remain inside the trust directory')
     }
     const currentStat = await fs.stat(canonicalFile)
     if (openedStat.dev !== currentStat.dev || openedStat.ino !== currentStat.ino) {
-      throw new Error("Trust store file changed while it was being opened")
+      throw new Error('Trust store file changed while it was being opened')
     }
   }
 
@@ -327,7 +327,7 @@ export class TrustStore {
     await fs.mkdir(this.directory, { recursive: true, mode: 0o700 })
     const canonicalDirectory = await this.canonicalDirectory()
 
-    if (process.platform !== "win32") {
+    if (process.platform !== 'win32') {
       const noFollow = fsConstants.O_NOFOLLOW
       const directoryFlag = fsConstants.O_DIRECTORY ?? 0
       const handle = await fs.open(
@@ -342,7 +342,7 @@ export class TrustStore {
           openedStat.dev !== currentStat.dev ||
           openedStat.ino !== currentStat.ino
         ) {
-          throw new Error("Trust store directory changed while it was being opened")
+          throw new Error('Trust store directory changed while it was being opened')
         }
         await handle.chmod(0o700)
       } finally {
@@ -356,26 +356,26 @@ export class TrustStore {
     let handle: Awaited<ReturnType<typeof fs.open>> | undefined
     try {
       const canonicalDirectory = await this.canonicalDirectory()
-      const noFollow = process.platform === "win32" ? 0 : fsConstants.O_NOFOLLOW
+      const noFollow = process.platform === 'win32' ? 0 : fsConstants.O_NOFOLLOW
       handle = await fs.open(this.filePath, fsConstants.O_RDONLY | noFollow)
       const openedStat = await handle.stat()
       if (!openedStat.isFile()) {
-        throw new Error("MCP trust file must be a regular file, not a symlink")
+        throw new Error('MCP trust file must be a regular file, not a symlink')
       }
       if (openedStat.size > MAX_TRUST_FILE_BYTES) {
-        throw new Error("MCP trust file exceeds " + MAX_TRUST_FILE_BYTES + " bytes")
+        throw new Error('MCP trust file exceeds ' + MAX_TRUST_FILE_BYTES + ' bytes')
       }
 
       await this.verifyOpenedFile(this.filePath, openedStat, canonicalDirectory)
-      const raw = await handle.readFile({ encoding: "utf8" })
-      if (Buffer.byteLength(raw, "utf8") > MAX_TRUST_FILE_BYTES) {
-        throw new Error("MCP trust file exceeds " + MAX_TRUST_FILE_BYTES + " bytes")
+      const raw = await handle.readFile({ encoding: 'utf8' })
+      if (Buffer.byteLength(raw, 'utf8') > MAX_TRUST_FILE_BYTES) {
+        throw new Error('MCP trust file exceeds ' + MAX_TRUST_FILE_BYTES + ' bytes')
       }
       return parseTrustFile(raw)
     } catch (error) {
       if (isNotFound(error)) return emptyTrustFile()
       if (isSymlinkLoop(error)) {
-        throw new Error("MCP trust file must be a regular file, not a symlink", {
+        throw new Error('MCP trust file must be a regular file, not a symlink', {
           cause: error,
         })
       }
@@ -387,18 +387,18 @@ export class TrustStore {
 
   private async write(file: TrustFile): Promise<void> {
     const canonicalDirectory = await this.ensureDirectory()
-    const tempPath = path.join(canonicalDirectory, "." + TRUST_FILE + "." + randomUUID() + ".tmp")
+    const tempPath = path.join(canonicalDirectory, '.' + TRUST_FILE + '.' + randomUUID() + '.tmp')
     const targetPath = path.join(canonicalDirectory, TRUST_FILE)
-    const handle = await fs.open(tempPath, "wx", 0o600)
+    const handle = await fs.open(tempPath, 'wx', 0o600)
     let openedStat: Awaited<ReturnType<typeof handle.stat>> | undefined
     let committed = false
     try {
       openedStat = await handle.stat()
       if (!openedStat.isFile()) {
-        throw new Error("Trust store temporary file is not a regular file")
+        throw new Error('Trust store temporary file is not a regular file')
       }
       await this.verifyOpenedFile(tempPath, openedStat, canonicalDirectory)
-      await handle.writeFile(JSON.stringify(file, null, 2) + "\n", "utf8")
+      await handle.writeFile(JSON.stringify(file, null, 2) + '\n', 'utf8')
       await handle.sync()
       await this.verifyOpenedFile(tempPath, openedStat, canonicalDirectory)
 
@@ -420,9 +420,9 @@ export class TrustStore {
 }
 
 function isNotFound(error: unknown): boolean {
-  return isRecord(error) && error.code === "ENOENT"
+  return isRecord(error) && error.code === 'ENOENT'
 }
 
 function isSymlinkLoop(error: unknown): boolean {
-  return isRecord(error) && error.code === "ELOOP"
+  return isRecord(error) && error.code === 'ELOOP'
 }

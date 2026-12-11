@@ -5,18 +5,18 @@
  * 落库量、首屏延迟和"看起来是否实时"。合并逻辑本身也在这里，见 `takeProgress`。
  */
 
-import type { CommandOutputChunk } from "../../shared/contracts.js"
-import { stripAnsi } from "../../shared/sanitize.js"
+import type { CommandOutputChunk } from '../../shared/contracts.js'
+import { stripAnsi } from '../../shared/sanitize.js'
 
 /** 单轮输出被截断时最多续写几次（超过就是"写不完"，要交给人）。 */
 export const MAX_TRUNCATION_RECOVERIES = 3
 
 /** 截断续写指令：明确说"接着写"，避免模型重新生成整段。 */
 export const OUTPUT_TRUNCATED_CONTINUE =
-  "[output-truncated] Your previous message was cut off by the output token limit " +
-  "(stop_reason: max_tokens). Continue from exactly where it stopped — do not restart " +
-  "the whole answer and do not summarize what you already wrote. " +
-  "If the remaining work does not fit in one response, reply with a tool call that splits it."
+  '[output-truncated] Your previous message was cut off by the output token limit ' +
+  '(stop_reason: max_tokens). Continue from exactly where it stopped — do not restart ' +
+  'the whole answer and do not summarize what you already wrote. ' +
+  'If the remaining work does not fit in one response, reply with a tool call that splits it.'
 
 /**
  * 流式增量的合并阈值。
@@ -52,7 +52,7 @@ export function progressTick(): Promise<void> {
   return new Promise((resolve) => {
     const timer = setTimeout(resolve, PROGRESS_TICK_MS)
     // 定时器不应把进程吊着（测试结束时尤其明显）
-    if (typeof timer.unref === "function") timer.unref()
+    if (typeof timer.unref === 'function') timer.unref()
   })
 }
 
@@ -65,16 +65,16 @@ export function progressTick(): Promise<void> {
  */
 export function takeProgress(
   queue: CommandOutputChunk[],
-): Array<{ stream: "stdout" | "stderr"; text: string }> {
+): Array<{ stream: 'stdout' | 'stderr'; text: string }> {
   if (queue.length === 0) return []
-  const byStream = new Map<"stdout" | "stderr", string>()
+  const byStream = new Map<'stdout' | 'stderr', string>()
   for (const chunk of queue.splice(0, queue.length)) {
-    byStream.set(chunk.stream, (byStream.get(chunk.stream) ?? "") + chunk.text)
+    byStream.set(chunk.stream, (byStream.get(chunk.stream) ?? '') + chunk.text)
   }
-  const out: Array<{ stream: "stdout" | "stderr"; text: string }> = []
+  const out: Array<{ stream: 'stdout' | 'stderr'; text: string }> = []
   for (const [stream, raw] of byStream) {
     // 只去掉行尾空白：行首缩进是输出格式的一部分（测试报告的缩进树、表格对齐）
-    const text = stripAnsi(raw).replace(/\s+$/u, "")
+    const text = stripAnsi(raw).replace(/\s+$/u, '')
     if (text.trim().length === 0) continue
     out.push({
       stream,

@@ -8,18 +8,18 @@
  * 与状态迁移，所以能脱离主循环单独构造输入来验证（压缩阈值、锚点内容、工具过滤）。
  */
 
-import type { TaskEvent } from "../../shared/contracts.js"
-import type { ModelMessage } from "../../model/types.js"
-import type { ToolRegistry } from "../../tools/registry.js"
-import { buildAnchorsBlock } from "../../context/system-prompt.js"
-import { compact, dedupeMessages } from "../../context/compaction.js"
-import { resolveContextWindowTokens } from "../../model/catalog.js"
-import type { LoopRuntime } from "./state.js"
+import type { TaskEvent } from '../../shared/contracts.js'
+import type { ModelMessage } from '../../model/types.js'
+import type { ToolRegistry } from '../../tools/registry.js'
+import { buildAnchorsBlock } from '../../context/system-prompt.js'
+import { compact, dedupeMessages } from '../../context/compaction.js'
+import { resolveContextWindowTokens } from '../../model/catalog.js'
+import type { LoopRuntime } from './state.js'
 
 /** 一轮装配的产物：工具清单 + 实际发给模型的消息。 */
 export interface TurnContext {
   /** 本轮装配出的工具集合（`specs` 下发 schema，`executable` 收口执行）。 */
-  assembled: ReturnType<ToolRegistry["assemble"]>
+  assembled: ReturnType<ToolRegistry['assemble']>
   /** 本轮真正可执行的工具名（执行层按它收口，避免"模型点名就能跑"）。 */
   availableToolNames: Set<string>
   /** 压缩后的消息序列（含 system 与动态上下文）。 */
@@ -62,13 +62,13 @@ export async function* assembleTurn(
              * "卡在哪一步"是模型最需要而摘要最容易丢掉的信息。
              */
             pending: rt.s.activePlan.steps
-              .filter((step) => step.status !== "done")
+              .filter((step) => step.status !== 'done')
               .map((step) =>
-                step.status === "pending"
+                step.status === 'pending'
                   ? `${step.id}: ${step.objective}`
                   : `${step.id} (${step.status}): ${step.objective}`,
               ),
-            done: rt.s.activePlan.steps.filter((step) => step.status === "done").length,
+            done: rt.s.activePlan.steps.filter((step) => step.status === 'done').length,
             total: rt.s.activePlan.steps.length,
             revision: rt.s.activePlan.revision,
           },
@@ -91,17 +91,17 @@ export async function* assembleTurn(
   })
   const refreshedProjectRules = await rt.options.dynamicProjectRules?.()
   const contextMessages: ModelMessage[] = [
-    { role: "system", content: rt.options.systemPrompt },
+    { role: 'system', content: rt.options.systemPrompt },
     {
-      role: "user",
+      role: 'user',
       content: [
         rt.options.dynamicContext(rt.s.turns + 1, rt.s.activePlan),
         anchors,
         rt.options.repoMap,
         refreshedProjectRules,
       ]
-        .filter((part): part is string => typeof part === "string" && part.length > 0)
-        .join("\n\n"),
+        .filter((part): part is string => typeof part === 'string' && part.length > 0)
+        .join('\n\n'),
     },
     ...messages,
   ]
@@ -118,8 +118,8 @@ export async function* assembleTurn(
     })
     if (compacted.compacted) {
       // 压缩前后各发一条事件（development-guide.md §9.6）
-      yield await rt.sink.emit("task.warning", {
-        reason: "context_compacted",
+      yield await rt.sink.emit('task.warning', {
+        reason: 'context_compacted',
         beforeTokens: compacted.beforeTokens,
         afterTokens: compacted.afterTokens,
         folded: compacted.folded,
@@ -128,7 +128,7 @@ export async function* assembleTurn(
           : { summarized: false }),
       })
       sentMessages = compacted.messages
-      rt.deps.metrics.increment("context.compaction")
+      rt.deps.metrics.increment('context.compaction')
     }
   }
 

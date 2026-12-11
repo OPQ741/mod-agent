@@ -9,10 +9,10 @@
  * 让测试能断言"我们实际发出去的线格式"，而不是只看最终返回值。
  */
 
-import { appendFileSync } from "node:fs"
-import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js"
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
-import { z } from "zod"
+import { appendFileSync } from 'node:fs'
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import { z } from 'zod'
 
 const probeFile = process.env.MCP_PROBE_FILE
 
@@ -32,7 +32,7 @@ function tapTransport(inner) {
       await inner.start()
     },
     async send(message, options) {
-      record("out", message)
+      record('out', message)
       await inner.send(message, options)
     },
     async close() {
@@ -40,7 +40,7 @@ function tapTransport(inner) {
     },
     set onmessage(handler) {
       inner.onmessage = (message) => {
-        record("in", message)
+        record('in', message)
         handler(message)
       }
     },
@@ -65,37 +65,37 @@ function tapTransport(inner) {
   }
 }
 
-const server = new McpServer({ name: "sdk-conformance", version: "1.0.0" })
+const server = new McpServer({ name: 'sdk-conformance', version: '1.0.0' })
 
 server.registerTool(
-  "echo",
+  'echo',
   {
-    description: "Echo the provided text",
+    description: 'Echo the provided text',
     inputSchema: { text: z.string() },
   },
-  async ({ text }) => ({ content: [{ type: "text", text: `ECHO:${text}` }] }),
+  async ({ text }) => ({ content: [{ type: 'text', text: `ECHO:${text}` }] }),
 )
 
 server.registerTool(
-  "boom",
+  'boom',
   {
-    description: "Always reports a tool-level error",
+    description: 'Always reports a tool-level error',
     inputSchema: {},
   },
-  async () => ({ content: [{ type: "text", text: "BOOM" }], isError: true }),
+  async () => ({ content: [{ type: 'text', text: 'BOOM' }], isError: true }),
 )
 
 // 结构化内容：验证 client 对多 block / 非 text block 的解析不会崩
 server.registerTool(
-  "mixed",
+  'mixed',
   {
-    description: "Returns two text blocks",
+    description: 'Returns two text blocks',
     inputSchema: {},
   },
   async () => ({
     content: [
-      { type: "text", text: "first" },
-      { type: "text", text: "second" },
+      { type: 'text', text: 'first' },
+      { type: 'text', text: 'second' },
     ],
   }),
 )

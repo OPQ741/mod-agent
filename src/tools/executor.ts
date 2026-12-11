@@ -17,8 +17,8 @@
  * 工具错误是数据不是异常，模型下一轮顺手就能改对。
  */
 
-import { z } from "zod"
-import { asRecord } from "../shared/casts.js"
+import { z } from 'zod'
+import { asRecord } from '../shared/casts.js'
 import type {
   AgentTool,
   CommandResult,
@@ -26,14 +26,14 @@ import type {
   ToolExecutionResult,
   TaskMode,
   PermissionMode,
-} from "../shared/contracts.js"
-import { AppError, toAppError } from "../shared/errors.js"
-import { clipByTokens, estimateTokens } from "../shared/tokens.js"
-import { redactSecrets } from "../shared/sanitize.js"
-import { newCallId } from "../shared/ids.js"
-import { parameterHash } from "../shared/hash.js"
-import type { PolicyDecision } from "../policy/engine.js"
-import type { ToolRegistry } from "./registry.js"
+} from '../shared/contracts.js'
+import { AppError, toAppError } from '../shared/errors.js'
+import { clipByTokens, estimateTokens } from '../shared/tokens.js'
+import { redactSecrets } from '../shared/sanitize.js'
+import { newCallId } from '../shared/ids.js'
+import { parameterHash } from '../shared/hash.js'
+import type { PolicyDecision } from '../policy/engine.js'
+import type { ToolRegistry } from './registry.js'
 
 export interface ToolHooks {
   /** 返回 false / 抛出即阻断（exit 2 语义）。 */
@@ -58,8 +58,8 @@ export interface ApprovalRequestInfo {
 }
 
 export type ExecutionOutcome =
-  | { kind: "result"; result: ToolExecutionResult }
-  | { kind: "approval"; approval: ApprovalRequestInfo; result: ToolExecutionResult }
+  | { kind: 'result'; result: ToolExecutionResult }
+  | { kind: 'approval'; approval: ApprovalRequestInfo; result: ToolExecutionResult }
 
 export interface ToolExecutorOptions {
   registry: ToolRegistry
@@ -108,12 +108,12 @@ export class ToolExecutor {
     if (!tool) {
       // ① 工具查找失败：回喂而不是抛错，让模型有机会把自己编的工具名改对
       return {
-        kind: "result",
+        kind: 'result',
         result: failedResult(
           ctx.callId,
           toolName,
           `Unknown tool: ${toolName}. Available tools are listed in your instructions; use tool_search to activate deferred ones.`,
-          "TOOL_NOT_FOUND",
+          'TOOL_NOT_FOUND',
           false,
           startedAt,
         ),
@@ -124,12 +124,12 @@ export class ToolExecutor {
     const parsed = tool.inputSchema.safeParse(params.args)
     if (!parsed.success) {
       return {
-        kind: "result",
+        kind: 'result',
         result: failedResult(
           ctx.callId,
           toolName,
           `Invalid arguments: ${formatZodError(parsed.error)}`,
-          "TOOL_SCHEMA_INVALID",
+          'TOOL_SCHEMA_INVALID',
           false,
           startedAt,
           { issues: parsed.error.issues.slice(0, 8) },
@@ -143,9 +143,9 @@ export class ToolExecutor {
       try {
         await tool.validate(input, ctx)
       } catch (err) {
-        const appError = toAppError(err, "INVALID_INPUT")
+        const appError = toAppError(err, 'INVALID_INPUT')
         return {
-          kind: "result",
+          kind: 'result',
           result: failedResult(
             ctx.callId,
             toolName,
@@ -174,12 +174,12 @@ export class ToolExecutor {
         const hookResult = await this.hooks.preToolUse({ toolName, args: asRecord(input) })
         if (hookResult?.block) {
           return {
-            kind: "result",
+            kind: 'result',
             result: failedResult(
               ctx.callId,
               toolName,
-              `Blocked by PreToolUse hook: ${hookResult.reason ?? "no reason given"}`,
-              "TOOL_PERMISSION_DENIED",
+              `Blocked by PreToolUse hook: ${hookResult.reason ?? 'no reason given'}`,
+              'TOOL_PERMISSION_DENIED',
               false,
               startedAt,
               undefined,
@@ -191,12 +191,12 @@ export class ToolExecutor {
           const reparsed = tool.inputSchema.safeParse(hookResult.updatedInput)
           if (!reparsed.success) {
             return {
-              kind: "result",
+              kind: 'result',
               result: failedResult(
                 ctx.callId,
                 toolName,
                 `PreToolUse hook returned invalid input: ${formatZodError(reparsed.error)}`,
-                "TOOL_SCHEMA_INVALID",
+                'TOOL_SCHEMA_INVALID',
                 false,
                 startedAt,
                 undefined,
@@ -210,9 +210,9 @@ export class ToolExecutor {
             try {
               await tool.validate(input, ctx)
             } catch (err) {
-              const appError = toAppError(err, "INVALID_INPUT")
+              const appError = toAppError(err, 'INVALID_INPUT')
               return {
-                kind: "result",
+                kind: 'result',
                 result: failedResult(
                   ctx.callId,
                   toolName,
@@ -229,7 +229,7 @@ export class ToolExecutor {
         }
       } catch (err) {
         // Hook 自身异常不阻断（fail-open 仅对 hook，安全判定仍在 policy）
-        ctx.logger.warn("hook.pre_tool_use_failed", { toolName, error: String(err) })
+        ctx.logger.warn('hook.pre_tool_use_failed', { toolName, error: String(err) })
       }
     }
 
@@ -238,15 +238,15 @@ export class ToolExecutor {
     const decision =
       params.decision ?? (params.decide ? await params.decide(argsRecord) : undefined)
     if (decision) {
-      if (decision.effect === "deny") {
+      if (decision.effect === 'deny') {
         return {
-          kind: "result",
+          kind: 'result',
           result: failedResult(
             ctx.callId,
             toolName,
             `User denied this action. Denied by policy: ${decision.reason}. ` +
-              "Choose a different approach rather than trying to bypass the policy.",
-            decision.denialLimitReached ? "DENIAL_LIMIT_REACHED" : "TOOL_PERMISSION_DENIED",
+              'Choose a different approach rather than trying to bypass the policy.',
+            decision.denialLimitReached ? 'DENIAL_LIMIT_REACHED' : 'TOOL_PERMISSION_DENIED',
             false,
             startedAt,
             {
@@ -258,10 +258,10 @@ export class ToolExecutor {
           ),
         }
       }
-      if (decision.effect === "ask") {
+      if (decision.effect === 'ask') {
         // 存下审批请求就返回，不阻塞线程；批准后由调度器从同一检查点恢复
         return {
-          kind: "approval",
+          kind: 'approval',
           approval: {
             toolName,
             args: argsRecord,
@@ -274,7 +274,7 @@ export class ToolExecutor {
             ctx.callId,
             toolName,
             `Approval required: ${decision.reason}. The task is paused pending a decision.`,
-            "APPROVAL_REQUIRED",
+            'APPROVAL_REQUIRED',
             false,
             startedAt,
             undefined,
@@ -287,32 +287,32 @@ export class ToolExecutor {
     // ⑥ 执行
     let output: unknown
     let errorInfo: { code: string; message: string; retryable: boolean } | undefined
-    let status: ToolExecutionResult["status"] = "succeeded"
-    const artifacts: ToolExecutionResult["artifacts"] = []
+    let status: ToolExecutionResult['status'] = 'succeeded'
+    const artifacts: ToolExecutionResult['artifacts'] = []
 
     try {
       output = await this.runWithTimeout(tool, input, ctx)
     } catch (err) {
       const appError = toAppError(err)
       status =
-        appError.code === "TOOL_TIMEOUT" ||
-        (appError.code === "COMMAND_EXIT_NONZERO" && isTimeoutError(err))
-          ? "timed_out"
+        appError.code === 'TOOL_TIMEOUT' ||
+        (appError.code === 'COMMAND_EXIT_NONZERO' && isTimeoutError(err))
+          ? 'timed_out'
           : ctx.signal.aborted
-            ? "cancelled"
-            : "failed"
+            ? 'cancelled'
+            : 'failed'
       errorInfo = { code: appError.code, message: appError.message, retryable: appError.retryable }
     }
 
     // ⑥ 结果处理：标准化 + 裁剪 + 大结果落盘
     let truncated = false
-    if (status === "succeeded" && output !== undefined) {
+    if (status === 'succeeded' && output !== undefined) {
       const rendered = renderOutput(output)
       const tokenCount = estimateTokens(rendered)
       if (tokenCount > this.persistThresholdTokens && ctx.persistArtifact) {
         // 落盘可逆，截断不可逆：先落盘再给模型路径 + 预览
-        const stored = await ctx.persistArtifact(rendered, "tool-output")
-        artifacts.push({ kind: "tool-output", uri: stored.uri, sha256: stored.sha256 })
+        const stored = await ctx.persistArtifact(rendered, 'tool-output')
+        artifacts.push({ kind: 'tool-output', uri: stored.uri, sha256: stored.sha256 })
         const preview = clipByTokens(rendered, Math.floor(this.persistThresholdTokens / 4), {
           head: 0.7,
           tail: 0.3,
@@ -336,7 +336,7 @@ export class ToolExecutor {
       callId: ctx.callId,
       toolName,
       status,
-      ...(status === "succeeded" ? { output } : {}),
+      ...(status === 'succeeded' ? { output } : {}),
       ...(errorInfo ? { error: errorInfo } : {}),
       startedAt: startedAt.toISOString(),
       finishedAt: finishedAt.toISOString(),
@@ -349,19 +349,19 @@ export class ToolExecutor {
     if (this.hooks.postToolUse) {
       try {
         const hookResult = await this.hooks.postToolUse({ toolName, args: argsRecord, result })
-        if (hookResult?.replaceOutput !== undefined && result.status === "succeeded") {
+        if (hookResult?.replaceOutput !== undefined && result.status === 'succeeded') {
           result = { ...result, output: hookResult.replaceOutput }
         }
-        if (hookResult?.additionalContext && result.status === "succeeded") {
+        if (hookResult?.additionalContext && result.status === 'succeeded') {
           const merged = `${renderOutput(result.output)}\n\n${hookResult.additionalContext}`
           result = { ...result, output: merged }
         }
       } catch (err) {
-        ctx.logger.warn("hook.post_tool_use_failed", { toolName, error: String(err) })
+        ctx.logger.warn('hook.post_tool_use_failed', { toolName, error: String(err) })
       }
     }
 
-    return { kind: "result", result }
+    return { kind: 'result', result }
   }
 
   /** 超时与取消一条链：一个 AbortSignal 从循环贯穿到子进程。 */
@@ -392,7 +392,7 @@ export class ToolExecutor {
     return new Promise<unknown>((resolve, reject) => {
       const cleanup = (): void => {
         clearTimeout(timer)
-        ctx.signal.removeEventListener("abort", onOuterAbort)
+        ctx.signal.removeEventListener('abort', onOuterAbort)
       }
       const finish = (fn: () => void): void => {
         if (settled) return
@@ -407,7 +407,7 @@ export class ToolExecutor {
         finish(() =>
           reject(
             new AppError(
-              "TOOL_TIMEOUT",
+              'TOOL_TIMEOUT',
               `Tool "${tool.name}" timed out after ${timeoutMs}ms. Narrow the scope and retry.`,
             ),
           ),
@@ -416,13 +416,13 @@ export class ToolExecutor {
 
       const onOuterAbort = (): void => {
         controller.abort(ctx.signal.reason)
-        finish(() => reject(new AppError("TOOL_CANCELLED", `Tool "${tool.name}" was cancelled`)))
+        finish(() => reject(new AppError('TOOL_CANCELLED', `Tool "${tool.name}" was cancelled`)))
       }
       if (ctx.signal.aborted) {
         onOuterAbort()
         return
       }
-      ctx.signal.addEventListener("abort", onOuterAbort, { once: true })
+      ctx.signal.addEventListener('abort', onOuterAbort, { once: true })
 
       tool.execute(input, scopedCtx).then(
         (value) => finish(() => resolve(value)),
@@ -431,17 +431,17 @@ export class ToolExecutor {
             if (timedOut) {
               reject(
                 new AppError(
-                  "TOOL_TIMEOUT",
+                  'TOOL_TIMEOUT',
                   `Tool "${tool.name}" timed out after ${timeoutMs}ms. Narrow the scope and retry.`,
                 ),
               )
               return
             }
             if (ctx.signal.aborted) {
-              reject(new AppError("TOOL_CANCELLED", `Tool "${tool.name}" was cancelled`))
+              reject(new AppError('TOOL_CANCELLED', `Tool "${tool.name}" was cancelled`))
               return
             }
-            reject(toAppError(err, "TOOL_FAILED"))
+            reject(toAppError(err, 'TOOL_FAILED'))
           }),
       )
     })
@@ -458,12 +458,12 @@ export function okResult(
   output: unknown,
   startedAt: Date,
   finishedAt: Date,
-  extra?: { truncated?: boolean; artifacts?: ToolExecutionResult["artifacts"] },
+  extra?: { truncated?: boolean; artifacts?: ToolExecutionResult['artifacts'] },
 ): ToolExecutionResult {
   return {
     callId,
     toolName,
-    status: "succeeded",
+    status: 'succeeded',
     output,
     startedAt: startedAt.toISOString(),
     finishedAt: finishedAt.toISOString(),
@@ -490,7 +490,7 @@ export function failedResult(
   return {
     callId,
     toolName,
-    status: "failed",
+    status: 'failed',
     error: { code, message, retryable },
     ...(details ? { output: details } : {}),
     startedAt: startedAt.toISOString(),
@@ -502,11 +502,11 @@ export function failedResult(
 }
 
 /** 空输出的固定文案（SWE-agent ACI）：沉默是歧义的，模型分不清成功无输出与工具崩了。 */
-export const EMPTY_OUTPUT_NOTICE = "Your command ran successfully and did not produce any output."
+export const EMPTY_OUTPUT_NOTICE = 'Your command ran successfully and did not produce any output.'
 
 export function renderOutput(output: unknown): string {
-  if (output === undefined || output === null) return ""
-  if (typeof output === "string") return output
+  if (output === undefined || output === null) return ''
+  if (typeof output === 'string') return output
   try {
     return JSON.stringify(output, null, 2)
   } catch {
@@ -522,14 +522,14 @@ export function formatZodError(error: z.ZodError): string {
   return error.issues
     .slice(0, 6)
     .map((issue) => {
-      const pathText = issue.path.join(".")
+      const pathText = issue.path.join('.')
       return pathText ? `${pathText}: ${issue.message}` : issue.message
     })
-    .join("; ")
+    .join('; ')
 }
 
 function isTimeoutError(err: unknown): boolean {
-  return err instanceof AppError && err.code === "TOOL_TIMEOUT"
+  return err instanceof AppError && err.code === 'TOOL_TIMEOUT'
 }
 
 /** 命令结果转成工具输出：脱敏 + 空输出固定文案 + 截断标记。 */
@@ -544,13 +544,13 @@ export function renderCommandResult(result: CommandResult): {
   if (stdout.trim().length > 0) parts.push(stdout)
   if (stderr.trim().length > 0) parts.push(`<stderr>\n${stderr}\n</stderr>`)
   // 空输出固定文案加在**正文**上：元信息行不能冒充有意义的输出。
-  const body = withEmptyNotice(parts.join("\n"))
+  const body = withEmptyNotice(parts.join('\n'))
   // 退出码必须显式回给模型：只看 stdout 的话，非零退出的命令看起来"好像跑过了"。
   const meta = result.timedOut
     ? `[exit: timed out after ${result.durationMs}ms]`
     : result.cancelled
-      ? "[exit: cancelled]"
-      : `[exit code ${result.exitCode} · ${result.durationMs}ms${result.truncated ? " · output truncated" : ""}]`
+      ? '[exit: cancelled]'
+      : `[exit code ${result.exitCode} · ${result.durationMs}ms${result.truncated ? ' · output truncated' : ''}]`
   const text = `${body}\n${meta}`
   return {
     text: withEmptyNotice(text),

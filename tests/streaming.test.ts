@@ -11,22 +11,22 @@
  * 全部离线：SSE 用内存 `ReadableStream` 回放，不联网。
  */
 
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from 'vitest'
 
-import { AnthropicProvider, parseAnthropicResponse } from "../src/model/anthropic.js"
-import { OpenAICompatProvider, parseOpenAIResponse } from "../src/model/openai-compat.js"
-import { ModelGateway } from "../src/model/gateway.js"
-import { ScriptedProvider, final } from "../src/model/scripted.js"
-import { parseSseBlock, readSseEvents } from "../src/model/streaming.js"
+import { AnthropicProvider, parseAnthropicResponse } from '../src/model/anthropic.js'
+import { OpenAICompatProvider, parseOpenAIResponse } from '../src/model/openai-compat.js'
+import { ModelGateway } from '../src/model/gateway.js'
+import { ScriptedProvider, final } from '../src/model/scripted.js'
+import { parseSseBlock, readSseEvents } from '../src/model/streaming.js'
 import type {
   ModelProvider,
   ModelRequest,
   ModelResponse,
   ModelStreamChunk,
-} from "../src/model/types.js"
-import { AgentRuntime } from "../src/runtime/runtime.js"
-import { CliSession } from "../src/cli/session.js"
-import { createMemoryIo } from "../src/cli/io.js"
+} from '../src/model/types.js'
+import { AgentRuntime } from '../src/runtime/runtime.js'
+import { CliSession } from '../src/cli/session.js'
+import { createMemoryIo } from '../src/cli/io.js'
 import {
   AppError,
   MemoryStore,
@@ -37,7 +37,7 @@ import {
   noopLogger,
   settingsWith,
   type TempWorkspace,
-} from "./helpers.js"
+} from './helpers.js'
 
 /* ------------------------------------------------------------------ *
  * 辅助
@@ -53,29 +53,29 @@ function sseResponse(blocks: readonly string[]): Response {
   })
   return new Response(stream, {
     status: 200,
-    headers: { "content-type": "text/event-stream" },
+    headers: { 'content-type': 'text/event-stream' },
   })
 }
 
 /** 把 `[event, dataObject]` 拼成合法的 SSE 文本块（以空行结尾）。 */
 function sseBlock(event: string, data: unknown): string {
-  const payload = typeof data === "string" ? data : JSON.stringify(data)
+  const payload = typeof data === 'string' ? data : JSON.stringify(data)
   return `event: ${event}\ndata: ${payload}\n\n`
 }
 
 function baseRequest(): ModelRequest {
   return {
-    model: "test-model",
-    system: "You are an agent",
-    messages: [{ role: "user", content: "hello" }],
+    model: 'test-model',
+    system: 'You are an agent',
+    messages: [{ role: 'user', content: 'hello' }],
     tools: [
       {
-        name: "repo.read_file",
-        description: "read a file",
+        name: 'repo.read_file',
+        description: 'read a file',
         inputSchema: {
-          type: "object",
-          properties: { path: { type: "string" } },
-          required: ["path"],
+          type: 'object',
+          properties: { path: { type: 'string' } },
+          required: ['path'],
         },
       },
     ],
@@ -86,37 +86,37 @@ function baseRequest(): ModelRequest {
  * SSE 行解析
  * ------------------------------------------------------------------ */
 
-describe("model/streaming: SSE 解析", () => {
-  it("按空行切块，拼接多行 data，忽略注释与 CRLF", async () => {
+describe('model/streaming: SSE 解析', () => {
+  it('按空行切块，拼接多行 data，忽略注释与 CRLF', async () => {
     const body = sseResponse([
-      ": keep-alive\r\n\r\n",
+      ': keep-alive\r\n\r\n',
       // 同一块里混用 CRLF 与 LF：两种行结束符都必须被识别
       'event: message_start\rdata: {"a":\ndata: 1}\r\n\r\n',
-      "data: [DONE]\n\n",
+      'data: [DONE]\n\n',
     ]).body
     expect(body).not.toBeNull()
     const events: Array<{ event?: string; data: string }> = []
     for await (const event of readSseEvents(body as ReadableStream<Uint8Array>)) events.push(event)
 
     expect(events).toHaveLength(2)
-    expect(events[0]?.event).toBe("message_start")
+    expect(events[0]?.event).toBe('message_start')
     // 多行 data 用换行拼接，交给 JSON 解析时是一个完整对象
-    expect(JSON.parse(events[0]?.data ?? "{}")).toEqual({ a: 1 })
-    expect(events[1]?.data).toBe("[DONE]")
+    expect(JSON.parse(events[0]?.data ?? '{}')).toEqual({ a: 1 })
+    expect(events[1]?.data).toBe('[DONE]')
   })
 
-  it("CRLF 被拆成两个 chunk 时不会多切出一个空事件", async () => {
-    const body = sseResponse(["data: a\r", "\n\r", "\ndata: b\r\n\r\n"]).body
+  it('CRLF 被拆成两个 chunk 时不会多切出一个空事件', async () => {
+    const body = sseResponse(['data: a\r', '\n\r', '\ndata: b\r\n\r\n']).body
     expect(body).not.toBeNull()
     const data: string[] = []
     for await (const event of readSseEvents(body as ReadableStream<Uint8Array>))
       data.push(event.data)
-    expect(data).toEqual(["a", "b"])
+    expect(data).toEqual(['a', 'b'])
   })
 
-  it("纯注释块不产出事件", () => {
-    expect(parseSseBlock(": ping")).toBeUndefined()
-    expect(parseSseBlock("")).toBeUndefined()
+  it('纯注释块不产出事件', () => {
+    expect(parseSseBlock(': ping')).toBeUndefined()
+    expect(parseSseBlock('')).toBeUndefined()
   })
 })
 
@@ -126,72 +126,72 @@ describe("model/streaming: SSE 解析", () => {
 
 function anthropicSse(): string[] {
   return [
-    sseBlock("message_start", {
-      type: "message_start",
+    sseBlock('message_start', {
+      type: 'message_start',
       message: {
-        id: "msg_1",
-        model: "claude-test",
+        id: 'msg_1',
+        model: 'claude-test',
         usage: { input_tokens: 11, cache_read_input_tokens: 2, output_tokens: 1 },
       },
     }),
-    sseBlock("content_block_start", {
-      type: "content_block_start",
+    sseBlock('content_block_start', {
+      type: 'content_block_start',
       index: 0,
-      content_block: { type: "text", text: "" },
+      content_block: { type: 'text', text: '' },
     }),
-    sseBlock("ping", { type: "ping" }),
-    sseBlock("content_block_delta", {
-      type: "content_block_delta",
+    sseBlock('ping', { type: 'ping' }),
+    sseBlock('content_block_delta', {
+      type: 'content_block_delta',
       index: 0,
-      delta: { type: "text_delta", text: "Hello" },
+      delta: { type: 'text_delta', text: 'Hello' },
     }),
-    sseBlock("content_block_delta", {
-      type: "content_block_delta",
+    sseBlock('content_block_delta', {
+      type: 'content_block_delta',
       index: 0,
-      delta: { type: "text_delta", text: ", world" },
+      delta: { type: 'text_delta', text: ', world' },
     }),
-    sseBlock("content_block_stop", { type: "content_block_stop", index: 0 }),
-    sseBlock("content_block_start", {
-      type: "content_block_start",
+    sseBlock('content_block_stop', { type: 'content_block_stop', index: 0 }),
+    sseBlock('content_block_start', {
+      type: 'content_block_start',
       index: 1,
-      content_block: { type: "tool_use", id: "toolu_1", name: "repo.read_file", input: {} },
+      content_block: { type: 'tool_use', id: 'toolu_1', name: 'repo.read_file', input: {} },
     }),
     // 参数分两片到达：必须拼完整再解析
-    sseBlock("content_block_delta", {
-      type: "content_block_delta",
+    sseBlock('content_block_delta', {
+      type: 'content_block_delta',
       index: 1,
-      delta: { type: "input_json_delta", partial_json: '{"pa' },
+      delta: { type: 'input_json_delta', partial_json: '{"pa' },
     }),
-    sseBlock("content_block_delta", {
-      type: "content_block_delta",
+    sseBlock('content_block_delta', {
+      type: 'content_block_delta',
       index: 1,
-      delta: { type: "input_json_delta", partial_json: 'th":"/a.ts"}' },
+      delta: { type: 'input_json_delta', partial_json: 'th":"/a.ts"}' },
     }),
-    sseBlock("content_block_stop", { type: "content_block_stop", index: 1 }),
-    sseBlock("message_delta", {
-      type: "message_delta",
-      delta: { stop_reason: "tool_use", stop_sequence: null },
+    sseBlock('content_block_stop', { type: 'content_block_stop', index: 1 }),
+    sseBlock('message_delta', {
+      type: 'message_delta',
+      delta: { stop_reason: 'tool_use', stop_sequence: null },
       usage: { output_tokens: 25 },
     }),
-    sseBlock("message_stop", { type: "message_stop" }),
+    sseBlock('message_stop', { type: 'message_stop' }),
   ]
 }
 
 const ANTHROPIC_NON_STREAM = {
-  id: "msg_1",
-  model: "claude-test",
+  id: 'msg_1',
+  model: 'claude-test',
   content: [
-    { type: "text", text: "Hello, world" },
-    { type: "tool_use", id: "toolu_1", name: "repo.read_file", input: { path: "/a.ts" } },
+    { type: 'text', text: 'Hello, world' },
+    { type: 'tool_use', id: 'toolu_1', name: 'repo.read_file', input: { path: '/a.ts' } },
   ],
-  stop_reason: "tool_use",
+  stop_reason: 'tool_use',
   usage: { input_tokens: 11, cache_read_input_tokens: 2, output_tokens: 25 },
 }
 
-describe("model/anthropic: 流式与非流式结果一致", () => {
-  it("增量顺序正确，最终 ModelResponse 与非流式逐字段相等", async () => {
+describe('model/anthropic: 流式与非流式结果一致', () => {
+  it('增量顺序正确，最终 ModelResponse 与非流式逐字段相等', async () => {
     const provider = new AnthropicProvider({
-      apiKey: "test-key",
+      apiKey: 'test-key',
       fetchImpl: (async () => sseResponse(anthropicSse())) as unknown as typeof fetch,
     })
 
@@ -200,32 +200,32 @@ describe("model/anthropic: 流式与非流式结果一致", () => {
 
     // 文本增量按序到达
     expect(
-      chunks.filter((c) => c.type === "text").map((c) => (c as { text: string }).text),
-    ).toEqual(["Hello", ", world"])
+      chunks.filter((c) => c.type === 'text').map((c) => (c as { text: string }).text),
+    ).toEqual(['Hello', ', world'])
 
     // 工具块的三段都存在，且参数分片是原样转发的
-    expect(chunks.filter((c) => c.type === "tool_start")).toHaveLength(1)
-    expect(chunks.filter((c) => c.type === "tool_args")).toHaveLength(2)
+    expect(chunks.filter((c) => c.type === 'tool_start')).toHaveLength(1)
+    expect(chunks.filter((c) => c.type === 'tool_args')).toHaveLength(2)
 
     const end = chunks.at(-1)
-    expect(end?.type).toBe("end")
-    if (end?.type !== "end") throw new Error("stream did not end")
+    expect(end?.type).toBe('end')
+    if (end?.type !== 'end') throw new Error('stream did not end')
 
     // 关键断言：与非流式解析同一份语义等价数据的结果一致
-    const nonStream = parseAnthropicResponse(ANTHROPIC_NON_STREAM, "test-model")
+    const nonStream = parseAnthropicResponse(ANTHROPIC_NON_STREAM, 'test-model')
     expect(end.response).toEqual(nonStream)
-    expect(end.response.toolCalls[0]?.args).toEqual({ path: "/a.ts" })
+    expect(end.response.toolCalls[0]?.args).toEqual({ path: '/a.ts' })
   })
 
-  it("流内 error 事件会抛出，不会被当成正常结束", async () => {
+  it('流内 error 事件会抛出，不会被当成正常结束', async () => {
     const provider = new AnthropicProvider({
-      apiKey: "test-key",
+      apiKey: 'test-key',
       fetchImpl: (async () =>
         sseResponse([
-          sseBlock("message_start", { type: "message_start", message: { usage: {} } }),
-          sseBlock("error", {
-            type: "error",
-            error: { type: "overloaded_error", message: "busy" },
+          sseBlock('message_start', { type: 'message_start', message: { usage: {} } }),
+          sseBlock('error', {
+            type: 'error',
+            error: { type: 'overloaded_error', message: 'busy' },
           }),
         ])) as unknown as typeof fetch,
     })
@@ -234,29 +234,29 @@ describe("model/anthropic: 流式与非流式结果一致", () => {
       for await (const _chunk of provider.generateStream(baseRequest())) {
         // 只消费，不关心内容
       }
-    }).rejects.toMatchObject({ code: "MODEL_NETWORK" })
+    }).rejects.toMatchObject({ code: 'MODEL_NETWORK' })
   })
 })
 
 /* ------------------------------------------------------------------ *
  * OpenAI 兼容流式
  * ------------------------------------------------------------------ */ const OPENAI_NON_STREAM = {
-  id: "chatcmpl-1",
-  model: "gpt-test",
+  id: 'chatcmpl-1',
+  model: 'gpt-test',
   choices: [
     {
       index: 0,
       message: {
-        content: "Hello",
+        content: 'Hello',
         tool_calls: [
           {
-            id: "call_1",
-            type: "function",
-            function: { name: "repo.read_file", arguments: '{"path":"/a.ts"}' },
+            id: 'call_1',
+            type: 'function',
+            function: { name: 'repo.read_file', arguments: '{"path":"/a.ts"}' },
           },
         ],
       },
-      finish_reason: "tool_calls",
+      finish_reason: 'tool_calls',
     },
   ],
   usage: { prompt_tokens: 11, completion_tokens: 20, total_tokens: 31 },
@@ -264,26 +264,26 @@ describe("model/anthropic: 流式与非流式结果一致", () => {
 
 function openAISse(withUsage: boolean): string[] {
   const chunks: string[] = [
-    `data: ${JSON.stringify({ id: "chatcmpl-1", model: "gpt-test", choices: [{ index: 0, delta: { role: "assistant", content: "Hel" } }] })}\n\n`,
-    `data: ${JSON.stringify({ id: "chatcmpl-1", model: "gpt-test", choices: [{ index: 0, delta: { content: "lo" } }] })}\n\n`,
-    `data: ${JSON.stringify({ id: "chatcmpl-1", model: "gpt-test", choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "repo.read_file", arguments: '{"pa' } }] } }] })}\n\n`,
-    `data: ${JSON.stringify({ id: "chatcmpl-1", model: "gpt-test", choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: 'th":"/a.ts"}' } }] } }] })}\n\n`,
-    `data: ${JSON.stringify({ id: "chatcmpl-1", model: "gpt-test", choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] })}\n\n`,
+    `data: ${JSON.stringify({ id: 'chatcmpl-1', model: 'gpt-test', choices: [{ index: 0, delta: { role: 'assistant', content: 'Hel' } }] })}\n\n`,
+    `data: ${JSON.stringify({ id: 'chatcmpl-1', model: 'gpt-test', choices: [{ index: 0, delta: { content: 'lo' } }] })}\n\n`,
+    `data: ${JSON.stringify({ id: 'chatcmpl-1', model: 'gpt-test', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'repo.read_file', arguments: '{"pa' } }] } }] })}\n\n`,
+    `data: ${JSON.stringify({ id: 'chatcmpl-1', model: 'gpt-test', choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: 'th":"/a.ts"}' } }] } }] })}\n\n`,
+    `data: ${JSON.stringify({ id: 'chatcmpl-1', model: 'gpt-test', choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] })}\n\n`,
   ]
   if (withUsage) {
     chunks.push(
-      `data: ${JSON.stringify({ id: "chatcmpl-1", model: "gpt-test", choices: [], usage: { prompt_tokens: 11, completion_tokens: 20, total_tokens: 31 } })}\n\n`,
+      `data: ${JSON.stringify({ id: 'chatcmpl-1', model: 'gpt-test', choices: [], usage: { prompt_tokens: 11, completion_tokens: 20, total_tokens: 31 } })}\n\n`,
     )
   }
-  chunks.push("data: [DONE]\n\n")
+  chunks.push('data: [DONE]\n\n')
   return chunks
 }
 
-describe("model/openai-compat: 流式与非流式结果一致", () => {
-  it("文本与工具参数分片按 index 累积，最终结果与非流式相等", async () => {
+describe('model/openai-compat: 流式与非流式结果一致', () => {
+  it('文本与工具参数分片按 index 累积，最终结果与非流式相等', async () => {
     const provider = new OpenAICompatProvider({
-      baseUrl: "https://example.test/v1",
-      apiKey: "k",
+      baseUrl: 'https://example.test/v1',
+      apiKey: 'k',
       fetchImpl: (async () => sseResponse(openAISse(true))) as unknown as typeof fetch,
     })
 
@@ -291,23 +291,23 @@ describe("model/openai-compat: 流式与非流式结果一致", () => {
     for await (const chunk of provider.generateStream(baseRequest())) chunks.push(chunk)
 
     const end = chunks.at(-1)
-    if (end?.type !== "end") throw new Error("stream did not end")
-    expect(end.response).toEqual(parseOpenAIResponse(OPENAI_NON_STREAM, "test-model"))
-    expect(end.response.toolCalls[0]?.args).toEqual({ path: "/a.ts" })
+    if (end?.type !== 'end') throw new Error('stream did not end')
+    expect(end.response).toEqual(parseOpenAIResponse(OPENAI_NON_STREAM, 'test-model'))
+    expect(end.response.toolCalls[0]?.args).toEqual({ path: '/a.ts' })
   })
 
-  it("流里没有 usage 时估算兜底，不会把成本记账记成 0", async () => {
+  it('流里没有 usage 时估算兜底，不会把成本记账记成 0', async () => {
     const provider = new OpenAICompatProvider({
-      baseUrl: "https://example.test/v1",
-      apiKey: "k",
+      baseUrl: 'https://example.test/v1',
+      apiKey: 'k',
       fetchImpl: (async () => sseResponse(openAISse(false))) as unknown as typeof fetch,
     })
 
     let response: ModelResponse | undefined
     for await (const chunk of provider.generateStream(baseRequest())) {
-      if (chunk.type === "end") response = chunk.response
+      if (chunk.type === 'end') response = chunk.response
     }
-    if (!response) throw new Error("stream did not end")
+    if (!response) throw new Error('stream did not end')
     expect(response.usage.inputTokens).toBeGreaterThan(0)
     expect(response.usage.outputTokens).toBeGreaterThan(0)
     expect(response.costUsd).toBeGreaterThan(0)
@@ -320,11 +320,11 @@ describe("model/openai-compat: 流式与非流式结果一致", () => {
 
 function emptyResponse(overrides: Partial<ModelResponse> = {}): ModelResponse {
   const usage = { inputTokens: 1, outputTokens: 2, totalTokens: 3 }
-  return { text: "", toolCalls: [], stopReason: "end_turn", usage, model: "m", ...overrides }
+  return { text: '', toolCalls: [], stopReason: 'end_turn', usage, model: 'm', ...overrides }
 }
 
 class FakeStreamProvider implements ModelProvider {
-  readonly id = "fake-stream"
+  readonly id = 'fake-stream'
   readonly capabilities = {
     toolCalling: true,
     streaming: true,
@@ -341,7 +341,7 @@ class FakeStreamProvider implements ModelProvider {
   ) {}
 
   async generate(): Promise<ModelResponse> {
-    throw new Error("generate() should not be used in streaming mode")
+    throw new Error('generate() should not be used in streaming mode')
   }
 
   generateStream(
@@ -364,15 +364,15 @@ function instantGateway(provider: ModelProvider): ModelGateway {
   })
 }
 
-describe("model/gateway: 流式重试语义", () => {
-  it("一个增量都没吐出时，限流错误可以退避重试并最终成功", async () => {
+describe('model/gateway: 流式重试语义', () => {
+  it('一个增量都没吐出时，限流错误可以退避重试并最终成功', async () => {
     const provider = new FakeStreamProvider(async function* (call) {
       if (call === 1) {
         // 这里抛的是"连接阶段"的错误：还没有任何 delta 交给消费者
-        throw new Error("429")
+        throw new Error('429')
       }
-      yield { type: "text", text: "ok" }
-      yield { type: "end", response: emptyResponse({ text: "ok" }) }
+      yield { type: 'text', text: 'ok' }
+      yield { type: 'end', response: emptyResponse({ text: 'ok' }) }
     })
     const gateway = instantGateway(provider)
 
@@ -380,14 +380,14 @@ describe("model/gateway: 流式重试语义", () => {
     for await (const event of gateway.stream(baseRequest())) events.push(event)
 
     expect(provider.calls).toBe(2)
-    expect(events.map((e) => e.type)).toEqual(["retry", "delta", "done"])
+    expect(events.map((e) => e.type)).toEqual(['retry', 'delta', 'done'])
     expect(gateway.usage.calls).toBe(1)
   })
 
-  it("已经吐出增量后断流：不重试，直接失败（否则会看到重复文本）", async () => {
+  it('已经吐出增量后断流：不重试，直接失败（否则会看到重复文本）', async () => {
     const provider = new FakeStreamProvider(async function* () {
-      yield { type: "text", text: "half" }
-      throw new Error("connection reset")
+      yield { type: 'text', text: 'half' }
+      throw new Error('connection reset')
     })
     const gateway = instantGateway(provider)
 
@@ -396,28 +396,28 @@ describe("model/gateway: 流式重试语义", () => {
       for await (const event of gateway.stream(baseRequest())) {
         received.push(event.type)
       }
-    }).rejects.toMatchObject({ code: "MODEL_NETWORK" })
+    }).rejects.toMatchObject({ code: 'MODEL_NETWORK' })
     expect(provider.calls).toBe(1)
-    expect(received).toEqual(["delta"])
+    expect(received).toEqual(['delta'])
   })
 
-  it("没有流式能力的 provider 退回 generate()，产出一条 done", async () => {
+  it('没有流式能力的 provider 退回 generate()，产出一条 done', async () => {
     const provider: ModelProvider = {
-      id: "non-stream",
+      id: 'non-stream',
       capabilities: { toolCalling: true, streaming: false, structuredOutput: false, vision: false },
       async generate() {
-        return emptyResponse({ text: "plain" })
+        return emptyResponse({ text: 'plain' })
       },
     }
     const events = []
     for await (const event of instantGateway(provider).stream(baseRequest())) events.push(event)
-    expect(events).toEqual([{ type: "done", response: emptyResponse({ text: "plain" }) }])
+    expect(events).toEqual([{ type: 'done', response: emptyResponse({ text: 'plain' }) }])
   })
 
-  it("provider 忽略 AbortSignal 时，网关超时仍会及时结束", async () => {
+  it('provider 忽略 AbortSignal 时，网关超时仍会及时结束', async () => {
     const provider = new FakeStreamProvider(async function* () {
       await new Promise<void>(() => {})
-      yield { type: "text", text: "unreachable" }
+      yield { type: 'text', text: 'unreachable' }
     })
     const gateway = new ModelGateway({
       provider,
@@ -430,16 +430,16 @@ describe("model/gateway: 流式重试语义", () => {
       for await (const _event of gateway.stream(baseRequest())) {
         // The provider never yields; the gateway timeout must still settle.
       }
-    }).rejects.toMatchObject({ code: "MODEL_TIMEOUT" })
+    }).rejects.toMatchObject({ code: 'MODEL_TIMEOUT' })
 
     expect(Date.now() - startedAt).toBeLessThan(500)
   })
 
-  it("provider 忽略 AbortSignal 时，用户取消仍会及时结束", async () => {
+  it('provider 忽略 AbortSignal 时，用户取消仍会及时结束', async () => {
     const controller = new AbortController()
     const provider = new FakeStreamProvider(async function* () {
       await new Promise<void>(() => {})
-      yield { type: "text", text: "unreachable" }
+      yield { type: 'text', text: 'unreachable' }
     })
     const gateway = new ModelGateway({
       provider,
@@ -449,22 +449,22 @@ describe("model/gateway: 流式重试语义", () => {
     const pending = gateway.stream(baseRequest(), controller.signal).next()
 
     controller.abort()
-    await expect(pending).rejects.toMatchObject({ code: "CANCELLED" })
+    await expect(pending).rejects.toMatchObject({ code: 'CANCELLED' })
   })
 
-  it("流式中途取消抛 CANCELLED，而不是超时或网络错误", async () => {
+  it('流式中途取消抛 CANCELLED，而不是超时或网络错误', async () => {
     const controller = new AbortController()
     const provider = new FakeStreamProvider(async function* (_call, signal) {
-      yield { type: "text", text: "a" }
-      if (signal?.aborted) throw new Error("aborted")
-      yield { type: "text", text: "b" }
+      yield { type: 'text', text: 'a' }
+      if (signal?.aborted) throw new Error('aborted')
+      yield { type: 'text', text: 'b' }
     })
     const iterator = instantGateway(provider).stream(baseRequest(), controller.signal)
 
     const first = await iterator.next()
-    expect(first.value?.type).toBe("delta")
+    expect(first.value?.type).toBe('delta')
     controller.abort()
-    await expect(iterator.next()).rejects.toMatchObject({ code: "CANCELLED" })
+    await expect(iterator.next()).rejects.toMatchObject({ code: 'CANCELLED' })
   })
 })
 
@@ -487,10 +487,10 @@ async function workspace(): Promise<TempWorkspace> {
   return ws
 }
 
-describe("runtime/loop: 流式增量进入事件流", () => {
-  it("增量被合并成 agent.message_delta，最终交付与非流式一致", async () => {
+describe('runtime/loop: 流式增量进入事件流', () => {
+  it('增量被合并成 agent.message_delta，最终交付与非流式一致', async () => {
     const ws = await workspace()
-    const longText = "x".repeat(500)
+    const longText = 'x'.repeat(500)
     const provider = new ScriptedProvider([final(longText)], {
       streaming: true,
       streamChunkChars: 20,
@@ -505,27 +505,27 @@ describe("runtime/loop: 流式增量进入事件流", () => {
       metrics: new Metrics(),
     })
 
-    const taskId = await runtime.createTask({ title: "t", userRequest: "go", mode: "edit" })
+    const taskId = await runtime.createTask({ title: 't', userRequest: 'go', mode: 'edit' })
     const { events, outcome } = await collect(runtime.run(taskId, { validationChecks: [] }))
 
-    expect(outcome.status).toBe("completed")
+    expect(outcome.status).toBe('completed')
     expect(outcome.summary).toBe(longText)
 
-    const deltas = events.filter((event) => event.type === "agent.message_delta")
+    const deltas = events.filter((event) => event.type === 'agent.message_delta')
     // 500 字符 / 每次最多 160 字符或 8 个 chunk → 必须是合并后的少量事件
     expect(deltas.length).toBeGreaterThan(1)
     expect(deltas.length).toBeLessThanOrEqual(10)
     const joined = deltas
-      .map((event) => String((event.payload as { text?: unknown }).text ?? ""))
-      .join("")
+      .map((event) => String((event.payload as { text?: unknown }).text ?? ''))
+      .join('')
     expect(joined).toBe(longText)
 
     await runtime.close()
   })
 
-  it("非流式 provider 不产生增量事件（既有路径行为不变）", async () => {
+  it('非流式 provider 不产生增量事件（既有路径行为不变）', async () => {
     const ws = await workspace()
-    const provider = new ScriptedProvider([final("done")])
+    const provider = new ScriptedProvider([final('done')])
 
     const runtime = await AgentRuntime.create({
       workspaceRoot: ws.root,
@@ -536,9 +536,9 @@ describe("runtime/loop: 流式增量进入事件流", () => {
       metrics: new Metrics(),
     })
 
-    const taskId = await runtime.createTask({ title: "t", userRequest: "go", mode: "edit" })
+    const taskId = await runtime.createTask({ title: 't', userRequest: 'go', mode: 'edit' })
     const { events } = await collect(runtime.run(taskId, { validationChecks: [] }))
-    expect(eventTypes(events)).not.toContain("agent.message_delta")
+    expect(eventTypes(events)).not.toContain('agent.message_delta')
 
     await runtime.close()
   })
@@ -548,11 +548,11 @@ describe("runtime/loop: 流式增量进入事件流", () => {
  * CLI：正文写 stdout，且不复读
  * ------------------------------------------------------------------ */
 
-describe("cli/session: 流式正文输出", () => {
-  it("text 格式下正文进 stdout，收尾不重复整段 summary", async () => {
+describe('cli/session: 流式正文输出', () => {
+  it('text 格式下正文进 stdout，收尾不重复整段 summary', async () => {
     const ws = await workspace()
     const io = createMemoryIo()
-    const provider = new ScriptedProvider([final("streamed answer")], {
+    const provider = new ScriptedProvider([final('streamed answer')], {
       streaming: true,
       streamChunkChars: 5,
     })
@@ -562,21 +562,21 @@ describe("cli/session: 流式正文输出", () => {
       settings: settingsWith({}),
       provider,
       io,
-      format: "text",
+      format: 'text',
     })
-    await session.runOnce({ prompt: "hi", noValidation: true })
+    await session.runOnce({ prompt: 'hi', noValidation: true })
 
     // 正文出现在 stdout（属于结果），且只出现一次
-    expect(io.stdoutText()).toContain("streamed answer")
-    expect(io.stdoutText().split("streamed answer")).toHaveLength(2)
+    expect(io.stdoutText()).toContain('streamed answer')
+    expect(io.stdoutText().split('streamed answer')).toHaveLength(2)
     await session.close()
   })
 
-  it("streaming: false 时一条增量都不发，答案走收尾渲染", async () => {
+  it('streaming: false 时一条增量都不发，答案走收尾渲染', async () => {
     const ws = await workspace()
     const io = createMemoryIo()
     // provider 本身支持流式，被运行级开关关掉
-    const provider = new ScriptedProvider([final("plain answer")], {
+    const provider = new ScriptedProvider([final('plain answer')], {
       streaming: true,
       streamChunkChars: 5,
     })
@@ -586,11 +586,11 @@ describe("cli/session: 流式正文输出", () => {
       settings: settingsWith({}),
       provider,
       io,
-      format: "text",
+      format: 'text',
       streaming: false,
     })
-    const result = await session.runOnce({ prompt: "hi", noValidation: true })
-    expect(io.stdoutText()).toContain("plain answer")
+    const result = await session.runOnce({ prompt: 'hi', noValidation: true })
+    expect(io.stdoutText()).toContain('plain answer')
     await session.close()
     expect(result.exitCode).toBe(0)
   })
@@ -600,14 +600,14 @@ describe("cli/session: 流式正文输出", () => {
  * stream_options.include_usage 与兼容降级
  * ------------------------------------------------------------------ */
 
-describe("model/openai-compat: stream_options", () => {
-  it("流式请求默认带 stream_options.include_usage（否则永远拿不到账单口径的 usage）", async () => {
+describe('model/openai-compat: stream_options', () => {
+  it('流式请求默认带 stream_options.include_usage（否则永远拿不到账单口径的 usage）', async () => {
     const bodies: Array<Record<string, unknown>> = []
     const provider = new OpenAICompatProvider({
-      baseUrl: "https://example.test/v1",
-      apiKey: "k",
+      baseUrl: 'https://example.test/v1',
+      apiKey: 'k',
       fetchImpl: (async (_url: string, init?: RequestInit) => {
-        bodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>)
+        bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
         return sseResponse(openAISse(true))
       }) as unknown as typeof fetch,
     })
@@ -619,19 +619,19 @@ describe("model/openai-compat: stream_options", () => {
     expect(bodies[0]?.stream_options).toEqual({ include_usage: true })
   })
 
-  it("端点 400 拒绝该字段时降级重发一次，且后续请求不再带（不重复踩坑）", async () => {
+  it('端点 400 拒绝该字段时降级重发一次，且后续请求不再带（不重复踩坑）', async () => {
     const bodies: Array<Record<string, unknown>> = []
     let calls = 0
     const provider = new OpenAICompatProvider({
-      baseUrl: "https://example.test/v1",
-      apiKey: "k",
+      baseUrl: 'https://example.test/v1',
+      apiKey: 'k',
       fetchImpl: (async (_url: string, init?: RequestInit) => {
         calls += 1
-        bodies.push(JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>)
+        bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
         if (calls === 1) {
           return new Response('{"error":"Unrecognized request argument: stream_options"}', {
             status: 400,
-            headers: { "content-type": "application/json" },
+            headers: { 'content-type': 'application/json' },
           })
         }
         return sseResponse(openAISse(true))
@@ -654,14 +654,14 @@ describe("model/openai-compat: stream_options", () => {
     expect(bodies[2]?.stream_options).toBeUndefined()
   })
 
-  it("其它 400 不触发降级（真正的配置错误必须原样报出来）", async () => {
+  it('其它 400 不触发降级（真正的配置错误必须原样报出来）', async () => {
     const provider = new OpenAICompatProvider({
-      baseUrl: "https://example.test/v1",
-      apiKey: "k",
+      baseUrl: 'https://example.test/v1',
+      apiKey: 'k',
       fetchImpl: (async () =>
         new Response('{"error":"max_tokens is too large"}', {
           status: 400,
-          headers: { "content-type": "application/json" },
+          headers: { 'content-type': 'application/json' },
         })) as unknown as typeof fetch,
     })
 
@@ -669,7 +669,7 @@ describe("model/openai-compat: stream_options", () => {
       for await (const _chunk of provider.generateStream(baseRequest())) {
         // 驱动请求
       }
-    }).rejects.toMatchObject({ code: "MODEL_BAD_REQUEST" })
+    }).rejects.toMatchObject({ code: 'MODEL_BAD_REQUEST' })
   })
 })
 
@@ -677,36 +677,36 @@ describe("model/openai-compat: stream_options", () => {
  * 断流恢复
  * ------------------------------------------------------------------ */
 
-describe("model/anthropic: 断流携带已完成工具调用", () => {
-  it("吐过增量后断流：抛 MODEL_STREAM_INTERRUPTED，details 里是完整的 tool_use", async () => {
+describe('model/anthropic: 断流携带已完成工具调用', () => {
+  it('吐过增量后断流：抛 MODEL_STREAM_INTERRUPTED，details 里是完整的 tool_use', async () => {
     const provider = new AnthropicProvider({
-      apiKey: "test-key",
+      apiKey: 'test-key',
       fetchImpl: (async () =>
         sseResponse([
-          sseBlock("message_start", { type: "message_start", message: { usage: {} } }),
-          sseBlock("content_block_start", {
-            type: "content_block_start",
+          sseBlock('message_start', { type: 'message_start', message: { usage: {} } }),
+          sseBlock('content_block_start', {
+            type: 'content_block_start',
             index: 0,
-            content_block: { type: "text", text: "" },
+            content_block: { type: 'text', text: '' },
           }),
-          sseBlock("content_block_delta", {
-            type: "content_block_delta",
+          sseBlock('content_block_delta', {
+            type: 'content_block_delta',
             index: 0,
-            delta: { type: "text_delta", text: "I will read the file" },
+            delta: { type: 'text_delta', text: 'I will read the file' },
           }),
-          sseBlock("content_block_stop", { type: "content_block_stop", index: 0 }),
-          sseBlock("content_block_start", {
-            type: "content_block_start",
+          sseBlock('content_block_stop', { type: 'content_block_stop', index: 0 }),
+          sseBlock('content_block_start', {
+            type: 'content_block_start',
             index: 1,
-            content_block: { type: "tool_use", id: "toolu_9", name: "repo.read_file", input: {} },
+            content_block: { type: 'tool_use', id: 'toolu_9', name: 'repo.read_file', input: {} },
           }),
-          sseBlock("content_block_delta", {
-            type: "content_block_delta",
+          sseBlock('content_block_delta', {
+            type: 'content_block_delta',
             index: 1,
-            delta: { type: "input_json_delta", partial_json: '{"path":"/a.ts"}' },
+            delta: { type: 'input_json_delta', partial_json: '{"path":"/a.ts"}' },
           }),
-          sseBlock("content_block_stop", { type: "content_block_stop", index: 1 }),
-          sseBlock("error", { type: "error", error: { message: "connection reset" } }),
+          sseBlock('content_block_stop', { type: 'content_block_stop', index: 1 }),
+          sseBlock('error', { type: 'error', error: { message: 'connection reset' } }),
         ])) as unknown as typeof fetch,
     })
 
@@ -718,18 +718,18 @@ describe("model/anthropic: 断流携带已完成工具调用", () => {
     } catch (err) {
       caught = err
     }
-    expect(caught).toMatchObject({ code: "MODEL_STREAM_INTERRUPTED" })
+    expect(caught).toMatchObject({ code: 'MODEL_STREAM_INTERRUPTED' })
     expect((caught as AppError).details?.toolCalls).toEqual([
-      { id: "toolu_9", name: "repo.read_file", input: { path: "/a.ts" } },
+      { id: 'toolu_9', name: 'repo.read_file', input: { path: '/a.ts' } },
     ])
   })
 
-  it("一个增量都没吐就断：仍抛可重试的 MODEL_NETWORK（不能变成本地失败）", async () => {
+  it('一个增量都没吐就断：仍抛可重试的 MODEL_NETWORK（不能变成本地失败）', async () => {
     const provider = new AnthropicProvider({
-      apiKey: "test-key",
+      apiKey: 'test-key',
       fetchImpl: (async () =>
         sseResponse([
-          sseBlock("error", { type: "error", error: { message: "connect failed" } }),
+          sseBlock('error', { type: 'error', error: { message: 'connect failed' } }),
         ])) as unknown as typeof fetch,
     })
 
@@ -737,13 +737,13 @@ describe("model/anthropic: 断流携带已完成工具调用", () => {
       for await (const _chunk of provider.generateStream(baseRequest())) {
         // 驱动请求
       }
-    }).rejects.toMatchObject({ code: "MODEL_NETWORK" })
+    }).rejects.toMatchObject({ code: 'MODEL_NETWORK' })
   })
 })
 
 /** 第一次断流（带一个完整工具调用），之后正常收尾。 */
 class InterruptThenFinalProvider implements ModelProvider {
-  readonly id = "interrupt-then-final"
+  readonly id = 'interrupt-then-final'
   readonly capabilities = {
     toolCalling: true,
     streaming: true,
@@ -756,7 +756,7 @@ class InterruptThenFinalProvider implements ModelProvider {
   constructor(private readonly toolArgs: Record<string, unknown>) {}
 
   async generate(): Promise<ModelResponse> {
-    throw new Error("generate() should not be used when streaming")
+    throw new Error('generate() should not be used when streaming')
   }
 
   generateStream(input: ModelRequest): AsyncGenerator<ModelStreamChunk, void, void> {
@@ -767,25 +767,25 @@ class InterruptThenFinalProvider implements ModelProvider {
 
   private async *behavior(call: number): AsyncGenerator<ModelStreamChunk, void, void> {
     if (call === 1) {
-      yield { type: "text", text: "Reading the file first" }
-      throw new AppError("MODEL_STREAM_INTERRUPTED", "connection reset mid-stream", {
+      yield { type: 'text', text: 'Reading the file first' }
+      throw new AppError('MODEL_STREAM_INTERRUPTED', 'connection reset mid-stream', {
         details: {
-          toolCalls: [{ id: "tu_recover", name: "repo.read_file", input: this.toolArgs }],
+          toolCalls: [{ id: 'tu_recover', name: 'repo.read_file', input: this.toolArgs }],
         },
       })
     }
-    yield { type: "text", text: "done after recovery" }
+    yield { type: 'text', text: 'done after recovery' }
     yield {
-      type: "end",
-      response: emptyResponse({ text: "done after recovery" }),
+      type: 'end',
+      response: emptyResponse({ text: 'done after recovery' }),
     }
   }
 }
 
-describe("runtime/loop: 断流恢复", () => {
-  it("断流后把已完成的工具调用补成配对历史，模型继续跑完", async () => {
+describe('runtime/loop: 断流恢复', () => {
+  it('断流后把已完成的工具调用补成配对历史，模型继续跑完', async () => {
     const ws = await workspace()
-    const file = await ws.write("a.ts", "export const a = 1\n")
+    const file = await ws.write('a.ts', 'export const a = 1\n')
     const provider = new InterruptThenFinalProvider({ path: file })
 
     const runtime = await AgentRuntime.create({
@@ -796,54 +796,54 @@ describe("runtime/loop: 断流恢复", () => {
       logger: noopLogger(),
       metrics: new Metrics(),
     })
-    const taskId = await runtime.createTask({ title: "t", userRequest: "go", mode: "edit" })
+    const taskId = await runtime.createTask({ title: 't', userRequest: 'go', mode: 'edit' })
     const { events, outcome } = await collect(runtime.run(taskId, { validationChecks: [] }))
 
-    expect(outcome.status).toBe("completed")
-    expect(outcome.summary).toBe("done after recovery")
+    expect(outcome.status).toBe('completed')
+    expect(outcome.summary).toBe('done after recovery')
     expect(provider.calls).toBe(2)
 
     const warning = events.find(
       (e) =>
-        e.type === "task.warning" &&
-        (e.payload as { reason?: string }).reason === "stream_interrupted",
+        e.type === 'task.warning' &&
+        (e.payload as { reason?: string }).reason === 'stream_interrupted',
     )
     expect(warning).toBeDefined()
     expect((warning?.payload as { recoveredToolCalls?: number }).recoveredToolCalls).toBe(1)
 
     // 第二次请求必须看到"那条调用收到了但没执行"的配对历史
     const second = provider.requests[1]
-    const assistant = second?.messages.find((m) => m.role === "assistant")
-    expect(JSON.stringify(assistant?.content)).toContain("tu_recover")
+    const assistant = second?.messages.find((m) => m.role === 'assistant')
+    expect(JSON.stringify(assistant?.content)).toContain('tu_recover')
     const toolResult = second?.messages.find(
-      (m) => m.role === "user" && JSON.stringify(m.content).includes("tu_recover"),
+      (m) => m.role === 'user' && JSON.stringify(m.content).includes('tu_recover'),
     )
-    expect(JSON.stringify(toolResult?.content)).toContain("Not executed")
+    expect(JSON.stringify(toolResult?.content)).toContain('Not executed')
 
     // 恢复不是执行：这次调用从来没真正读过文件
     const started = events.filter(
       (e) =>
-        e.type === "tool.started" && (e.payload as { callId?: string }).callId === "tu_recover",
+        e.type === 'tool.started' && (e.payload as { callId?: string }).callId === 'tu_recover',
     )
     expect(started).toHaveLength(0)
 
     await runtime.close()
   })
 
-  it("恢复只做一次：第二次还断就直接失败，不无限续命", async () => {
+  it('恢复只做一次：第二次还断就直接失败，不无限续命', async () => {
     const ws = await workspace()
     let calls = 0
     const alwaysInterrupt: ModelProvider = {
-      id: "always-interrupt",
+      id: 'always-interrupt',
       capabilities: { toolCalling: true, streaming: true, structuredOutput: false, vision: false },
       async generate() {
-        throw new Error("unused")
+        throw new Error('unused')
       },
       async *generateStream() {
         calls += 1
-        yield { type: "text" as const, text: "half" }
-        throw new AppError("MODEL_STREAM_INTERRUPTED", "still down", {
-          details: { toolCalls: [{ id: "tu_loop", name: "repo.read_file", input: { path: "x" } }] },
+        yield { type: 'text' as const, text: 'half' }
+        throw new AppError('MODEL_STREAM_INTERRUPTED', 'still down', {
+          details: { toolCalls: [{ id: 'tu_loop', name: 'repo.read_file', input: { path: 'x' } }] },
         })
       },
     }
@@ -856,11 +856,11 @@ describe("runtime/loop: 断流恢复", () => {
       logger: noopLogger(),
       metrics: new Metrics(),
     })
-    const taskId = await runtime.createTask({ title: "t", userRequest: "go", mode: "edit" })
+    const taskId = await runtime.createTask({ title: 't', userRequest: 'go', mode: 'edit' })
     const { outcome } = await collect(runtime.run(taskId, { validationChecks: [] }))
 
-    expect(outcome.status).toBe("failed")
-    expect(outcome.subtype).toBe("error_during_execution")
+    expect(outcome.status).toBe('failed')
+    expect(outcome.subtype).toBe('error_during_execution')
     // 一次原始 + 一次恢复，第三轮不再尝试
     expect(calls).toBe(2)
 

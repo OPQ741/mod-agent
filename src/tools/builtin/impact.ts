@@ -4,18 +4,18 @@
  * This intentionally answers dependency impact, not semantic call-site impact:
  * it reports files that import the changed files (directly or transitively).
  */
-import path from "node:path"
-import { z } from "zod"
+import path from 'node:path'
+import { z } from 'zod'
 
-import { repoMapIndexFor } from "../../context/repo-map.js"
-import type { AgentTool } from "../../shared/contracts.js"
+import { repoMapIndexFor } from '../../context/repo-map.js'
+import type { AgentTool } from '../../shared/contracts.js'
 
 const RepoImpactInput = z.object({
   changedPaths: z
     .array(z.string().trim().min(1).max(500))
     .min(1)
     .max(20)
-    .describe("Workspace-relative paths of changed files; use forward slashes"),
+    .describe('Workspace-relative paths of changed files; use forward slashes'),
   maxDepth: z.number().int().min(1).max(5).default(3),
   limit: z.number().int().min(1).max(100).default(30),
 })
@@ -33,30 +33,30 @@ function isTestFile(file: string): boolean {
 }
 
 function normalizeChangedPath(value: string): string {
-  const portable = value.replace(/\\/gu, "/")
+  const portable = value.replace(/\\/gu, '/')
   if (
-    portable.startsWith("/") ||
+    portable.startsWith('/') ||
     /^[a-zA-Z]:/u.test(portable) ||
     portable.includes(String.fromCharCode(0)) ||
-    portable.split("/").includes("..")
+    portable.split('/').includes('..')
   ) {
     throw new Error(`changed path must stay inside the workspace: ${value}`)
   }
   const normalized = path.posix.normalize(portable)
-  if (normalized === "." || normalized === ".." || normalized.startsWith("../")) {
+  if (normalized === '.' || normalized === '..' || normalized.startsWith('../')) {
     throw new Error(`invalid workspace-relative path: ${value}`)
   }
-  return normalized.startsWith("./") ? normalized.slice(2) : normalized
+  return normalized.startsWith('./') ? normalized.slice(2) : normalized
 }
 
 export function createRepoImpactTool(deps: RepoImpactDeps): AgentTool<RepoImpactInput> {
   return {
-    name: "repo.impact",
+    name: 'repo.impact',
     description:
-      "Find files that directly or transitively import changed files using the repository import graph. Also list affected test files to help scope regression tests. This is dependency-graph analysis, not semantic function call-site analysis.",
+      'Find files that directly or transitively import changed files using the repository import graph. Also list affected test files to help scope regression tests. This is dependency-graph analysis, not semantic function call-site analysis.',
     inputSchema: RepoImpactInput,
-    risk: "read",
-    idempotency: "safe",
+    risk: 'read',
+    idempotency: 'safe',
     timeoutMs: 20_000,
     isReadOnly: true,
     isConcurrencySafe: () => true,

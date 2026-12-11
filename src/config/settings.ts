@@ -13,12 +13,12 @@
  * 直觉上"更具体的规则赢"是错的：那会让团队级 deny 被个人级精确 allow 翻掉。
  */
 
-import { z } from "zod"
-import { OutputStyleSchema } from "../shared/contracts.js"
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
-import { existsSync } from "node:fs"
-import path from "node:path"
-import os from "node:os"
+import { z } from 'zod'
+import { OutputStyleSchema } from '../shared/contracts.js'
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
 
 /* ------------------------------------------------------------------ *
  * Schema
@@ -41,12 +41,12 @@ export const HttpUrlSchema = z
     (value) => {
       try {
         const protocol = new URL(value).protocol
-        return protocol === "http:" || protocol === "https:"
+        return protocol === 'http:' || protocol === 'https:'
       } catch {
         return false
       }
     },
-    { message: "必须是 http(s) 地址" },
+    { message: '必须是 http(s) 地址' },
   )
   /**
    * 拒绝 `https://user:pass@host`：fetch 本来就会拒绝带 userinfo 的 URL，
@@ -56,12 +56,12 @@ export const HttpUrlSchema = z
     (value) => {
       try {
         const url = new URL(value)
-        return url.username === "" && url.password === ""
+        return url.username === '' && url.password === ''
       } catch {
         return false
       }
     },
-    { message: "端点里不要内嵌用户名/密码，凭证只放环境变量或 ~/.mod/credentials" },
+    { message: '端点里不要内嵌用户名/密码，凭证只放环境变量或 ~/.mod/credentials' },
   )
 
 /**
@@ -74,7 +74,7 @@ export const HttpUrlSchema = z
 export const McpServerConfigSchema = z.union([
   z
     .object({
-      transport: z.literal("stdio").optional(),
+      transport: z.literal('stdio').optional(),
       command: z.string().min(1),
       args: z.array(z.string()).default([]),
       env: z.record(z.string(), z.string()).default({}),
@@ -84,7 +84,7 @@ export const McpServerConfigSchema = z.union([
     .strict(),
   z
     .object({
-      transport: z.literal("http"),
+      transport: z.literal('http'),
       /** Streamable HTTP endpoint（POST JSON-RPC）。 */
       url: z.string().url(),
       headers: z.record(z.string(), z.string()).default({}),
@@ -116,12 +116,12 @@ export const SettingsSchema = z.object({
     .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/)
     .optional(),
   /** overview.md §1.2 任务模式。 */
-  mode: z.enum(["ask", "plan", "edit", "autopilot"]).optional(),
+  mode: z.enum(['ask', 'plan', 'edit', 'autopilot']).optional(),
   /** 表达风格；与任务模式、权限档位互不影响。 */
-  outputStyle: OutputStyleSchema.default("default"),
+  outputStyle: OutputStyleSchema.default('default'),
   /** security.md §4.2 权限档位。 */
   permissionMode: z
-    .enum(["default", "acceptEdits", "plan", "auto", "dontAsk", "bypassPermissions"])
+    .enum(['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions'])
     .optional(),
   /**
    * 是否为任务开独立 git worktree。
@@ -144,7 +144,7 @@ export const SettingsSchema = z.object({
    * `browser`（Playwright MCP，本机 npx 启动）与 `github`（GitHub 远程 MCP）。
    * 显式写在 `mcpServers` 里的同名 server 优先，预设只负责补默认项。
    */
-  mcpPresets: z.array(z.enum(["browser", "github"])).default([]),
+  mcpPresets: z.array(z.enum(['browser', 'github'])).default([]),
   respectGitignore: z.boolean().optional(),
   permissions: z
     .object({
@@ -226,7 +226,7 @@ export const SettingsSchema = z.object({
       failIfUnavailable: z.boolean().default(true),
       allowedDomains: z.array(z.string()).default([]),
       deniedDomains: z.array(z.string()).default([]),
-      networkMode: z.enum(["full", "limited"]).default("limited"),
+      networkMode: z.enum(['full', 'limited']).default('limited'),
       /**
        * 容器镜像覆盖。省略时按项目清单自动探测（`src/sandbox/image.ts`），
        * 探测不出退回 `node:22-alpine`。
@@ -253,16 +253,16 @@ export const SettingsSchema = z.object({
   excludeDirs: z
     .array(z.string())
     .default([
-      "node_modules",
-      ".git",
-      "dist",
-      "build",
-      "coverage",
-      ".next",
-      ".nuxt",
-      "out",
-      ".workbuddy",
-      "temp",
+      'node_modules',
+      '.git',
+      'dist',
+      'build',
+      'coverage',
+      '.next',
+      '.nuxt',
+      'out',
+      '.workbuddy',
+      'temp',
     ]),
   /** 环境变量白名单补充项。 */
   envAllowlist: z.array(z.string()).default([]),
@@ -275,9 +275,9 @@ export type SettingsInput = z.input<typeof SettingsSchema>
  * ------------------------------------------------------------------ */
 
 export const DEFAULT_SETTINGS: Settings = {
-  mode: "plan",
-  outputStyle: "default",
-  permissionMode: "default",
+  mode: 'plan',
+  outputStyle: 'default',
+  permissionMode: 'default',
   // 隔离会改变"改动落在哪里"，所以默认关闭，必须由用户显式开启
   worktree: false,
   respectGitignore: true,
@@ -305,40 +305,40 @@ export const DEFAULT_SETTINGS: Settings = {
     failIfUnavailable: true,
     allowedDomains: [],
     deniedDomains: [],
-    networkMode: "limited",
+    networkMode: 'limited',
   },
   excludeDirs: [
-    "node_modules",
-    ".git",
-    "dist",
-    "build",
-    "coverage",
-    ".next",
-    ".nuxt",
-    "out",
-    ".workbuddy",
-    "temp",
+    'node_modules',
+    '.git',
+    'dist',
+    'build',
+    'coverage',
+    '.next',
+    '.nuxt',
+    'out',
+    '.workbuddy',
+    'temp',
   ],
   envAllowlist: [],
 }
 
 /** 需要跨层取并集的数组键（点分路径）。 */
 const ARRAY_KEYS: ReadonlySet<string> = new Set([
-  "permissions.allow",
-  "permissions.ask",
-  "permissions.deny",
-  "excludeDirs",
-  "mcpPresets",
-  "envAllowlist",
-  "sandbox.allowedDomains",
-  "sandbox.deniedDomains",
+  'permissions.allow',
+  'permissions.ask',
+  'permissions.deny',
+  'excludeDirs',
+  'mcpPresets',
+  'envAllowlist',
+  'sandbox.allowedDomains',
+  'sandbox.deniedDomains',
 ])
 
 /* ------------------------------------------------------------------ *
  * 分层合并
  * ------------------------------------------------------------------ */
 
-export type SettingsLayerName = "managed" | "cli" | "team" | "user" | "project"
+export type SettingsLayerName = 'managed' | 'cli' | 'team' | 'user' | 'project'
 
 export interface SettingsLayer {
   name: SettingsLayerName
@@ -348,7 +348,7 @@ export interface SettingsLayer {
 }
 
 /** 层级优先级：越靠前越 specific（数值越小优先级越高）。 */
-const LAYER_PRIORITY: readonly SettingsLayerName[] = ["managed", "cli", "team", "user", "project"]
+const LAYER_PRIORITY: readonly SettingsLayerName[] = ['managed', 'cli', 'team', 'user', 'project']
 
 export function isArrayKey(key: string): boolean {
   return ARRAY_KEYS.has(key)
@@ -376,7 +376,7 @@ export function mergeSettings(layers: readonly SettingsLayer[]): Settings {
 function applyInto(target: Record<string, unknown>, ordered: readonly SettingsLayer[]): void {
   const topLevelKeys = collectKeys(ordered)
   for (const key of topLevelKeys) {
-    const pathParts = key.split(".")
+    const pathParts = key.split('.')
     const values = ordered
       .map((layer) => ({
         layer,
@@ -394,7 +394,7 @@ function applyInto(target: Record<string, unknown>, ordered: readonly SettingsLa
       for (const { value } of values) {
         const arr = Array.isArray(value) ? value : [value]
         for (const item of arr) {
-          const marker = typeof item === "string" ? item : JSON.stringify(item)
+          const marker = typeof item === 'string' ? item : JSON.stringify(item)
           if (seen.has(marker)) continue
           seen.add(marker)
           union.push(item)
@@ -420,12 +420,12 @@ function applyInto(target: Record<string, unknown>, ordered: readonly SettingsLa
           }))
           .filter((e): e is { layer: SettingsLayer; value: unknown } => e.value !== undefined)
         if (nestedValues.length === 0) continue
-        if (isArrayKey(nestedPath.join("."))) {
+        if (isArrayKey(nestedPath.join('.'))) {
           const union: unknown[] = []
           const seen = new Set<string>()
           for (const { value } of nestedValues) {
             for (const item of Array.isArray(value) ? value : [value]) {
-              const marker = typeof item === "string" ? item : JSON.stringify(item)
+              const marker = typeof item === 'string' ? item : JSON.stringify(item)
               if (seen.has(marker)) continue
               seen.add(marker)
               union.push(item)
@@ -495,7 +495,7 @@ function writePath(root: Record<string, unknown>, parts: readonly string[], valu
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value)
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /* ------------------------------------------------------------------ *
@@ -553,7 +553,7 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     const suspicious = credentialLikeKeys(values)
     if (suspicious.length === 0) return
     warnings.push(
-      `${source} 里出现疑似凭证字段 ${suspicious.join(", ")}：配置层不读取凭证，key 请改用环境变量或 ~/.mod/credentials`,
+      `${source} 里出现疑似凭证字段 ${suspicious.join(', ')}：配置层不读取凭证，key 请改用环境变量或 ~/.mod/credentials`,
     )
   }
 
@@ -562,7 +562,7 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     const parsed = await readSettingsFile(managedPath)
     if (parsed.ok) {
       warnCredentialKeys(parsed.value, managedPath)
-      layers.push({ name: "managed", source: managedPath, values: parsed.value })
+      layers.push({ name: 'managed', source: managedPath, values: parsed.value })
     } else {
       // managed 是硬失败：没有它就没有组织策略，宁可拒绝启动
       throw new Error(
@@ -574,25 +574,25 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
   if (options.cliSettings) {
     const parsed = await readSettingsInput(options.cliSettings)
     if (parsed.ok) {
-      warnCredentialKeys(parsed.value, "--settings")
+      warnCredentialKeys(parsed.value, '--settings')
       const unknown = unknownSettingsKeys(parsed.value)
       if (unknown.length > 0) {
         warnings.push(
-          `--settings 包含未知配置字段：${unknown.join(", ")}。字段已忽略，请检查拼写或版本。`,
+          `--settings 包含未知配置字段：${unknown.join(', ')}。字段已忽略，请检查拼写或版本。`,
         )
       }
-      layers.push({ name: "cli", source: "--settings", values: parsed.value })
+      layers.push({ name: 'cli', source: '--settings', values: parsed.value })
     } else warnings.push(`--settings could not be parsed: ${parsed.error}`)
   }
 
   const candidates: Array<{ name: SettingsLayerName; file: string }> = [
-    { name: "team", file: path.join(options.cwd, ".mod", "settings.json") },
-    { name: "user", file: path.join(homeDir, ".mod", "settings.json") },
-    { name: "project", file: path.join(options.cwd, "settings.local.json") },
+    { name: 'team', file: path.join(options.cwd, '.mod', 'settings.json') },
+    { name: 'user', file: path.join(homeDir, '.mod', 'settings.json') },
+    { name: 'project', file: path.join(options.cwd, 'settings.local.json') },
   ]
   for (const { name, file } of candidates) {
     if (!existsSync(file)) continue
-    if ((name === "team" || name === "project") && options.workspaceTrusted !== true) {
+    if ((name === 'team' || name === 'project') && options.workspaceTrusted !== true) {
       warnings.push(
         `Skipped ${file}: workspace is not trusted; run interactively or pass --trust-workspace.`,
       )
@@ -604,7 +604,7 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
       const unknown = unknownSettingsKeys(parsed.value)
       if (unknown.length > 0) {
         warnings.push(
-          `${file} 包含未知配置字段：${unknown.join(", ")}。字段已忽略，请检查拼写或版本。`,
+          `${file} 包含未知配置字段：${unknown.join(', ')}。字段已忽略，请检查拼写或版本。`,
         )
       }
       layers.push({ name, source: file, values: parsed.value })
@@ -616,12 +616,12 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
 
 /** 用户级配置的固定路径；凭证绝不写这里。 */
 export function userSettingsPath(homeDir: string = os.homedir()): string {
-  return path.join(homeDir, ".mod", "settings.json")
+  return path.join(homeDir, '.mod', 'settings.json')
 }
 
 /** 展示给用户的固定路径，不暴露真实 HOME。 */
 export function displaySettingsPath(): string {
-  return "~/.mod/settings.json"
+  return '~/.mod/settings.json'
 }
 
 /**
@@ -695,7 +695,7 @@ export async function readSettingsFile(
   file: string,
 ): Promise<{ ok: true; value: SettingsInput } | { ok: false; error: string }> {
   try {
-    const raw = await readFile(file, "utf8")
+    const raw = await readFile(file, 'utf8')
     return parseSettingsJson(raw)
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
@@ -707,7 +707,7 @@ async function readSettingsInput(
   input: string,
 ): Promise<{ ok: true; value: SettingsInput } | { ok: false; error: string }> {
   const trimmed = input.trim()
-  if (trimmed.startsWith("{")) return parseSettingsJson(trimmed)
+  if (trimmed.startsWith('{')) return parseSettingsJson(trimmed)
   return readSettingsFile(trimmed)
 }
 
@@ -716,7 +716,7 @@ function parseSettingsJson(
 ): { ok: true; value: SettingsInput } | { ok: false; error: string } {
   try {
     const json: unknown = JSON.parse(raw)
-    if (!isPlainObject(json)) return { ok: false, error: "settings must be a JSON object" }
+    if (!isPlainObject(json)) return { ok: false, error: 'settings must be a JSON object' }
     /**
      * 逐层校验，坏层整层丢弃。
      *
@@ -734,13 +734,13 @@ function parseSettingsJson(
      * （`Unexpected token ..., "sk-..." is not valid JSON`）。配置文件里
      * 误放过 Key 时，这条警告就会把它抄进终端。
      */
-    return { ok: false, error: "不是合法的 JSON" }
+    return { ok: false, error: '不是合法的 JSON' }
   }
 }
 
 /** 把 zod 的 issues 压成一行：`baseUrl: 必须是 http(s) 地址`。 */
 function formatSettingsIssues(error: z.ZodError): string {
   return error.issues
-    .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
-    .join("; ")
+    .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
+    .join('; ')
 }

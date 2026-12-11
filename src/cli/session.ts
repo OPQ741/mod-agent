@@ -8,24 +8,24 @@
  * 3. 退出码就是成败：0 成功、1 失败、2 被人打断或挡在审批上。
  */
 
-import { Logger, Metrics, type LogLevel } from "../observability/logger.js"
-import { AgentRuntime, type DoctorReport } from "../runtime/runtime.js"
-import { driveTask, type DriveResult, type ApprovalResolver } from "../runtime/driver.js"
-import type { Budget, OutputStyle, TaskMode, TaskEvent } from "../shared/contracts.js"
-import type { ModelProvider } from "../model/types.js"
-import type { Settings } from "../config/settings.js"
-import type { CliIo } from "./io.js"
-import { buildJsonResult, renderEventText, renderFinalText, type OutputFormat } from "./render.js"
-import { createDenyResolver, createMcpStartupApprover } from "./approval.js"
+import { Logger, Metrics, type LogLevel } from '../observability/logger.js'
+import { AgentRuntime, type DoctorReport } from '../runtime/runtime.js'
+import { driveTask, type DriveResult, type ApprovalResolver } from '../runtime/driver.js'
+import type { Budget, OutputStyle, TaskMode, TaskEvent } from '../shared/contracts.js'
+import type { ModelProvider } from '../model/types.js'
+import type { Settings } from '../config/settings.js'
+import type { CliIo } from './io.js'
+import { buildJsonResult, renderEventText, renderFinalText, type OutputFormat } from './render.js'
+import { createDenyResolver, createMcpStartupApprover } from './approval.js'
 import {
   formatMissingCredentials,
   formatMissingModel,
   resolveProvider,
   type ProviderAuth,
-} from "./provider.js"
-import { AppError } from "../shared/errors.js"
-import { formatDoctorReport } from "./doctor.js"
-import { loadModelProfiles, useModelProfile, type ModelProfile } from "../model/profiles.js"
+} from './provider.js'
+import { AppError } from '../shared/errors.js'
+import { formatDoctorReport } from './doctor.js'
+import { loadModelProfiles, useModelProfile, type ModelProfile } from '../model/profiles.js'
 
 export interface SessionOptions {
   workspaceRoot: string
@@ -77,7 +77,7 @@ export class CliSession {
    * 逐段出现，末尾重复整段会让 `--print` 的输出看起来被"复读"了一遍。
    * 中途取消也走这条判断 —— 半句话已经出现在 stdout，不能再补一句完整摘要。
    */
-  private streamedText = ""
+  private streamedText = ''
 
   private constructor(
     runtime: AgentRuntime,
@@ -134,7 +134,7 @@ export class CliSession {
     const file = await loadModelProfiles(this.homeDir)
     const profile = file.profiles.find((item) => item.id === id)
     if (!profile) {
-      throw new AppError("INVALID_INPUT", `找不到模型档案：${id}（运行 /models 查看可用档案）`)
+      throw new AppError('INVALID_INPUT', `找不到模型档案：${id}（运行 /models 查看可用档案）`)
     }
 
     const nextSettings: Settings = {
@@ -180,10 +180,10 @@ export class CliSession {
   async switchModel(model: string): Promise<ProviderAuth> {
     const nextModel = model.trim()
     if (nextModel.length === 0) {
-      throw new AppError("INVALID_INPUT", "用法：/model <模型 id>")
+      throw new AppError('INVALID_INPUT', '用法：/model <模型 id>')
     }
-    if (this.providerAuth?.id === "scripted") {
-      throw new AppError("INVALID_INPUT", "回放模式（--script）不联网，不能切换模型")
+    if (this.providerAuth?.id === 'scripted') {
+      throw new AppError('INVALID_INPUT', '回放模式（--script）不联网，不能切换模型')
     }
 
     const resolution = await resolveProvider({
@@ -194,10 +194,10 @@ export class CliSession {
 
     if (this.providerAuth && resolution.id !== this.providerAuth.id) {
       throw new AppError(
-        "INVALID_INPUT",
+        'INVALID_INPUT',
         `会话内只能在同一个后端内换模型：当前 ${this.providerAuth.id}，${nextModel} 解析到 ${resolution.id}。\n` +
           `切过去请退出后重启：mod --provider ${resolution.id} --model ${nextModel}` +
-          (resolution.baseUrl ? ` --base-url ${resolution.baseUrl}` : ""),
+          (resolution.baseUrl ? ` --base-url ${resolution.baseUrl}` : ''),
       )
     }
 
@@ -216,11 +216,11 @@ export class CliSession {
   assertModelReady(): void {
     const auth = this.providerAuth
     if (auth && !this.modelReady) {
-      throw new AppError("MODEL_AUTH_FAILED", formatMissingCredentials(auth), {
+      throw new AppError('MODEL_AUTH_FAILED', formatMissingCredentials(auth), {
         details: {
           provider: auth.id,
           credentialEnv: auth.credentialEnv,
-          reason: "missing_credentials",
+          reason: 'missing_credentials',
         },
       })
     }
@@ -232,8 +232,8 @@ export class CliSession {
      * provider 不读这个字段，不能一起拦。
      */
     if (this.requiresExplicitModel) {
-      throw new AppError("INVALID_INPUT", formatMissingModel(auth), {
-        details: { provider: auth?.id, baseUrl: auth?.baseUrl, reason: "missing_model" },
+      throw new AppError('INVALID_INPUT', formatMissingModel(auth), {
+        details: { provider: auth?.id, baseUrl: auth?.baseUrl, reason: 'missing_model' },
       })
     }
   }
@@ -241,14 +241,14 @@ export class CliSession {
   /** 真实后端必须有模型名：`loop` 不会替用户挑默认模型。 */
   private get requiresExplicitModel(): boolean {
     const id = this.providerAuth?.id
-    if (id !== "anthropic" && id !== "openai-compat") return false
+    if (id !== 'anthropic' && id !== 'openai-compat') return false
     return !this.runtime.model
   }
 
   static async open(options: SessionOptions): Promise<CliSession> {
     const metrics = new Metrics()
     const logger = new Logger({
-      level: options.logLevel ?? "warn",
+      level: options.logLevel ?? 'warn',
       sink: (line: string) => options.io.err(line),
     })
     const runtime = await AgentRuntime.create({
@@ -294,7 +294,7 @@ export class CliSession {
   /** 从检查点继续跑一个既有任务。 */
   async resumeTask(
     taskId: string,
-    options: Omit<RunOnceOptions, "prompt"> = {},
+    options: Omit<RunOnceOptions, 'prompt'> = {},
   ): Promise<DriveResult> {
     this.assertModelReady()
     const state = await this.runtime.store.getTask(taskId)
@@ -305,9 +305,9 @@ export class CliSession {
 
   private async drive(
     taskId: string,
-    options: Omit<RunOnceOptions, "prompt">,
+    options: Omit<RunOnceOptions, 'prompt'>,
   ): Promise<DriveResult> {
-    this.streamedText = ""
+    this.streamedText = ''
     const result = await driveTask(this.runtime, taskId, {
       ...(options.signal ? { signal: options.signal } : {}),
       onEvent: (event) => this.emitEvent(event),
@@ -321,11 +321,11 @@ export class CliSession {
   }
 
   private emitEvent(event: TaskEvent): void {
-    if (this.format === "stream-json") {
+    if (this.format === 'stream-json') {
       this.io.out(`${JSON.stringify(event)}\n`)
       return
     }
-    if (this.format === "text") {
+    if (this.format === 'text') {
       // 全屏 TUI 消费结构化事件并维护稳定的 message / tool-call 生命周期；
       // 行式 CLI 没有 event 通道，继续使用原有的人读文本渲染。
       if (this.io.event) {
@@ -337,7 +337,7 @@ export class CliSession {
        * 这样 `mod --print "..." > answer.txt` 拿到的是干净的答案，
        * 而不是"答案 + 状态行"混在一起。
        */
-      if (event.type === "agent.message_delta") {
+      if (event.type === 'agent.message_delta') {
         const text = deltaText(event)
         if (text.length > 0) {
           this.streamedText += text
@@ -351,7 +351,7 @@ export class CliSession {
   }
 
   private emitFinal(taskId: string, result: DriveResult): void {
-    if (this.format === "json") {
+    if (this.format === 'json') {
       const payload = buildJsonResult({
         taskId,
         ...(result.outcome ? { outcome: result.outcome } : {}),
@@ -363,7 +363,7 @@ export class CliSession {
       this.io.out(`${JSON.stringify(payload, null, 2)}\n`)
       return
     }
-    if (this.format === "stream-json") {
+    if (this.format === 'stream-json') {
       const payload = buildJsonResult({
         taskId,
         ...(result.outcome ? { outcome: result.outcome } : {}),
@@ -376,7 +376,7 @@ export class CliSession {
       return
     }
     // 流式正文没以换行结尾时先补一个，避免摘要与正文粘成一行
-    if (this.streamedText.length > 0) this.io.out("\n")
+    if (this.streamedText.length > 0) this.io.out('\n')
     const text = renderFinalText({
       ...(result.outcome ? { outcome: result.outcome } : {}),
       durationMs: result.durationMs,
@@ -396,10 +396,10 @@ export class CliSession {
   async doctorText(): Promise<string> {
     const report = await this.doctor()
     const auth: ProviderAuth = this.providerAuth ?? {
-      id: "scripted",
+      id: 'scripted',
       credentialsPresent: true,
       authRequired: false,
-      notes: ["no provider auth information"],
+      notes: ['no provider auth information'],
     }
     return formatDoctorReport(report, auth, this.settings)
   }
@@ -423,7 +423,7 @@ function titleFromPrompt(prompt: string): string {
 /** `agent.message_delta` 的 payload 只有 `{ turn, text }`，缺字段时按空串处理。 */
 function deltaText(event: TaskEvent): string {
   const payload = event.payload
-  if (typeof payload !== "object" || payload === null) return ""
+  if (typeof payload !== 'object' || payload === null) return ''
   const text = (payload as { text?: unknown }).text
-  return typeof text === "string" ? text : ""
+  return typeof text === 'string' ? text : ''
 }

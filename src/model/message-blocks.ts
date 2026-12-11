@@ -8,22 +8,22 @@
 
 /** 能被文本化的最小块契约；`ContentBlock` 与 OpenAI 侧的本地块类型都满足。 */
 type TextualBlock =
-  | { type: "text"; text: string }
-  | { type: "tool_result"; content: string }
-  | { type: "thinking" }
-  | { type: "tool_use" }
+  | { type: 'text'; text: string }
+  | { type: 'tool_result'; content: string }
+  | { type: 'thinking' }
+  | { type: 'tool_use' }
 
 export function stringifyBlocks(blocks: readonly TextualBlock[]): string {
   return blocks
     .map((block) => {
       switch (block.type) {
-        case "text":
+        case 'text':
           return block.text
-        case "tool_result":
+        case 'tool_result':
           return block.content
         default:
-          return ""
+          return ''
       }
     })
-    .join("\n")
+    .join('\n')
 }

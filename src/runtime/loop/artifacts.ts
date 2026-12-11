@@ -6,10 +6,10 @@
  * 主循环不必再改。边界规则的单列例外也只针对这个文件。
  */
 
-import path from "node:path"
-import { promises as fs } from "node:fs"
-import { sha256 } from "../../shared/hash.js"
-import type { LoopDeps } from "./index.js"
+import path from 'node:path'
+import { promises as fs } from 'node:fs'
+import { sha256 } from '../../shared/hash.js'
+import type { LoopDeps } from './index.js'
 
 /**
  * 产物落盘并登记到 store。
@@ -23,17 +23,17 @@ export async function persistArtifact(
   kind: string,
 ): Promise<{ uri: string; sha256: string }> {
   const digest = sha256(content)
-  const dir = path.join(deps.pathGuard.root, ".mod", "artifacts")
+  const dir = path.join(deps.pathGuard.root, '.mod', 'artifacts')
   await fs.mkdir(dir, { recursive: true })
   const uri = path.join(dir, `${kind}-${digest.slice(0, 12)}.txt`)
-  await fs.writeFile(uri, content, "utf8")
+  await fs.writeFile(uri, content, 'utf8')
   await deps.store.createArtifact({
     id: `art_${digest.slice(0, 12)}`,
     taskId,
     kind,
     uri,
     sha256: digest,
-    sizeBytes: Buffer.byteLength(content, "utf8"),
+    sizeBytes: Buffer.byteLength(content, 'utf8'),
     createdAt: new Date().toISOString(),
   })
   return { uri, sha256: digest }

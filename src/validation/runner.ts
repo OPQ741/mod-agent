@@ -12,11 +12,11 @@
  * `TOOL_PERMISSION_DENIED` 更不能让模型换一条命令绕过策略。
  */
 
-import type { CommandRequestInput, CommandResult, ValidationReport } from "../shared/contracts.js"
-import { AppError } from "../shared/errors.js"
-import { extractFailureSummary } from "../tools/builtin/command.js"
+import type { CommandRequestInput, CommandResult, ValidationReport } from '../shared/contracts.js'
+import { AppError } from '../shared/errors.js'
+import { extractFailureSummary } from '../tools/builtin/command.js'
 
-export type CheckKind = "format" | "typecheck" | "lint" | "test" | "build"
+export type CheckKind = 'format' | 'typecheck' | 'lint' | 'test' | 'build'
 
 /**
  * 单条验证命令的超时。
@@ -41,7 +41,7 @@ export interface ValidationCheck {
    * - `discovered`：从仓库内容（`package.json` scripts）里发现的，
    *   **不能自我授权** —— 仓库内容不该有能力让 agent 执行它自己写的命令。
    */
-  source?: "user" | "discovered"
+  source?: 'user' | 'discovered'
 }
 
 export interface RunCheckContext {
@@ -75,10 +75,10 @@ export async function runChecks(
   ctx: RunCheckContext,
 ): Promise<ValidationReport> {
   const ordered = [...checks].sort((a, b) => COST_ORDER[a.kind] - COST_ORDER[b.kind])
-  const report: ValidationReport = { status: "not_run", checks: [], acceptance: [] }
+  const report: ValidationReport = { status: 'not_run', checks: [], acceptance: [] }
 
   if (ordered.length === 0) {
-    report.status = "not_run"
+    report.status = 'not_run'
     return report
   }
 
@@ -101,8 +101,8 @@ export async function runChecks(
       report.checks.push({
         id: check.id,
         command: check.command,
-        status: "skipped",
-        summary: "Empty command",
+        status: 'skipped',
+        summary: 'Empty command',
       })
       continue
     }
@@ -116,7 +116,7 @@ export async function runChecks(
         args: check.command.slice(1),
         cwd: check.cwd,
         timeoutMs: VALIDATION_TIMEOUT_MS,
-        networkProfile: "none",
+        networkProfile: 'none',
         reason: `Validation check: ${check.kind}`,
       })
       anyRan = true
@@ -133,7 +133,7 @@ export async function runChecks(
         report.checks.push({
           id: check.id,
           command: check.command,
-          status: "failed",
+          status: 'failed',
           exitCode: result.exitCode,
           durationMs: Date.now() - startedAt,
           summary: summary.slice(0, 4_000),
@@ -151,7 +151,7 @@ export async function runChecks(
       report.checks.push({
         id: check.id,
         command: check.command,
-        status: "passed",
+        status: 'passed',
         exitCode: 0,
         durationMs: Date.now() - startedAt,
         summary: `exit 0 in ${Date.now() - startedAt}ms`,
@@ -166,16 +166,16 @@ export async function runChecks(
        * 这正是文档反复禁止的那件事。
        */
       const appError =
-        err instanceof AppError ? err : new AppError("COMMAND_EXIT_NONZERO", String(err))
+        err instanceof AppError ? err : new AppError('COMMAND_EXIT_NONZERO', String(err))
       report.checks.push({
         id: check.id,
         command: check.command,
-        status: "blocked",
+        status: 'blocked',
         durationMs: Date.now() - startedAt,
         summary: `${appError.code}: ${appError.message}`,
       })
       if (check.required) {
-        if (appError.code === "TOOL_PERMISSION_DENIED") {
+        if (appError.code === 'TOOL_PERMISSION_DENIED') {
           // 被挡住就继续跑后面的检查，但不许算通过（见 requiredBlocked）
           requiredBlocked = true
           continue
@@ -195,14 +195,14 @@ export async function runChecks(
    * 这两种情况的补救动作完全不同（一个是"没配验证"，一个是"去加 allow 规则"）。
    */
   report.status = requiredFailed
-    ? "failed"
+    ? 'failed'
     : requiredBlocked
-      ? "partial"
+      ? 'partial'
       : !anyRan
-        ? "not_run"
+        ? 'not_run'
         : anyFailed
-          ? "partial"
-          : "passed"
+          ? 'partial'
+          : 'passed'
   return report
 }
 
@@ -212,18 +212,18 @@ export function mapAcceptance(
   report: ValidationReport,
 ): ValidationReport {
   const evidence = report.checks
-    .filter((c) => c.status === "passed")
-    .map((c) => `${c.id}: ${c.command.join(" ")} (exit 0)`)
+    .filter((c) => c.status === 'passed')
+    .map((c) => `${c.id}: ${c.command.join(' ')} (exit 0)`)
   report.acceptance =
-    report.status === "passed"
+    report.status === 'passed'
       ? acceptanceCriteria.map((criterion) => ({
           criterionId: criterion.id,
-          status: "verified" as const,
+          status: 'verified' as const,
           evidence,
         }))
       : acceptanceCriteria.map((criterion) => ({
           criterionId: criterion.id,
-          status: "not_verified" as const,
+          status: 'not_verified' as const,
         }))
   return report
 }
@@ -233,8 +233,8 @@ export function summarizeReport(report: ValidationReport): string {
   const lines = [`Validation: ${report.status}`]
   for (const check of report.checks) {
     lines.push(
-      `  [${check.status}] ${check.id} (${check.command.join(" ")})${check.exitCode !== undefined ? ` exit=${check.exitCode}` : ""}`,
+      `  [${check.status}] ${check.id} (${check.command.join(' ')})${check.exitCode !== undefined ? ` exit=${check.exitCode}` : ''}`,
     )
   }
-  return lines.join("\n")
+  return lines.join('\n')
 }

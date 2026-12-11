@@ -97,7 +97,7 @@ jobs:
 
       - name: Verify real OS-level isolation
         env:
-          MOD_AGENT_DOCKER_INTEGRATION: "1"
+          MOD_AGENT_DOCKER_INTEGRATION: '1'
         run: npx vitest run tests/sandbox-docker.integration.test.ts
 
   build:

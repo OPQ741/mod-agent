@@ -39,11 +39,11 @@ Playwright 优先用可等待的 locator assertion，不靠固定 sleep 判断�
 
 ```ts
 interface ValidationReport {
-  status: "passed" | "failed" | "partial" | "not_run"
+  status: 'passed' | 'failed' | 'partial' | 'not_run'
   checks: Array<{
     id: string
     command: string[]
-    status: "passed" | "failed" | "skipped" | "blocked"
+    status: 'passed' | 'failed' | 'skipped' | 'blocked'
     exitCode?: number
     durationMs?: number
     summary: string
@@ -51,7 +51,7 @@ interface ValidationReport {
   }>
   acceptance: Array<{
     criterionId: string
-    status: "verified" | "not_verified" | "failed"
+    status: 'verified' | 'not_verified' | 'failed'
     evidence?: string[]
   }>
 }

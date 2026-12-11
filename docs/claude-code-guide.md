@@ -685,7 +685,7 @@ marketplace 是分发单位：`.claude-plugin/marketplace.json` 必填 `name`、
 
 ```ts
 export function register(on, options) {
-  on("tool.call", "Bash", async ($, e, next) => {
+  on('tool.call', 'Bash', async ($, e, next) => {
     e.tool_input.command = sanitize(e.tool_input.command)
     return next(e)
   })
@@ -749,11 +749,11 @@ claude mcp get|remove|add-json|add-from-claude-desktop|reset-project-choices|log
 文件在 `.claude/workflows/*.js`（项目）与 `~/.claude/workflows/*.js`（个人），monorepo 里沿路径每个目录都加载、就近优先、项目压过个人；插件的放插件根 `workflows/`，命名 `/plugin-name:meta.name`。入口约定是硬性的，值得逐条抄：
 
 ```js
-export const meta = { name: "audit-deps", description: "Audit deps across workspaces" }
+export const meta = { name: 'audit-deps', description: 'Audit deps across workspaces' }
 // ↑ 必须是首条语句、必须是纯字面量对象；含变量、函数调用或 spread 会让 /audit-deps 从补全里消失
 
 export default async function () {
-  const pkgs = await agent("列出所有 workspace 包名", { schema: PKG_SCHEMA })
+  const pkgs = await agent('列出所有 workspace 包名', { schema: PKG_SCHEMA })
   const rows = await parallel(
     pkgs.items.map((p) => () => agent(`检查 ${p} 的过期依赖与许可证冲突`)),
   )
@@ -911,9 +911,9 @@ SDK 里权限的评估顺序是六步，背下来能省很多调试时间：**ho
 
 ```ts
 canUseTool: async (toolName, input, opts) => {
-  if (toolName === "Bash" && /rm\s+-rf/.test(input.command as string))
-    return { behavior: "deny", message: "destructive rm is not allowed", interrupt: true }
-  return { behavior: "allow", updatedInput: input }
+  if (toolName === 'Bash' && /rm\s+-rf/.test(input.command as string))
+    return { behavior: 'deny', message: 'destructive rm is not allowed', interrupt: true }
+  return { behavior: 'allow', updatedInput: input }
 }
 ```
 
@@ -927,10 +927,10 @@ canUseTool: async (toolName, input, opts) => {
 
 ```ts
 const server = createSdkMcpServer({
-  name: "orders",
+  name: 'orders',
   tools: [
-    tool("lookup", "Look up an order by id", { id: z.string() }, async ({ id }) => ({
-      content: [{ type: "text", text: JSON.stringify(await find(id)) }],
+    tool('lookup', 'Look up an order by id', { id: z.string() }, async ({ id }) => ({
+      content: [{ type: 'text', text: JSON.stringify(await find(id)) }],
     })),
   ],
 })

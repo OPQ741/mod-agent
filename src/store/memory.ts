@@ -6,8 +6,8 @@
  * 未闭合工具调用查询，全部按 SQLite 版同样的语义实现，因此两套实现可以互换着跑测试。
  */
 
-import type { TaskEvent, TaskStatus } from "../shared/contracts.js"
-import type { ModelMessage } from "../model/types.js"
+import type { TaskEvent, TaskStatus } from '../shared/contracts.js'
+import type { ModelMessage } from '../model/types.js'
 import {
   VersionConflictError,
   type AppendResult,
@@ -18,10 +18,10 @@ import {
   type TaskLease,
   type TaskState,
   type ToolCallRecord,
-} from "./types.js"
+} from './types.js'
 
 export class MemoryStore implements Store {
-  readonly kind = "memory" as const
+  readonly kind = 'memory' as const
 
   private readonly tasks = new Map<string, TaskState>()
   private readonly taskLeases = new Map<string, TaskLease>()
@@ -34,7 +34,7 @@ export class MemoryStore implements Store {
   private readonly artifacts = new Map<string, ArtifactRecord[]>()
 
   async createTask(
-    input: Omit<TaskState, "stateVersion" | "createdAt" | "updatedAt" | "messages">,
+    input: Omit<TaskState, 'stateVersion' | 'createdAt' | 'updatedAt' | 'messages'>,
   ): Promise<TaskState> {
     const now = new Date().toISOString()
     const state: TaskState = {
@@ -91,9 +91,9 @@ export class MemoryStore implements Store {
     ttlMs: number,
     now = new Date(),
   ): Promise<boolean> {
-    if (!ownerId.trim()) throw new Error("Task lease ownerId must not be empty")
+    if (!ownerId.trim()) throw new Error('Task lease ownerId must not be empty')
     if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) {
-      throw new Error("Task lease ttlMs must be a positive safe integer")
+      throw new Error('Task lease ttlMs must be a positive safe integer')
     }
     if (!this.tasks.has(taskId)) throw new Error(`Task not found: ${taskId}`)
 
@@ -120,9 +120,9 @@ export class MemoryStore implements Store {
     ttlMs: number,
     now = new Date(),
   ): Promise<boolean> {
-    if (!ownerId.trim()) throw new Error("Task lease ownerId must not be empty")
+    if (!ownerId.trim()) throw new Error('Task lease ownerId must not be empty')
     if (!Number.isSafeInteger(ttlMs) || ttlMs <= 0) {
-      throw new Error("Task lease ttlMs must be a positive safe integer")
+      throw new Error('Task lease ttlMs must be a positive safe integer')
     }
     const current = this.taskLeases.get(taskId)
     if (!current || current.ownerId !== ownerId || Date.parse(current.expiresAt) <= now.getTime()) {
@@ -241,7 +241,7 @@ export class MemoryStore implements Store {
       if (
         approval.taskId === taskId &&
         approval.parameterHash === parameterHash &&
-        approval.status === "pending"
+        approval.status === 'pending'
       ) {
         return { ...approval }
       }
@@ -252,13 +252,13 @@ export class MemoryStore implements Store {
   /** 审批只生效一次：已决的审批再次 decide 直接报错，防重复放行。 */
   async decideApproval(
     id: string,
-    decision: "allowed" | "denied",
+    decision: 'allowed' | 'denied',
     by: string,
     reason?: string,
   ): Promise<ApprovalRecord> {
     const record = this.approvals.get(id)
     if (!record) throw new Error(`Approval not found: ${id}`)
-    if (record.status !== "pending") {
+    if (record.status !== 'pending') {
       throw new Error(`Approval ${id} already decided (${record.status}); approvals are single-use`)
     }
     const updated: ApprovalRecord = {
@@ -275,9 +275,9 @@ export class MemoryStore implements Store {
   async expireApprovals(now: Date): Promise<number> {
     let count = 0
     for (const [id, record] of this.approvals) {
-      if (record.status !== "pending") continue
+      if (record.status !== 'pending') continue
       if (Date.parse(record.expiresAt) > now.getTime()) continue
-      this.approvals.set(id, { ...record, status: "expired" })
+      this.approvals.set(id, { ...record, status: 'expired' })
       count += 1
     }
     return count
@@ -290,7 +290,7 @@ export class MemoryStore implements Store {
   async finishToolCall(
     id: string,
     patch: Partial<
-      Pick<ToolCallRecord, "status" | "finishedAt" | "durationMs" | "errorCode" | "resultRef">
+      Pick<ToolCallRecord, 'status' | 'finishedAt' | 'durationMs' | 'errorCode' | 'resultRef'>
     >,
   ): Promise<void> {
     const record = this.toolCalls.get(id)
@@ -306,7 +306,7 @@ export class MemoryStore implements Store {
 
   async openToolCalls(taskId: string): Promise<ToolCallRecord[]> {
     return [...this.toolCalls.values()]
-      .filter((record) => record.taskId === taskId && record.status === "started")
+      .filter((record) => record.taskId === taskId && record.status === 'started')
       .map((record) => ({ ...record }))
   }
 

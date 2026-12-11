@@ -8,13 +8,13 @@
  * 退出码（usage.md §4 / agent-loop.md §6.3）：0 成功、1 失败、2 被人打断或挡在审批上。
  */
 
-import os from "node:os"
-import path from "node:path"
-import { promises as fs } from "node:fs"
-import { Command } from "commander"
+import os from 'node:os'
+import path from 'node:path'
+import { promises as fs } from 'node:fs'
+import { Command } from 'commander'
 
-import { applyScalarSettingsPatch, loadSettings, type Settings } from "../config/settings.js"
-import { migrateLegacyCredentials } from "./config-migration.js"
+import { applyScalarSettingsPatch, loadSettings, type Settings } from '../config/settings.js'
+import { migrateLegacyCredentials } from './config-migration.js'
 import {
   OUTPUT_STYLES,
   OutputStyleSchema,
@@ -22,33 +22,33 @@ import {
   TaskModeSchema,
   type Budget,
   type TaskMode,
-} from "../shared/contracts.js"
-import { AppError } from "../shared/errors.js"
-import { EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from "../runtime/driver.js"
-import { createProcessIo, type CliIo } from "./io.js"
+} from '../shared/contracts.js'
+import { AppError } from '../shared/errors.js'
+import { EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from '../runtime/driver.js'
+import { createProcessIo, type CliIo } from './io.js'
 import {
   CREDENTIAL_ENV,
   formatMissingCredentials,
   loadScriptFile,
   normalizeProviderId,
   resolveProvider,
-} from "./provider.js"
-import { parseOutputFormat } from "./render.js"
-import { CliSession } from "./session.js"
-import { applyWorkspaceSandboxPolicy } from "../sandbox/index.js"
-import { runRepl } from "./repl.js"
-import { createInteractivePrompter, resolveWorkspaceTrust } from "./approval.js"
-import { createScrollbackTuiIo, createTuiIo, restoreTerminal, type TuiIo } from "./tui.js"
-import { formatDoctorReport } from "./doctor.js"
-import { runFirstRunSetup } from "./setup.js"
-import { executeConfigSetKey } from "./set-key.js"
-import { registerModelCommands } from "./models-command.js"
-import { runWorktreeReview } from "./worktree-review.js"
-import { loadModelProfiles } from "../model/profiles.js"
-import { loadCredentials } from "./credentials.js"
-import { SqliteStore } from "../store/sqlite.js"
-import { TrustStore } from "../mcp/trust.js"
-import { resolveContextWindowTokens, resolveModelProfile } from "../model/catalog.js"
+} from './provider.js'
+import { parseOutputFormat } from './render.js'
+import { CliSession } from './session.js'
+import { applyWorkspaceSandboxPolicy } from '../sandbox/index.js'
+import { runRepl } from './repl.js'
+import { createInteractivePrompter, resolveWorkspaceTrust } from './approval.js'
+import { createScrollbackTuiIo, createTuiIo, restoreTerminal, type TuiIo } from './tui.js'
+import { formatDoctorReport } from './doctor.js'
+import { runFirstRunSetup } from './setup.js'
+import { executeConfigSetKey } from './set-key.js'
+import { registerModelCommands } from './models-command.js'
+import { runWorktreeReview } from './worktree-review.js'
+import { loadModelProfiles } from '../model/profiles.js'
+import { loadCredentials } from './credentials.js'
+import { SqliteStore } from '../store/sqlite.js'
+import { TrustStore } from '../mcp/trust.js'
+import { resolveContextWindowTokens, resolveModelProfile } from '../model/catalog.js'
 import {
   createWorktree,
   findRepoRoot,
@@ -59,7 +59,7 @@ import {
   rejectWorktreeHunk,
   worktreeStatus,
   type WorktreeInfo,
-} from "../worktree/index.js"
+} from '../worktree/index.js'
 
 export interface CliContext {
   env?: NodeJS.ProcessEnv
@@ -117,47 +117,47 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
   const program = new Command()
 
   program
-    .name("mod")
-    .description("mod-agent：人在环上的 AI Coding Agent CLI")
-    .version(await readVersion(), "-V, --version", "输出版本号")
-    .argument("[prompt...]", "需求；不给则进入交互模式")
-    .option("-p, --print <prompt>", "headless：单次跑到底，结果打到 stdout")
-    .option("-o, --output-format <fmt>", "text | json | stream-json（默认 text）", "text")
-    .option("-m, --mode <mode>", "任务模式：ask | plan | edit | autopilot")
+    .name('mod')
+    .description('mod-agent：人在环上的 AI Coding Agent CLI')
+    .version(await readVersion(), '-V, --version', '输出版本号')
+    .argument('[prompt...]', '需求；不给则进入交互模式')
+    .option('-p, --print <prompt>', 'headless：单次跑到底，结果打到 stdout')
+    .option('-o, --output-format <fmt>', 'text | json | stream-json（默认 text）', 'text')
+    .option('-m, --mode <mode>', '任务模式：ask | plan | edit | autopilot')
     .option(
-      "--output-style <style>",
-      "输出风格：default | proactive | concise | explanatory | learning",
+      '--output-style <style>',
+      '输出风格：default | proactive | concise | explanatory | learning',
     )
     .option(
-      "--permission-mode <mode>",
-      "权限档位：default | acceptEdits | plan | auto | dontAsk | bypassPermissions",
+      '--permission-mode <mode>',
+      '权限档位：default | acceptEdits | plan | auto | dontAsk | bypassPermissions',
     )
-    .option("--model <id>", "指定模型（不写则用配置 / 后端默认模型）")
-    .option("--provider <id>", "指定后端：anthropic | openai-compat（含所有 OpenAI 兼容端点）")
+    .option('--model <id>', '指定模型（不写则用配置 / 后端默认模型）')
+    .option('--provider <id>', '指定后端：anthropic | openai-compat（含所有 OpenAI 兼容端点）')
     .option(
-      "--base-url <url>",
-      "指定模型端点（代理 / 自建 / 兼容服务）；API Key 仍只走环境变量或 ~/.mod/credentials",
+      '--base-url <url>',
+      '指定模型端点（代理 / 自建 / 兼容服务）；API Key 仍只走环境变量或 ~/.mod/credentials',
     )
-    .option("--settings <file|json>", "额外一层配置（文件或内联 JSON）")
-    .option("--script <file>", "离线回放：按文件里的决策序列跑，不联网")
-    .option("--bare", "无人值守最小面：不加载项目规则、不自动发现验证命令")
-    .option("--trust-workspace", "信任当前工作区并加载团队/项目设置")
-    .option("-C, --cwd <dir>", "工作区目录")
-    .option("--resume <id>", "从检查点恢复指定任务")
-    .option("--continue", "接着本工作区最近一个任务跑")
-    .option("--worktree / --no-worktree", "在独立 git worktree 中执行任务，改动不落在主检出")
-    .option("--no-validation", "交付前不跑验证命令")
+    .option('--settings <file|json>', '额外一层配置（文件或内联 JSON）')
+    .option('--script <file>', '离线回放：按文件里的决策序列跑，不联网')
+    .option('--bare', '无人值守最小面：不加载项目规则、不自动发现验证命令')
+    .option('--trust-workspace', '信任当前工作区并加载团队/项目设置')
+    .option('-C, --cwd <dir>', '工作区目录')
+    .option('--resume <id>', '从检查点恢复指定任务')
+    .option('--continue', '接着本工作区最近一个任务跑')
+    .option('--worktree / --no-worktree', '在独立 git worktree 中执行任务，改动不落在主检出')
+    .option('--no-validation', '交付前不跑验证命令')
     /**
      * 只注册否定形式。commander 里 `--no-stream` 会自动把 `stream` 字段声明为
      * 默认 `true` 的布尔值；再额外注册一个 `--stream` 会与它争同一个字段，
      * 得不偿失。"能流就流"本来就是默认，不需要一个显式开启的开关。
      */
-    .option("--no-stream", "关闭流式：等完整响应再输出（回放、排查不认 SSE 的兼容端点时用）")
-    .option("--no-tui", "关闭交互式终端增强，退回普通行式 REPL")
-    .option("--fullscreen", "使用全屏 TUI（实验性；默认使用保留终端滚动历史的交互界面）")
-    .option("--max-rounds <n>", "覆盖预算：最大轮次")
-    .option("--max-cost <usd>", "覆盖预算：最大花费")
-    .option("-v, --verbose", "输出调试日志")
+    .option('--no-stream', '关闭流式：等完整响应再输出（回放、排查不认 SSE 的兼容端点时用）')
+    .option('--no-tui', '关闭交互式终端增强，退回普通行式 REPL')
+    .option('--fullscreen', '使用全屏 TUI（实验性；默认使用保留终端滚动历史的交互界面）')
+    .option('--max-rounds <n>', '覆盖预算：最大轮次')
+    .option('--max-cost <usd>', '覆盖预算：最大花费')
+    .option('-v, --verbose', '输出调试日志')
     .exitOverride()
     .configureOutput({ writeOut: (text) => io.out(text), writeErr: (text) => io.err(text) })
     .action(async (promptArgs: string[], options: GlobalOptions) => {
@@ -167,7 +167,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
        * 否则"默认值 false"会覆盖项目配置里打开的 worktree。
        */
       const worktreeExplicit =
-        program.getOptionValueSource("worktree") === "cli" ? options.worktree === true : undefined
+        program.getOptionValueSource('worktree') === 'cli' ? options.worktree === true : undefined
       exitCode = await executeMain({
         promptArgs,
         options,
@@ -183,9 +183,9 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     })
 
   program
-    .command("doctor")
-    .description("只读诊断：配置、存储、沙箱、工具、凭证")
-    .option("--json", "输出 JSON")
+    .command('doctor')
+    .description('只读诊断：配置、存储、沙箱、工具、凭证')
+    .option('--json', '输出 JSON')
     .action(async (options: { json?: boolean }) => {
       const global = program.opts() as GlobalOptions
       exitCode = await executeDoctor({
@@ -204,39 +204,39 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     })
 
   program
-    .command("trust")
-    .description("信任当前工作区，允许加载团队/项目配置")
-    .option("--yes", "跳过确认（仅适用于明确的自动化调用）")
-    .option("-C, --cwd <dir>", "工作区目录")
+    .command('trust')
+    .description('信任当前工作区，允许加载团队/项目配置')
+    .option('--yes', '跳过确认（仅适用于明确的自动化调用）')
+    .option('-C, --cwd <dir>', '工作区目录')
     .action(async (options: { yes?: boolean; cwd?: string }) => {
       exitCode = await executeWorkspaceTrust({
         io,
         cwd: resolveCwd(options, program, cwd),
         homeDir: context.homeDir,
-        action: "trust",
+        action: 'trust',
         yes: Boolean(options.yes),
       })
     })
 
   program
-    .command("untrust")
-    .description("撤销工作区信任，并清除该工作区的 MCP Server 信任记录")
-    .option("-C, --cwd <dir>", "工作区目录")
+    .command('untrust')
+    .description('撤销工作区信任，并清除该工作区的 MCP Server 信任记录')
+    .option('-C, --cwd <dir>', '工作区目录')
     .action(async (options: { cwd?: string }) => {
       exitCode = await executeWorkspaceTrust({
         io,
         cwd: resolveCwd(options, program, cwd),
         homeDir: context.homeDir,
-        action: "untrust",
+        action: 'untrust',
         yes: true,
       })
     })
 
-  const config = program.command("config").description("查看生效配置与分层来源")
+  const config = program.command('config').description('查看生效配置与分层来源')
   config
-    .command("show")
-    .description("打印合并后的生效配置")
-    .option("--json", "输出 JSON")
+    .command('show')
+    .description('打印合并后的生效配置')
+    .option('--json', '输出 JSON')
     .action(async (options: { json?: boolean }) => {
       const global = program.opts() as GlobalOptions
       exitCode = await executeConfig({
@@ -253,21 +253,21 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       })
     })
   config
-    .command("path")
-    .description("显示用户级配置、模型档案和凭证文件路径")
+    .command('path')
+    .description('显示用户级配置、模型档案和凭证文件路径')
     .action(() => {
-      io.out("settings     ~/.mod/settings.json\n")
-      io.out("models       ~/.mod/models.json\n")
-      io.out("credentials  ~/.mod/credentials（仅 API Key）\n")
-      io.out("state        ~/.mod/state.sqlite\n")
+      io.out('settings     ~/.mod/settings.json\n')
+      io.out('models       ~/.mod/models.json\n')
+      io.out('credentials  ~/.mod/credentials（仅 API Key）\n')
+      io.out('state        ~/.mod/state.sqlite\n')
     })
 
   config
-    .command("set-key")
-    .description("交互式写入本地凭证文件里的 API Key（不回显，不进命令行参数）")
+    .command('set-key')
+    .description('交互式写入本地凭证文件里的 API Key（不回显，不进命令行参数）')
     .option(
-      "--provider <id>",
-      "写入哪个后端的槽位：anthropic | openai-compat（默认取当前生效后端）",
+      '--provider <id>',
+      '写入哪个后端的槽位：anthropic | openai-compat（默认取当前生效后端）',
     )
     .action(async (options: { provider?: string }) => {
       const global = program.opts() as GlobalOptions
@@ -288,8 +288,8 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     })
 
   config
-    .command("validate")
-    .description("校验当前可见配置层并报告字段错误")
+    .command('validate')
+    .description('校验当前可见配置层并报告字段错误')
     .action(async () => {
       const global = program.opts() as GlobalOptions
       const workspaceRoot = path.resolve(resolveCwd({}, program, cwd))
@@ -307,13 +307,13 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
         })
         const modelProfiles = await loadModelProfiles(context.homeDir)
         const credentials = await loadCredentials(context.homeDir)
-        if (credentials.error) throw new Error("凭证文件校验失败：" + credentials.error)
-        io.out("模型档案：通过（" + modelProfiles.profiles.length + " 个）\n")
-        io.out("凭证文件：通过\n")
+        if (credentials.error) throw new Error('凭证文件校验失败：' + credentials.error)
+        io.out('模型档案：通过（' + modelProfiles.profiles.length + ' 个）\n')
+        io.out('凭证文件：通过\n')
         for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
         if (loaded.warnings.length > 0) {
           io.err(`配置校验未通过：发现 ${loaded.warnings.length} 条警告或未验证配置层。\n`)
-          io.out("请修复配置问题；若项目配置因工作区未信任而跳过，请先显式信任工作区后重新运行。\n")
+          io.out('请修复配置问题；若项目配置因工作区未信任而跳过，请先显式信任工作区后重新运行。\n')
           exitCode = EXIT_ERROR
         } else {
           io.out(`配置校验通过：已加载 ${loaded.layers.length} 个配置层。\n`)
@@ -334,14 +334,14 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
   })
 
   const worktree = program
-    .command("worktree")
-    .description("管理 --worktree 创建的独立检出（只清理 .mod-worktrees 下的托管目录）")
+    .command('worktree')
+    .description('管理 --worktree 创建的独立检出（只清理 .mod-worktrees 下的托管目录）')
   worktree
-    .command("diff <task>")
-    .description("查看某个托管检出里的未提交改动（任务 id / 分支名 / 目录名任选其一）")
-    .option("--stat", "只看改动统计，不输出完整 diff")
-    .option("--json", "输出文件 / Hunk 结构化 JSON，供审查工具使用")
-    .option("-C, --cwd <dir>", "工作区目录")
+    .command('diff <task>')
+    .description('查看某个托管检出里的未提交改动（任务 id / 分支名 / 目录名任选其一）')
+    .option('--stat', '只看改动统计，不输出完整 diff')
+    .option('--json', '输出文件 / Hunk 结构化 JSON，供审查工具使用')
+    .option('-C, --cwd <dir>', '工作区目录')
     .action(async (task: string, options: { stat?: boolean; json?: boolean; cwd?: string }) => {
       exitCode = await executeWorktreeDiff({
         io,
@@ -352,10 +352,10 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       })
     })
   worktree
-    .command("reject-hunk <task> <file> <hunk>")
-    .description("拒绝一个已审查的 Hunk；必须提供 diff --json 返回的 patch hash")
-    .requiredOption("--patch-hash <sha256>", "所审查 Hunk 的完整 SHA-256，防止误撤销新改动")
-    .option("-C, --cwd <dir>", "工作区目录")
+    .command('reject-hunk <task> <file> <hunk>')
+    .description('拒绝一个已审查的 Hunk；必须提供 diff --json 返回的 patch hash')
+    .requiredOption('--patch-hash <sha256>', '所审查 Hunk 的完整 SHA-256，防止误撤销新改动')
+    .option('-C, --cwd <dir>', '工作区目录')
     .action(
       async (
         task: string,
@@ -374,9 +374,9 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       },
     )
   worktree
-    .command("review <task>")
-    .description("交互式逐个审查托管检出中的 Diff Hunk")
-    .option("-C, --cwd <dir>", "工作区目录")
+    .command('review <task>')
+    .description('交互式逐个审查托管检出中的 Diff Hunk')
+    .option('-C, --cwd <dir>', '工作区目录')
     .action(async (task: string, options: { cwd?: string }) => {
       exitCode = await runWorktreeReview({
         io,
@@ -385,10 +385,10 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       })
     })
   worktree
-    .command("list")
-    .description("列出当前仓库托管的所有 worktree")
-    .option("--json", "输出 JSON")
-    .option("-C, --cwd <dir>", "工作区目录")
+    .command('list')
+    .description('列出当前仓库托管的所有 worktree')
+    .option('--json', '输出 JSON')
+    .option('-C, --cwd <dir>', '工作区目录')
     .action(async (options: { json?: boolean; cwd?: string }) => {
       exitCode = await executeWorktreeList({
         io,
@@ -397,10 +397,10 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       })
     })
   worktree
-    .command("clean")
-    .description("删除托管 worktree；有未提交改动 / 未合并提交时默认跳过")
-    .option("--force", "连同未提交改动、未合并分支一起删除（会丢工作）")
-    .option("-C, --cwd <dir>", "工作区目录")
+    .command('clean')
+    .description('删除托管 worktree；有未提交改动 / 未合并提交时默认跳过')
+    .option('--force', '连同未提交改动、未合并分支一起删除（会丢工作）')
+    .option('-C, --cwd <dir>', '工作区目录')
     .action(async (options: { force?: boolean; cwd?: string }) => {
       exitCode = await executeWorktreeClean({
         io,
@@ -410,12 +410,12 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     })
 
   try {
-    await program.parseAsync(argv, { from: "user" })
+    await program.parseAsync(argv, { from: 'user' })
     return exitCode
   } catch (err) {
     if (isCommanderError(err)) {
       // --help / --version 走的是"正常退出"，不该报成失败
-      return typeof err.exitCode === "number" ? err.exitCode : EXIT_ERROR
+      return typeof err.exitCode === 'number' ? err.exitCode : EXIT_ERROR
     }
     return reportFailure(io, err)
   }
@@ -449,7 +449,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
   const logStartupStage = (stage: string): void => {
     if (!options.verbose) return
     const now = Date.now()
-    io.err("[启动] " + stage + ": " + (now - startupStageAt) + "ms\n")
+    io.err('[启动] ' + stage + ': ' + (now - startupStageAt) + 'ms\n')
     startupStageAt = now
   }
   const workspaceTrusted = await resolveWorkspaceTrust(io, {
@@ -473,7 +473,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
   for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
-  logStartupStage("信任检查、旧配置迁移与配置加载")
+  logStartupStage('信任检查、旧配置迁移与配置加载')
 
   let settings = loaded.settings
   const modelOverrides = applyModelOverrides(settings, {
@@ -487,7 +487,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
   }
   settings = applyWorkspaceSandboxPolicy(modelOverrides.settings, workspaceTrusted)
   if (!workspaceTrusted && settings.sandbox.requireIsolationForUntrustedWorkspace) {
-    io.err("[安全] 当前工作区未信任，已强制启用 Docker 隔离；Docker 不可用时将拒绝执行。\n")
+    io.err('[安全] 当前工作区未信任，已强制启用 Docker 隔离；Docker 不可用时将拒绝执行。\n')
   }
   if (options.permissionMode) {
     const parsed = PermissionModeSchema.safeParse(options.permissionMode)
@@ -501,7 +501,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
   if (options.outputStyle) {
     const parsed = OutputStyleSchema.safeParse(options.outputStyle.toLowerCase())
     if (!parsed.success) {
-      io.err(`--output-style 非法：${options.outputStyle}（可选 ${OUTPUT_STYLES.join(" | ")}）\n`)
+      io.err(`--output-style 非法：${options.outputStyle}（可选 ${OUTPUT_STYLES.join(' | ')}）\n`)
       return EXIT_ERROR
     }
     settings = { ...settings, outputStyle: parsed.data }
@@ -554,7 +554,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
       } catch {
         io.err(
           `任务 ${options.resume} 的工作区已不存在：${recorded}\n` +
-            "（可能已被 worktree clean 删除；请用原 worktree 路径恢复或重新创建任务）\n",
+            '（可能已被 worktree clean 删除；请用原 worktree 路径恢复或重新创建任务）\n',
         )
         return EXIT_ERROR
       }
@@ -568,16 +568,16 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
   }
 
   if (wantWorktree && resuming) {
-    io.err("[恢复] 忽略 --worktree：恢复任务必须使用它原本的工作区。\n")
+    io.err('[恢复] 忽略 --worktree：恢复任务必须使用它原本的工作区。\n')
   }
 
-  const replMode: TaskMode = mode ?? settings.mode ?? "plan"
+  const replMode: TaskMode = mode ?? settings.mode ?? 'plan'
   const interactive =
     options.print === undefined &&
     input.promptArgs.length === 0 &&
     !options.resume &&
     !options.continue
-  const requestedPrompt = (options.print ?? input.promptArgs.join(" ")).trim()
+  const requestedPrompt = (options.print ?? input.promptArgs.join(' ')).trim()
   const continuesExistingTask = Boolean(options.resume || options.continue)
 
   const script = options.script ? await loadScriptFile(options.script) : undefined
@@ -588,7 +588,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
   let missingRequiredCredentials = resolution.authRequired && !resolution.credentialsPresent
-  logStartupStage("Provider 与凭证解析")
+  logStartupStage('Provider 与凭证解析')
 
   /**
    * 首次运行引导只发生在“真实 TTY + 交互模式 + 必需凭证缺失”三者同时成立时。
@@ -602,7 +602,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
       settings,
       env,
       mode: replMode,
-      defaultProvider: resolution.id === "openai-compat" ? "openai-compat" : "anthropic",
+      defaultProvider: resolution.id === 'openai-compat' ? 'openai-compat' : 'anthropic',
     })
     if (firstRun) {
       resolution = firstRun.resolution
@@ -614,7 +614,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
 
   for (const note of resolution.notes) {
     // 缺必需凭证时，下面会打印完整的人读说明；这里不再重复一行"缺少凭证"
-    if (missingRequiredCredentials && note.startsWith("缺少模型凭证")) continue
+    if (missingRequiredCredentials && note.startsWith('缺少模型凭证')) continue
     io.err(`[模型] ${note}\n`)
   }
 
@@ -661,7 +661,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
       : createScrollbackTuiIo(io, { workspace: workspaceRoot, mode: replMode })
     : undefined
   if (tui && missingRequiredCredentials) {
-    tui.setStatus("未配置模型")
+    tui.setStatus('未配置模型')
   }
   const sessionIo = tui ?? io
 
@@ -677,7 +677,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
       format,
       sqliteFile: stateFile,
       ...(input.homeDir ? { homeDir: input.homeDir } : {}),
-      logLevel: options.verbose ? "debug" : "warn",
+      logLevel: options.verbose ? 'debug' : 'warn',
       hasTty: io.isTty,
       ...(options.stream === false ? { streaming: false } : {}),
       ...(input.now ? { now: input.now } : {}),
@@ -687,7 +687,7 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     tui?.close()
     throw err
   }
-  logStartupStage("Runtime、SQLite 与 MCP 初始化完成")
+  logStartupStage('Runtime、SQLite 与 MCP 初始化完成')
 
   try {
     const budget = buildBudgetOverride(options)
@@ -709,14 +709,14 @@ async function executeMain(input: ExecuteMainInput): Promise<number> {
     if (options.continue) {
       const taskId = await findResumableTask(session, workspaceRoot)
       if (!taskId) {
-        io.err("没有找到可继续的任务。\n")
+        io.err('没有找到可继续的任务。\n')
         return EXIT_ERROR
       }
       io.err(`[恢复] 继续任务 ${taskId}\n`)
       return (await session.resumeTask(taskId, runOptions)).exitCode
     }
 
-    const prompt = options.print ?? input.promptArgs.join(" ").trim()
+    const prompt = options.print ?? input.promptArgs.join(' ').trim()
     const headless = options.print !== undefined || input.promptArgs.length > 0
 
     if (headless) {
@@ -773,7 +773,7 @@ async function executeWorktreeList(input: {
       return EXIT_OK
     }
     if (enriched.length === 0) {
-      input.io.out("（没有由 mod-agent 创建的 worktree）\n")
+      input.io.out('（没有由 mod-agent 创建的 worktree）\n')
       return EXIT_OK
     }
     for (const item of enriched) {
@@ -783,7 +783,7 @@ async function executeWorktreeList(input: {
       if (item.status.unmergedCommits > 0) state.push(`${item.status.unmergedCommits} 个未合并提交`)
       input.io.out(
         `  分支 ${item.branch} · HEAD ${item.baseCommit.slice(0, 12)}` +
-          ` · ${state.length > 0 ? state.join(" / ") : "干净"}\n`,
+          ` · ${state.length > 0 ? state.join(' / ') : '干净'}\n`,
       )
     }
     return EXIT_OK
@@ -822,16 +822,16 @@ async function executeWorktreeDiff(input: {
     }
     const info = candidates[0] as WorktreeInfo
     if (input.asJson && input.stat) {
-      input.io.err("--json 与 --stat 不能同时使用。\n")
+      input.io.err('--json 与 --stat 不能同时使用。\n')
       return EXIT_ERROR
     }
     if (input.asJson) {
       const document = await worktreeDiffStructured(info)
-      input.io.out(JSON.stringify(document, null, 2) + "\n")
+      input.io.out(JSON.stringify(document, null, 2) + '\n')
       return EXIT_OK
     }
     const diff = await worktreeDiff(info, { stat: input.stat })
-    input.io.out(diff.length > 0 ? `${diff}\n` : "(没有未提交改动)\n")
+    input.io.out(diff.length > 0 ? `${diff}\n` : '(没有未提交改动)\n')
     return EXIT_OK
   } catch (err) {
     input.io.err(`${err instanceof Error ? err.message : String(err)}\n`)
@@ -867,7 +867,7 @@ async function executeWorktreeRejectHunk(input: {
     }
     const hunkIndex = Number(input.hunkIndex)
     if (!Number.isInteger(hunkIndex) || hunkIndex < 0) {
-      input.io.err("Hunk index 必须是从 0 开始的非负整数。\n")
+      input.io.err('Hunk index 必须是从 0 开始的非负整数。\n')
       return EXIT_ERROR
     }
     const info = candidates[0] as WorktreeInfo
@@ -880,7 +880,7 @@ async function executeWorktreeRejectHunk(input: {
     }
     if (hunk.patchHash !== input.patchHash) {
       input.io.err(
-        "Hunk 已变化或 patch hash 不匹配；为避免误撤销，请重新查看 worktree diff --json。\n",
+        'Hunk 已变化或 patch hash 不匹配；为避免误撤销，请重新查看 worktree diff --json。\n',
       )
       return EXIT_ERROR
     }
@@ -913,7 +913,7 @@ async function executeWorktreeClean(input: {
   try {
     const items = await listWorktrees(repoRoot)
     if (items.length === 0) {
-      input.io.out("（没有需要清理的 worktree）\n")
+      input.io.out('（没有需要清理的 worktree）\n')
       return EXIT_OK
     }
 
@@ -926,7 +926,7 @@ async function executeWorktreeClean(input: {
         if (status.dirty) reasons.push(`${status.changedFiles} 个未提交改动`)
         if (status.unmergedCommits > 0) reasons.push(`${status.unmergedCommits} 个未合并提交`)
         input.io.err(
-          `[跳过] ${info.path}：${reasons.join("，")}。确认丢弃请加 --force（分支上已提交的内容会保留）。\n`,
+          `[跳过] ${info.path}：${reasons.join('，')}。确认丢弃请加 --force（分支上已提交的内容会保留）。\n`,
         )
         continue
       }
@@ -957,7 +957,7 @@ async function executeWorkspaceTrust(input: {
   io: CliIo
   cwd: string
   homeDir?: string
-  action: "trust" | "untrust"
+  action: 'trust' | 'untrust'
   yes: boolean
 }): Promise<number> {
   const { io } = input
@@ -965,39 +965,39 @@ async function executeWorkspaceTrust(input: {
 
   try {
     const canonical = await fs.realpath(path.resolve(input.cwd))
-    if (input.action === "trust" && !input.yes) {
+    if (input.action === 'trust' && !input.yes) {
       if (!io.isTty) {
-        io.err("非交互环境下请显式运行 mod trust --yes。\n")
+        io.err('非交互环境下请显式运行 mod trust --yes。\n')
         return EXIT_BLOCKED
       }
       const answer = await io.ask(
-        "信任工作区 " +
+        '信任工作区 ' +
           canonical +
-          "？这将允许加载其中的团队/项目设置；MCP Server 仍需单独确认。[y/N] ",
+          '？这将允许加载其中的团队/项目设置；MCP Server 仍需单独确认。[y/N] ',
       )
       if (answer === null || !/^(y|yes)$/i.test(answer.trim())) {
-        io.err("未修改工作区信任状态。\n")
+        io.err('未修改工作区信任状态。\n')
         return EXIT_BLOCKED
       }
     }
 
-    if (input.action === "trust") {
+    if (input.action === 'trust') {
       const alreadyTrusted = await store.isWorkspaceTrusted(canonical)
       if (!alreadyTrusted) await store.trustWorkspace(canonical)
       io.out(
         alreadyTrusted
-          ? "工作区已处于信任状态：" + canonical + "\n"
-          : "已信任工作区：" + canonical + "\n",
+          ? '工作区已处于信任状态：' + canonical + '\n'
+          : '已信任工作区：' + canonical + '\n',
       )
       return EXIT_OK
     }
 
     await store.revokeWorkspace(canonical)
-    io.out("已撤销工作区信任，并清除该工作区的 MCP Server 信任记录：" + canonical + "\n")
+    io.out('已撤销工作区信任，并清除该工作区的 MCP Server 信任记录：' + canonical + '\n')
     return EXIT_OK
   } catch (error) {
     io.err(
-      "[工作区信任] 操作失败：" + (error instanceof Error ? error.message : String(error)) + "\n",
+      '[工作区信任] 操作失败：' + (error instanceof Error ? error.message : String(error)) + '\n',
     )
     return EXIT_ERROR
   }
@@ -1055,7 +1055,7 @@ async function executeDoctor(input: {
     providerAuth: resolution,
     env,
     io,
-    format: "text",
+    format: 'text',
     // doctor 要报告**真实**会用到的存储，所以指向与正式运行同一个状态文件
     sqliteFile: defaultStateFile(workspaceRoot, env, input.homeDir),
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
@@ -1067,7 +1067,7 @@ async function executeDoctor(input: {
       credentialsPresent: resolution.credentialsPresent,
       authRequired: resolution.authRequired,
       credentialSaved: Boolean(
-        resolution.credentialSource && resolution.credentialSource !== "none",
+        resolution.credentialSource && resolution.credentialSource !== 'none',
       ),
       credentialSource: resolution.credentialSource,
       credentialEnv: resolution.credentialEnv,
@@ -1087,11 +1087,11 @@ async function executeDoctor(input: {
       )
       const pricing = settings.pricing ?? profile.pricing
       const model = {
-        name: settings.model ?? "(provider default)",
+        name: settings.model ?? '(provider default)',
         contextWindowTokens,
-        windowSource: settings.limits.contextWindowTokens ? "settings" : `profile:${profile.id}`,
+        windowSource: settings.limits.contextWindowTokens ? 'settings' : `profile:${profile.id}`,
         pricing,
-        pricingSource: settings.pricing ? "settings" : `profile:${profile.id}`,
+        pricingSource: settings.pricing ? 'settings' : `profile:${profile.id}`,
       }
       io.out(
         `${JSON.stringify({ ...report, credentials, model, warnings: loaded.warnings }, null, 2)}\n`,
@@ -1160,10 +1160,10 @@ async function executeConfig(input: {
       )}\n`,
     )
   } else {
-    input.io.out("生效分层（优先级从高到低）：\n")
+    input.io.out('生效分层（优先级从高到低）：\n')
     for (const layer of loaded.layers) input.io.out(`  ${layer.name.padEnd(8)} ${layer.source}\n`)
-    if (loaded.layers.length === 0) input.io.out("  （没有找到任何配置层，全部使用默认值）\n")
-    input.io.out("\n生效值：\n")
+    if (loaded.layers.length === 0) input.io.out('  （没有找到任何配置层，全部使用默认值）\n')
+    input.io.out('\n生效值：\n')
     input.io.out(`${JSON.stringify(settings, null, 2)}\n`)
     for (const warning of loaded.warnings) input.io.err(`[配置] ${warning}\n`)
   }
@@ -1199,7 +1199,7 @@ function defaultStateFile(
   homeDir?: string,
 ): string {
   const home = homeDir ?? env.HOME ?? env.USERPROFILE ?? os.homedir()
-  return path.join(home, ".mod", "state.sqlite")
+  return path.join(home, '.mod', 'state.sqlite')
 }
 
 async function findResumableTask(
@@ -1209,7 +1209,7 @@ async function findResumableTask(
   const tasks = await session.runtime.store.listTasks()
   const candidates = tasks
     .filter((task) => path.resolve(task.workspaceRoot) === path.resolve(workspaceRoot))
-    .filter((task) => !["completed", "failed", "cancelled", "expired"].includes(task.status))
+    .filter((task) => !['completed', 'failed', 'cancelled', 'expired'].includes(task.status))
     .sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1))
   return candidates[0]?.id
 }
@@ -1251,7 +1251,7 @@ function applyModelOverrides(
   }
   if (overrides.model !== undefined) {
     const model = overrides.model.trim()
-    if (model.length === 0) return { ok: false, error: "--model 不能为空" }
+    if (model.length === 0) return { ok: false, error: '--model 不能为空' }
     next = { ...next, model }
   }
   return { ok: true, settings: next }
@@ -1260,12 +1260,12 @@ function applyModelOverrides(
 /** 端点只接受 http(s)：别的协议到不了任何模型服务，早点报错好过 30 秒超时。 */
 function parseBaseUrl(raw: string): { ok: true; value: string } | { ok: false; error: string } {
   const trimmed = raw.trim()
-  if (trimmed.length === 0) return { ok: false, error: "--base-url 不能为空" }
+  if (trimmed.length === 0) return { ok: false, error: '--base-url 不能为空' }
   const authority = /^[a-z][a-z\d+.-]*:\/\/([^/?#]*)/iu.exec(trimmed)?.[1]
-  if (authority?.includes("@")) {
+  if (authority?.includes('@')) {
     return {
       ok: false,
-      error: "--base-url 不要内嵌用户名/密码：凭证只放环境变量或 ~/.mod/credentials",
+      error: '--base-url 不要内嵌用户名/密码：凭证只放环境变量或 ~/.mod/credentials',
     }
   }
   let url: URL
@@ -1273,18 +1273,18 @@ function parseBaseUrl(raw: string): { ok: true; value: string } | { ok: false; e
     url = new URL(trimmed)
   } catch {
     // 不回显原文：用户可能把 user:pass 拼在地址里，错误信息不该抄一遍
-    return { ok: false, error: "--base-url 不是合法地址（需要 http(s) URL）" }
+    return { ok: false, error: '--base-url 不是合法地址（需要 http(s) URL）' }
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") {
-    return { ok: false, error: "--base-url 必须是 http(s) 地址" }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    return { ok: false, error: '--base-url 必须是 http(s) 地址' }
   }
   if (url.username || url.password) {
     return {
       ok: false,
-      error: "--base-url 不要内嵌用户名/密码：凭证只放环境变量或 ~/.mod/credentials",
+      error: '--base-url 不要内嵌用户名/密码：凭证只放环境变量或 ~/.mod/credentials',
     }
   }
-  return { ok: true, value: trimmed.replace(/\/+$/, "") }
+  return { ok: true, value: trimmed.replace(/\/+$/, '') }
 }
 
 function buildBudgetOverride(options: GlobalOptions): Partial<Budget> | undefined {
@@ -1311,46 +1311,46 @@ function reportFailure(io: CliIo, err: unknown): number {
    * 凭证缺失的 message 已经是完整的人读说明（含设置命令与自检入口），
    * 再套一层 `[失败] MODEL_AUTH_FAILED` 只会把它压成一行。
    */
-  if (appError?.details?.reason === "missing_model") {
+  if (appError?.details?.reason === 'missing_model') {
     // 未指定模型同样是"还没开始"，整段说明直接给用户，不压成一行错误码
     io.err(`${message}\n`)
     return EXIT_ERROR
   }
   if (
-    appError?.code === "MODEL_AUTH_FAILED" &&
-    appError.details?.reason === "missing_credentials"
+    appError?.code === 'MODEL_AUTH_FAILED' &&
+    appError.details?.reason === 'missing_credentials'
   ) {
     io.err(`${message}\n`)
     return EXIT_ERROR
   }
-  if (appError?.code === "MODEL_AUTH_FAILED") {
+  if (appError?.code === 'MODEL_AUTH_FAILED') {
     io.err(`[失败] ${appError.code} ${message}\n`)
-    io.err("提示：运行 /doctor 查看当前后端与凭证状态；401/403 通常是 Key 无效、过期或无权限。\n")
+    io.err('提示：运行 /doctor 查看当前后端与凭证状态；401/403 通常是 Key 无效、过期或无权限。\n')
     return EXIT_ERROR
   }
-  io.err(`[失败]${appError ? ` ${appError.code}` : ""} ${message}\n`)
+  io.err(`[失败]${appError ? ` ${appError.code}` : ''} ${message}\n`)
   return EXIT_ERROR
 }
 
 function isCommanderError(err: unknown): err is { exitCode: number; code: string } {
   return (
-    typeof err === "object" &&
+    typeof err === 'object' &&
     err !== null &&
-    "exitCode" in err &&
-    typeof (err as { exitCode: unknown }).exitCode === "number"
+    'exitCode' in err &&
+    typeof (err as { exitCode: unknown }).exitCode === 'number'
   )
 }
 
 /** 版本号从仓库 package.json 读，不另写一份常量（避免升级时忘记同步）。 */
 async function readVersion(): Promise<string> {
   try {
-    const url = new URL("../../package.json", import.meta.url)
-    const raw = await fs.readFile(url, "utf8")
+    const url = new URL('../../package.json', import.meta.url)
+    const raw = await fs.readFile(url, 'utf8')
     const parsed: unknown = JSON.parse(raw)
     const version = (parsed as { version?: unknown }).version
-    return typeof version === "string" ? version : "0.0.0-dev"
+    return typeof version === 'string' ? version : '0.0.0-dev'
   } catch {
-    return "0.0.0-dev"
+    return '0.0.0-dev'
   }
 }
 
@@ -1379,7 +1379,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     // 只 abort 任务而不关输入，Ctrl-C 会停在提示符上，看起来像“没反应”。
     io.close()
   }
-  process.on("SIGINT", onSignal)
+  process.on('SIGINT', onSignal)
 
   let code: number
   try {
@@ -1387,7 +1387,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
   } catch (err) {
     code = reportFailure(io, err)
   } finally {
-    process.off("SIGINT", onSignal)
+    process.off('SIGINT', onSignal)
     // 交还终端；不要在这里 process.exit，否则 stdout 里未刷出的
     // ALT_SCREEN_OFF / SHOW_CURSOR 可能被截断，终端会卡在备用屏幕。
     restoreTerminal()

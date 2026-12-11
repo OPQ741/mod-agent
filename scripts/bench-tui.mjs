@@ -1,5 +1,5 @@
-import { performance } from "node:perf_hooks"
-import { createScrollbackTuiIo } from "../dist/cli/tui.js"
+import { performance } from 'node:perf_hooks'
+import { createScrollbackTuiIo } from '../dist/cli/tui.js'
 
 const requestedCount = Number(process.env.TUI_BENCH_EVENTS)
 const eventCount =
@@ -21,8 +21,8 @@ const base = {
   close() {},
 }
 const tui = createScrollbackTuiIo(base, {
-  workspace: "/tmp/mod-agent-tui-benchmark",
-  mode: "edit",
+  workspace: '/tmp/mod-agent-tui-benchmark',
+  mode: 'edit',
   columns: 120,
   rows: 32,
   attachResize: false,
@@ -35,38 +35,38 @@ for (let index = 0; index < eventCount; index += 1) {
   const callId = `call-${cycle}`
   const common = {
     eventId: `bench:${index + 1}`,
-    taskId: "tui-benchmark",
+    taskId: 'tui-benchmark',
     seq: index + 1,
-    timestamp: "2026-11-30T00:00:00.000Z",
+    timestamp: '2026-11-30T00:00:00.000Z',
   }
 
   switch (index % 4) {
     case 0:
       tui.event({
         ...common,
-        type: "agent.message_delta",
+        type: 'agent.message_delta',
         payload: { turn: cycle + 1, text: `assistant delta ${cycle} ` },
       })
       break
     case 1:
       tui.event({
         ...common,
-        type: "tool.started",
-        payload: { callId, tool: "command.run", risk: "execute" },
+        type: 'tool.started',
+        payload: { callId, tool: 'command.run', risk: 'execute' },
       })
       break
     case 2:
       tui.event({
         ...common,
-        type: "tool.progress",
-        payload: { callId, tool: "command.run", stream: "stdout", text: `progress ${cycle}\n` },
+        type: 'tool.progress',
+        payload: { callId, tool: 'command.run', stream: 'stdout', text: `progress ${cycle}\n` },
       })
       break
     case 3:
       tui.event({
         ...common,
-        type: "tool.completed",
-        payload: { callId, tool: "command.run", status: "succeeded", durationMs: 8 },
+        type: 'tool.completed',
+        payload: { callId, tool: 'command.run', status: 'succeeded', durationMs: 8 },
       })
       break
   }
@@ -94,5 +94,5 @@ process.stdout.write(
     },
     null,
     2,
-  ) + "\n",
+  ) + '\n',
 )

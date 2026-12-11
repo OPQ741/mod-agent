@@ -12,27 +12,27 @@
  * 退出码：存在失效命令引用时为 1。
  */
 
-import { readFileSync, existsSync } from "node:fs"
-import { dirname, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { readFileSync, existsSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
-const repoRoot = resolve(scriptDir, "..")
-const agentsPath = resolve(repoRoot, "AGENTS.md")
-const pkgPath = resolve(repoRoot, "package.json")
+const repoRoot = resolve(scriptDir, '..')
+const agentsPath = resolve(repoRoot, 'AGENTS.md')
+const pkgPath = resolve(repoRoot, 'package.json')
 
 if (!existsSync(agentsPath)) {
-  console.error("✗ 找不到 AGENTS.md，无法校验命令引用")
+  console.error('✗ 找不到 AGENTS.md，无法校验命令引用')
   process.exit(1)
 }
 
-const scripts = Object.keys(JSON.parse(readFileSync(pkgPath, "utf8")).scripts ?? {})
+const scripts = Object.keys(JSON.parse(readFileSync(pkgPath, 'utf8')).scripts ?? {})
 const scriptSet = new Set(scripts)
 
 // 逐行扫描，跳过 ``` / ~~~ 围栏代码块，只在正文里抓 `npm run <name>` 行内命令
-const lines = readFileSync(agentsPath, "utf8").split(/\r?\n/)
+const lines = readFileSync(agentsPath, 'utf8').split(/\r?\n/)
 let inFence = false
-let fenceMarker = ""
+let fenceMarker = ''
 
 const refs = [] // { line, name }
 lines.forEach((rawLine, idx) => {
@@ -44,7 +44,7 @@ lines.forEach((rawLine, idx) => {
       fenceMarker = marker
     } else if (marker === fenceMarker) {
       inFence = false
-      fenceMarker = ""
+      fenceMarker = ''
     }
     return
   }
@@ -70,7 +70,7 @@ for (const ref of refs) {
 if (errors.length > 0) {
   console.error(`\nAGENTS.md 命令校验失败，发现 ${errors.length} 处失效引用：\n`)
   for (const e of errors) console.error(`  ✗ ${e}`)
-  console.error(`\n可用脚本：${scripts.join(", ")}`)
+  console.error(`\n可用脚本：${scripts.join(', ')}`)
   process.exit(1)
 }
 

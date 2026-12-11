@@ -162,7 +162,7 @@ Claude Code 在"怎么干活"部分给了三条精确的"不要"。价值不在�
 
 ```yaml
 ---
-paths: "src/api/**"
+paths: 'src/api/**'
 ---
 所有 API handler 必须在处理前用 Zod 校验入参。
 ```

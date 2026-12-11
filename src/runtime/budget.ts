@@ -5,11 +5,11 @@
  * 阈值全部由配置给出，不写死示例值（agent-loop.md §6 明确要求）。
  */
 
-import type { Budget, BudgetUsage } from "../shared/contracts.js"
-import { AppError } from "../shared/errors.js"
+import type { Budget, BudgetUsage } from '../shared/contracts.js'
+import { AppError } from '../shared/errors.js'
 
 export type BudgetDimension =
-  "rounds" | "toolCalls" | "costUsd" | "wallClockMs" | "inputTokens" | "repairRounds"
+  'rounds' | 'toolCalls' | 'costUsd' | 'wallClockMs' | 'inputTokens' | 'repairRounds'
 
 export interface BudgetViolation {
   dimension: BudgetDimension
@@ -33,31 +33,31 @@ export function checkBudget(
     format: (n: number) => string
   }> = [
     {
-      dimension: "rounds",
+      dimension: 'rounds',
       limit: budget.maxRounds,
       actual: usage.rounds,
       format: (n) => `${n} rounds`,
     },
     {
-      dimension: "toolCalls",
+      dimension: 'toolCalls',
       limit: budget.maxToolCalls,
       actual: usage.toolCalls,
       format: (n) => `${n} tool calls`,
     },
     {
-      dimension: "costUsd",
+      dimension: 'costUsd',
       limit: budget.maxCostUsd,
       actual: usage.costUsd,
       format: (n) => `$${n.toFixed(4)}`,
     },
     {
-      dimension: "wallClockMs",
+      dimension: 'wallClockMs',
       limit: budget.maxWallClockMs,
       actual: now - usage.startedAt,
       format: (n) => `${Math.round(n / 1000)}s`,
     },
     {
-      dimension: "inputTokens",
+      dimension: 'inputTokens',
       limit: budget.maxInputTokens,
       actual: usage.inputTokens,
       format: (n) => `${n} input tokens`,
@@ -93,7 +93,7 @@ export function assertWithinBudget(
 ): void {
   const violation = checkBudget(budget, usage, now)
   if (violation) {
-    throw new AppError("BUDGET_EXCEEDED", violation.message, {
+    throw new AppError('BUDGET_EXCEEDED', violation.message, {
       details: { dimension: violation.dimension, limit: violation.limit, actual: violation.actual },
     })
   }

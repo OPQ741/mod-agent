@@ -6,25 +6,25 @@
  * `doctor` 也只报告"有 / 没有"，从不回显内容。
  */
 
-import { promises as fs } from "node:fs"
-import os from "node:os"
-import { createModelAdapter } from "../model/adapter-registry.js"
-import { ScriptedProvider } from "../model/scripted.js"
-import type { ModelProvider } from "../model/types.js"
-import type { ScriptStep } from "../model/scripted.js"
-import type { Settings } from "../config/settings.js"
-import { resolveModelProfile } from "../model/catalog.js"
-import { DecisionSchema } from "../shared/contracts.js"
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import { createModelAdapter } from '../model/adapter-registry.js'
+import { ScriptedProvider } from '../model/scripted.js'
+import type { ModelProvider } from '../model/types.js'
+import type { ScriptStep } from '../model/scripted.js'
+import type { Settings } from '../config/settings.js'
+import { resolveModelProfile } from '../model/catalog.js'
+import { DecisionSchema } from '../shared/contracts.js'
 import {
   credentialsFilePath,
   displayCredentialsPath,
   loadCredentials,
   type StoredCredentials,
-} from "./credentials.js"
+} from './credentials.js'
 
-export type ProviderId = "anthropic" | "openai-compat" | "scripted"
+export type ProviderId = 'anthropic' | 'openai-compat' | 'scripted'
 
-export type CredentialSource = "env" | "profile" | "file" | "none"
+export type CredentialSource = 'env' | 'profile' | 'file' | 'none'
 
 export interface ProviderAuth {
   id: ProviderId
@@ -61,11 +61,11 @@ export interface ResolveProviderOptions {
 
 /** 环境变量里的凭证名，集中一处，避免散落到各命令里。 */
 export const CREDENTIAL_ENV = {
-  anthropicKey: "ANTHROPIC_API_KEY",
-  anthropicBaseUrl: "ANTHROPIC_BASE_URL",
-  openaiKey: "OPENAI_API_KEY",
-  openaiBaseUrl: "OPENAI_BASE_URL",
-  providerOverride: "MOD_AGENT_PROVIDER",
+  anthropicKey: 'ANTHROPIC_API_KEY',
+  anthropicBaseUrl: 'ANTHROPIC_BASE_URL',
+  openaiKey: 'OPENAI_API_KEY',
+  openaiBaseUrl: 'OPENAI_BASE_URL',
+  providerOverride: 'MOD_AGENT_PROVIDER',
 } as const
 
 export async function resolveProvider(
@@ -88,18 +88,18 @@ export async function resolveProvider(
   const pricing = settings.pricing ?? resolveModelProfile(settings.model).pricing
 
   if (options.script && options.script.length > 0) {
-    notes.push("scripted provider: 回放固定决策，不联网")
+    notes.push('scripted provider: 回放固定决策，不联网')
     return {
       provider: new ScriptedProvider(options.script, {
-        model: settings.model ?? "scripted",
+        model: settings.model ?? 'scripted',
         // 回放也走流式：否则 CLI 的流式渲染路径只能用真实端点验证，离线测试覆盖不到
         streaming: true,
         pricing,
       }),
-      id: "scripted",
+      id: 'scripted',
       credentialsPresent: true,
       authRequired: false,
-      credentialSource: "none",
+      credentialSource: 'none',
       credentialsPath: stored.path,
       notes,
     }
@@ -115,9 +115,9 @@ export async function resolveProvider(
       `provider 以 ${id} 为准（来源：${providerSource(settings, env)}），凭证文件里保存的是 ${saved.provider}`,
     )
   } else if (!settings.provider && !env[CREDENTIAL_ENV.providerOverride] && saved?.provider) {
-    notes.push("provider 来自凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json")
+    notes.push('provider 来自凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json')
   }
-  if (id === "anthropic") {
+  if (id === 'anthropic') {
     const envKey = env[CREDENTIAL_ENV.anthropicKey]
     const profileKey = settings.credentialRef
       ? saved?.profiles?.[settings.credentialRef]?.apiKey
@@ -131,22 +131,22 @@ export async function resolveProvider(
     if (settingsBaseUrl && fileBaseUrl && !sameUrl(settingsBaseUrl, fileBaseUrl)) {
       notes.push(`settings.baseUrl 覆盖凭证文件里的 anthropic 端点（凭证文件里是 ${fileBaseUrl}）`)
     } else if (!settingsBaseUrl && !envBaseUrl && fileBaseUrl) {
-      notes.push("端点是凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json")
+      notes.push('端点是凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json')
     }
     const credentialSource: CredentialSource = envKey
-      ? "env"
+      ? 'env'
       : profileKey
-        ? "profile"
+        ? 'profile'
         : fileKey
-          ? "file"
-          : "none"
+          ? 'file'
+          : 'none'
     if (!apiKey) {
       notes.push(
         `缺少模型凭证：设置 ${CREDENTIAL_ENV.anthropicKey}，或运行交互式首次配置写入 ${displayCredentialsPath()}`,
       )
     }
     return {
-      provider: createModelAdapter("anthropic", {
+      provider: createModelAdapter('anthropic', {
         apiKey,
         pricing,
         ...(baseUrl ? { baseUrl } : {}),
@@ -158,7 +158,7 @@ export async function resolveProvider(
       credentialsPath: credentialsFilePath(homeDir),
       credentialEnv: CREDENTIAL_ENV.anthropicKey,
       baseUrlEnv: CREDENTIAL_ENV.anthropicBaseUrl,
-      baseUrl: baseUrl ?? "https://api.anthropic.com",
+      baseUrl: baseUrl ?? 'https://api.anthropic.com',
       notes,
     }
   }
@@ -172,19 +172,19 @@ export async function resolveProvider(
   const settingsBaseUrl = settings.baseUrl
   const envBaseUrl = env[CREDENTIAL_ENV.openaiBaseUrl]
   const fileBaseUrl = saved?.openai?.baseUrl
-  const baseUrl = settingsBaseUrl ?? envBaseUrl ?? fileBaseUrl ?? "https://api.openai.com/v1"
+  const baseUrl = settingsBaseUrl ?? envBaseUrl ?? fileBaseUrl ?? 'https://api.openai.com/v1'
   if (settingsBaseUrl && fileBaseUrl && !sameUrl(settingsBaseUrl, fileBaseUrl)) {
     notes.push(`settings.baseUrl 覆盖凭证文件里的 openai 端点（凭证文件里是 ${fileBaseUrl}）`)
   } else if (!settingsBaseUrl && !envBaseUrl && fileBaseUrl) {
-    notes.push("端点是凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json")
+    notes.push('端点是凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json')
   }
   const credentialSource: CredentialSource = envKey
-    ? "env"
+    ? 'env'
     : profileKey
-      ? "profile"
+      ? 'profile'
       : fileKey
-        ? "file"
-        : "none"
+        ? 'file'
+        : 'none'
   if (!apiKey) {
     notes.push(
       settings.authRequired
@@ -193,7 +193,7 @@ export async function resolveProvider(
     )
   }
   return {
-    provider: createModelAdapter("openai-compat", {
+    provider: createModelAdapter('openai-compat', {
       baseUrl,
       pricing,
       ...(apiKey ? { apiKey } : {}),
@@ -217,35 +217,35 @@ export async function resolveProvider(
  * 命令行 `--provider`、环境变量与 settings 都走这一处：三个入口各写一份前缀匹配，
  * 迟早出现 "anthropic" 能识别、"claude" 不能识别的分裂。
  */
-export function normalizeProviderId(input: string): Exclude<ProviderId, "scripted"> | undefined {
+export function normalizeProviderId(input: string): Exclude<ProviderId, 'scripted'> | undefined {
   const normalized = input.trim().toLowerCase()
   if (normalized.length === 0) return undefined
-  if (normalized.startsWith("anthropic") || normalized === "claude") return "anthropic"
-  if (normalized.startsWith("openai") || normalized === "compat") return "openai-compat"
+  if (normalized.startsWith('anthropic') || normalized === 'claude') return 'anthropic'
+  if (normalized.startsWith('openai') || normalized === 'compat') return 'openai-compat'
   return undefined
 }
 
 /** 说明 provider 是谁定的，用于覆盖提示。 */
 function providerSource(settings: Settings, env: NodeJS.ProcessEnv): string {
-  if (settings.provider) return "settings.provider"
+  if (settings.provider) return 'settings.provider'
   if (env[CREDENTIAL_ENV.providerOverride]) return CREDENTIAL_ENV.providerOverride
   if (env[CREDENTIAL_ENV.anthropicKey] || env[CREDENTIAL_ENV.openaiKey]) {
-    return "环境变量里的 API Key"
+    return '环境变量里的 API Key'
   }
-  return "模型名前缀"
+  return '模型名前缀'
 }
 
 /** 端点比较：只忽略首尾空格与尾部斜杠，不把等价地址报成冲突。 */
 function sameUrl(a: string, b: string): boolean {
-  return a.trim().replace(/\/+$/, "") === b.trim().replace(/\/+$/, "")
+  return a.trim().replace(/\/+$/, '') === b.trim().replace(/\/+$/, '')
 }
 
 function inferProviderId(
   settings: Settings,
   env: NodeJS.ProcessEnv,
   notes: string[],
-  savedProvider?: StoredCredentials["provider"],
-): Exclude<ProviderId, "scripted"> {
+  savedProvider?: StoredCredentials['provider'],
+): Exclude<ProviderId, 'scripted'> {
   const explicit = settings.provider ?? env[CREDENTIAL_ENV.providerOverride]
   if (explicit) {
     const normalized = normalizeProviderId(explicit)
@@ -256,21 +256,21 @@ function inferProviderId(
   // 没有显式 provider 时，环境变量里只有一个 Key 就说明用户想用哪个后端。
   const hasAnthropicKey = Boolean(env[CREDENTIAL_ENV.anthropicKey])
   const hasOpenAIKey = Boolean(env[CREDENTIAL_ENV.openaiKey])
-  if (hasAnthropicKey && !hasOpenAIKey) return "anthropic"
-  if (hasOpenAIKey && !hasAnthropicKey) return "openai-compat"
+  if (hasAnthropicKey && !hasOpenAIKey) return 'anthropic'
+  if (hasOpenAIKey && !hasAnthropicKey) return 'openai-compat'
 
   // 再次是首次配置保存的 provider，最后才按模型名前缀推断。
   if (savedProvider) return savedProvider
-  const model = (settings.model ?? "").toLowerCase()
+  const model = (settings.model ?? '').toLowerCase()
   if (
-    model.startsWith("gpt") ||
-    model.startsWith("o1") ||
-    model.startsWith("o3") ||
-    model.startsWith("deepseek")
+    model.startsWith('gpt') ||
+    model.startsWith('o1') ||
+    model.startsWith('o3') ||
+    model.startsWith('deepseek')
   ) {
-    return "openai-compat"
+    return 'openai-compat'
   }
-  return "anthropic"
+  return 'anthropic'
 }
 
 /**
@@ -280,7 +280,7 @@ function inferProviderId(
  * 不花一分钱的前提下把 CLI 与循环端到端跑一遍，CI 里尤其重要。
  */
 export async function loadScriptFile(file: string): Promise<ScriptStep[]> {
-  const raw = await fs.readFile(file, "utf8")
+  const raw = await fs.readFile(file, 'utf8')
   const parsed: unknown = JSON.parse(raw)
   const list = Array.isArray(parsed) ? parsed : [parsed]
   return list.map((item, index) => {
@@ -299,20 +299,20 @@ export async function loadScriptFile(file: string): Promise<ScriptStep[]> {
  * "用户当前用的是 PowerShell 还是 bash"，也不该把环境变量名重复写一遍。
  */
 export function formatMissingCredentials(auth: ProviderAuth): string {
-  const envName = auth.credentialEnv ?? "对应后端的 API Key"
+  const envName = auth.credentialEnv ?? '对应后端的 API Key'
   const credentialsPath = displayCredentialsPath()
   return [
-    "[未配置模型凭证]",
+    '[未配置模型凭证]',
     `当前后端：${auth.id}`,
     `需要：环境变量 ${envName}，或本地文件 ${credentialsPath}`,
-    "",
-    "交互式运行会在首次启动时引导写入；非交互 / CI 用环境变量：",
+    '',
+    '交互式运行会在首次启动时引导写入；非交互 / CI 用环境变量：',
     `  $env:${envName} = "..."`,
-    "  npm run cli",
-    "",
-    "自检：/doctor（已启动会话内）或 mod doctor（新终端）",
-    "说明：ask / plan / edit / autopilot 都需要模型凭证；/help、/doctor、/diff 等本地命令不需要。",
-  ].join("\n")
+    '  npm run cli',
+    '',
+    '自检：/doctor（已启动会话内）或 mod doctor（新终端）',
+    '说明：ask / plan / edit / autopilot 都需要模型凭证；/help、/doctor、/diff 等本地命令不需要。',
+  ].join('\n')
 }
 
 /**
@@ -326,18 +326,18 @@ export function formatMissingCredentials(auth: ProviderAuth): string {
  * 猜一个只会在下一次请求里继续 404。
  */
 export function formatMissingModel(auth?: ProviderAuth): string {
-  const endpoint = auth?.baseUrl ?? "(后端默认端点)"
+  const endpoint = auth?.baseUrl ?? '(后端默认端点)'
   return [
-    "[未指定模型]",
-    `当前后端：${auth?.id ?? "unknown"} · 端点 ${endpoint}`,
+    '[未指定模型]',
+    `当前后端：${auth?.id ?? 'unknown'} · 端点 ${endpoint}`,
     '请求里没有模型名可用（此前会退化成 "default"，多数网关直接回 404 model_not_found）。',
-    "",
-    "任选一种方式指定模型 id：",
-    "  mod --model <模型 id>",
+    '',
+    '任选一种方式指定模型 id：',
+    '  mod --model <模型 id>',
     `  在 ~/.mod/settings.json 里写 "model": "<模型 id>"（项目级用 .mod/settings.json）`,
-    "  会话内 /model <模型 id>",
-    "",
-    "不知道模型 id：OpenAI 兼容端点通常可列，GET <baseUrl>/v1/models，带同一个 Key。",
-    "自检：mod doctor 看“模型窗口”一行是否已是具体模型。",
-  ].join("\n")
+    '  会话内 /model <模型 id>',
+    '',
+    '不知道模型 id：OpenAI 兼容端点通常可列，GET <baseUrl>/v1/models，带同一个 Key。',
+    '自检：mod doctor 看“模型窗口”一行是否已是具体模型。',
+  ].join('\n')
 }

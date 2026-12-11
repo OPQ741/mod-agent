@@ -10,11 +10,11 @@
  * 它不做渲染，也不做输出格式，那些属于前端。
  */
 
-import type { BudgetUsage, TaskEvent } from "../shared/contracts.js"
-import type { MetricSnapshot } from "../observability/logger.js"
-import type { ValidationCheck } from "../validation/runner.js"
-import type { LoopOutcome } from "./loop/index.js"
-import type { AgentRuntime } from "./runtime.js"
+import type { BudgetUsage, TaskEvent } from '../shared/contracts.js'
+import type { MetricSnapshot } from '../observability/logger.js'
+import type { ValidationCheck } from '../validation/runner.js'
+import type { LoopOutcome } from './loop/index.js'
+import type { AgentRuntime } from './runtime.js'
 
 /** 退出码（usage.md §4 / agent-loop.md §6.3）：0 成功、1 失败、2 被人打断或挡住。 */
 export const EXIT_OK = 0
@@ -29,7 +29,7 @@ export interface PendingApproval {
 }
 
 export interface ApprovalResolution {
-  decision: "allowed" | "denied"
+  decision: 'allowed' | 'denied'
   /**
    * true = 本会话内对**相同参数**放行。
    * 只在本进程有效、绝不写回配置（security.md §4.4：会话放行不是永久授权）。
@@ -74,11 +74,11 @@ export function exitCodeFor(outcome: LoopOutcome | undefined, unresolved: boolea
   if (!outcome) return EXIT_ERROR
   if (unresolved) return EXIT_BLOCKED
   switch (outcome.subtype) {
-    case "success":
+    case 'success':
       return EXIT_OK
     // 取消与"被审批挡住"都是人主动介入的结果，和真失败要区分开
-    case "cancelled":
-    case "approval_required":
+    case 'cancelled':
+    case 'approval_required':
       return EXIT_BLOCKED
     default:
       return EXIT_ERROR
@@ -120,7 +120,7 @@ export async function driveTask(
     while (!step.done) {
       const event = step.value
       options.onEvent?.(event)
-      if (event.type === "approval.required") {
+      if (event.type === 'approval.required') {
         pendingApproval = toPendingApproval(event)
       }
       step = await iterator.next()
@@ -137,25 +137,25 @@ export async function driveTask(
 
     // 等审批的墙钟时间是"用户在等 agent"的真实成本，必须记进指标：
     // 不计的话，一张任务报告里看不出时间花在模型上还是花在人身上。
-    const stopTimer = runtime.metrics.startTimer("approval.blocked_ms")
+    const stopTimer = runtime.metrics.startTimer('approval.blocked_ms')
     let resolution: ApprovalResolution
     try {
       resolution = await resolver(pendingApproval)
     } finally {
       stopTimer()
     }
-    const by = resolution.by ?? "user"
-    if (resolution.decision !== "allowed") {
-      await runtime.decideApproval(pendingApproval.approvalId, "denied", by)
+    const by = resolution.by ?? 'user'
+    if (resolution.decision !== 'allowed') {
+      await runtime.decideApproval(pendingApproval.approvalId, 'denied', by)
       break
     }
     // 批准 → 会话放行表记账（runtime 内部完成）→ 从检查点恢复继续跑
-    const recorded = await runtime.decideApproval(pendingApproval.approvalId, "allowed", by)
+    const recorded = await runtime.decideApproval(pendingApproval.approvalId, 'allowed', by)
     /**
      * 过期时**不恢复**：动作还没执行，会话放行也没生效。
      * 停在审批点等用户重新发起，比偷偷按旧批准跑一遍安全。
      */
-    if (recorded === "expired") break
+    if (recorded === 'expired') break
     await runtime.resume(taskId)
     void resolution.sessionScope
   }
@@ -174,9 +174,9 @@ export async function driveTask(
 function toPendingApproval(event: TaskEvent): PendingApproval {
   const payload = (event.payload ?? {}) as Record<string, unknown>
   return {
-    approvalId: String(payload.approvalId ?? ""),
-    tool: String(payload.tool ?? ""),
-    parameterHash: String(payload.parameterHash ?? ""),
-    reason: typeof payload.reason === "string" ? payload.reason : "",
+    approvalId: String(payload.approvalId ?? ''),
+    tool: String(payload.tool ?? ''),
+    parameterHash: String(payload.parameterHash ?? ''),
+    reason: typeof payload.reason === 'string' ? payload.reason : '',
   }
 }

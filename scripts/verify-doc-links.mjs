@@ -12,12 +12,12 @@
  * 退出码：存在失效链接时为 1。
  */
 
-import { readFileSync, readdirSync, existsSync, statSync } from "node:fs"
-import { dirname, join, resolve } from "node:path"
-import { fileURLToPath } from "node:url"
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
-const docsRoot = resolve(scriptDir, "..", "docs")
+const docsRoot = resolve(scriptDir, '..', 'docs')
 
 // ---- 与 VitePress 1.x 完全一致的 slugify 实现 ----
 // 来源：vitepress/dist/node chunk 中的 slugify（rControl / rSpecial / rCombining）
@@ -29,13 +29,13 @@ const rCombining = /[\u0300-\u036f]/g
 
 function vitePressSlugify(str) {
   return str
-    .normalize("NFKD")
-    .replace(rCombining, "")
-    .replace(rControl, "")
-    .replace(rSpecial, "-")
-    .replace(/-{2,}/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .replace(/^(\d)/, "_$1")
+    .normalize('NFKD')
+    .replace(rCombining, '')
+    .replace(rControl, '')
+    .replace(rSpecial, '-')
+    .replace(/-{2,}/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .replace(/^(\d)/, '_$1')
     .toLowerCase()
 }
 
@@ -43,7 +43,7 @@ function vitePressSlugify(str) {
 
 /** 去掉行内代码片段，避免把代码里的内容当链接 */
 function stripInlineCode(line) {
-  return line.replace(/`[^`]*`/g, "")
+  return line.replace(/`[^`]*`/g, '')
 }
 
 /**
@@ -52,15 +52,15 @@ function stripInlineCode(line) {
  */
 function headingText(raw) {
   return raw
-    .replace(/`/g, "") // 行内代码：内容保留、反引号去掉（getTokensText 行为）
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1") // 图片 -> alt
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1") // 链接 -> 文字
-    .replace(/<[^>]+>/g, "") // HTML 标签
-    .replace(/\*\*([^*]+)\*\*/g, "$1") // **粗体**
-    .replace(/__([^_]+)__/g, "$1") // __粗体__
-    .replace(/\*([^*]+)\*/g, "$1") // *斜体*
-    .replace(/(^|[^\w])_([^_]+)_(?![\w])/g, "$1$2") // _斜体_（不动词中的下划线）
-    .replace(/~~([^~]+)~~/g, "$1") // ~~删除线~~
+    .replace(/`/g, '') // 行内代码：内容保留、反引号去掉（getTokensText 行为）
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1') // 图片 -> alt
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1') // 链接 -> 文字
+    .replace(/<[^>]+>/g, '') // HTML 标签
+    .replace(/\*\*([^*]+)\*\*/g, '$1') // **粗体**
+    .replace(/__([^_]+)__/g, '$1') // __粗体__
+    .replace(/\*([^*]+)\*/g, '$1') // *斜体*
+    .replace(/(^|[^\w])_([^_]+)_(?![\w])/g, '$1$2') // _斜体_（不动词中的下划线）
+    .replace(/~~([^~]+)~~/g, '$1') // ~~删除线~~
     .trim()
 }
 
@@ -69,7 +69,7 @@ function collectSlugs(lines) {
   const slugs = new Set()
   const used = new Map()
   let inFence = false
-  let fenceMarker = ""
+  let fenceMarker = ''
 
   for (const line of lines) {
     const fenceMatch = /^(\s*)(`{3,}|~{3,})/.exec(line)
@@ -80,7 +80,7 @@ function collectSlugs(lines) {
         fenceMarker = marker
       } else if (marker === fenceMarker) {
         inFence = false
-        fenceMarker = ""
+        fenceMarker = ''
       }
       continue
     }
@@ -112,7 +112,7 @@ const LINK_RE = /(?<!!)\[(?<text>[^\]]*)\]\(<?(?<url>[^)>\s]+)(?:\s+["'][^"']*["
 function collectLinks(lines) {
   const links = []
   let inFence = false
-  let fenceMarker = ""
+  let fenceMarker = ''
 
   lines.forEach((line, idx) => {
     const fenceMatch = /^(\s*)(`{3,}|~{3,})/.exec(line)
@@ -123,7 +123,7 @@ function collectLinks(lines) {
         fenceMarker = marker
       } else if (marker === fenceMarker) {
         inFence = false
-        fenceMarker = ""
+        fenceMarker = ''
       }
       return
     }
@@ -141,32 +141,32 @@ function collectLinks(lines) {
 function walkMd(dir) {
   const out = []
   for (const name of readdirSync(dir)) {
-    if (name === "node_modules" || name === "cache" || name === "dist") continue
+    if (name === 'node_modules' || name === 'cache' || name === 'dist') continue
     const full = join(dir, name)
     const st = statSync(full)
     if (st.isDirectory()) out.push(...walkMd(full))
-    else if (name.endsWith(".md")) out.push(full)
+    else if (name.endsWith('.md')) out.push(full)
   }
   return out.sort()
 }
 
 // VitePress 的「整洁链接」：/foo -> docs/foo.md，/foo/ -> docs/foo/index.md
 function resolvePage(base, fromFile) {
-  if (base.startsWith("/")) {
+  if (base.startsWith('/')) {
     const clean = base.slice(1)
     const candidates = [
       join(docsRoot, `${clean}.md`),
-      join(docsRoot, clean, "index.md"),
+      join(docsRoot, clean, 'index.md'),
       join(docsRoot, clean),
     ]
     return candidates.find((p) => existsSync(p)) ?? null
   }
-  const rel = base.startsWith("./") || base.startsWith("../") ? base : `./${base}`
+  const rel = base.startsWith('./') || base.startsWith('../') ? base : `./${base}`
   const target = resolve(dirname(fromFile), rel)
   const candidates = [
     target,
-    target.endsWith(".md") ? target : `${target}.md`,
-    join(target, "index.md"),
+    target.endsWith('.md') ? target : `${target}.md`,
+    join(target, 'index.md'),
   ]
   return candidates.find((p) => existsSync(p) && statSync(p).isFile()) ?? null
 }
@@ -176,7 +176,7 @@ const files = walkMd(docsRoot)
 const slugCache = new Map()
 const getSlugs = (file) => {
   if (!slugCache.has(file)) {
-    slugCache.set(file, collectSlugs(readFileSync(file, "utf8").split(/\r?\n/)))
+    slugCache.set(file, collectSlugs(readFileSync(file, 'utf8').split(/\r?\n/)))
   }
   return slugCache.get(file)
 }
@@ -185,16 +185,16 @@ const errors = []
 const EXTERNAL = /^(https?:|mailto:|tel:|vscode:|#$)/
 
 for (const file of files) {
-  const rel = file.replace(docsRoot, "docs").replace(/\\/g, "/")
-  const lines = readFileSync(file, "utf8").split(/\r?\n/)
+  const rel = file.replace(docsRoot, 'docs').replace(/\\/g, '/')
+  const lines = readFileSync(file, 'utf8').split(/\r?\n/)
   for (const link of collectLinks(lines)) {
     const rawUrl = link.url
     if (EXTERNAL.test(rawUrl)) continue
     if (/\.(png|jpe?g|gif|svg|webp|ico|pdf|zip)$/i.test(rawUrl)) continue
 
-    const hashIdx = rawUrl.indexOf("#")
+    const hashIdx = rawUrl.indexOf('#')
     const base = hashIdx === -1 ? rawUrl : rawUrl.slice(0, hashIdx)
-    const fragment = hashIdx === -1 ? "" : decodeURIComponent(rawUrl.slice(hashIdx + 1))
+    const fragment = hashIdx === -1 ? '' : decodeURIComponent(rawUrl.slice(hashIdx + 1))
 
     if (!base) {
       // 纯页内锚点
@@ -210,7 +210,7 @@ for (const file of files) {
       continue
     }
     if (fragment && !getSlugs(targetFile).has(fragment)) {
-      const targetRel = targetFile.replace(docsRoot, "docs").replace(/\\/g, "/")
+      const targetRel = targetFile.replace(docsRoot, 'docs').replace(/\\/g, '/')
       errors.push(`${rel}:${link.line} 锚点不存在于 ${targetRel}：#${fragment}（[${link.text}]）`)
     }
   }

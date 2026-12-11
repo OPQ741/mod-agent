@@ -16,29 +16,29 @@
  * SDK 只作为 devDependency 出现在测试里，运行时不依赖它。
  */
 
-import { describe, expect, it } from "vitest"
-import { spawn } from "node:child_process"
-import { promises as fs } from "node:fs"
-import path from "node:path"
-import { fileURLToPath } from "node:url"
+import { describe, expect, it } from 'vitest'
+import { spawn } from 'node:child_process'
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { createMcpConnection, createMcpTool } from "../src/mcp/client.js"
-import { createTempWorkspace } from "./helpers.js"
+import { createMcpConnection, createMcpTool } from '../src/mcp/client.js'
+import { createTempWorkspace } from './helpers.js'
 
 const FIXTURE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
-  "fixtures",
-  "mcp-sdk-server.mjs",
+  'fixtures',
+  'mcp-sdk-server.mjs',
 )
 
 const HTTP_FIXTURE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
-  "fixtures",
-  "mcp-sdk-http-server.mjs",
+  'fixtures',
+  'mcp-sdk-http-server.mjs',
 )
 
 interface ProbeRecord {
-  direction: "in" | "out"
+  direction: 'in' | 'out'
   message: {
     method?: string
     id?: number
@@ -49,18 +49,18 @@ interface ProbeRecord {
 }
 
 async function readProbe(file: string): Promise<ProbeRecord[]> {
-  const text = await fs.readFile(file, "utf8").catch(() => "")
+  const text = await fs.readFile(file, 'utf8').catch(() => '')
   return text
-    .split("\n")
+    .split('\n')
     .filter((line) => line.trim().length > 0)
     .map((line) => JSON.parse(line) as ProbeRecord)
 }
 
 async function connectFixture() {
   const ws = await createTempWorkspace()
-  const probeFile = path.join(ws.root, "probe.jsonl")
+  const probeFile = path.join(ws.root, 'probe.jsonl')
   const client = createMcpConnection(
-    "sdk",
+    'sdk',
     {
       command: process.execPath,
       args: [FIXTURE],
@@ -73,54 +73,54 @@ async function connectFixture() {
   return { ws, client, tools, probeFile }
 }
 
-describe("MCP 契约 · 官方 SDK server 作为对端", () => {
-  it("握手用 initialize + notifications/initialized，并接受 server 回的协议版本", async () => {
+describe('MCP 契约 · 官方 SDK server 作为对端', () => {
+  it('握手用 initialize + notifications/initialized，并接受 server 回的协议版本', async () => {
     const { ws, client, probeFile } = await connectFixture()
     try {
       const probe = await readProbe(probeFile)
-      const init = probe.find((r) => r.direction === "in" && r.message.method === "initialize")
+      const init = probe.find((r) => r.direction === 'in' && r.message.method === 'initialize')
       expect(init).toBeDefined()
       // 锁住我们实际发出去的握手参数：client 声称支持的协议版本变了吗？
       expect(init?.message.params).toMatchObject({
-        protocolVersion: "2024-11-05",
-        clientInfo: { name: "mod-agent" },
+        protocolVersion: '2024-11-05',
+        clientInfo: { name: 'mod-agent' },
       })
       expect(
-        probe.some((r) => r.direction === "in" && r.message.method === "notifications/initialized"),
+        probe.some((r) => r.direction === 'in' && r.message.method === 'notifications/initialized'),
       ).toBe(true)
       // server（官方 SDK）回了它支持的版本；客户端不因版本号不同而失败，tools/list 已成功
-      const initResult = probe.find((r) => r.direction === "out" && r.message.id === 1)
-      expect(typeof initResult?.message.result?.protocolVersion).toBe("string")
+      const initResult = probe.find((r) => r.direction === 'out' && r.message.id === 1)
+      expect(typeof initResult?.message.result?.protocolVersion).toBe('string')
     } finally {
       await client.close()
       await ws.cleanup()
     }
   })
 
-  it("官方 SDK 生成的工具 schema 能被解析，并通过本地 JSON Schema 校验", async () => {
+  it('官方 SDK 生成的工具 schema 能被解析，并通过本地 JSON Schema 校验', async () => {
     const { ws, client, tools } = await connectFixture()
     try {
-      expect(tools.map((tool) => tool.name).sort()).toEqual(["boom", "echo", "mixed"])
+      expect(tools.map((tool) => tool.name).sort()).toEqual(['boom', 'echo', 'mixed'])
 
-      const echo = tools.find((tool) => tool.name === "echo")
+      const echo = tools.find((tool) => tool.name === 'echo')
       expect(echo?.inputSchema).toMatchObject({
-        type: "object",
-        properties: { text: { type: "string" } },
-        required: ["text"],
+        type: 'object',
+        properties: { text: { type: 'string' } },
+        required: ['text'],
       })
 
       // 关键：SDK 会带上 `$schema` 这类我们不主动生成的键，本地校验器不能因此拒绝
       const tool = createMcpTool({
-        serverName: "sdk",
+        serverName: 'sdk',
         definition: echo!,
         client,
       })
-      const result = (await tool.execute({ text: "hi" }, {} as never)) as {
+      const result = (await tool.execute({ text: 'hi' }, {} as never)) as {
         text: string
         isError: boolean
       }
-      expect(result.text).toContain("ECHO:hi")
-      expect(result.text).toContain("UNTRUSTED EXTERNAL CONTENT")
+      expect(result.text).toContain('ECHO:hi')
+      expect(result.text).toContain('UNTRUSTED EXTERNAL CONTENT')
       expect(result.isError).toBe(false)
 
       await expect(tool.execute({ text: 42 } as never, {} as never)).rejects.toThrow(
@@ -133,36 +133,36 @@ describe("MCP 契约 · 官方 SDK server 作为对端", () => {
     }
   })
 
-  it("工具级错误与未知工具分开表达：一个进 isError，一个抛错", async () => {
+  it('工具级错误与未知工具分开表达：一个进 isError，一个抛错', async () => {
     const { ws, client, probeFile } = await connectFixture()
     try {
-      const boom = await client.callTool("boom", {})
-      expect(boom).toEqual({ text: "BOOM", isError: true })
+      const boom = await client.callTool('boom', {})
+      expect(boom).toEqual({ text: 'BOOM', isError: true })
 
       // 多 block 的正文按顺序拼接，不丢内容
-      const mixed = await client.callTool("mixed", {})
-      expect(mixed.text).toContain("first")
-      expect(mixed.text).toContain("second")
+      const mixed = await client.callTool('mixed', {})
+      expect(mixed.text).toContain('first')
+      expect(mixed.text).toContain('second')
 
-      await client.callTool("echo", { text: "hi" })
+      await client.callTool('echo', { text: 'hi' })
 
       // 官方 SDK 把"未知工具"包装成工具级错误结果（而不是 JSON-RPC error），
       // 客户端必须照它的语义落到 isError，不能当成正常输出喂给模型
-      const missing = await client.callTool("nope", {})
+      const missing = await client.callTool('nope', {})
       expect(missing.isError).toBe(true)
       expect(missing.text).toMatch(/nope/iu)
 
       // 请求形状：tools/list 带空 params，tools/call 带 name + arguments
       const probe = await readProbe(probeFile)
-      const listReq = probe.find((r) => r.direction === "in" && r.message.method === "tools/list")
+      const listReq = probe.find((r) => r.direction === 'in' && r.message.method === 'tools/list')
       expect(listReq?.message.params).toEqual({})
       const callReq = probe.find((r) => {
-        if (r.direction !== "in" || r.message.method !== "tools/call") return false
-        return (r.message.params as { name?: string } | undefined)?.name === "echo"
+        if (r.direction !== 'in' || r.message.method !== 'tools/call') return false
+        return (r.message.params as { name?: string } | undefined)?.name === 'echo'
       })
       expect(callReq?.message.params).toMatchObject({
-        name: "echo",
-        arguments: { text: "hi" },
+        name: 'echo',
+        arguments: { text: 'hi' },
       })
     } finally {
       await client.close()
@@ -171,30 +171,30 @@ describe("MCP 契约 · 官方 SDK server 作为对端", () => {
   })
 })
 
-describe("MCP 契约 · 官方 SDK Streamable HTTP server 作为对端", () => {
-  it("会话协商、工具调用与 stdio 走同一套语义", async () => {
+describe('MCP 契约 · 官方 SDK Streamable HTTP server 作为对端', () => {
+  it('会话协商、工具调用与 stdio 走同一套语义', async () => {
     const ws = await createTempWorkspace()
-    const probeFile = path.join(ws.root, "probe.jsonl")
-    const endpointFile = path.join(ws.root, "endpoint.txt")
+    const probeFile = path.join(ws.root, 'probe.jsonl')
+    const endpointFile = path.join(ws.root, 'endpoint.txt')
     const child = spawn(process.execPath, [HTTP_FIXTURE], {
       // 不要把 cwd 设成临时工作区：Windows 下进程占住 cwd 会让 cleanup 的 rmdir 报 EBUSY
       cwd: process.cwd(),
       env: { ...process.env, MCP_PROBE_FILE: probeFile, MCP_ENDPOINT_FILE: endpointFile },
-      stdio: ["ignore", "ignore", "pipe"],
+      stdio: ['ignore', 'ignore', 'pipe'],
     })
-    let stderr = ""
-    child.stderr?.on("data", (chunk: Buffer) => {
-      stderr += chunk.toString("utf8")
+    let stderr = ''
+    child.stderr?.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8')
     })
     const exited = new Promise<void>((resolve) => {
-      child.once("exit", () => resolve())
+      child.once('exit', () => resolve())
     })
     try {
       const endpoint = await waitForEndpoint(endpointFile, () => stderr)
       const client = createMcpConnection(
-        "sdk-http",
+        'sdk-http',
         {
-          transport: "http",
+          transport: 'http',
           url: endpoint,
           // fixture 只监听 127.0.0.1；私网守卫默认拒绝，这里必须显式放开
           allowPrivateNetwork: true,
@@ -204,20 +204,20 @@ describe("MCP 契约 · 官方 SDK Streamable HTTP server 作为对端", () => {
       )
       try {
         const tools = await client.connect()
-        expect(tools.map((tool) => tool.name)).toEqual(["echo"])
+        expect(tools.map((tool) => tool.name)).toEqual(['echo'])
 
-        const result = await client.callTool("echo", { text: "over-http" })
-        expect(result).toEqual({ text: "ECHO:over-http", isError: false })
+        const result = await client.callTool('echo', { text: 'over-http' })
+        expect(result).toEqual({ text: 'ECHO:over-http', isError: false })
 
         // 会话建立后必须带上 server 发的 session id，否则官方 SDK 会拒收后续请求
         const probe = await readProbe(probeFile)
         const methods = probe
-          .filter((r) => r.direction === "in")
+          .filter((r) => r.direction === 'in')
           .map((r) => r.message.method)
-          .filter((m): m is string => typeof m === "string")
-        expect(methods.slice(0, 2)).toEqual(["initialize", "notifications/initialized"])
-        expect(methods).toContain("tools/list")
-        expect(methods).toContain("tools/call")
+          .filter((m): m is string => typeof m === 'string')
+        expect(methods.slice(0, 2)).toEqual(['initialize', 'notifications/initialized'])
+        expect(methods).toContain('tools/list')
+        expect(methods).toContain('tools/call')
       } finally {
         await client.close()
       }
@@ -233,7 +233,7 @@ describe("MCP 契约 · 官方 SDK Streamable HTTP server 作为对端", () => {
 async function waitForEndpoint(file: string, stderr: () => string): Promise<string> {
   const deadline = Date.now() + 15_000
   while (Date.now() < deadline) {
-    const text = await fs.readFile(file, "utf8").catch(() => "")
+    const text = await fs.readFile(file, 'utf8').catch(() => '')
     if (text.trim().length > 0) return text.trim()
     await new Promise((resolve) => setTimeout(resolve, 50))
   }

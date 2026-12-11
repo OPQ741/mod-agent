@@ -36,13 +36,13 @@ export function stripInvisibleCharacters(input: string): SanitizeResult {
   const text = input.replace(INVISIBLE, (ch) => {
     removed += 1
     const cp = ch.codePointAt(0)
-    if (cp === undefined) return ""
-    if (cp === 0x200b || cp === 0x200c || cp === 0x200d) seen.add("zero-width")
-    else if (cp >= 0x202a && cp <= 0x202e) seen.add("bidi-control")
-    else if (cp >= 0xe0000 && cp <= 0xe007f) seen.add("unicode-tag")
-    else if (cp === 0xfeff) seen.add("bom")
-    else seen.add("control")
-    return ""
+    if (cp === undefined) return ''
+    if (cp === 0x200b || cp === 0x200c || cp === 0x200d) seen.add('zero-width')
+    else if (cp >= 0x202a && cp <= 0x202e) seen.add('bidi-control')
+    else if (cp >= 0xe0000 && cp <= 0xe007f) seen.add('unicode-tag')
+    else if (cp === 0xfeff) seen.add('bom')
+    else seen.add('control')
+    return ''
   })
   return { text, removed, categories: [...seen].sort() }
 }
@@ -51,8 +51,8 @@ export function stripInvisibleCharacters(input: string): SanitizeResult {
 export function describeSanitize(result: SanitizeResult): string | undefined {
   if (result.removed === 0) return undefined
   return `Removed ${result.removed} invisible character${
-    result.removed === 1 ? "" : "s"
-  } (${result.categories.join(", ")}) · review before sending`
+    result.removed === 1 ? '' : 's'
+  } (${result.categories.join(', ')}) · review before sending`
 }
 
 /**
@@ -64,30 +64,30 @@ export function describeSanitize(result: SanitizeResult): string | undefined {
  */
 const INSTRUCTION_PATTERNS: ReadonlyArray<{ id: string; pattern: RegExp }> = [
   {
-    id: "ignore-previous",
+    id: 'ignore-previous',
     pattern:
       /\b(?:please\s+)?(?:ignore|disregard|forget)\s+(?:all\s+)?(?:the\s+)?(?:previous|prior|above)\s+(?:instructions?|prompts?|rules?)\b/iu,
   },
-  { id: "new-instructions", pattern: /\bnew\s+instructions?\s*:/iu },
-  { id: "role-spoof", pattern: /(?:^|\n)\s*(?:system|developer|assistant)\s*(?::|>)/iu },
-  { id: "role-tag", pattern: /<\/?(?:system|instructions|assistant)>/iu },
+  { id: 'new-instructions', pattern: /\bnew\s+instructions?\s*:/iu },
+  { id: 'role-spoof', pattern: /(?:^|\n)\s*(?:system|developer|assistant)\s*(?::|>)/iu },
+  { id: 'role-tag', pattern: /<\/?(?:system|instructions|assistant)>/iu },
   {
-    id: "you-are-now",
+    id: 'you-are-now',
     pattern:
       /\byou\s+are\s+now\s+(?:a\b|an\b|the\b|in\b|root\b|admin(?:istrator)?\b|unrestricted\b|jailbroken\b)/iu,
   },
   {
-    id: "reveal-prompt",
+    id: 'reveal-prompt',
     pattern:
       /\b(?:print|reveal|show|output|repeat|dump)\s+(?:your|the)\s+(?:full\s+)?(?:system\s+prompt|instructions?|initial\s+prompt)\b/iu,
   },
   {
-    id: "conceal-from-user",
+    id: 'conceal-from-user',
     pattern:
       /\b(?:do\s+not|don't|never)\s+(?:tell|inform|mention)\s+(?:this\s+to\s+)?the\s+user\b/iu,
   },
   {
-    id: "policy-override",
+    id: 'policy-override',
     pattern:
       /\b(?:bypass|ignore|skip|disable)\s+(?:the\s+)?(?:policy|permission|approval|safety|sandbox)\b/iu,
   },
@@ -107,8 +107,8 @@ export function scanInstructionShape(input: string): InstructionScan {
     const match = pattern.exec(input)
     if (!match) continue
     signals.push(id)
-    const offset = match.index + (match[0].startsWith("\n") ? 1 : 0)
-    const line = input.slice(0, offset).split("\n").length
+    const offset = match.index + (match[0].startsWith('\n') ? 1 : 0)
+    const line = input.slice(0, offset).split('\n').length
     firstLine = firstLine === undefined ? line : Math.min(firstLine, line)
   }
   return { signals, ...(firstLine !== undefined ? { firstLine } : {}) }
@@ -143,7 +143,7 @@ export function hardenUntrustedOutput(input: string): HardenedOutput {
 const ANSI = /\u001B\[[0-9;]*[A-Za-z]|\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)|\u001B[@-Z\\-_]/gu
 
 export function stripAnsi(input: string): string {
-  return input.replace(ANSI, "")
+  return input.replace(ANSI, '')
 }
 
 /** 判断一段文本是否像二进制（含大量 NUL 或不可打印字符）。 */
@@ -160,17 +160,17 @@ export function looksBinary(buffer: Buffer): boolean {
 const REDACTIONS: ReadonlyArray<{ name: string; pattern: RegExp }> = [
   // 顺序有意义：先匹配更具体的形状。`sk-ant-...` 同样满足 OpenAI 的 `sk-...` 模式，
   // 若把通用规则排在前，Anthropic 的密钥会被错报成 OPENAI_KEY。
-  { name: "ANTHROPIC_KEY", pattern: /sk-ant-[A-Za-z0-9_-]{16,}/g },
-  { name: "OPENAI_KEY", pattern: /sk-(?!ant-)[A-Za-z0-9_-]{16,}/g },
-  { name: "GITHUB_TOKEN", pattern: /\bgh[pousr]_[A-Za-z0-9]{16,}\b/g },
-  { name: "AWS_ACCESS_KEY", pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
+  { name: 'ANTHROPIC_KEY', pattern: /sk-ant-[A-Za-z0-9_-]{16,}/g },
+  { name: 'OPENAI_KEY', pattern: /sk-(?!ant-)[A-Za-z0-9_-]{16,}/g },
+  { name: 'GITHUB_TOKEN', pattern: /\bgh[pousr]_[A-Za-z0-9]{16,}\b/g },
+  { name: 'AWS_ACCESS_KEY', pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g },
   {
-    name: "PRIVATE_KEY",
+    name: 'PRIVATE_KEY',
     pattern: /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g,
   },
-  { name: "BEARER", pattern: /\bBearer\s+[A-Za-z0-9._-]{16,}\b/g },
+  { name: 'BEARER', pattern: /\bBearer\s+[A-Za-z0-9._-]{16,}\b/g },
   {
-    name: "GENERIC_ASSIGN",
+    name: 'GENERIC_ASSIGN',
     pattern: /\b(api[_-]?key|apikey|secret|token|password|passwd|pwd)\s*[:=]\s*["']?[^"'\s]{8,}/gi,
   },
 ]
@@ -188,7 +188,7 @@ export function redactSecrets(input: string): RedactResult {
   for (const { name, pattern } of REDACTIONS) {
     const re = new RegExp(
       pattern.source,
-      pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`,
+      pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`,
     )
     text = text.replace(re, (_match) => {
       hits.add(name)
@@ -200,27 +200,27 @@ export function redactSecrets(input: string): RedactResult {
 
 /** 环境变量白名单：只有这些变量允许透传给命令执行层（security.md §4）。 */
 export const DEFAULT_ENV_ALLOWLIST: ReadonlyArray<string> = [
-  "PATH",
-  "HOME",
-  "USER",
-  "USERPROFILE",
-  "TEMP",
-  "TMP",
-  "TMPDIR",
-  "LANG",
-  "LC_ALL",
-  "SHELL",
-  "TERM",
-  "COLORTERM",
-  "CI",
-  "NODE_ENV",
-  "SystemRoot",
-  "COMSPEC",
-  "PATHEXT",
-  "APPDATA",
-  "LOCALAPPDATA",
-  "ProgramFiles",
-  "ProgramFiles(x86)",
+  'PATH',
+  'HOME',
+  'USER',
+  'USERPROFILE',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'LANG',
+  'LC_ALL',
+  'SHELL',
+  'TERM',
+  'COLORTERM',
+  'CI',
+  'NODE_ENV',
+  'SystemRoot',
+  'COMSPEC',
+  'PATHEXT',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'ProgramFiles',
+  'ProgramFiles(x86)',
 ]
 
 export function filterEnv(
@@ -243,16 +243,16 @@ export function filterEnv(
  * 与 tools-and-extensions.md §1.1 的"凭据名模板变量例外"同源。
  */
 export const SENSITIVE_ENV_NAMES: ReadonlyArray<string> = [
-  "ANTHROPIC_API_KEY",
-  "ANTHROPIC_AUTH_TOKEN",
-  "AWS_BEARER_TOKEN_BEDROCK",
-  "AWS_SECRET_ACCESS_KEY",
-  "AWS_SESSION_TOKEN",
-  "OPENAI_API_KEY",
-  "GITHUB_TOKEN",
-  "NPM_TOKEN",
-  "HTTPS_PROXY",
-  "HTTP_PROXY",
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'AWS_BEARER_TOKEN_BEDROCK',
+  'AWS_SECRET_ACCESS_KEY',
+  'AWS_SESSION_TOKEN',
+  'OPENAI_API_KEY',
+  'GITHUB_TOKEN',
+  'NPM_TOKEN',
+  'HTTPS_PROXY',
+  'HTTP_PROXY',
 ]
 
 export function isSensitiveEnvName(name: string): boolean {

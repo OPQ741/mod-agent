@@ -9,20 +9,20 @@
  * 直接失败，逼着它重读纠正；而整文件重写会把错误内容静默写进去。
  */
 
-import { promises as fs } from "node:fs"
-import path from "node:path"
-import { z } from "zod"
-import type { AgentTool, ToolExecutionContext } from "../../shared/contracts.js"
-import { AppError } from "../../shared/errors.js"
-import type { PathGuard } from "../../policy/pathguard.js"
-import { validateStructuredFile } from "../../patch/edit.js"
-import { diffText } from "../../patch/diff.js"
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+import { z } from 'zod'
+import type { AgentTool, ToolExecutionContext } from '../../shared/contracts.js'
+import { AppError } from '../../shared/errors.js'
+import type { PathGuard } from '../../policy/pathguard.js'
+import { validateStructuredFile } from '../../patch/edit.js'
+import { diffText } from '../../patch/diff.js'
 
 const AbsolutePath = z
   .string()
   .min(1)
   .refine((value) => path.isAbsolute(value), {
-    message: "path must be an absolute path (relative paths are never accepted)",
+    message: 'path must be an absolute path (relative paths are never accepted)',
   })
 
 export interface EditToolDeps {
@@ -37,7 +37,7 @@ export interface EditToolDeps {
 
 const EditFileInput = z.object({
   path: AbsolutePath,
-  oldString: z.string().min(1, "oldString must not be empty"),
+  oldString: z.string().min(1, 'oldString must not be empty'),
   newString: z.string(),
   /** 显式放开批量替换；默认要求恰好匹配一次。 */
   allowMultiple: z.boolean().default(false),
@@ -46,12 +46,12 @@ export type EditFileInput = z.infer<typeof EditFileInput>
 
 export function createEditFileTool(deps: EditToolDeps): AgentTool<EditFileInput> {
   return {
-    name: "repo.edit_file",
+    name: 'repo.edit_file',
     description:
-      "Replace an exact string in an existing file (search-and-replace). The file must have been read with repo.read_file in this session. oldString must match exactly once unless allowMultiple is true — this is the primary guard against hallucinated edits.",
+      'Replace an exact string in an existing file (search-and-replace). The file must have been read with repo.read_file in this session. oldString must match exactly once unless allowMultiple is true — this is the primary guard against hallucinated edits.',
     inputSchema: EditFileInput,
-    risk: "workspace_write",
-    idempotency: "keyed",
+    risk: 'workspace_write',
+    idempotency: 'keyed',
     timeoutMs: 15_000,
     isReadOnly: false,
     isConcurrencySafe: () => false,
@@ -60,7 +60,7 @@ export function createEditFileTool(deps: EditToolDeps): AgentTool<EditFileInput>
       const guard = await deps.pathGuard.assertWritable(input.path)
       if (guard.needsApproval) {
         // "看着像数据、实则是代码"的位置：不静默写，抛给策略层走审批
-        throw new AppError("TOOL_PERMISSION_DENIED", guard.reason ?? "Path requires approval")
+        throw new AppError('TOOL_PERMISSION_DENIED', guard.reason ?? 'Path requires approval')
       }
 
       const outcome = await ctx.editEngine.replace({
@@ -73,11 +73,11 @@ export function createEditFileTool(deps: EditToolDeps): AgentTool<EditFileInput>
       // 结构化配置保护：改完必须仍是合法 JSON
       const structured = validateStructuredFile(outcome.path, outcome.content)
       if (!structured.ok) {
-        throw new AppError("PATCH_CONFLICT", `${structured.error} The file was NOT written.`)
+        throw new AppError('PATCH_CONFLICT', `${structured.error} The file was NOT written.`)
       }
 
-      const before = await fs.readFile(outcome.path, "utf8").catch(() => "")
-      await fs.writeFile(outcome.path, outcome.content, "utf8")
+      const before = await fs.readFile(outcome.path, 'utf8').catch(() => '')
+      await fs.writeFile(outcome.path, outcome.content, 'utf8')
       await ctx.editEngine.recordWrite(outcome.path, outcome.content)
       ctx.trackWrite(outcome.path)
       deps.onFileChanged?.(outcome.path, before, outcome.content)
@@ -112,12 +112,12 @@ export type WriteFileInput = z.infer<typeof WriteFileInput>
 
 export function createWriteFileTool(deps: EditToolDeps): AgentTool<WriteFileInput> {
   return {
-    name: "repo.write_file",
+    name: 'repo.write_file',
     description:
-      "Create a new file, or fully rewrite a small existing one. For existing files larger than maxBytes, use repo.edit_file instead — wholesale rewrites of large files risk dropping code you did not intend to change.",
+      'Create a new file, or fully rewrite a small existing one. For existing files larger than maxBytes, use repo.edit_file instead — wholesale rewrites of large files risk dropping code you did not intend to change.',
     inputSchema: WriteFileInput,
-    risk: "workspace_write",
-    idempotency: "keyed",
+    risk: 'workspace_write',
+    idempotency: 'keyed',
     timeoutMs: 15_000,
     isReadOnly: false,
     isConcurrencySafe: () => false,
@@ -125,7 +125,7 @@ export function createWriteFileTool(deps: EditToolDeps): AgentTool<WriteFileInpu
     validate(input) {
       if (input.content.length > input.maxBytes) {
         throw new AppError(
-          "FILE_TOO_LARGE",
+          'FILE_TOO_LARGE',
           `Content is ${input.content.length} bytes, over maxBytes=${input.maxBytes}. Use repo.edit_file for incremental changes.`,
         )
       }
@@ -133,23 +133,23 @@ export function createWriteFileTool(deps: EditToolDeps): AgentTool<WriteFileInpu
     async execute(input, ctx: ToolExecutionContext) {
       const guard = await deps.pathGuard.assertWritable(input.path)
       if (guard.needsApproval) {
-        throw new AppError("TOOL_PERMISSION_DENIED", guard.reason ?? "Path requires approval")
+        throw new AppError('TOOL_PERMISSION_DENIED', guard.reason ?? 'Path requires approval')
       }
 
       const exists = await fileExists(guard.path)
       if (exists && !input.overwrite) {
         throw new AppError(
-          "PATCH_CONFLICT",
+          'PATCH_CONFLICT',
           `${guard.path} already exists. Pass overwrite:true to replace it, or use repo.edit_file for a targeted change.`,
         )
       }
 
       const structured = validateStructuredFile(guard.path, input.content)
       if (!structured.ok) {
-        throw new AppError("PATCH_CONFLICT", `${structured.error} The file was NOT written.`)
+        throw new AppError('PATCH_CONFLICT', `${structured.error} The file was NOT written.`)
       }
 
-      const before = exists ? await fs.readFile(guard.path, "utf8").catch(() => "") : ""
+      const before = exists ? await fs.readFile(guard.path, 'utf8').catch(() => '') : ''
       /**
        * 走 `EditEngine.writeWhole` 而不是直接 `fs.writeFile`。
        *
@@ -162,7 +162,7 @@ export function createWriteFileTool(deps: EditToolDeps): AgentTool<WriteFileInpu
         maxBytes: input.maxBytes,
       })
       await fs.mkdir(path.dirname(guard.path), { recursive: true })
-      await fs.writeFile(guard.path, outcome.content, "utf8")
+      await fs.writeFile(guard.path, outcome.content, 'utf8')
       await ctx.editEngine.recordWrite(guard.path, outcome.content)
       ctx.trackWrite(guard.path)
       deps.onFileChanged?.(guard.path, before, input.content)

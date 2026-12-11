@@ -9,9 +9,9 @@
  * 拼完整后才能 `JSON.parse`（详见 model-gateway.md §1.2）。
  */
 
-import { asRecord, numberOr } from "../shared/casts.js"
-import { AppError } from "../shared/errors.js"
-import { estimateTokens } from "../shared/tokens.js"
+import { asRecord, numberOr } from '../shared/casts.js'
+import { AppError } from '../shared/errors.js'
+import { estimateTokens } from '../shared/tokens.js'
 import {
   DEFAULT_PRICING,
   estimateCost,
@@ -25,10 +25,10 @@ import {
   type ModelUsage,
   type ModelPricing,
   type StopReason,
-} from "./types.js"
-import { stringifyBlocks } from "./message-blocks.js"
-import { postJson } from "./provider-http.js"
-import { parseSseJson, readSseEvents } from "./streaming.js"
+} from './types.js'
+import { stringifyBlocks } from './message-blocks.js'
+import { postJson } from './provider-http.js'
+import { parseSseJson, readSseEvents } from './streaming.js'
 
 export interface OpenAICompatOptions {
   baseUrl: string
@@ -42,7 +42,7 @@ export interface OpenAICompatOptions {
 }
 
 export class OpenAICompatProvider implements ModelProvider {
-  readonly id = "openai-compat"
+  readonly id = 'openai-compat'
   readonly capabilities: ModelCapabilities = {
     toolCalling: true,
     /**
@@ -70,7 +70,7 @@ export class OpenAICompatProvider implements ModelProvider {
   private includeUsage = true
 
   constructor(options: OpenAICompatOptions) {
-    this.baseUrl = options.baseUrl.replace(/\/+$/, "")
+    this.baseUrl = options.baseUrl.replace(/\/+$/, '')
     this.apiKey = options.apiKey
     this.doFetch = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
     this.organization = options.organization
@@ -112,17 +112,17 @@ export class OpenAICompatProvider implements ModelProvider {
     }
     if (!response.body) {
       throw new AppError(
-        "MODEL_INVALID_OUTPUT",
-        "OpenAI-compatible endpoint returned a streaming response without a body",
+        'MODEL_INVALID_OUTPUT',
+        'OpenAI-compatible endpoint returned a streaming response without a body',
       )
     }
     yield* parseOpenAIStream(response.body, input, this.pricing)
   }
 
   private async post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
-    const headers: Record<string, string> = { "content-type": "application/json" }
+    const headers: Record<string, string> = { 'content-type': 'application/json' }
     if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`
-    if (this.organization) headers["openai-organization"] = this.organization
+    if (this.organization) headers['openai-organization'] = this.organization
 
     // 错误翻译统一在 provider-http：取消 → MODEL_TIMEOUT，网络 → MODEL_NETWORK，非 2xx → classifyHttpError
     return postJson({
@@ -142,7 +142,7 @@ function buildOpenAIBody(
   includeUsage = true,
 ): Record<string, unknown> {
   const messages: unknown[] = []
-  if (input.system) messages.push({ role: "system", content: input.system })
+  if (input.system) messages.push({ role: 'system', content: input.system })
   for (const message of input.messages) {
     messages.push(...toOpenAIMessages(message))
   }
@@ -164,7 +164,7 @@ function buildOpenAIBody(
   }
   if (input.tools.length > 0) {
     body.tools = input.tools.map((tool) => ({
-      type: "function",
+      type: 'function',
       function: {
         name: tool.name,
         description: tool.description,
@@ -181,71 +181,71 @@ function buildOpenAIBody(
 
 /** 导出以便单测：消息形状差异是这一层最容易出错的地方。 */
 export function toOpenAIMessages(message: ModelMessageLike): unknown[] {
-  if (message.role === "tool") {
+  if (message.role === 'tool') {
     // OpenAI 侧工具结果是独立的 role:"tool" 消息，靠 tool_call_id 配对
     return [
       {
-        role: "tool",
-        tool_call_id: message.toolCallId ?? "",
+        role: 'tool',
+        tool_call_id: message.toolCallId ?? '',
         content:
-          typeof message.content === "string" ? message.content : stringifyBlocks(message.content),
+          typeof message.content === 'string' ? message.content : stringifyBlocks(message.content),
       },
     ]
   }
-  if (message.role === "assistant" && Array.isArray(message.content)) {
+  if (message.role === 'assistant' && Array.isArray(message.content)) {
     const toolCalls = message.content
-      .filter((b): b is Extract<ContentBlockLike, { type: "tool_use" }> => b.type === "tool_use")
+      .filter((b): b is Extract<ContentBlockLike, { type: 'tool_use' }> => b.type === 'tool_use')
       .map((b) => ({
         id: b.id,
-        type: "function" as const,
+        type: 'function' as const,
         function: { name: b.name, arguments: JSON.stringify(b.input) },
       }))
     const text = message.content
-      .filter((b) => b.type === "text")
-      .map((b) => (b as { type: "text"; text: string }).text)
-      .join("")
+      .filter((b) => b.type === 'text')
+      .map((b) => (b as { type: 'text'; text: string }).text)
+      .join('')
     return [
       {
-        role: "assistant",
-        ...(text.length > 0 ? { content: text } : { content: "" }),
+        role: 'assistant',
+        ...(text.length > 0 ? { content: text } : { content: '' }),
         ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
       },
     ]
   }
-  if (message.role === "user" && Array.isArray(message.content)) {
+  if (message.role === 'user' && Array.isArray(message.content)) {
     // Anthropic 形状的 tool_result 被放在 user 消息里；OpenAI 必须拆成 role:"tool"
     const results = message.content.filter(
-      (b): b is Extract<ContentBlockLike, { type: "tool_result" }> => b.type === "tool_result",
+      (b): b is Extract<ContentBlockLike, { type: 'tool_result' }> => b.type === 'tool_result',
     )
-    const others = message.content.filter((b) => b.type !== "tool_result")
+    const others = message.content.filter((b) => b.type !== 'tool_result')
     const out: unknown[] = []
     for (const result of results) {
-      out.push({ role: "tool", tool_call_id: result.toolUseId, content: result.content })
+      out.push({ role: 'tool', tool_call_id: result.toolUseId, content: result.content })
     }
     if (others.length > 0) {
       out.push({
-        role: "user",
+        role: 'user',
         content: others
-          .map((b) => (b.type === "text" ? b.text : b.type === "tool_use" ? "" : ""))
+          .map((b) => (b.type === 'text' ? b.text : b.type === 'tool_use' ? '' : ''))
           .filter((s) => s.length > 0)
-          .join("\n"),
+          .join('\n'),
       })
     }
     return out
   }
   return [
-    { role: message.role, content: typeof message.content === "string" ? message.content : "" },
+    { role: message.role, content: typeof message.content === 'string' ? message.content : '' },
   ]
 }
 
 type ContentBlockLike =
-  | { type: "text"; text: string }
-  | { type: "tool_use"; id: string; name: string; input: Record<string, unknown> }
-  | { type: "tool_result"; toolUseId: string; content: string; isError: boolean }
-  | { type: "thinking"; thinking: string }
+  | { type: 'text'; text: string }
+  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
+  | { type: 'tool_result'; toolUseId: string; content: string; isError: boolean }
+  | { type: 'thinking'; thinking: string }
 
 type ModelMessageLike = {
-  role: "system" | "user" | "assistant" | "tool"
+  role: 'system' | 'user' | 'assistant' | 'tool'
   content: string | ContentBlockLike[]
   toolCallId?: string
 }
@@ -287,14 +287,14 @@ export function parseOpenAIResponse(
   }
 
   return {
-    text: typeof message.content === "string" ? message.content : "",
+    text: typeof message.content === 'string' ? message.content : '',
     toolCalls,
     stopReason: mapFinishReason(
-      typeof choice.finish_reason === "string" ? choice.finish_reason : undefined,
+      typeof choice.finish_reason === 'string' ? choice.finish_reason : undefined,
     ),
     usage,
-    model: typeof root.model === "string" ? root.model : fallbackModel,
-    ...(typeof root.id === "string" ? { requestId: root.id } : {}),
+    model: typeof root.model === 'string' ? root.model : fallbackModel,
+    ...(typeof root.id === 'string' ? { requestId: root.id } : {}),
     costUsd: estimateCost(usage, pricing),
   }
 }
@@ -317,12 +317,12 @@ function accumulateCallFragments(rawCalls: readonly unknown[]): Array<{
   for (const raw of rawCalls) {
     const call = asRecord(raw)
     const fn = asRecord(call.function)
-    const id = typeof call.id === "string" && call.id.length > 0 ? call.id : `call_${index}`
+    const id = typeof call.id === 'string' && call.id.length > 0 ? call.id : `call_${index}`
     const key =
-      typeof call.index === "number" || typeof call.index === "string" ? String(call.index) : id
+      typeof call.index === 'number' || typeof call.index === 'string' ? String(call.index) : id
     const existing = byKey.get(key)
-    const chunk = typeof fn.arguments === "string" ? fn.arguments : ""
-    const name = typeof fn.name === "string" ? fn.name : ""
+    const chunk = typeof fn.arguments === 'string' ? fn.arguments : ''
+    const name = typeof fn.name === 'string' ? fn.name : ''
 
     if (existing) {
       existing.arguments += chunk
@@ -360,7 +360,7 @@ async function* parseOpenAIStream(
 ): AsyncGenerator<ModelStreamChunk, void, void> {
   let model = input.model
   let requestId: string | undefined
-  let content = ""
+  let content = ''
   let finishReason: string | undefined
   let usageRaw: Record<string, unknown> | undefined
   const toolCalls = new Map<number, StreamToolCall>()
@@ -368,46 +368,46 @@ async function* parseOpenAIStream(
   try {
     for await (const event of readSseEvents(body)) {
       const data = event.data.trim()
-      if (data === "[DONE]") break
+      if (data === '[DONE]') break
       const json = parseSseJson(data)
       if (!json) continue
 
-      if (typeof json.model === "string") model = json.model
-      if (typeof json.id === "string") requestId = json.id
+      if (typeof json.model === 'string') model = json.model
+      if (typeof json.id === 'string') requestId = json.id
       const usage = asRecord(json.usage)
       if (Object.keys(usage).length > 0) usageRaw = usage
 
       const choices = Array.isArray(json.choices) ? json.choices : []
       const choice = asRecord(choices[0])
       const delta = asRecord(choice.delta)
-      if (typeof choice.finish_reason === "string") finishReason = choice.finish_reason
+      if (typeof choice.finish_reason === 'string') finishReason = choice.finish_reason
 
-      if (typeof delta.content === "string" && delta.content.length > 0) {
+      if (typeof delta.content === 'string' && delta.content.length > 0) {
         content += delta.content
-        yield { type: "text", text: delta.content }
+        yield { type: 'text', text: delta.content }
       }
 
       const rawCalls = Array.isArray(delta.tool_calls) ? delta.tool_calls : []
       for (const raw of rawCalls) {
         const call = asRecord(raw)
         const fn = asRecord(call.function)
-        const index = typeof call.index === "number" ? call.index : toolCalls.size
+        const index = typeof call.index === 'number' ? call.index : toolCalls.size
         const id =
-          typeof call.id === "string" && call.id.length > 0
+          typeof call.id === 'string' && call.id.length > 0
             ? call.id
             : (toolCalls.get(index)?.id ?? `call_${index}`)
-        const name = typeof fn.name === "string" ? fn.name : ""
-        const partialJson = typeof fn.arguments === "string" ? fn.arguments : ""
+        const name = typeof fn.name === 'string' ? fn.name : ''
+        const partialJson = typeof fn.arguments === 'string' ? fn.arguments : ''
 
         const existing = toolCalls.get(index)
         if (!existing) {
           toolCalls.set(index, { id, name, arguments: partialJson })
-          yield { type: "tool_start", index, id, name }
+          yield { type: 'tool_start', index, id, name }
         } else {
           if (existing.name.length === 0 && name.length > 0) existing.name = name
           existing.arguments += partialJson
         }
-        if (partialJson.length > 0) yield { type: "tool_args", index, partialJson }
+        if (partialJson.length > 0) yield { type: 'tool_args', index, partialJson }
       }
     }
   } catch (err) {
@@ -421,13 +421,13 @@ async function* parseOpenAIStream(
       .map(([index, call]) => ({
         index,
         id: call.id,
-        type: "function",
+        type: 'function',
         function: { name: call.name, arguments: call.arguments },
       }))
   }
 
   yield {
-    type: "end",
+    type: 'end',
     response: parseOpenAIResponse(
       {
         id: requestId,
@@ -451,7 +451,7 @@ function estimateStreamUsage(
   content: string,
   toolCalls: ReadonlyMap<number, StreamToolCall>,
 ): Record<string, number> {
-  const prompt = estimateTokens(input.system ?? "") + estimateMessagesTokens(input.messages)
+  const prompt = estimateTokens(input.system ?? '') + estimateMessagesTokens(input.messages)
   let completion = estimateTokens(content)
   for (const call of toolCalls.values()) completion += estimateTokens(call.arguments)
   return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion }
@@ -477,7 +477,7 @@ function interruptedOpenAIStream(
   const original: AppError =
     err instanceof AppError
       ? err
-      : new AppError("MODEL_NETWORK", `Model stream failed: ${String(err)}`, { cause: err })
+      : new AppError('MODEL_NETWORK', `Model stream failed: ${String(err)}`, { cause: err })
 
   const progressed = state.content.length > 0 || state.toolCalls.size > 0 || state.finishReason
   if (!progressed) return original
@@ -491,7 +491,7 @@ function interruptedOpenAIStream(
         })
 
   return new AppError(
-    "MODEL_STREAM_INTERRUPTED",
+    'MODEL_STREAM_INTERRUPTED',
     `Model stream interrupted mid-response: ${original.message}`,
     {
       cause: err,
@@ -507,14 +507,14 @@ function interruptedOpenAIStream(
 
 export function mapFinishReason(reason: string | undefined): StopReason {
   switch (reason) {
-    case "stop":
-      return "end_turn"
-    case "tool_calls":
-      return "tool_use"
-    case "length":
-      return "max_tokens"
+    case 'stop':
+      return 'end_turn'
+    case 'tool_calls':
+      return 'tool_use'
+    case 'length':
+      return 'max_tokens'
     default:
-      return reason ? "unknown" : "unknown"
+      return reason ? 'unknown' : 'unknown'
   }
 }
 
@@ -524,7 +524,7 @@ export function parseArgsSafely(
   if (raw.trim().length === 0) return { ok: true, value: {} }
   try {
     const parsed: unknown = JSON.parse(raw)
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
       return { ok: true, value: parsed as Record<string, unknown> }
     }
     return { ok: false, error: `Tool arguments must be a JSON object, received ${typeof parsed}` }
@@ -545,6 +545,6 @@ export function parseArgsSafely(
  * 也不猜 —— 猜错的代价是把真正的配置错误重发一遍。
  */
 function isUnsupportedStreamOption(err: unknown): boolean {
-  if (!(err instanceof AppError) || err.code !== "MODEL_BAD_REQUEST") return false
+  if (!(err instanceof AppError) || err.code !== 'MODEL_BAD_REQUEST') return false
   return /stream_options|include_usage/i.test(err.message)
 }

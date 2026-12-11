@@ -18,8 +18,8 @@
  * 任何无法识别的形状一律返回 `ask`：引擎侧 `classifyWithFallback` 对异常同样回落 `ask`。
  */
 
-import type { AutoClassifier, PolicyRequest } from "./engine.js"
-import { isUnresolvableShape, parseCommandSegments, usesSudo } from "./command.js"
+import type { AutoClassifier, PolicyRequest } from './engine.js'
+import { isUnresolvableShape, parseCommandSegments, usesSudo } from './command.js'
 
 export interface AutoClassifierOptions {
   /** 档位内是否自动放行工作区写入（默认 true，对应"安全编辑"）。 */
@@ -34,7 +34,7 @@ export interface AutoClassifierOptions {
 }
 
 /** 基线名，便于日志与错误信息里分辨"哪个分类器"。 */
-export const AUTO_CLASSIFIER_NAME = "conservative-low"
+export const AUTO_CLASSIFIER_NAME = 'conservative-low'
 
 export function createAutoClassifier(options: AutoClassifierOptions = {}): AutoClassifier {
   const allowWorkspaceWrites = options.allowWorkspaceWrites ?? true
@@ -44,33 +44,33 @@ export function createAutoClassifier(options: AutoClassifierOptions = {}): AutoC
 
   return {
     name: AUTO_CLASSIFIER_NAME,
-    async classify(request: PolicyRequest): Promise<"allow" | "deny" | "ask"> {
+    async classify(request: PolicyRequest): Promise<'allow' | 'deny' | 'ask'> {
       switch (request.risk) {
-        case "read":
-          return "allow"
+        case 'read':
+          return 'allow'
 
-        case "workspace_write":
-          return allowWorkspaceWrites ? "allow" : "ask"
+        case 'workspace_write':
+          return allowWorkspaceWrites ? 'allow' : 'ask'
 
-        case "command": {
-          if (allowedCommands.size === 0) return "ask"
+        case 'command': {
+          if (allowedCommands.size === 0) return 'ask'
           const command = request.command
-          if (!command) return "ask"
+          if (!command) return 'ask'
           const segments = parseCommandSegments(command)
-          if (segments.length === 0) return "ask"
+          if (segments.length === 0) return 'ask'
           for (const segment of segments) {
-            if (usesSudo(segment)) return "ask"
-            if (isUnresolvableShape(segment).unresolvable) return "ask"
-            if (!allowedCommands.has(segment.executable.toLowerCase())) return "ask"
+            if (usesSudo(segment)) return 'ask'
+            if (isUnresolvableShape(segment).unresolvable) return 'ask'
+            if (!allowedCommands.has(segment.executable.toLowerCase())) return 'ask'
           }
-          return "allow"
+          return 'allow'
         }
 
-        case "external_side_effect":
-          return "ask"
+        case 'external_side_effect':
+          return 'ask'
 
         default:
-          return "ask"
+          return 'ask'
       }
     },
   }

@@ -10,7 +10,7 @@ export interface DiffHunk {
   oldLines: number
   newStart: number
   newLines: number
-  lines: Array<{ type: "context" | "add" | "remove"; text: string }>
+  lines: Array<{ type: 'context' | 'add' | 'remove'; text: string }>
 }
 
 export interface FileDiff {
@@ -35,16 +35,16 @@ export function diffText(
   filePath: string,
   context = 3,
 ): FileDiff {
-  const before = beforeText.split("\n")
-  const after = afterText.split("\n")
+  const before = beforeText.split('\n')
+  const after = afterText.split('\n')
   const ops = lcsDiff(before, after)
   const hunks = buildHunks(before, after, ops, context)
   let additions = 0
   let deletions = 0
   for (const hunk of hunks) {
     for (const line of hunk.lines) {
-      if (line.type === "add") additions += 1
-      else if (line.type === "remove") deletions += 1
+      if (line.type === 'add') additions += 1
+      else if (line.type === 'remove') deletions += 1
     }
   }
   return { path: filePath, hunks, additions, deletions }
@@ -64,22 +64,22 @@ export function formatUnifiedDiff(
   diff: FileDiff,
   options?: { beforeLabel?: string; afterLabel?: string },
 ): string {
-  if (diff.hunks.length === 0) return ""
+  if (diff.hunks.length === 0) return ''
   const beforeLabel = options?.beforeLabel ?? `a/${diff.path}`
   const afterLabel = options?.afterLabel ?? `b/${diff.path}`
   const lines: string[] = [`--- ${beforeLabel}`, `+++ ${afterLabel}`]
   for (const hunk of diff.hunks) {
     lines.push(`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`)
     for (const line of hunk.lines) {
-      const prefix = line.type === "add" ? "+" : line.type === "remove" ? "-" : " "
+      const prefix = line.type === 'add' ? '+' : line.type === 'remove' ? '-' : ' '
       lines.push(`${prefix}${line.text}`)
     }
   }
-  return `${lines.join("\n")}\n`
+  return `${lines.join('\n')}\n`
 }
 
 export function formatAll(diffs: readonly FileDiff[]): string {
-  return diffs.map((d) => formatUnifiedDiff(d)).join("")
+  return diffs.map((d) => formatUnifiedDiff(d)).join('')
 }
 
 /* ------------------------------------------------------------------ *
@@ -87,9 +87,9 @@ export function formatAll(diffs: readonly FileDiff[]): string {
  * ------------------------------------------------------------------ */
 
 type Op =
-  | { type: "equal"; a: number; b: number }
-  | { type: "remove"; a: number }
-  | { type: "add"; b: number }
+  | { type: 'equal'; a: number; b: number }
+  | { type: 'remove'; a: number }
+  | { type: 'add'; b: number }
 
 /**
  * 经典 LCS 动态规划。对超大文件（>4000 行）退化为"整段替换"，
@@ -100,8 +100,8 @@ export function lcsDiff(before: readonly string[], after: readonly string[]): Op
   const m = after.length
   if (n * m > 16_000_000) {
     return [
-      ...before.map((_, index): Op => ({ type: "remove", a: index })),
-      ...after.map((_, index): Op => ({ type: "add", b: index })),
+      ...before.map((_, index): Op => ({ type: 'remove', a: index })),
+      ...after.map((_, index): Op => ({ type: 'add', b: index })),
     ]
   }
 
@@ -122,23 +122,23 @@ export function lcsDiff(before: readonly string[], after: readonly string[]): Op
   let j = 0
   while (i < n && j < m) {
     if (before[i] === after[j]) {
-      ops.push({ type: "equal", a: i, b: j })
+      ops.push({ type: 'equal', a: i, b: j })
       i += 1
       j += 1
     } else if ((dp[(i + 1) * width + j] ?? 0) >= (dp[i * width + (j + 1)] ?? 0)) {
-      ops.push({ type: "remove", a: i })
+      ops.push({ type: 'remove', a: i })
       i += 1
     } else {
-      ops.push({ type: "add", b: j })
+      ops.push({ type: 'add', b: j })
       j += 1
     }
   }
   while (i < n) {
-    ops.push({ type: "remove", a: i })
+    ops.push({ type: 'remove', a: i })
     i += 1
   }
   while (j < m) {
-    ops.push({ type: "add", b: j })
+    ops.push({ type: 'add', b: j })
     j += 1
   }
   return ops
@@ -152,7 +152,7 @@ function buildHunks(
 ): DiffHunk[] {
   const changed: boolean[] = new Array(ops.length).fill(false)
   ops.forEach((op, index) => {
-    if (op.type !== "equal") changed[index] = true
+    if (op.type !== 'equal') changed[index] = true
   })
 
   const hunks: DiffHunk[] = []
@@ -177,7 +177,7 @@ function buildHunks(
     }
     const slice = ops.slice(start, Math.min(ops.length, extended))
 
-    const lines: DiffHunk["lines"] = []
+    const lines: DiffHunk['lines'] = []
     let oldStart = 0
     let newStart = 0
     let oldCount = 0
@@ -185,22 +185,22 @@ function buildHunks(
     let first = true
 
     for (const op of slice) {
-      if (op.type === "equal") {
+      if (op.type === 'equal') {
         if (first) {
           oldStart = op.a + 1
           newStart = op.b + 1
           first = false
         }
-        lines.push({ type: "context", text: before[op.a] ?? "" })
+        lines.push({ type: 'context', text: before[op.a] ?? '' })
         oldCount += 1
         newCount += 1
-      } else if (op.type === "remove") {
+      } else if (op.type === 'remove') {
         if (first) {
           oldStart = op.a + 1
           newStart = op.a + 1
           first = false
         }
-        lines.push({ type: "remove", text: before[op.a] ?? "" })
+        lines.push({ type: 'remove', text: before[op.a] ?? '' })
         oldCount += 1
       } else {
         if (first) {
@@ -208,7 +208,7 @@ function buildHunks(
           newStart = op.b + 1
           first = false
         }
-        lines.push({ type: "add", text: after[op.b] ?? "" })
+        lines.push({ type: 'add', text: after[op.b] ?? '' })
         newCount += 1
       }
     }

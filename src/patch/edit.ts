@@ -17,11 +17,11 @@
  * 校验顺序按 I/O 成本从低到高：内存状态 → 读盘匹配 → 写盘。尽量早失败、少做无用 I/O。
  */
 
-import { promises as fs } from "node:fs"
-import path from "node:path"
-import { AppError } from "../shared/errors.js"
-import { contentHash } from "../shared/hash.js"
-import type { EditSession } from "../shared/contracts.js"
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+import { AppError } from '../shared/errors.js'
+import { contentHash } from '../shared/hash.js'
+import type { EditSession } from '../shared/contracts.js'
 
 export interface ReadRecord {
   mtimeMs: number
@@ -67,8 +67,8 @@ export interface EditOutcome {
 const CURLY_TO_STRAIGHT: ReadonlyArray<[RegExp, string]> = [
   [/[‘’‛]/gu, "'"],
   [/[“”‟]/gu, '"'],
-  [/[–—]/gu, "-"],
-  [/\u00a0/gu, " "],
+  [/[–—]/gu, '-'],
+  [/\u00a0/gu, ' '],
 ]
 
 /** 把弯引号等排版字符规范化为 ASCII，仅用于**匹配**，不用于写入。 */
@@ -80,9 +80,9 @@ export function normalizeForMatch(text: string): string {
   if (out.length !== text.length) {
     // 长度变了就说明有替换破坏了下标对齐；宁可直接失败，也不要在错的位置写文件。
     throw new AppError(
-      "EDIT_NOT_UNIQUE",
-      "Internal invariant broken: text normalization changed the string length, " +
-        "so match offsets can no longer be mapped back to the original file. Refusing to edit.",
+      'EDIT_NOT_UNIQUE',
+      'Internal invariant broken: text normalization changed the string length, ' +
+        'so match offsets can no longer be mapped back to the original file. Refusing to edit.',
     )
   }
   return out
@@ -132,7 +132,7 @@ export function replaceAtPositions(
   newString: string,
 ): string {
   if (positions.length === 0) return original
-  let out = ""
+  let out = ''
   let cursor = 0
   for (const position of positions) {
     out += original.slice(cursor, position)
@@ -204,29 +204,29 @@ export class EditEngine implements EditSession {
 
     if (!exists) {
       throw new AppError(
-        "READ_BEFORE_EDIT",
+        'READ_BEFORE_EDIT',
         `File not found: ${resolved}. Create it with write_file instead of edit_file.`,
       )
     }
     await this.assertReadAndFresh(resolved)
 
-    const before = await fs.readFile(resolved, "utf8")
+    const before = await fs.readFile(resolved, 'utf8')
     const positions = findOccurrences(before, input.oldString)
     const expected = input.expectedMatches ?? 1
 
     if (positions.length === 0) {
       // 幻觉检测：模型给了一个文件里不存在的字符串
       throw new AppError(
-        "EDIT_NOT_FOUND",
+        'EDIT_NOT_FOUND',
         `old_string not found in ${resolved}. Re-read the file — your memory of its content may be stale.`,
         { details: { path: resolved, oldStringPreview: input.oldString.slice(0, 120) } },
       )
     }
     if (positions.length > 1 && !input.allowMultiple && expected === 1) {
       throw new AppError(
-        "EDIT_NOT_UNIQUE",
+        'EDIT_NOT_UNIQUE',
         `old_string matched ${positions.length} times in ${resolved}. ` +
-          "Narrow the context (add surrounding lines) or pass allowMultiple:true explicitly.",
+          'Narrow the context (add surrounding lines) or pass allowMultiple:true explicitly.',
         { details: { path: resolved, matches: positions.length } },
       )
     }
@@ -265,10 +265,10 @@ export class EditEngine implements EditSession {
 
     if (exists) {
       await this.assertReadAndFresh(resolved)
-      const before = await fs.readFile(resolved, "utf8")
+      const before = await fs.readFile(resolved, 'utf8')
       if ((options?.maxBytes ?? 64 * 1024) < before.length) {
         throw new AppError(
-          "PATCH_CONFLICT",
+          'PATCH_CONFLICT',
           `Refusing to rewrite ${resolved} wholesale (${before.length} bytes). Use edit_file with search/replace instead.`,
         )
       }
@@ -288,7 +288,7 @@ export class EditEngine implements EditSession {
     return {
       path: resolved,
       content,
-      baseHash: "",
+      baseHash: '',
       newHash: contentHash(content),
       matches: 0,
       additions: countLines(content),
@@ -301,16 +301,16 @@ export class EditEngine implements EditSession {
     const record = this.readTable.get(resolved)
     if (!record) {
       throw new AppError(
-        "READ_BEFORE_EDIT",
+        'READ_BEFORE_EDIT',
         `Please read ${resolved} before editing it. This guarantees the edit is based on current content, not stale memory.`,
       )
     }
     const stat = await fs.stat(resolved)
     if (Math.floor(stat.mtimeMs) !== Math.floor(record.mtimeMs)) {
       throw new AppError(
-        "MTIME_CHANGED",
+        'MTIME_CHANGED',
         `${resolved} changed on disk after you read it (mtime ${record.mtimeMs} → ${stat.mtimeMs}). ` +
-          "Re-read the file and redo the edit; refusing to overwrite external changes.",
+          'Re-read the file and redo the edit; refusing to overwrite external changes.',
         { details: { path: resolved, expectedMtime: record.mtimeMs, actualMtime: stat.mtimeMs } },
       )
     }
@@ -330,9 +330,9 @@ export function countLines(text: string): number {
   if (text.length === 0) return 0
   // 末尾换行不计作一行：`"a\n"` 是 1 行而不是 2 行。
   // 不修这个 off-by-one，diff 统计里每次改动都会凭空多出一行增删。
-  const withoutTrailingNewline = text.endsWith("\n") ? text.slice(0, -1) : text
+  const withoutTrailingNewline = text.endsWith('\n') ? text.slice(0, -1) : text
   if (withoutTrailingNewline.length === 0) return 1
-  return withoutTrailingNewline.split("\n").length
+  return withoutTrailingNewline.split('\n').length
 }
 
 function countLineDelta(
@@ -358,7 +358,7 @@ export function validateStructuredFile(
   content: string,
 ): { ok: true } | { ok: false; error: string } {
   const lower = filePath.toLowerCase()
-  if (lower.endsWith(".json") || lower.endsWith(".jsonc")) {
+  if (lower.endsWith('.json') || lower.endsWith('.jsonc')) {
     // jsonc 允许注释与尾逗号，这里用宽松策略：先剥注释再 JSON.parse
     const stripped = stripJsonComments(content)
     try {
@@ -372,7 +372,7 @@ export function validateStructuredFile(
 }
 
 export function stripJsonComments(text: string): string {
-  let out = ""
+  let out = ''
   let inString = false
   let escaped = false
   for (let i = 0; i < text.length; i += 1) {
@@ -382,7 +382,7 @@ export function stripJsonComments(text: string): string {
     if (inString) {
       out += ch
       if (escaped) escaped = false
-      else if (ch === "\\") escaped = true
+      else if (ch === '\\') escaped = true
       else if (ch === '"') inString = false
       continue
     }
@@ -391,14 +391,14 @@ export function stripJsonComments(text: string): string {
       out += ch
       continue
     }
-    if (ch === "/" && next === "/") {
-      while (i < text.length && text[i] !== "\n") i += 1
+    if (ch === '/' && next === '/') {
+      while (i < text.length && text[i] !== '\n') i += 1
       i -= 1
       continue
     }
-    if (ch === "/" && next === "*") {
+    if (ch === '/' && next === '*') {
       i += 2
-      while (i < text.length && !(text[i] === "*" && text[i + 1] === "/")) i += 1
+      while (i < text.length && !(text[i] === '*' && text[i + 1] === '/')) i += 1
       i += 1
       continue
     }

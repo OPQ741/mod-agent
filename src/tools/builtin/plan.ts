@@ -6,10 +6,10 @@
  * token，模型挑错工具的概率也越大。
  */
 
-import { z } from "zod"
-import type { AgentTool, ToolExecutionContext } from "../../shared/contracts.js"
-import { AppError } from "../../shared/errors.js"
-import { ExecutionPlanSchema, type ExecutionPlan } from "../../shared/contracts.js"
+import { z } from 'zod'
+import type { AgentTool, ToolExecutionContext } from '../../shared/contracts.js'
+import { AppError } from '../../shared/errors.js'
+import { ExecutionPlanSchema, type ExecutionPlan } from '../../shared/contracts.js'
 
 /** 规划模式控制器：由 runtime 提供，工具本身不持有状态。 */
 export interface PlanController {
@@ -37,7 +37,7 @@ export interface PlanController {
 
 /** 提交结果。`status` 区分"首次提交"与"修订"，事件消费端按它选 `plan_ready` / `plan_updated`。 */
 export interface SubmittedPlan {
-  status: "submitted" | "revised"
+  status: 'submitted' | 'revised'
   /** 修订号；首次提交为 1。 */
   revision: number
   steps: number
@@ -56,8 +56,8 @@ export function planProgress(plan: ExecutionPlan): {
   let done = 0
   let blocked = 0
   for (const step of plan.steps) {
-    if (step.status === "done") done += 1
-    else if (step.status === "blocked") blocked += 1
+    if (step.status === 'done') done += 1
+    else if (step.status === 'blocked') blocked += 1
   }
   return { steps: plan.steps.length, done, blocked }
 }
@@ -67,18 +67,18 @@ export function planProgress(plan: ExecutionPlan): {
  * ------------------------------------------------------------------ */
 
 const EnterPlanModeInput = z.object({
-  reason: z.string().min(1, "explain why planning is needed"),
+  reason: z.string().min(1, 'explain why planning is needed'),
 })
 export type EnterPlanModeInput = z.infer<typeof EnterPlanModeInput>
 
 export function createEnterPlanModeTool(controller: PlanController): AgentTool<EnterPlanModeInput> {
   return {
-    name: "plan.enter_plan_mode",
+    name: 'plan.enter_plan_mode',
     description:
-      "Enter plan mode: write and command tools are removed from your tool list for the next turn (not merely discouraged), so you can only read and search. Use this before a multi-file change. Submit the plan with plan.exit_plan_mode.",
+      'Enter plan mode: write and command tools are removed from your tool list for the next turn (not merely discouraged), so you can only read and search. Use this before a multi-file change. Submit the plan with plan.exit_plan_mode.',
     inputSchema: EnterPlanModeInput,
-    risk: "read",
-    idempotency: "safe",
+    risk: 'read',
+    idempotency: 'safe',
     timeoutMs: 5_000,
     deferred: true,
     isReadOnly: true,
@@ -90,8 +90,8 @@ export function createEnterPlanModeTool(controller: PlanController): AgentTool<E
         reason: input.reason,
         planFilePath: entered.planFilePath,
         note:
-          "Plan mode is active. From your next turn on, write and command tools are not registered — " +
-          "you cannot request them. Read and search freely, then submit the plan via plan.exit_plan_mode.",
+          'Plan mode is active. From your next turn on, write and command tools are not registered — ' +
+          'you cannot request them. Read and search freely, then submit the plan via plan.exit_plan_mode.',
       }
     },
   }
@@ -108,14 +108,14 @@ export type ExitPlanModeInput = z.infer<typeof ExitPlanModeInput>
 
 export function createExitPlanModeTool(controller: PlanController): AgentTool<ExitPlanModeInput> {
   return {
-    name: "plan.exit_plan_mode",
+    name: 'plan.exit_plan_mode',
     description:
-      "Submit the structured plan (steps with ids, dependencies, and per-step status) and leave plan mode. " +
-      "Call it again later to revise the active plan: flip steps to done/blocked as you progress, " +
-      "or adjust scope. Each revision is recorded as a task.plan_updated event.",
+      'Submit the structured plan (steps with ids, dependencies, and per-step status) and leave plan mode. ' +
+      'Call it again later to revise the active plan: flip steps to done/blocked as you progress, ' +
+      'or adjust scope. Each revision is recorded as a task.plan_updated event.',
     inputSchema: ExitPlanModeInput,
-    risk: "read",
-    idempotency: "keyed",
+    risk: 'read',
+    idempotency: 'keyed',
     timeoutMs: 10_000,
     deferred: true,
     isReadOnly: true,
@@ -127,14 +127,14 @@ export function createExitPlanModeTool(controller: PlanController): AgentTool<Ex
        */
       if (!controller.isActive(ctx.taskId) && !controller.hasPlan(ctx.taskId)) {
         throw new AppError(
-          "INVALID_INPUT",
-          "Not in plan mode and this task has no plan yet. Enter plan mode first (plan.enter_plan_mode).",
+          'INVALID_INPUT',
+          'Not in plan mode and this task has no plan yet. Enter plan mode first (plan.enter_plan_mode).',
         )
       }
       const ids = new Set<string>()
       for (const step of input.plan.steps) {
         if (ids.has(step.id)) {
-          throw new AppError("INVALID_INPUT", `Duplicate step id: ${step.id}`)
+          throw new AppError('INVALID_INPUT', `Duplicate step id: ${step.id}`)
         }
         ids.add(step.id)
       }
@@ -143,7 +143,7 @@ export function createExitPlanModeTool(controller: PlanController): AgentTool<Ex
         for (const dependency of step.dependencies) {
           if (!ids.has(dependency)) {
             throw new AppError(
-              "INVALID_INPUT",
+              'INVALID_INPUT',
               `Step "${step.id}" depends on unknown step "${dependency}"`,
             )
           }
@@ -153,7 +153,7 @@ export function createExitPlanModeTool(controller: PlanController): AgentTool<Ex
       // 依赖成环的计划永远跑不到"全部完成"：现在拦住，比执行到一半发现强
       const cycle = findDependencyCycle(dependencies)
       if (cycle) {
-        throw new AppError("INVALID_INPUT", `Dependency cycle: ${cycle.join(" -> ")}`)
+        throw new AppError('INVALID_INPUT', `Dependency cycle: ${cycle.join(' -> ')}`)
       }
     },
     async execute(input, ctx: ToolExecutionContext) {
@@ -168,9 +168,9 @@ export function createExitPlanModeTool(controller: PlanController): AgentTool<Ex
         plan: submitted.plan,
         planFilePath: submitted.planFilePath,
         note:
-          submitted.status === "revised"
+          submitted.status === 'revised'
             ? `Plan revised (v${submitted.revision}). ${progress.done}/${progress.steps} steps done. Call it again when the picture changes.`
-            : "Plan submitted and recorded. Plan mode is off; write tools are available again.",
+            : 'Plan submitted and recorded. Plan mode is off; write tools are available again.',
       }
     },
   }
@@ -236,12 +236,12 @@ export function createToolSearchTool(options: {
   activate: (names: string[], taskId: string) => void
 }): AgentTool<ToolSearchInput> {
   return {
-    name: "tool_search",
+    name: 'tool_search',
     description:
-      "Find and activate deferred tools by keyword. Deferred tools are not in your tool list yet; matched tools become available in your NEXT turn with their full input schema.",
+      'Find and activate deferred tools by keyword. Deferred tools are not in your tool list yet; matched tools become available in your NEXT turn with their full input schema.',
     inputSchema: ToolSearchInput,
-    risk: "read",
-    idempotency: "safe",
+    risk: 'read',
+    idempotency: 'safe',
     timeoutMs: 5_000,
     isReadOnly: true,
     isConcurrencySafe: () => true,
@@ -258,7 +258,7 @@ export function createToolSearchTool(options: {
         return {
           query: input.query,
           activated: [],
-          note: "No deferred tool matched. Try different keywords.",
+          note: 'No deferred tool matched. Try different keywords.',
         }
       }
 

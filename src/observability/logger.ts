@@ -8,10 +8,10 @@
  *    只记 token 看不出该优化什么。
  */
 
-import { redactSecrets } from "../shared/sanitize.js"
-import type { ToolLogger } from "../shared/contracts.js"
+import { redactSecrets } from '../shared/sanitize.js'
+import type { ToolLogger } from '../shared/contracts.js'
 
-export type LogLevel = "debug" | "info" | "warn" | "error"
+export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 
 const LEVEL_ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 }
 
@@ -41,7 +41,7 @@ export class Logger implements ToolLogger {
   private readonly pretty: boolean
 
   constructor(options: LoggerOptions = {}) {
-    this.level = options.level ?? "info"
+    this.level = options.level ?? 'info'
     this.sink =
       options.sink ??
       ((line: string) => {
@@ -70,16 +70,16 @@ export class Logger implements ToolLogger {
   }
 
   debug(event: string, data?: Record<string, unknown>): void {
-    this.emit("debug", event, data)
+    this.emit('debug', event, data)
   }
   info(event: string, data?: Record<string, unknown>): void {
-    this.emit("info", event, data)
+    this.emit('info', event, data)
   }
   warn(event: string, data?: Record<string, unknown>): void {
-    this.emit("warn", event, data)
+    this.emit('warn', event, data)
   }
   error(event: string, data?: Record<string, unknown>): void {
-    this.emit("error", event, data)
+    this.emit('error', event, data)
   }
 
   private emit(level: LogLevel, event: string, data?: Record<string, unknown>): void {
@@ -110,10 +110,10 @@ function redact(data: Record<string, unknown>): Record<string, unknown> {
 }
 
 function redactValue(value: unknown, depth = 0): unknown {
-  if (depth > 6) return "[deep]"
-  if (typeof value === "string") return redactSecrets(value).text
+  if (depth > 6) return '[deep]'
+  if (typeof value === 'string') return redactSecrets(value).text
   if (Array.isArray(value)) return value.map((v) => redactValue(v, depth + 1))
-  if (typeof value === "object" && value !== null) {
+  if (typeof value === 'object' && value !== null) {
     const out: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       out[k] = redactValue(v, depth + 1)
@@ -176,5 +176,5 @@ export class Metrics {
 
 /** 静默 logger：测试默认使用，避免噪声。 */
 export function noopLogger(): Logger {
-  return new Logger({ level: "error", sink: () => {} })
+  return new Logger({ level: 'error', sink: () => {} })
 }

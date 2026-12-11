@@ -95,7 +95,7 @@ async function runTask(taskId: string): Promise<void> {
     const decision = await modelGateway.nextAction(context)
     const parsed = decisionSchema.parse(decision) // Zod 校验
 
-    if (parsed.type === "final") {
+    if (parsed.type === 'final') {
       const report = await delivery.verifyAndBuildReport(state, parsed)
       await store.completeTask(taskId, report)
       return
@@ -103,7 +103,7 @@ async function runTask(taskId: string): Promise<void> {
 
     const tool = toolRegistry.get(parsed.toolName)
     const permit = await policy.evaluate({ task: state, tool, args: parsed.args })
-    if (permit.kind === "approval_required") {
+    if (permit.kind === 'approval_required') {
       await store.pauseForApproval(taskId, permit.request)
       return // 审批后由调度恢复，不阻塞等待
     }

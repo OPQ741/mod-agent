@@ -18,20 +18,20 @@
  * 重新过 Zod、业务校验与 Policy —— 这一段顺序在 `executor.ts` 里已经钉死。
  */
 
-import type { ToolExecutionResult } from "../shared/contracts.js"
-import type { Logger } from "../observability/logger.js"
-import type { ToolHooks } from "./executor.js"
+import type { ToolExecutionResult } from '../shared/contracts.js'
+import type { Logger } from '../observability/logger.js'
+import type { ToolHooks } from './executor.js'
 
 /** 钩子类型：决定它能做什么、失败后怎么处置。 */
 export type HookKind =
   /** 只观察，不改变执行；异常 fail-open。 */
-  | "observer"
+  | 'observer'
   /** 改写入参；异常 fail-closed（拿不到确定入参就不能执行）。 */
-  | "input"
+  | 'input'
   /** 安全拦截；异常 fail-closed。 */
-  | "security"
+  | 'security'
   /** 审计记录；异常 fail-open（记录失败不应阻断业务）。 */
-  | "audit"
+  | 'audit'
 
 export interface PreToolHookContext {
   toolName: string
@@ -62,7 +62,7 @@ export interface HookDefinition {
   /** 只作用于匹配的工具；省略表示全部。匹配函数本身出错按"匹配"处理（fail-closed）。 */
   matches?: (toolName: string) => boolean
   /** 覆盖该类型的默认失败语义。 */
-  onError?: "open" | "closed"
+  onError?: 'open' | 'closed'
   preToolUse?: (
     ctx: PreToolHookContext,
   ) => Promise<PreToolHookResult | void> | PreToolHookResult | void
@@ -93,8 +93,8 @@ export class HookManager {
 
   /** 某个钩子运行失败时是否必须阻断执行。 */
   static failsClosed(hook: HookDefinition): boolean {
-    if (hook.onError) return hook.onError === "closed"
-    return hook.kind === "security" || hook.kind === "input"
+    if (hook.onError) return hook.onError === 'closed'
+    return hook.kind === 'security' || hook.kind === 'input'
   }
 
   toToolHooks(): ToolHooks {
@@ -110,7 +110,7 @@ export class HookManager {
             if (result?.block) {
               return {
                 block: true,
-                reason: `${hook.name}: ${result.reason ?? "blocked by hook"}`,
+                reason: `${hook.name}: ${result.reason ?? 'blocked by hook'}`,
               }
             }
             if (result?.updatedInput) {
@@ -120,11 +120,11 @@ export class HookManager {
           } catch (err) {
             const message = messageOf(err)
             if (HookManager.failsClosed(hook)) {
-              this.logger?.warn("hook.pre_tool_use_failed", {
+              this.logger?.warn('hook.pre_tool_use_failed', {
                 hook: hook.name,
                 kind: hook.kind,
                 toolName,
-                action: "fail-closed",
+                action: 'fail-closed',
                 error: message,
               })
               /**
@@ -137,11 +137,11 @@ export class HookManager {
                 reason: `Hook "${hook.name}" (${hook.kind}) failed: ${message}. Failing closed — the action was not executed.`,
               }
             }
-            this.logger?.warn("hook.pre_tool_use_failed", {
+            this.logger?.warn('hook.pre_tool_use_failed', {
               hook: hook.name,
               kind: hook.kind,
               toolName,
-              action: "fail-open",
+              action: 'fail-open',
               error: message,
             })
           }
@@ -168,11 +168,11 @@ export class HookManager {
              * 后置钩子跑在**执行之后**：这时阻断已经没有意义（副作用已经发生），
              * 只能记录并继续。要拦必须在 PreToolUse 拦。
              */
-            this.logger?.warn("hook.post_tool_use_failed", {
+            this.logger?.warn('hook.post_tool_use_failed', {
               hook: hook.name,
               kind: hook.kind,
               toolName,
-              action: "fail-open",
+              action: 'fail-open',
               error: messageOf(err),
             })
           }
@@ -181,7 +181,7 @@ export class HookManager {
         if (!replaceSet && contexts.length === 0) return undefined
         return {
           ...(replaceSet ? { replaceOutput } : {}),
-          ...(contexts.length > 0 ? { additionalContext: contexts.join("\n\n") } : {}),
+          ...(contexts.length > 0 ? { additionalContext: contexts.join('\n\n') } : {}),
         }
       },
     }
@@ -193,7 +193,7 @@ export class HookManager {
       return hook.matches(toolName)
     } catch (err) {
       // 匹配器坏了不能静默跳过安全钩子：按命中处理，让钩子自己去决定
-      this.logger?.warn("hook.matcher_failed", {
+      this.logger?.warn('hook.matcher_failed', {
         hook: hook.name,
         toolName,
         error: messageOf(err),

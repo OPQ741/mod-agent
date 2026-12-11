@@ -9,13 +9,13 @@
  * 3. `@import` 递归深度硬上限 4 —— 防止循环引用把上下文吃光。
  */
 
-import { constants as fsConstants, promises as fs } from "node:fs"
-import path from "node:path"
-import { contentHash } from "../shared/hash.js"
-import { stripInvisibleCharacters } from "../shared/sanitize.js"
-import { estimateTokens } from "../shared/tokens.js"
+import { constants as fsConstants, promises as fs } from 'node:fs'
+import path from 'node:path'
+import { contentHash } from '../shared/hash.js'
+import { stripInvisibleCharacters } from '../shared/sanitize.js'
+import { estimateTokens } from '../shared/tokens.js'
 
-export const RULE_FILE_NAMES: ReadonlyArray<string> = ["AGENTS.md", "CLAUDE.md"]
+export const RULE_FILE_NAMES: ReadonlyArray<string> = ['AGENTS.md', 'CLAUDE.md']
 const MAX_IMPORT_DEPTH = 4
 
 export interface LoadedRuleFile {
@@ -52,23 +52,23 @@ interface ImportBudget {
 }
 
 type RuleFileRead =
-  | { status: "ok"; path: string; content: string; bytes: number }
-  | { status: "outside" | "missing" | "not-file" | "too-large" }
+  | { status: 'ok'; path: string; content: string; bytes: number }
+  | { status: 'outside' | 'missing' | 'not-file' | 'too-large' }
 
 function isPathInside(root: string, target: string): boolean {
   const relative = path.relative(root, target)
   return (
-    relative === "" ||
-    (relative !== ".." && !relative.startsWith(".." + path.sep) && !path.isAbsolute(relative))
+    relative === '' ||
+    (relative !== '..' && !relative.startsWith('..' + path.sep) && !path.isAbsolute(relative))
   )
 }
 
 function isSymlinkLoop(error: unknown): boolean {
   return (
-    typeof error === "object" &&
+    typeof error === 'object' &&
     error !== null &&
-    "code" in error &&
-    (error as NodeJS.ErrnoException).code === "ELOOP"
+    'code' in error &&
+    (error as NodeJS.ErrnoException).code === 'ELOOP'
   )
 }
 
@@ -86,43 +86,43 @@ async function readRuleFile(
   maxBytes = MAX_IMPORT_FILE_BYTES,
 ): Promise<RuleFileRead> {
   const absolute = path.resolve(target)
-  if (!isPathInside(workspaceRoot, absolute)) return { status: "outside" }
+  if (!isPathInside(workspaceRoot, absolute)) return { status: 'outside' }
 
   let realPath: string
   try {
     realPath = await fs.realpath(absolute)
   } catch {
-    return { status: "missing" }
+    return { status: 'missing' }
   }
-  if (!isPathInside(workspaceRoot, realPath)) return { status: "outside" }
+  if (!isPathInside(workspaceRoot, realPath)) return { status: 'outside' }
 
   let handle: Awaited<ReturnType<typeof fs.open>> | undefined
   try {
-    const flags = fsConstants.O_RDONLY | (process.platform === "win32" ? 0 : fsConstants.O_NOFOLLOW)
+    const flags = fsConstants.O_RDONLY | (process.platform === 'win32' ? 0 : fsConstants.O_NOFOLLOW)
     handle = await fs.open(realPath, flags)
     const openedStat = await handle.stat()
-    if (!openedStat.isFile()) return { status: "not-file" }
-    if (openedStat.size > maxBytes) return { status: "too-large" }
+    if (!openedStat.isFile()) return { status: 'not-file' }
+    if (openedStat.size > maxBytes) return { status: 'too-large' }
 
     // Compare the opened descriptor with the current canonical path. Reading is
     // performed through the descriptor, so a later path swap cannot redirect it.
     const currentPath = await fs.realpath(realPath)
-    if (!isPathInside(workspaceRoot, currentPath)) return { status: "outside" }
+    if (!isPathInside(workspaceRoot, currentPath)) return { status: 'outside' }
     const currentStat = await fs.stat(currentPath)
     if (openedStat.dev !== currentStat.dev || openedStat.ino !== currentStat.ino) {
-      return { status: "missing" }
+      return { status: 'missing' }
     }
 
-    const content = await handle.readFile("utf8")
+    const content = await handle.readFile('utf8')
     return {
-      status: "ok",
+      status: 'ok',
       path: currentPath,
       content,
-      bytes: Buffer.byteLength(content, "utf8"),
+      bytes: Buffer.byteLength(content, 'utf8'),
     }
   } catch (error) {
-    if (isSymlinkLoop(error)) return { status: "outside" }
-    return { status: "missing" }
+    if (isSymlinkLoop(error)) return { status: 'outside' }
+    return { status: 'missing' }
   } finally {
     await handle?.close()
   }
@@ -140,13 +140,13 @@ export async function collectRuleFiles(
   const lexicalRoot = path.resolve(workspaceRoot)
   const lexicalTarget = path.resolve(targetDir)
   if (!isPathInside(lexicalRoot, lexicalTarget)) {
-    throw new Error("Target " + lexicalTarget + " is outside workspace root " + lexicalRoot)
+    throw new Error('Target ' + lexicalTarget + ' is outside workspace root ' + lexicalRoot)
   }
 
   const root = await fs.realpath(lexicalRoot)
   const target = await fs.realpath(lexicalTarget)
   if (!isPathInside(root, target)) {
-    throw new Error("Target " + target + " is outside workspace root " + root)
+    throw new Error('Target ' + target + ' is outside workspace root ' + root)
   }
 
   const relative = path.relative(root, target)
@@ -162,7 +162,7 @@ export async function collectRuleFiles(
   for (const { dir, depth } of dirs) {
     for (const name of RULE_FILE_NAMES) {
       const result = await readRuleFile(root, path.join(dir, name))
-      if (result.status !== "ok") continue
+      if (result.status !== 'ok') continue
       const cleaned = stripInvisibleCharacters(result.content)
       found.push({
         path: result.path,
@@ -197,15 +197,15 @@ export async function bundleRules(workspaceRoot: string, targetDir?: string): Pr
     .map(
       (file) => `<project-rules source="${file.path}">\n${file.content.trim()}\n</project-rules>`,
     )
-    .join("\n\n")
+    .join('\n\n')
 
   // Memory is user-managed knowledge, not a rule file. Keep it separate so the
   // prompt can label its lower trust level and tell the model to verify stale facts.
-  const memoryResult = await readRuleFile(root, path.join(root, ".mod", "MEMORY.md"), 16 * 1024)
+  const memoryResult = await readRuleFile(root, path.join(root, '.mod', 'MEMORY.md'), 16 * 1024)
   const cleanedMemory =
-    memoryResult.status === "ok" ? stripInvisibleCharacters(memoryResult.content) : undefined
+    memoryResult.status === 'ok' ? stripInvisibleCharacters(memoryResult.content) : undefined
   const memory =
-    memoryResult.status === "ok" && cleanedMemory
+    memoryResult.status === 'ok' && cleanedMemory
       ? {
           path: memoryResult.path,
           sha256: contentHash(cleanedMemory.text),
@@ -248,16 +248,16 @@ async function expandImportsWithBudget(
   budget: ImportBudget,
 ): Promise<string> {
   if (depth >= MAX_IMPORT_DEPTH) {
-    return content + "\n\n<!-- import depth limit (" + MAX_IMPORT_DEPTH + ") reached -->"
+    return content + '\n\n<!-- import depth limit (' + MAX_IMPORT_DEPTH + ') reached -->'
   }
 
   const root = await fs.realpath(workspaceRoot)
   const containingPath = path.resolve(containingFile)
   if (!isPathInside(root, containingPath)) {
-    throw new Error("Rules file " + containingPath + " is outside workspace root " + root)
+    throw new Error('Rules file ' + containingPath + ' is outside workspace root ' + root)
   }
 
-  const lines = content.split("\n")
+  const lines = content.split('\n')
   const out: string[] = []
   const containingDir = path.dirname(containingPath)
   const seen = new Set(visited)
@@ -269,20 +269,20 @@ async function expandImportsWithBudget(
       continue
     }
 
-    const rawTarget = match[1].replace(/\\(?=\s)/g, " ")
+    const rawTarget = match[1].replace(/\\(?=\s)/g, ' ')
     const target = path.resolve(containingDir, rawTarget)
     if (!isPathInside(root, target)) {
-      out.push("<!-- import outside workspace: " + rawTarget + " -->")
+      out.push('<!-- import outside workspace: ' + rawTarget + ' -->')
       continue
     }
 
     if (budget.filesRead >= MAX_IMPORT_FILES) {
-      out.push("<!-- import file limit (" + MAX_IMPORT_FILES + ") reached -->")
+      out.push('<!-- import file limit (' + MAX_IMPORT_FILES + ') reached -->')
       continue
     }
     const remainingBytes = MAX_IMPORT_TOTAL_BYTES - budget.bytesRead
     if (remainingBytes <= 0 || budget.tokensRead >= MAX_IMPORT_TOKENS) {
-      out.push("<!-- import content budget reached -->")
+      out.push('<!-- import content budget reached -->')
       continue
     }
 
@@ -291,20 +291,20 @@ async function expandImportsWithBudget(
       target,
       Math.min(MAX_IMPORT_FILE_BYTES, remainingBytes),
     )
-    if (imported.status === "outside") {
-      out.push("<!-- import outside workspace: " + rawTarget + " -->")
+    if (imported.status === 'outside') {
+      out.push('<!-- import outside workspace: ' + rawTarget + ' -->')
       continue
     }
-    if (imported.status === "too-large") {
-      out.push("<!-- import file or content budget reached: " + rawTarget + " -->")
+    if (imported.status === 'too-large') {
+      out.push('<!-- import file or content budget reached: ' + rawTarget + ' -->')
       continue
     }
-    if (imported.status !== "ok") {
-      out.push("<!-- import not found or rejected: " + rawTarget + " -->")
+    if (imported.status !== 'ok') {
+      out.push('<!-- import not found or rejected: ' + rawTarget + ' -->')
       continue
     }
     if (seen.has(imported.path)) {
-      out.push("<!-- circular import skipped: " + rawTarget + " -->")
+      out.push('<!-- circular import skipped: ' + rawTarget + ' -->')
       continue
     }
 
@@ -314,7 +314,7 @@ async function expandImportsWithBudget(
       budget.bytesRead + imported.bytes > MAX_IMPORT_TOTAL_BYTES ||
       budget.tokensRead + tokens > MAX_IMPORT_TOKENS
     ) {
-      out.push("<!-- import content budget reached -->")
+      out.push('<!-- import content budget reached -->')
       continue
     }
 
@@ -332,7 +332,7 @@ async function expandImportsWithBudget(
     )
     out.push(expandedImport)
   }
-  return out.join("\n")
+  return out.join('\n')
 }
 
 export { MAX_IMPORT_DEPTH }

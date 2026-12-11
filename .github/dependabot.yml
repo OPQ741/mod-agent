@@ -1,20 +1,20 @@
 version: 2
 updates:
   - package-ecosystem: npm
-    directory: "/"
+    directory: '/'
     schedule:
       interval: weekly
-      time: "09:00"
+      time: '09:00'
       timezone: Asia/Shanghai
     open-pull-requests-limit: 10
     commit-message:
-      prefix: "build"
+      prefix: 'build'
       include: scope
     groups:
       security-updates:
         applies-to: security-updates
         patterns:
-          - "*"
+          - '*'
       dev-dependencies:
         dependency-type: development
         update-types:
@@ -22,11 +22,11 @@ updates:
           - patch
 
   - package-ecosystem: github-actions
-    directory: "/"
+    directory: '/'
     schedule:
       interval: weekly
-      time: "09:00"
+      time: '09:00'
       timezone: Asia/Shanghai
     commit-message:
-      prefix: "ci"
+      prefix: 'ci'
       include: scope

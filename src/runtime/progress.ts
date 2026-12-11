@@ -11,9 +11,9 @@
  * 系统不该继续让它空试烧 token，而要把这几轮失败压成一段诊断重新规划。
  */
 
-import { AppError } from "../shared/errors.js"
-import { sha256 } from "../shared/hash.js"
-import type { Budget } from "../shared/contracts.js"
+import { AppError } from '../shared/errors.js'
+import { sha256 } from '../shared/hash.js'
+import type { Budget } from '../shared/contracts.js'
 
 /** 一次观测：工具 + 参数指纹 + 结果指纹。 */
 export interface Observation {
@@ -32,12 +32,12 @@ export interface ProgressVerdict {
   /** 重复次数，供诊断文案使用。 */
   repeats: number
   /** 建议：压成诊断重新规划，或停手等人。 */
-  action: "continue" | "compress-and-replan" | "stop-and-escalate"
+  action: 'continue' | 'compress-and-replan' | 'stop-and-escalate'
 }
 
 export function fingerprintResult(output: unknown): string {
-  if (output === undefined || output === null) return "empty"
-  const text = typeof output === "string" ? output : JSON.stringify(output)
+  if (output === undefined || output === null) return 'empty'
+  const text = typeof output === 'string' ? output : JSON.stringify(output)
   // 只取前 2000 字符做指纹：报错摘要通常在前部，且避免无谓的计算量
   return sha256(text.slice(0, 2_000))
 }
@@ -48,7 +48,7 @@ export class ProgressGuard {
   private readonly errorCounts = new Map<string, number>()
   private noProgressRounds = 0
 
-  constructor(private readonly budget: Pick<Budget, "maxNoProgressRounds">) {}
+  constructor(private readonly budget: Pick<Budget, 'maxNoProgressRounds'>) {}
 
   /**
    * 记录一次工具观测并给出判定。
@@ -73,9 +73,9 @@ export class ProgressGuard {
         progressing: false,
         reason:
           `The same call (${observation.toolName}) produced an identical result ${repeats} times in a row. ` +
-          "Retrying will not change the outcome — form a new hypothesis.",
+          'Retrying will not change the outcome — form a new hypothesis.',
         repeats,
-        action: "compress-and-replan",
+        action: 'compress-and-replan',
       }
     }
 
@@ -86,7 +86,7 @@ export class ProgressGuard {
           progressing: false,
           reason: `${file} has been rewritten ${count} times. Stop and re-plan instead of churning the same file.`,
           repeats: count,
-          action: "compress-and-replan",
+          action: 'compress-and-replan',
         }
       }
     }
@@ -99,7 +99,7 @@ export class ProgressGuard {
           progressing: false,
           reason: `Error ${observation.errorCode} recurred ${count} times without changing. Escalate to the user.`,
           repeats: count,
-          action: "stop-and-escalate",
+          action: 'stop-and-escalate',
         }
       }
     }
@@ -115,18 +115,18 @@ export class ProgressGuard {
         progressing: false,
         reason: `${this.noProgressRounds} consecutive rounds without progress (no file change, no new evidence, no passing check).`,
         repeats: this.noProgressRounds,
-        action: "compress-and-replan",
+        action: 'compress-and-replan',
       }
     }
 
-    return { progressing: true, reason: "progressing", repeats: 0, action: "continue" }
+    return { progressing: true, reason: 'progressing', repeats: 0, action: 'continue' }
   }
 
   /** 判定无进展即抛错，让循环进入失败/压缩分支。 */
   assertProgress(observation: Observation): ProgressVerdict {
     const verdict = this.record(observation)
     if (!verdict.progressing) {
-      throw new AppError("NO_PROGRESS", verdict.reason, {
+      throw new AppError('NO_PROGRESS', verdict.reason, {
         details: {
           repeats: verdict.repeats,
           action: verdict.action,
@@ -162,17 +162,17 @@ export class ProgressGuard {
   /** 把最近的失败压成一段诊断（agent-loop.md §6 的例子）。 */
   buildDiagnosis(): string {
     const recent = this.observations.slice(-8)
-    if (recent.length === 0) return "No observations recorded."
+    if (recent.length === 0) return 'No observations recorded.'
     const lines = recent.map((observation, index) => {
-      const status = observation.ok ? "ok" : `failed(${observation.errorCode ?? "unknown"})`
-      return `${index + 1}. ${observation.toolName} → ${status}${observation.changedFiles.length > 0 ? ` [changed ${observation.changedFiles.length} file(s)]` : ""}`
+      const status = observation.ok ? 'ok' : `failed(${observation.errorCode ?? 'unknown'})`
+      return `${index + 1}. ${observation.toolName} → ${status}${observation.changedFiles.length > 0 ? ` [changed ${observation.changedFiles.length} file(s)]` : ''}`
     })
     const errors = [...this.errorCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3)
     const errorSummary =
       errors.length > 0
-        ? `\nRecurring errors: ${errors.map(([code, n]) => `${code}×${n}`).join(", ")}`
-        : ""
-    return `Recent steps:\n${lines.join("\n")}${errorSummary}`
+        ? `\nRecurring errors: ${errors.map(([code, n]) => `${code}×${n}`).join(', ')}`
+        : ''
+    return `Recent steps:\n${lines.join('\n')}${errorSummary}`
   }
 
   get history(): readonly Observation[] {

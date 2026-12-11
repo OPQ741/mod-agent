@@ -212,7 +212,7 @@ interface CommandRequest {
   cwd: string // 必须位于授权工作区
   env?: Record<string, string> // 仅白名单变量
   timeoutMs: number
-  networkProfile: "none" | "package_registry" | "approved_domains"
+  networkProfile: 'none' | 'package_registry' | 'approved_domains'
   reason: string
 }
 ```

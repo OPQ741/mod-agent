@@ -12,22 +12,22 @@
  * 3. settings 解析失败时不写、也不删旧字段 —— 宁可继续用旧回退，也不覆盖用户配置。
  */
 
-import { existsSync } from "node:fs"
-import os from "node:os"
+import { existsSync } from 'node:fs'
+import os from 'node:os'
 
 import {
   loadCredentials,
   stripDeprecatedCredentialFields,
   type CredentialSlot,
   type StoredCredentials,
-} from "./credentials.js"
+} from './credentials.js'
 import {
   displaySettingsPath,
   readSettingsFile,
   saveUserSettings,
   userSettingsPath,
   type SettingsInput,
-} from "../config/settings.js"
+} from '../config/settings.js'
 
 export interface CredentialMigrationResult {
   /** 是否改动了任何一个文件。 */
@@ -61,7 +61,7 @@ export async function migrateLegacyCredentials(
         changed: false,
         notes: [
           `未迁移凭证文件里的废弃字段：${settingsFile} 解析失败（${parsed.error}）；` +
-            "修好后下次启动会自动迁移",
+            '修好后下次启动会自动迁移',
         ],
       }
     }
@@ -81,9 +81,9 @@ export async function migrateLegacyCredentials(
    */
   const effectiveProvider = existing.provider ?? legacyProvider
   const providerBaseUrl =
-    effectiveProvider === "anthropic"
+    effectiveProvider === 'anthropic'
       ? values.anthropic?.baseUrl
-      : effectiveProvider === "openai-compat"
+      : effectiveProvider === 'openai-compat'
         ? values.openai?.baseUrl
         : undefined
   if (!existing.baseUrl && providerBaseUrl) {
@@ -97,7 +97,7 @@ export async function migrateLegacyCredentials(
     try {
       await saveUserSettings(patch, homeDir)
       changed = true
-      notes.push(`已把凭证文件里的 ${moved.join(" · ")} 迁移到 ${displaySettingsPath()}`)
+      notes.push(`已把凭证文件里的 ${moved.join(' · ')} 迁移到 ${displaySettingsPath()}`)
     } catch (err) {
       return {
         changed: false,
@@ -115,24 +115,24 @@ export async function migrateLegacyCredentials(
    */
   const keepBaseUrl: CredentialSlot[] = []
   if (!existing.baseUrl) {
-    if (effectiveProvider !== "anthropic" && values.anthropic?.baseUrl) {
-      keepBaseUrl.push("anthropic")
+    if (effectiveProvider !== 'anthropic' && values.anthropic?.baseUrl) {
+      keepBaseUrl.push('anthropic')
     }
-    if (effectiveProvider !== "openai-compat" && values.openai?.baseUrl) {
-      keepBaseUrl.push("openai")
+    if (effectiveProvider !== 'openai-compat' && values.openai?.baseUrl) {
+      keepBaseUrl.push('openai')
     }
   }
 
   const stripped = await stripDeprecatedCredentialFields(homeDir, keepBaseUrl)
   if (stripped) {
     changed = true
-    notes.push("已从 ~/.mod/credentials 移除废弃的 provider/baseUrl：凭证文件只保留 API Key")
+    notes.push('已从 ~/.mod/credentials 移除废弃的 provider/baseUrl：凭证文件只保留 API Key')
   }
   // 只在本次真的动过文件时提示一次；否则每次启动都念一遍同一句，纯噪音
   if (changed && keepBaseUrl.length > 0) {
     notes.push(
-      `${keepBaseUrl.join(" / ")} 的旧端点暂未迁移（当前生效后端是 ${effectiveProvider ?? "未知"}），` +
-        "将留在 ~/.mod/credentials，切回该后端后自动迁移",
+      `${keepBaseUrl.join(' / ')} 的旧端点暂未迁移（当前生效后端是 ${effectiveProvider ?? '未知'}），` +
+        '将留在 ~/.mod/credentials，切回该后端后自动迁移',
     )
   }
   return { changed, notes }
@@ -141,8 +141,8 @@ export async function migrateLegacyCredentials(
 /** 仅用于测试与诊断：列出当前凭证文件里仍存在的废弃字段名。 */
 export function legacyCredentialFields(values: StoredCredentials): string[] {
   const fields: string[] = []
-  if (values.provider) fields.push("provider")
-  if (values.anthropic?.baseUrl) fields.push("anthropic.baseUrl")
-  if (values.openai?.baseUrl) fields.push("openai.baseUrl")
+  if (values.provider) fields.push('provider')
+  if (values.anthropic?.baseUrl) fields.push('anthropic.baseUrl')
+  if (values.openai?.baseUrl) fields.push('openai.baseUrl')
   return fields
 }

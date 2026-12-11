@@ -13,17 +13,17 @@
  * - 不做版本求解：`version` 只是记录，冲突靠**同名不覆盖 + 告警**处理。
  */
 
-import { z } from "zod"
+import { z } from 'zod'
 
-import { McpServersSchema } from "../config/settings.js"
+import { McpServersSchema } from '../config/settings.js'
 
 /** bundle 名进日志、告警与技能来源标签，所以限制成稳定 slug。 */
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/u
 
 export const PluginManifestSchema = z
   .object({
-    name: z.string().min(1).max(64).regex(NAME_PATTERN, "bundle 名只允许小写字母、数字与 ._-"),
-    version: z.string().default("0.0.0"),
+    name: z.string().min(1).max(64).regex(NAME_PATTERN, 'bundle 名只允许小写字母、数字与 ._-'),
+    version: z.string().default('0.0.0'),
     description: z.string().optional(),
     /**
      * 相对 bundle 根的技能目录列表；每个目录下的子目录是 `<skill>/SKILL.md`。

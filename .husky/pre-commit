@@ -1,2 +1,4 @@
 # 提交前自动校验暂存区文件（lint-staged.config.mjs）
-lint-staged
+# --max-arg-length：Windows 下 cmd.exe 命令行上限约 8191 字符，一次性传入上百个文件路径会直接报错，
+# 限制单次参数长度后由 lint-staged 自行分批执行
+lint-staged --max-arg-length 4000

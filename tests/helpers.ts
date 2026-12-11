@@ -9,33 +9,33 @@
  * 3. Windows / POSIX 都能过。命令测试用 node 自身作为可执行文件（`process.execPath`）。
  */
 
-import { promises as fs } from "node:fs"
-import os from "node:os"
-import path from "node:path"
-import { fileURLToPath } from "node:url"
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-import { AgentRuntime } from "../src/runtime/runtime.js"
-import { MemoryStore } from "../src/store/memory.js"
-import { ScriptedProvider, type ScriptStep } from "../src/model/scripted.js"
-import { Logger, Metrics, noopLogger } from "../src/observability/logger.js"
-import { PathGuard } from "../src/policy/pathguard.js"
-import { EditEngine } from "../src/patch/edit.js"
-import { ToolRegistry } from "../src/tools/registry.js"
-import { ToolExecutor } from "../src/tools/executor.js"
-import { PolicyEngine } from "../src/policy/engine.js"
-import { ModelGateway } from "../src/model/gateway.js"
+import { AgentRuntime } from '../src/runtime/runtime.js'
+import { MemoryStore } from '../src/store/memory.js'
+import { ScriptedProvider, type ScriptStep } from '../src/model/scripted.js'
+import { Logger, Metrics, noopLogger } from '../src/observability/logger.js'
+import { PathGuard } from '../src/policy/pathguard.js'
+import { EditEngine } from '../src/patch/edit.js'
+import { ToolRegistry } from '../src/tools/registry.js'
+import { ToolExecutor } from '../src/tools/executor.js'
+import { PolicyEngine } from '../src/policy/engine.js'
+import { ModelGateway } from '../src/model/gateway.js'
 import {
   DEFAULT_SETTINGS,
   SettingsSchema,
   type Settings,
   type SettingsInput,
-} from "../src/config/settings.js"
-import type { CommandResult } from "../src/shared/contracts.js"
-import type { ToolExecutionContext } from "../src/shared/contracts.js"
-import type { ModelRequest } from "../src/model/types.js"
-import type { HookDefinition } from "../src/tools/hooks.js"
-import type { McpServerStartupRequest } from "../src/mcp/trust.js"
-import { AppError } from "../src/shared/errors.js"
+} from '../src/config/settings.js'
+import type { CommandResult } from '../src/shared/contracts.js'
+import type { ToolExecutionContext } from '../src/shared/contracts.js'
+import type { ModelRequest } from '../src/model/types.js'
+import type { HookDefinition } from '../src/tools/hooks.js'
+import type { McpServerStartupRequest } from '../src/mcp/trust.js'
+import { AppError } from '../src/shared/errors.js'
 
 /* ------------------------------------------------------------------ *
  * 临时工作区
@@ -52,7 +52,7 @@ export interface TempWorkspace {
   abs(relPath: string): string
 }
 
-export async function createTempWorkspace(prefix = "mod-test-"): Promise<TempWorkspace> {
+export async function createTempWorkspace(prefix = 'mod-test-'): Promise<TempWorkspace> {
   // 先 realpath 一次：macOS 的 /var → /private/var 会让后面的路径断言随机失败
   const raw = await fs.mkdtemp(path.join(os.tmpdir(), prefix))
   const root = await fs.realpath(raw)
@@ -65,11 +65,11 @@ export async function createTempWorkspace(prefix = "mod-test-"): Promise<TempWor
     async write(relPath, content) {
       const target = path.join(root, relPath)
       await fs.mkdir(path.dirname(target), { recursive: true })
-      await fs.writeFile(target, content, "utf8")
+      await fs.writeFile(target, content, 'utf8')
       return target
     },
     async read(relPath) {
-      return fs.readFile(path.join(root, relPath), "utf8")
+      return fs.readFile(path.join(root, relPath), 'utf8')
     },
     async exists(relPath) {
       try {
@@ -188,10 +188,10 @@ export function fakeCommandRunner(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const fn = async (req: any): Promise<CommandResult> => {
     calls.push({ executable: req.executable, args: req.args ?? [] })
-    const partial = typeof result === "function" ? result(req) : result
+    const partial = typeof result === 'function' ? result(req) : result
     const base: CommandResult = {
-      stdout: "",
-      stderr: "",
+      stdout: '',
+      stderr: '',
       exitCode: 0,
       durationMs: 1,
       timedOut: false,
@@ -214,14 +214,14 @@ export function makeToolContext(options: {
 }): ToolExecutionContext {
   const tracker = options.readTracker ?? new EditEngine()
   return {
-    callId: "call_test",
-    taskId: "task_test",
+    callId: 'call_test',
+    taskId: 'task_test',
     workspaceRoot: options.workspace.root,
     cwd: options.workspace.root,
     signal: options.signal ?? new AbortController().signal,
     timeoutMs: 10_000,
     budgetTokens: 25_000,
-    runCommand: options.runCommand ?? fakeCommandRunner({ stdout: "ok", exitCode: 0 }),
+    runCommand: options.runCommand ?? fakeCommandRunner({ stdout: 'ok', exitCode: 0 }),
     logger: noopLogger(),
     trackRead: (p, mtimeMs, content) => tracker.recordRead(p, mtimeMs, content),
     readState: (p) => {
@@ -234,7 +234,7 @@ export function makeToolContext(options: {
     },
     persistArtifact: async (content, kind) => ({
       uri: `mod://artifact/${kind}/${content.length}`,
-      sha256: "test",
+      sha256: 'test',
     }),
     // 与生产装配一致：编辑会话随 ctx 下发，工具不再各自持有引擎
     editEngine: tracker,
@@ -245,7 +245,7 @@ export function makeToolRuntime(options: { workspace: TempWorkspace; policyVersi
   const registry = new ToolRegistry()
   const executor = new ToolExecutor({
     registry,
-    policyVersion: options.policyVersion ?? "test-policy",
+    policyVersion: options.policyVersion ?? 'test-policy',
   })
   return { registry, executor }
 }

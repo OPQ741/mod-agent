@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config"
+import { defineConfig } from 'vitest/config'
 
 /**
  * 测试全部跑在 node 环境、离线、不联网：
@@ -7,12 +7,12 @@ import { defineConfig } from "vitest/config"
  */
 export default defineConfig({
   test: {
-    include: ["tests/**/*.test.ts", "evals/**/*.test.ts"],
-    environment: "node",
+    include: ['tests/**/*.test.ts', 'evals/**/*.test.ts'],
+    environment: 'node',
     testTimeout: 30_000,
     hookTimeout: 30_000,
     // 子进程/沙箱测试会 fork，用进程池隔离避免互相干扰
-    pool: "forks",
+    pool: 'forks',
     restoreMocks: true,
     /**
      * 覆盖率只统计 `src/`，且**暂时不设阈值**。
@@ -22,11 +22,11 @@ export default defineConfig({
      * `thresholds.autoUpdate` 或手工 ratchet，只允许往上抬。
      */
     coverage: {
-      provider: "v8",
-      reporter: ["text-summary", "lcov"],
-      include: ["src/**/*.ts"],
+      provider: 'v8',
+      reporter: ['text-summary', 'lcov'],
+      include: ['src/**/*.ts'],
       // 纯 re-export 的门面文件没有可执行逻辑，计入分母只会让数字好看
-      exclude: ["src/index.ts"],
+      exclude: ['src/index.ts'],
     },
   },
 })

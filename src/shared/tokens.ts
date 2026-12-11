@@ -45,14 +45,14 @@ export function clipByTokens(
 ): ClipResult {
   const head = options?.head ?? 0.6
   const tail = options?.tail ?? 0.4
-  const marker = options?.marker ?? "\n…<truncated>…\n"
+  const marker = options?.marker ?? '\n…<truncated>…\n'
 
   const total = estimateTokens(text)
   if (total <= budgetTokens) {
     return { text, truncated: false, droppedChars: 0 }
   }
   if (budgetTokens <= 0) {
-    return { text: "", truncated: true, droppedChars: text.length }
+    return { text: '', truncated: true, droppedChars: text.length }
   }
 
   const markerTokens = estimateTokens(marker)
@@ -61,11 +61,11 @@ export function clipByTokens(
   const tailTokens = Math.max(0, Math.floor(usable * tail))
 
   // 二分找到"不超过预算的最长前缀/后缀"，比线性扫描更稳。
-  const headChars = charsForTokens(text, headTokens, "head")
-  const tailChars = charsForTokens(text, tailTokens, "tail")
+  const headChars = charsForTokens(text, headTokens, 'head')
+  const tailChars = charsForTokens(text, tailTokens, 'tail')
 
   const headPart = text.slice(0, headChars)
-  const tailPart = tailChars > 0 ? text.slice(text.length - tailChars) : ""
+  const tailPart = tailChars > 0 ? text.slice(text.length - tailChars) : ''
   const out = tailPart ? `${headPart}${marker}${tailPart}` : headPart
   return {
     text: out,
@@ -75,13 +75,13 @@ export function clipByTokens(
 }
 
 /** 估算在给定 token 预算内可以取多少字符。 */
-function charsForTokens(text: string, budget: number, side: "head" | "tail"): number {
+function charsForTokens(text: string, budget: number, side: 'head' | 'tail'): number {
   if (budget <= 0) return 0
   let lo = 0
   let hi = text.length
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2)
-    const sample = side === "head" ? text.slice(0, mid) : text.slice(text.length - mid)
+    const sample = side === 'head' ? text.slice(0, mid) : text.slice(text.length - mid)
     if (estimateTokens(sample) <= budget) lo = mid
     else hi = mid - 1
   }

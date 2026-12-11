@@ -9,7 +9,7 @@
  * 适配器自己再挂一个定时器只会让两个超时互相打断。
  */
 
-import { AppError } from "../shared/errors.js"
+import { AppError } from '../shared/errors.js'
 
 /**
  * HTTP 状态码 → 可重试性可由上层判断的 AppError。
@@ -22,31 +22,31 @@ export function classifyHttpError(status: number, detail: string, retryAfterMs?:
   switch (status) {
     case 401:
     case 403:
-      return new AppError("MODEL_AUTH_FAILED", `Authentication failed (HTTP ${status}): ${brief}`)
+      return new AppError('MODEL_AUTH_FAILED', `Authentication failed (HTTP ${status}): ${brief}`)
     case 429:
-      return new AppError("MODEL_RATE_LIMIT", `Rate limited (HTTP 429): ${brief}`, retryDetails)
+      return new AppError('MODEL_RATE_LIMIT', `Rate limited (HTTP 429): ${brief}`, retryDetails)
     case 400:
     case 404:
     case 422:
-      return new AppError("MODEL_BAD_REQUEST", `Request rejected (HTTP ${status}): ${brief}`)
+      return new AppError('MODEL_BAD_REQUEST', `Request rejected (HTTP ${status}): ${brief}`)
     case 408:
     case 409:
-      return new AppError("MODEL_TIMEOUT", `Request timed out upstream (HTTP ${status}): ${brief}`)
+      return new AppError('MODEL_TIMEOUT', `Request timed out upstream (HTTP ${status}): ${brief}`)
     default:
       if (status >= 500) {
         return new AppError(
-          "MODEL_NETWORK",
+          'MODEL_NETWORK',
           `Upstream error (HTTP ${status}): ${brief}`,
           retryDetails,
         )
       }
-      return new AppError("MODEL_INVALID_OUTPUT", `Unexpected HTTP status ${status}: ${brief}`)
+      return new AppError('MODEL_INVALID_OUTPUT', `Unexpected HTTP status ${status}: ${brief}`)
   }
 }
 
 /** 从响应头里抽取 `Retry-After`：既支持秒数，也支持 HTTP 日期。 */
 export function parseRetryAfter(response: Response): number | undefined {
-  const header = response.headers.get("retry-after")
+  const header = response.headers.get('retry-after')
   if (!header) return undefined
   const seconds = Number(header.trim())
   if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000
@@ -74,16 +74,16 @@ export async function postJson(options: PostJsonOptions): Promise<Response> {
   let response: Response
   try {
     response = await options.fetchImpl(options.url, {
-      method: "POST",
+      method: 'POST',
       headers: options.headers,
       body: JSON.stringify(options.body),
       ...(options.signal ? { signal: options.signal } : {}),
     })
   } catch (err) {
     if (isAbortError(err)) {
-      throw new AppError("MODEL_TIMEOUT", "Model request aborted", { cause: err })
+      throw new AppError('MODEL_TIMEOUT', 'Model request aborted', { cause: err })
     }
-    throw new AppError("MODEL_NETWORK", `Model request failed: ${String(err)}`, { cause: err })
+    throw new AppError('MODEL_NETWORK', `Model request failed: ${String(err)}`, { cause: err })
   }
 
   if (!response.ok) {
@@ -101,11 +101,11 @@ async function safeReadBody(response: Response): Promise<string> {
   try {
     return await response.text()
   } catch {
-    return ""
+    return ''
   }
 }
 
 /** 取消信号在不同 Node 版本下叫 `AbortError` 或 `TimeoutError`，两个都认。 */
 function isAbortError(err: unknown): boolean {
-  return err instanceof Error && (err.name === "AbortError" || err.name === "TimeoutError")
+  return err instanceof Error && (err.name === 'AbortError' || err.name === 'TimeoutError')
 }

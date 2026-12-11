@@ -2,19 +2,19 @@
  * 用户级模型 Profile 注册表。
  * API Key 不属于 Profile，只存放在 ~/.mod/credentials。
  */
-import { promises as fs } from "node:fs"
-import os from "node:os"
-import path from "node:path"
-import { z } from "zod"
-import { HttpUrlSchema, saveUserSettings } from "../config/settings.js"
+import { promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { z } from 'zod'
+import { HttpUrlSchema, saveUserSettings } from '../config/settings.js'
 
-export const ModelProtocolSchema = z.enum(["anthropic", "openai-compat"])
+export const ModelProtocolSchema = z.enum(['anthropic', 'openai-compat'])
 const ModelBaseUrlSchema = HttpUrlSchema.refine(
   (value) => {
     const url = new URL(value)
-    return url.search === "" && url.hash === ""
+    return url.search === '' && url.hash === ''
   },
-  { message: "Base URL 不允许包含 query/fragment；凭证请使用 API Key" },
+  { message: 'Base URL 不允许包含 query/fragment；凭证请使用 API Key' },
 )
 const PricingSchema = z
   .object({
@@ -61,7 +61,7 @@ export const ModelProfilesFileSchema = z
       if (seen.has(profile.id))
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          path: ["profiles"],
+          path: ['profiles'],
           message: `重复的 profile id：${profile.id}`,
         })
       seen.add(profile.id)
@@ -73,7 +73,7 @@ export type ModelProfilesFile = z.infer<typeof ModelProfilesFileSchema>
 export type ModelProfilesFileInput = z.input<typeof ModelProfilesFileSchema>
 
 export function modelProfilesPath(homeDir: string = os.homedir()): string {
-  return path.join(homeDir, ".mod", "models.json")
+  return path.join(homeDir, '.mod', 'models.json')
 }
 
 export async function loadModelProfiles(
@@ -82,9 +82,9 @@ export async function loadModelProfiles(
   const file = modelProfilesPath(homeDir)
   let raw: string
   try {
-    raw = await fs.readFile(file, "utf8")
+    raw = await fs.readFile(file, 'utf8')
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { version: 1, profiles: [] }
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1, profiles: [] }
     throw new Error(
       `无法读取模型配置 ${file}: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
@@ -99,8 +99,8 @@ export async function loadModelProfiles(
   const parsed = ModelProfilesFileSchema.safeParse(json)
   if (!parsed.success) {
     const detail = parsed.error.issues
-      .map((issue) => `${issue.path.join(".") || "(root)"}: ${issue.message}`)
-      .join("; ")
+      .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
+      .join('; ')
     throw new Error(`模型配置 ${file} 校验失败：${detail}`)
   }
   return parsed.data

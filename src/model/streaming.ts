@@ -13,8 +13,8 @@
  *    provider 里，这一层只负责把字节流切成 `{ event, data }`。
  */
 
-export type { ModelDelta, ModelStreamChunk } from "./types.js"
-export { isModelStreamEnd } from "./types.js"
+export type { ModelDelta, ModelStreamChunk } from './types.js'
+export { isModelStreamEnd } from './types.js'
 
 /** 一条 SSE 事件：`event:` 名（可选）与拼接后的 `data:` 正文。 */
 export interface SseEvent {
@@ -34,7 +34,7 @@ export async function* readSseEvents(
 ): AsyncGenerator<SseEvent, void, void> {
   const reader = body.getReader()
   const decoder = new TextDecoder()
-  let buffer = ""
+  let buffer = ''
 
   try {
     for (;;) {
@@ -48,13 +48,13 @@ export async function* readSseEvents(
        */
       buffer = normalizeNewlines(buffer)
 
-      let boundary = buffer.indexOf("\n\n")
+      let boundary = buffer.indexOf('\n\n')
       while (boundary !== -1) {
         const block = buffer.slice(0, boundary)
         buffer = buffer.slice(boundary + 2)
         const parsed = parseSseBlock(block)
         if (parsed) yield parsed
-        boundary = buffer.indexOf("\n\n")
+        boundary = buffer.indexOf('\n\n')
       }
     }
 
@@ -74,9 +74,9 @@ export async function* readSseEvents(
  * 若此时就转成换行，下一块开头的 `\n` 会多切出一个空事件。
  */
 function normalizeNewlines(input: string): string {
-  const endsWithCr = input.endsWith("\r")
+  const endsWithCr = input.endsWith('\r')
   const body = endsWithCr ? input.slice(0, -1) : input
-  const normalized = body.replace(/\r\n/g, "\n").replace(/\r/g, "\n")
+  const normalized = body.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
   return endsWithCr ? `${normalized}\r` : normalized
 }
 
@@ -85,21 +85,21 @@ export function parseSseBlock(block: string): SseEvent | undefined {
   const dataLines: string[] = []
   let event: string | undefined
 
-  for (const line of block.split("\n")) {
+  for (const line of block.split('\n')) {
     if (line.length === 0) continue
-    if (line.startsWith(":")) continue
-    if (line.startsWith("event:")) {
-      event = line.slice("event:".length).trim()
+    if (line.startsWith(':')) continue
+    if (line.startsWith('event:')) {
+      event = line.slice('event:'.length).trim()
       continue
     }
-    if (line.startsWith("data:")) {
+    if (line.startsWith('data:')) {
       // 规范允许 `data:value` 与 `data: value` 两种写法，去掉一个前导空格
-      dataLines.push(line.slice("data:".length).replace(/^ /, ""))
+      dataLines.push(line.slice('data:'.length).replace(/^ /, ''))
     }
   }
 
   if (dataLines.length === 0 && event === undefined) return undefined
-  return { ...(event !== undefined ? { event } : {}), data: dataLines.join("\n") }
+  return { ...(event !== undefined ? { event } : {}), data: dataLines.join('\n') }
 }
 
 /** `data` 是 JSON 时解析，不是 JSON 时返回 undefined（`[DONE]` 一类哨兵就走这条）。 */
@@ -108,7 +108,7 @@ export function parseSseJson(data: string): Record<string, unknown> | undefined 
   if (trimmed.length === 0) return undefined
   try {
     const parsed: unknown = JSON.parse(trimmed)
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
+    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
       return parsed as Record<string, unknown>
     }
     return undefined

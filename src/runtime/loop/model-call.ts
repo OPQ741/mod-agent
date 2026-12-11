@@ -10,17 +10,17 @@
  * 返回三种结果：拿到响应 / 本轮结束回去重建上下文 / 任务到终态。
  */
 
-import type { TaskEvent } from "../../shared/contracts.js"
-import type { RetryEvent } from "../../model/gateway.js"
-import type { ContentBlock, ModelRequest, ModelResponse } from "../../model/types.js"
-import { AppError, toAppError } from "../../shared/errors.js"
-import { readCompletedToolCalls } from "./messages.js"
-import { DELTA_FLUSH_CHARS, DELTA_FLUSH_CHUNKS, MAX_STREAM_RECOVERIES } from "./stream.js"
-import type { LoopRuntime, StageResult } from "./state.js"
-import type { TurnContext } from "./context.js"
+import type { TaskEvent } from '../../shared/contracts.js'
+import type { RetryEvent } from '../../model/gateway.js'
+import type { ContentBlock, ModelRequest, ModelResponse } from '../../model/types.js'
+import { AppError, toAppError } from '../../shared/errors.js'
+import { readCompletedToolCalls } from './messages.js'
+import { DELTA_FLUSH_CHARS, DELTA_FLUSH_CHUNKS, MAX_STREAM_RECOVERIES } from './stream.js'
+import type { LoopRuntime, StageResult } from './state.js'
+import type { TurnContext } from './context.js'
 
 /** 模型阶段的产物：要么拿到响应，要么按阶段语义结束本轮。 */
-export type ModelStep = { kind: "response"; response: ModelResponse } | StageResult
+export type ModelStep = { kind: 'response'; response: ModelResponse } | StageResult
 
 export async function* callModel(
   rt: LoopRuntime,
@@ -50,15 +50,15 @@ export async function* callModel(
    * 断流恢复要把它写回 assistant 历史：用户已经在屏幕上看到了这段文字，
    * 如果历史里没有，模型下一轮会"不知道自己说过什么"而从头再讲一遍。
    */
-  let streamedText = ""
+  let streamedText = ''
   try {
     const request: ModelRequest = {
-      model: rt.deps.settings.model ?? "default",
+      model: rt.deps.settings.model ?? 'default',
       system:
-        typeof turn.sentMessages[0]?.content === "string"
+        typeof turn.sentMessages[0]?.content === 'string'
           ? turn.sentMessages[0].content
           : rt.options.systemPrompt,
-      messages: turn.sentMessages.filter((m) => m.role !== "system"),
+      messages: turn.sentMessages.filter((m) => m.role !== 'system'),
       tools: turn.assembled.specs,
       maxTokens: 8_192,
     }
@@ -70,40 +70,40 @@ export async function* callModel(
      * 否则会出现"以为有增量、实际等整段"的静默降级。
      */
     if (rt.deps.gateway.capabilities.streaming) {
-      let pendingText = ""
+      let pendingText = ''
       let pendingChunks = 0
       let streamed: ModelResponse | undefined
 
       for await (const event of rt.deps.gateway.stream(request, rt.options.signal)) {
-        if (event.type === "retry") {
+        if (event.type === 'retry') {
           // 流式下的退避是实时事件，不需要像非流式那样先缓冲再补发
-          yield await rt.sink.emit("retry.api", { ...event.event })
+          yield await rt.sink.emit('retry.api', { ...event.event })
           continue
         }
-        if (event.type === "done") {
+        if (event.type === 'done') {
           streamed = event.response
           continue
         }
-        if (event.delta.type !== "text") continue
+        if (event.delta.type !== 'text') continue
 
         streamedText += event.delta.text
         pendingText += event.delta.text
         pendingChunks += 1
         if (pendingText.length >= DELTA_FLUSH_CHARS || pendingChunks >= DELTA_FLUSH_CHUNKS) {
-          yield await rt.sink.emit("agent.message_delta", { turn: rt.s.turns, text: pendingText })
-          pendingText = ""
+          yield await rt.sink.emit('agent.message_delta', { turn: rt.s.turns, text: pendingText })
+          pendingText = ''
           pendingChunks = 0
         }
       }
 
       // 结尾残量必须发出去：否则用户看到的最后一句是缺的
       if (pendingText.length > 0) {
-        yield await rt.sink.emit("agent.message_delta", { turn: rt.s.turns, text: pendingText })
+        yield await rt.sink.emit('agent.message_delta', { turn: rt.s.turns, text: pendingText })
       }
       if (!streamed) {
         throw new AppError(
-          "MODEL_INVALID_OUTPUT",
-          "Model stream completed without a final response (no end chunk)",
+          'MODEL_INVALID_OUTPUT',
+          'Model stream completed without a final response (no end chunk)',
         )
       }
       response = streamed
@@ -114,7 +114,7 @@ export async function* callModel(
     }
   } catch (err) {
     for (const retry of retryBuffer.splice(0, retryBuffer.length)) {
-      yield await rt.sink.emit("retry.api", { ...retry })
+      yield await rt.sink.emit('retry.api', { ...retry })
     }
     /**
      * 取消必须落到 `cancelled`，不是 `failed`。
@@ -124,17 +124,17 @@ export async function* callModel(
      * 让 `--continue` 把它当成需要修的错误。
      */
     if (rt.options.signal?.aborted) {
-      yield await rt.sink.emit("task.warning", {
-        reason: "cancelled",
-        message: "Cancelled while waiting for the model",
+      yield await rt.sink.emit('task.warning', {
+        reason: 'cancelled',
+        message: 'Cancelled while waiting for the model',
       })
-      const toCancelling = await rt.moveTo("cancelling")
+      const toCancelling = await rt.moveTo('cancelling')
       if (toCancelling) yield toCancelling
-      const settled = await rt.finish("cancelled", "cancelled", "Cancelled by user or caller")
+      const settled = await rt.finish('cancelled', 'cancelled', 'Cancelled by user or caller')
       if (settled.event) yield settled.event
-      return { kind: "finished", outcome: settled.outcome }
+      return { kind: 'finished', outcome: settled.outcome }
     }
-    const appError = toAppError(err, "MODEL_INVALID_OUTPUT")
+    const appError = toAppError(err, 'MODEL_INVALID_OUTPUT')
 
     /**
      * 断流恢复：把"断之前已经完整收到"的工具调用补成合法历史，让模型继续。
@@ -149,62 +149,62 @@ export async function* callModel(
      *    "未执行"的失败结果，交给模型重新决定，避免"历史说没执行、实际执行了"；
      * 3. 每个任务最多恢复一次，防止抖动时无限循环。
      */
-    if (appError.code === "MODEL_STREAM_INTERRUPTED") {
+    if (appError.code === 'MODEL_STREAM_INTERRUPTED') {
       const completed = readCompletedToolCalls(appError)
       if (completed.length > 0 && rt.s.streamRecoveries < MAX_STREAM_RECOVERIES) {
         rt.s.streamRecoveries += 1
-        rt.deps.metrics.increment("model.stream_recovered")
-        yield await rt.sink.emit("task.warning", {
-          reason: "stream_interrupted",
+        rt.deps.metrics.increment('model.stream_recovered')
+        yield await rt.sink.emit('task.warning', {
+          reason: 'stream_interrupted',
           message: appError.message,
           recoveredToolCalls: completed.length,
           recoveriesLeft: MAX_STREAM_RECOVERIES - rt.s.streamRecoveries,
         })
 
         const blocks: ContentBlock[] = []
-        if (streamedText.length > 0) blocks.push({ type: "text", text: streamedText })
+        if (streamedText.length > 0) blocks.push({ type: 'text', text: streamedText })
         for (const call of completed) {
-          blocks.push({ type: "tool_use", id: call.id, name: call.name, input: call.input })
+          blocks.push({ type: 'tool_use', id: call.id, name: call.name, input: call.input })
         }
-        messages.push({ role: "assistant", content: blocks })
+        messages.push({ role: 'assistant', content: blocks })
         messages.push({
-          role: "user",
+          role: 'user',
           content: [
             ...completed.map((call) => ({
-              type: "tool_result" as const,
+              type: 'tool_result' as const,
               toolUseId: call.id,
               content:
-                "Not executed: the response stream was interrupted before this call could run. " +
-                "Re-issue it if it is still needed.",
+                'Not executed: the response stream was interrupted before this call could run. ' +
+                'Re-issue it if it is still needed.',
               isError: true,
             })),
             {
-              type: "text" as const,
+              type: 'text' as const,
               text:
-                "Your previous response was cut off mid-stream. The tool calls above arrived complete " +
-                "but were never executed. Continue from there: re-issue what you still need, and do not " +
-                "repeat the part you already said.",
+                'Your previous response was cut off mid-stream. The tool calls above arrived complete ' +
+                'but were never executed. Continue from there: re-issue what you still need, and do not ' +
+                'repeat the part you already said.',
             },
           ],
         })
         await rt.flushMessages()
-        return { kind: "continue" }
+        return { kind: 'continue' }
       }
     }
 
-    rt.deps.metrics.increment("model.error")
-    yield await rt.sink.emit("task.failed", { code: appError.code, message: appError.message })
-    const settled = await rt.finish("failed", "error_during_execution", appError.message)
+    rt.deps.metrics.increment('model.error')
+    yield await rt.sink.emit('task.failed', { code: appError.code, message: appError.message })
+    const settled = await rt.finish('failed', 'error_during_execution', appError.message)
     if (settled.event) yield settled.event
-    return { kind: "finished", outcome: settled.outcome }
+    return { kind: 'finished', outcome: settled.outcome }
   }
   for (const retry of retryBuffer.splice(0, retryBuffer.length)) {
-    yield await rt.sink.emit("retry.api", { ...retry })
+    yield await rt.sink.emit('retry.api', { ...retry })
   }
 
   rt.s.usage.inputTokens += response.usage.inputTokens
   rt.s.usage.outputTokens += response.usage.outputTokens
   rt.s.usage.costUsd = Number((rt.s.usage.costUsd + (response.costUsd ?? 0)).toFixed(6))
 
-  return { kind: "response", response }
+  return { kind: 'response', response }
 }

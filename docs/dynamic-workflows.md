@@ -32,9 +32,9 @@ Workflow 工具让主模型现写一段 JS 脚本，交给运行时确定性地�
 
 ```javascript
 export const meta = {
-  name: "review-changes",
-  description: "Review changed files across dimensions, verify each finding",
-  phases: [{ title: "Review" }, { title: "Verify" }],
+  name: 'review-changes',
+  description: 'Review changed files across dimensions, verify each finding',
+  phases: [{ title: 'Review' }, { title: 'Verify' }],
 }
 ```
 
@@ -64,12 +64,12 @@ export const meta = {
 ```javascript
 const results = await pipeline(
   DIMENSIONS,
-  (d) => agent(d.prompt, { phase: "Review", schema: FINDINGS }),
+  (d) => agent(d.prompt, { phase: 'Review', schema: FINDINGS }),
   (review) =>
     parallel(
       review.findings.map(
         (f) => () =>
-          agent(`Adversarially verify: ${f.title}`, { phase: "Verify", schema: VERDICT }).then(
+          agent(`Adversarially verify: ${f.title}`, { phase: 'Verify', schema: VERDICT }).then(
             (v) => ({ ...f, verdict: v }),
           ),
       ),

@@ -6,9 +6,9 @@
  * 根本没法自动化验证。
  */
 
-import readline from "node:readline"
-import { Writable } from "node:stream"
-import type { TaskEvent } from "../shared/contracts.js"
+import readline from 'node:readline'
+import { Writable } from 'node:stream'
+import type { TaskEvent } from '../shared/contracts.js'
 
 export interface CliIo {
   readonly isTty: boolean
@@ -58,13 +58,13 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
       // 提示语也走 io.out：这样测试里能一并收集到，不会出现"断言里少了提示符"。
       const output = new Writable({
         write(chunk, _encoding, callback) {
-          writeOut(typeof chunk === "string" ? chunk : String(chunk))
+          writeOut(typeof chunk === 'string' ? chunk : String(chunk))
           callback()
         },
       })
       const iface = readline.createInterface({ input, output, terminal })
       rl = iface
-      iface.on("close", () => {
+      iface.on('close', () => {
         if (!reopeningForSecret.delete(iface)) closed = true
         if (rl === iface) rl = undefined
       })
@@ -85,11 +85,11 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
         const finish = (value: string | null): void => {
           if (settled) return
           settled = true
-          iface.off("close", onClose)
+          iface.off('close', onClose)
           resolve(value)
         }
         const onClose = (): void => finish(null)
-        iface.on("close", onClose)
+        iface.on('close', onClose)
         iface.question(question, (answer) => finish(answer))
       })
     },
@@ -113,14 +113,14 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
         const finish = (value: string | null): void => {
           if (settled) return
           settled = true
-          iface.off("close", onClose)
+          iface.off('close', onClose)
           iface.close()
           if (secretRl === iface) secretRl = undefined
           resolve(value)
         }
         const onClose = (): void => finish(null)
-        iface.on("close", onClose)
-        iface.question("", (answer) => finish(answer))
+        iface.on('close', onClose)
+        iface.question('', (answer) => finish(answer))
       })
     },
     close(): void {
@@ -159,7 +159,7 @@ export function createMemoryIo(options: { isTty?: boolean; answers?: string[] } 
       return answers.shift() ?? null
     },
     close(): void {},
-    stdoutText: () => outChunks.join(""),
-    stderrText: () => errChunks.join(""),
+    stdoutText: () => outChunks.join(''),
+    stderrText: () => errChunks.join(''),
   }
 }

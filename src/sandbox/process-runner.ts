@@ -9,16 +9,16 @@
  * 3. 输出有硬上限；总量超过阈值直接 kill，防 `yes > /dev/null` 之类把机器与磁盘同时打死。
  */
 
-import { spawn, type ChildProcess } from "node:child_process"
-import type { CommandOutputChunk, CommandRequest, CommandResult } from "../shared/contracts.js"
-import { AppError } from "../shared/errors.js"
+import { spawn, type ChildProcess } from 'node:child_process'
+import type { CommandOutputChunk, CommandRequest, CommandResult } from '../shared/contracts.js'
+import { AppError } from '../shared/errors.js'
 import {
   filterEnv,
   isSensitiveEnvName,
   stripAnsi,
   DEFAULT_ENV_ALLOWLIST,
-} from "../shared/sanitize.js"
-import { resolveExecutable } from "./executable-resolver.js"
+} from '../shared/sanitize.js'
+import { resolveExecutable } from './executable-resolver.js'
 
 export interface RunProcessOptions {
   /** 单条命令的字节硬顶，超过即截断并标 truncated。 */
@@ -87,7 +87,7 @@ export async function runProcess(
   for (const key of Object.keys(request.env ?? {})) {
     if (isSensitiveEnvName(key)) {
       throw new AppError(
-        "COMMAND_DENIED",
+        'COMMAND_DENIED',
         `Refusing to pass sensitive environment variable "${key}" to a subprocess`,
         { details: { executable: request.executable } },
       )
@@ -108,17 +108,17 @@ export async function runProcess(
   const child = spawn(resolved.command, resolved.args, {
     cwd: request.cwd,
     env,
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ['ignore', 'pipe', 'pipe'],
     shell: false,
     windowsHide: true,
     // `.cmd` 包装时命令行已由 resolver 逐参引号化，不能让 Node 再拼一遍
     windowsVerbatimArguments: resolved.viaCmdHost,
     // POSIX 下独立进程组，便于超时时整组 kill
-    detached: process.platform !== "win32",
+    detached: process.platform !== 'win32',
   })
 
-  let stdout = ""
-  let stderr = ""
+  let stdout = ''
+  let stderr = ''
   let truncated = false
   let timedOut = false
   let cancelled = false
@@ -135,37 +135,37 @@ export async function runProcess(
     return current + chunk
   }
 
-  child.stdout?.on("data", (buf: Buffer) => {
-    const text = buf.toString("utf8")
+  child.stdout?.on('data', (buf: Buffer) => {
+    const text = buf.toString('utf8')
     if (budget && !budget.add(buf.byteLength)) {
       outputLimitExceeded = true
-      killTree(child, "output-limit")
+      killTree(child, 'output-limit')
       return
     }
     stdout = append(stdout, text)
-    options.onOutput?.({ stream: "stdout", text })
+    options.onOutput?.({ stream: 'stdout', text })
   })
-  child.stderr?.on("data", (buf: Buffer) => {
-    const text = buf.toString("utf8")
+  child.stderr?.on('data', (buf: Buffer) => {
+    const text = buf.toString('utf8')
     if (budget && !budget.add(buf.byteLength)) {
       outputLimitExceeded = true
-      killTree(child, "output-limit")
+      killTree(child, 'output-limit')
       return
     }
     stderr = append(stderr, text)
-    options.onOutput?.({ stream: "stderr", text })
+    options.onOutput?.({ stream: 'stderr', text })
   })
 
   const timer = setTimeout(() => {
     timedOut = true
-    killTree(child, "timeout")
+    killTree(child, 'timeout')
   }, request.timeoutMs)
 
   const onAbort = () => {
     cancelled = true
-    killTree(child, "abort")
+    killTree(child, 'abort')
   }
-  options.signal?.addEventListener("abort", onAbort, { once: true })
+  options.signal?.addEventListener('abort', onAbort, { once: true })
 
   const exitInfo = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
     (resolve) => {
@@ -174,17 +174,17 @@ export async function runProcess(
         settled = true
         resolve({ code, signal })
       }
-      child.on("error", (err: NodeJS.ErrnoException) => {
-        spawnError = err.code === "ENOENT" ? describeSpawnFailure(request.executable) : err.message
+      child.on('error', (err: NodeJS.ErrnoException) => {
+        spawnError = err.code === 'ENOENT' ? describeSpawnFailure(request.executable) : err.message
         finish(null, null)
       })
-      child.on("close", finish)
-      child.on("exit", finish)
+      child.on('close', finish)
+      child.on('exit', finish)
     },
   )
 
   clearTimeout(timer)
-  options.signal?.removeEventListener("abort", onAbort)
+  options.signal?.removeEventListener('abort', onAbort)
 
   const durationMs = Date.now() - startedAt
   const exitCode = exitInfo.code ?? (exitInfo.signal ? 128 : 1)
@@ -213,20 +213,20 @@ export function killTree(child: ChildProcess, reason: string): void {
   const pid = child.pid
   if (!pid || child.killed) return
   try {
-    if (process.platform === "win32") {
-      const killer = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
-        stdio: "ignore",
+    if (process.platform === 'win32') {
+      const killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {
+        stdio: 'ignore',
         shell: false,
         windowsHide: true,
       })
-      killer.on("error", () => {
+      killer.on('error', () => {
         /* taskkill 不可用时退回直接 kill */
       })
       killer.unref()
       // 兜底：taskkill 失败时至少杀掉直接子进程
       setTimeout(() => {
         try {
-          child.kill("SIGKILL")
+          child.kill('SIGKILL')
         } catch {
           /* 进程可能已退出 */
         }
@@ -235,13 +235,13 @@ export function killTree(child: ChildProcess, reason: string): void {
     }
     // 先温和、后强杀，给子进程清理的机会
     try {
-      process.kill(-pid, "SIGTERM")
+      process.kill(-pid, 'SIGTERM')
     } catch {
       /* 进程组可能已退出 */
     }
     setTimeout(() => {
       try {
-        process.kill(-pid, "SIGKILL")
+        process.kill(-pid, 'SIGKILL')
       } catch {
         /* 已退出则忽略 */
       }

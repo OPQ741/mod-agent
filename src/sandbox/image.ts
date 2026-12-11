@@ -13,8 +13,8 @@
  * 长驻容器复用（生命周期与清理规则要先在真实 Docker 环境验证）。
  */
 
-import { promises as fs } from "node:fs"
-import path from "node:path"
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
 
 export interface SandboxImageChoice {
   image: string
@@ -22,9 +22,9 @@ export interface SandboxImageChoice {
   reason: string
 }
 
-const NODE_ALPINE = "node:22-alpine"
+const NODE_ALPINE = 'node:22-alpine'
 /** glibc 版：原生扩展（`.node`）在 musl 上不可用时的退路。 */
-const NODE_GLIBC = "node:22-bookworm-slim"
+const NODE_GLIBC = 'node:22-bookworm-slim'
 
 const MAX_SCAN_ENTRIES = 500
 const MAX_SCAN_DEPTH = 4
@@ -35,7 +35,7 @@ export async function selectSandboxImage(options: {
   configured?: string
 }): Promise<SandboxImageChoice> {
   if (options.configured?.trim()) {
-    return { image: options.configured.trim(), reason: "configured in settings.sandbox.image" }
+    return { image: options.configured.trim(), reason: 'configured in settings.sandbox.image' }
   }
 
   const root = options.workspaceRoot
@@ -48,28 +48,28 @@ export async function selectSandboxImage(options: {
     }
   }
 
-  if (await exists("package.json")) {
+  if (await exists('package.json')) {
     if (await hasNativeAddon(root)) {
       return {
         image: NODE_GLIBC,
         reason:
-          "package.json + native addon (.node) detected: glibc image needed (musl cannot load it)",
+          'package.json + native addon (.node) detected: glibc image needed (musl cannot load it)',
       }
     }
-    return { image: NODE_ALPINE, reason: "package.json detected" }
+    return { image: NODE_ALPINE, reason: 'package.json detected' }
   }
-  if ((await exists("pyproject.toml")) || (await exists("requirements.txt"))) {
-    return { image: "python:3.12-slim", reason: "pyproject.toml / requirements.txt detected" }
+  if ((await exists('pyproject.toml')) || (await exists('requirements.txt'))) {
+    return { image: 'python:3.12-slim', reason: 'pyproject.toml / requirements.txt detected' }
   }
-  if (await exists("go.mod")) {
-    return { image: "golang:1.22-alpine", reason: "go.mod detected" }
+  if (await exists('go.mod')) {
+    return { image: 'golang:1.22-alpine', reason: 'go.mod detected' }
   }
-  if (await exists("Cargo.toml")) {
-    return { image: "rust:1-alpine", reason: "Cargo.toml detected" }
+  if (await exists('Cargo.toml')) {
+    return { image: 'rust:1-alpine', reason: 'Cargo.toml detected' }
   }
   return {
     image: NODE_ALPINE,
-    reason: "no project manifest detected; falling back to the Node image",
+    reason: 'no project manifest detected; falling back to the Node image',
   }
 }
 
@@ -80,7 +80,7 @@ export async function selectSandboxImage(options: {
  * `node_modules/<pkg>/build/Release/*.node`，4 层足够；命中即返回。
  */
 async function hasNativeAddon(root: string): Promise<boolean> {
-  const nodeModules = path.join(root, "node_modules")
+  const nodeModules = path.join(root, 'node_modules')
   try {
     const stat = await fs.stat(nodeModules)
     if (!stat.isDirectory()) return false
@@ -102,8 +102,8 @@ async function hasNativeAddon(root: string): Promise<boolean> {
     for (const entry of entries) {
       scanned += 1
       if (scanned > MAX_SCAN_ENTRIES) return false
-      if (entry.isFile() && entry.name.endsWith(".node")) return true
-      if (entry.isDirectory() && current.depth < MAX_SCAN_DEPTH && !entry.name.startsWith(".")) {
+      if (entry.isFile() && entry.name.endsWith('.node')) return true
+      if (entry.isDirectory() && current.depth < MAX_SCAN_DEPTH && !entry.name.startsWith('.')) {
         stack.push({ dir: path.join(current.dir, entry.name), depth: current.depth + 1 })
       }
     }

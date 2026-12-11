@@ -95,8 +95,8 @@ export interface AgentTool<I = unknown> {
   name: string // 带命名空间，如 repo.read_file
   description: string
   inputSchema: ZodType<I>
-  risk: "read" | "workspace_write" | "command" | "external_side_effect"
-  idempotency: "safe" | "keyed" | "non_idempotent"
+  risk: 'read' | 'workspace_write' | 'command' | 'external_side_effect'
+  idempotency: 'safe' | 'keyed' | 'non_idempotent'
   timeoutMs: number
   isConcurrencySafe: (input: I) => boolean
   execute(input: I, ctx: ToolCtx): Promise<ToolExecutionResult>
@@ -106,10 +106,10 @@ export interface AgentTool<I = unknown> {
 模型这一轮的输出先被 Zod 抓住形状，才谈得上执行：
 
 ```ts
-const decisionSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("final"), summary: z.string() }),
+const decisionSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('final'), summary: z.string() }),
   z.object({
-    type: z.literal("tool_use"),
+    type: z.literal('tool_use'),
     callId: z.string(),
     toolName: z.string(),
     args: z.record(z.unknown()),
@@ -121,18 +121,18 @@ const decisionSchema = z.discriminatedUnion("type", [
 
 ```ts
 const readTool: AgentTool<ReadInput> = {
-  name: "repo.read_file",
-  description: "读取授权工作区内的文本文件，返回带行号的分页片段",
-  risk: "read",
-  idempotency: "safe",
+  name: 'repo.read_file',
+  description: '读取授权工作区内的文本文件，返回带行号的分页片段',
+  risk: 'read',
+  idempotency: 'safe',
   timeoutMs: 5_000,
   inputSchema: z.object({
-    path: z.string().startsWith("/"),
+    path: z.string().startsWith('/'),
     limit: z.number().int().positive().max(2_000).default(200),
   }),
   isConcurrencySafe: () => true,
   async execute({ path, limit }, ctx) {
-    const text = await readFile(path, "utf8")
+    const text = await readFile(path, 'utf8')
     return ok(ctx.callId, this.name, clipByTokens(text, ctx.budgetTokens, { head: 0.6, tail: 0.4 }))
   },
 }
@@ -154,8 +154,8 @@ export async function* query(task: TaskState, deps: Deps): AsyncGenerator<TaskEv
   while (true) {
     const res = await deps.model.generate({ messages, tools: schemasOf(registry) }, deps.signal)
     const d = decisionSchema.parse(res.decision)
-    if (d.type === "final") {
-      yield evt(task.id, "task.completed", { summary: d.summary })
+    if (d.type === 'final') {
+      yield evt(task.id, 'task.completed', { summary: d.summary })
       return
     }
     const tool = registry.get(d.toolName)
@@ -165,19 +165,19 @@ export async function* query(task: TaskState, deps: Deps): AsyncGenerator<TaskEv
       continue
     }
     const permit = deps.policy.evaluate({ task, tool, args: d.args })
-    if (permit.decision === "deny") {
-      messages.push(toolResult(d.callId, "Denied by policy.", true))
+    if (permit.decision === 'deny') {
+      messages.push(toolResult(d.callId, 'Denied by policy.', true))
       continue
     }
-    if (permit.decision === "ask") {
+    if (permit.decision === 'ask') {
       // 存下审批请求就退出，不阻塞线程；批准后由调度器从同一检查点恢复
-      yield evt(task.id, "approval.required", { tool: tool.name, parameterHash: hash(d.args) })
+      yield evt(task.id, 'approval.required', { tool: tool.name, parameterHash: hash(d.args) })
       return
     }
-    yield evt(task.id, "tool.started", { callId: d.callId, tool: tool.name })
+    yield evt(task.id, 'tool.started', { callId: d.callId, tool: tool.name })
     const result = await runWithTimeout(tool, d.args, deps.signal)
-    messages.push(toolResult(result.callId, render(result), result.status !== "succeeded"))
-    yield evt(task.id, "tool.completed", { callId: result.callId, status: result.status })
+    messages.push(toolResult(result.callId, render(result), result.status !== 'succeeded'))
+    yield evt(task.id, 'tool.completed', { callId: result.callId, status: result.status })
   }
 }
 ```
@@ -227,7 +227,7 @@ export function replay(events: TaskEvent[], checkpoint?: Checkpoint): Message[]
 ```ts
 async function resume(taskId: string, deps: Deps): Promise<void> {
   for (const call of await deps.store.openToolCalls(taskId)) {
-    if (call.idempotency === "safe")
+    if (call.idempotency === 'safe')
       await deps.rerun(call) // 只读工具，重跑无害
     else if (await deps.probe(call))
       await deps.adopt(call) // 能查证的先查证：PR 到底建了没

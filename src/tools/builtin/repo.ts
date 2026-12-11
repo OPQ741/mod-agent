@@ -9,24 +9,24 @@
  * - **空输出也要有固定说法**，沉默是歧义的。
  */
 
-import { promises as fs } from "node:fs"
-import path from "node:path"
-import { Worker } from "node:worker_threads"
-import { z } from "zod"
-import type { AgentTool, ToolExecutionContext } from "../../shared/contracts.js"
-import { AppError } from "../../shared/errors.js"
-import { contentHash } from "../../shared/hash.js"
-import { clipLines, estimateTokens } from "../../shared/tokens.js"
-import { EMPTY_OUTPUT_NOTICE, withEmptyNotice } from "../executor.js"
-import type { PathGuard } from "../../policy/pathguard.js"
-import { probeRipgrep, searchWithRipgrep } from "./ripgrep.js"
+import { promises as fs } from 'node:fs'
+import path from 'node:path'
+import { Worker } from 'node:worker_threads'
+import { z } from 'zod'
+import type { AgentTool, ToolExecutionContext } from '../../shared/contracts.js'
+import { AppError } from '../../shared/errors.js'
+import { contentHash } from '../../shared/hash.js'
+import { clipLines, estimateTokens } from '../../shared/tokens.js'
+import { EMPTY_OUTPUT_NOTICE, withEmptyNotice } from '../executor.js'
+import type { PathGuard } from '../../policy/pathguard.js'
+import { probeRipgrep, searchWithRipgrep } from './ripgrep.js'
 
 /** 跨平台绝对路径校验（Windows 是 `C:\...`，POSIX 是 `/...`）。 */
 const AbsolutePath = z
   .string()
   .min(1)
   .refine((value) => path.isAbsolute(value), {
-    message: "path must be an absolute path (relative paths are never accepted)",
+    message: 'path must be an absolute path (relative paths are never accepted)',
   })
 
 export interface RepoToolContext {
@@ -51,12 +51,12 @@ export type ListFilesInput = z.infer<typeof ListFilesInput>
 
 export function createListFilesTool(deps: RepoToolContext): AgentTool<ListFilesInput> {
   return {
-    name: "repo.list_files",
+    name: 'repo.list_files',
     description:
-      "List files under an absolute directory inside the authorized workspace. Returns relative paths and sizes only — no file contents. Use repo.read_file to read a specific file.",
+      'List files under an absolute directory inside the authorized workspace. Returns relative paths and sizes only — no file contents. Use repo.read_file to read a specific file.',
     inputSchema: ListFilesInput,
-    risk: "read",
-    idempotency: "safe",
+    risk: 'read',
+    idempotency: 'safe',
     timeoutMs: 10_000,
     isReadOnly: true,
     isConcurrencySafe: () => true,
@@ -137,7 +137,7 @@ async function walk(
     }
     for (const dirent of dirents) {
       const full = path.join(current.dir, dirent.name)
-      const rel = path.relative(root, full).split(path.sep).join("/")
+      const rel = path.relative(root, full).split(path.sep).join('/')
       if (dirent.isDirectory()) {
         if (excludeDirs.includes(dirent.name)) continue
         stack.push({ dir: full, depth: current.depth + 1 })
@@ -181,12 +181,12 @@ export function createReadFileTool(
   limits: { maxBytes: number; maxOutputTokens: number },
 ): AgentTool<ReadFileInput> {
   return {
-    name: "repo.read_file",
+    name: 'repo.read_file',
     description:
-      "Read a text file inside the authorized workspace. Requires an absolute path. Returns numbered lines with a pagination window; use offset/limit to page through large files.",
+      'Read a text file inside the authorized workspace. Requires an absolute path. Returns numbered lines with a pagination window; use offset/limit to page through large files.',
     inputSchema: ReadFileInput,
-    risk: "read",
-    idempotency: "safe",
+    risk: 'read',
+    idempotency: 'safe',
     timeoutMs: 10_000,
     isReadOnly: true,
     isConcurrencySafe: () => true,
@@ -198,11 +198,11 @@ export function createReadFileTool(
       try {
         stat = await fs.stat(resolved)
       } catch {
-        throw new AppError("TOOL_FAILED", `File not found or not readable: ${resolved}`)
+        throw new AppError('TOOL_FAILED', `File not found or not readable: ${resolved}`)
       }
       if (stat.isDirectory()) {
         throw new AppError(
-          "TOOL_FAILED",
+          'TOOL_FAILED',
           `${resolved} is a directory. Use repo.list_files instead.`,
         )
       }
@@ -210,21 +210,21 @@ export function createReadFileTool(
       const maxBytes = limits.maxBytes
       if (stat.size > maxBytes && !input.allowLarge) {
         throw new AppError(
-          "FILE_TOO_LARGE",
+          'FILE_TOO_LARGE',
           `File is ${stat.size} bytes, over the ${maxBytes} byte limit. ` +
-            "Pass allowLarge:true to read it anyway, or use offset+limit to read a slice.",
+            'Pass allowLarge:true to read it anyway, or use offset+limit to read a slice.',
         )
       }
 
       const raw = await fs.readFile(resolved)
       if (looksBinaryBuffer(raw)) {
         throw new AppError(
-          "TOOL_FAILED",
+          'TOOL_FAILED',
           `${resolved} looks like a binary file (${stat.size} bytes). Binary files are never sent to the model.`,
         )
       }
 
-      const content = raw.toString("utf8")
+      const content = raw.toString('utf8')
       /**
        * 只记到 `ctx`：它是**当前任务**的编辑会话。
        *
@@ -233,11 +233,11 @@ export function createReadFileTool(
        */
       ctx.trackRead(resolved, stat.mtimeMs, content)
 
-      const lines = content.split("\n")
+      const lines = content.split('\n')
       const window = clipLines(lines, input.offset, input.limit)
       const rendered = window.lines
         .map((line, index) => `${String(window.startLine + index).padStart(6)} | ${line}`)
-        .join("\n")
+        .join('\n')
 
       let text = rendered
       let truncated = window.omittedAfter > 0 || window.omittedBefore > 0
@@ -247,7 +247,7 @@ export function createReadFileTool(
         const smaller = clipLines(lines, input.offset, keep)
         text = smaller.lines
           .map((line, index) => `${String(smaller.startLine + index).padStart(6)} | ${line}`)
-          .join("\n")
+          .join('\n')
         truncated = true
       }
 
@@ -372,7 +372,7 @@ function searchInWorker(
       finish(() =>
         reject(
           new AppError(
-            "TOOL_FAILED",
+            'TOOL_FAILED',
             `Regular expression search exceeded the ${SEARCH_WORKER_TIMEOUT_MS}ms CPU time limit and was stopped. Use a simpler pattern or a narrower search scope.`,
           ),
         ),
@@ -387,30 +387,30 @@ function searchInWorker(
       void worker.terminate()
     }
 
-    worker.once("message", (message: unknown) => {
-      if (typeof message !== "object" || message === null) {
+    worker.once('message', (message: unknown) => {
+      if (typeof message !== 'object' || message === null) {
         finish(() =>
-          reject(new AppError("TOOL_FAILED", "Search worker returned an invalid result")),
+          reject(new AppError('TOOL_FAILED', 'Search worker returned an invalid result')),
         )
         return
       }
       const response = message as SearchWorkerResponse
       if (response.error) {
         finish(() =>
-          reject(new AppError("INVALID_INPUT", `Invalid search pattern: ${response.error}`)),
+          reject(new AppError('INVALID_INPUT', `Invalid search pattern: ${response.error}`)),
         )
         return
       }
       finish(() => resolve(response))
     })
-    worker.once("error", (error) => {
-      finish(() => reject(new AppError("TOOL_FAILED", `Search worker failed: ${error.message}`)))
+    worker.once('error', (error) => {
+      finish(() => reject(new AppError('TOOL_FAILED', `Search worker failed: ${error.message}`)))
     })
-    worker.once("exit", (code) => {
+    worker.once('exit', (code) => {
       if (!settled) {
         finish(() =>
           reject(
-            new AppError("TOOL_FAILED", `Search worker exited before returning a result (${code})`),
+            new AppError('TOOL_FAILED', `Search worker exited before returning a result (${code})`),
           ),
         )
       }
@@ -423,18 +423,18 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
   let ripgrepUsable: boolean | undefined
 
   async function canUseRipgrep(root: string, ctx: ToolExecutionContext): Promise<boolean> {
-    if (process.env.MOD_AGENT_DISABLE_RIPGREP === "1") return false
+    if (process.env.MOD_AGENT_DISABLE_RIPGREP === '1') return false
     if (ripgrepUsable === undefined) ripgrepUsable = await probeRipgrep(ctx.runCommand, root)
     return ripgrepUsable
   }
 
   return {
-    name: "repo.search_text",
+    name: 'repo.search_text',
     description:
-      "Search for a regular expression inside the authorized workspace. Uses ripgrep when available (respects .gitignore, skips binaries); otherwise falls back to a bounded in-process scan whose matching runs in a time-limited Worker so a pathological pattern cannot block the agent event loop. Either way the search is bounded by pattern length, file count and per-file bytes. By default returns only file paths with hit counts; pass withLines:true to see matching lines.",
+      'Search for a regular expression inside the authorized workspace. Uses ripgrep when available (respects .gitignore, skips binaries); otherwise falls back to a bounded in-process scan whose matching runs in a time-limited Worker so a pathological pattern cannot block the agent event loop. Either way the search is bounded by pattern length, file count and per-file bytes. By default returns only file paths with hit counts; pass withLines:true to see matching lines.',
     inputSchema: SearchTextInput,
-    risk: "read",
-    idempotency: "safe",
+    risk: 'read',
+    idempotency: 'safe',
     timeoutMs: 30_000,
     isReadOnly: true,
     isConcurrencySafe: () => true,
@@ -445,17 +445,17 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
         : deps.pathGuard.root
       if (input.pattern.length > MAX_SEARCH_PATTERN_LENGTH) {
         throw new AppError(
-          "INVALID_INPUT",
+          'INVALID_INPUT',
           `Search pattern exceeds the ${MAX_SEARCH_PATTERN_LENGTH}-character limit.`,
         )
       }
 
-      const flags = input.caseSensitive ? "g" : "gi"
+      const flags = input.caseSensitive ? 'g' : 'gi'
       try {
         // Compile only to validate syntax. Actual matching is isolated in the Worker below.
         new RegExp(input.pattern, flags)
       } catch (err) {
-        throw new AppError("INVALID_INPUT", `Invalid search pattern: ${String(err)}`)
+        throw new AppError('INVALID_INPUT', `Invalid search pattern: ${String(err)}`)
       }
 
       const cap = Math.min(input.maxResults, 50)
@@ -474,7 +474,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
           withLines: input.withLines,
         })
         if (accelerated) {
-          const engine = "ripgrep"
+          const engine = 'ripgrep'
           if (accelerated.capped) {
             return {
               root,
@@ -485,7 +485,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
               hits: [],
               note:
                 `Found at least ${cap} matching files. Results withheld — narrow the pattern, ` +
-                "add an extension filter, or scope the search to a subdirectory.",
+                'add an extension filter, or scope the search to a subdirectory.',
             }
           }
           if (accelerated.hits.length === 0) {
@@ -495,7 +495,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
               engine,
               hits: [],
               truncated: false,
-              note: "No matches found.",
+              note: 'No matches found.',
             }
           }
           return {
@@ -507,7 +507,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
             hits: accelerated.hits,
             truncated: false,
             ...(ctx.budgetTokens < 1_000
-              ? { note: "Context budget is tight; only counts returned." }
+              ? { note: 'Context budget is tight; only counts returned.' }
               : {}),
           }
         }
@@ -536,11 +536,11 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
         const full = path.join(root, entry.rel)
         let content: string
         try {
-          content = await fs.readFile(full, "utf8")
+          content = await fs.readFile(full, 'utf8')
         } catch {
           continue
         }
-        const actualBytes = Buffer.byteLength(content, "utf8")
+        const actualBytes = Buffer.byteLength(content, 'utf8')
         if (actualBytes > MAX_SEARCH_FILE_BYTES) {
           truncated = true
           continue
@@ -562,7 +562,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
               withLines: input.withLines,
               maxResults: cap,
             })
-      const engine = "builtin"
+      const engine = 'builtin'
 
       if (result.capped) {
         return {
@@ -576,7 +576,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
           hits: [],
           note:
             `Found at least ${cap} matching files. Results withheld — narrow the pattern, ` +
-            "add an extension filter, or scope the search to a subdirectory.",
+            'add an extension filter, or scope the search to a subdirectory.',
         }
       }
       if (result.hits.length === 0) {
@@ -589,8 +589,8 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
           scannedFiles: files.length,
           scannedBytes,
           note: truncated
-            ? "No matches found within the search budget. Narrow the path or file type to complete the scan."
-            : "No matches found.",
+            ? 'No matches found within the search budget. Narrow the path or file type to complete the scan.'
+            : 'No matches found.',
         }
       }
       return {
@@ -605,10 +605,10 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
         scannedBytes,
         ...(truncated
           ? {
-              note: "Search reached a safety budget. Narrow the path or file type for a complete scan.",
+              note: 'Search reached a safety budget. Narrow the path or file type for a complete scan.',
             }
           : ctx.budgetTokens < 1_000
-            ? { note: "Context budget is tight; only counts returned." }
+            ? { note: 'Context budget is tight; only counts returned.' }
             : {}),
       }
     },
@@ -626,12 +626,12 @@ export type GitStatusInput = z.infer<typeof GitStatusInput>
 
 export function createGitStatusTool(deps: RepoToolContext): AgentTool<GitStatusInput> {
   return {
-    name: "repo.git_status",
+    name: 'repo.git_status',
     description:
-      "Show the working tree state of a git repository inside the authorized workspace (branch, staged/unstaged changes, untracked files). Read-only.",
+      'Show the working tree state of a git repository inside the authorized workspace (branch, staged/unstaged changes, untracked files). Read-only.',
     inputSchema: GitStatusInput,
-    risk: "read",
-    idempotency: "safe",
+    risk: 'read',
+    idempotency: 'safe',
     timeoutMs: 15_000,
     isReadOnly: true,
     isConcurrencySafe: () => true,
@@ -639,28 +639,28 @@ export function createGitStatusTool(deps: RepoToolContext): AgentTool<GitStatusI
     async execute(input, ctx: ToolExecutionContext) {
       const resolved = await deps.pathGuard.assertReadable(input.path)
       const result = await ctx.runCommand({
-        executable: "git",
-        args: ["status", "--porcelain=v1", "--branch"],
+        executable: 'git',
+        args: ['status', '--porcelain=v1', '--branch'],
         cwd: resolved,
         timeoutMs: 10_000,
-        reason: "Inspect working tree state before editing",
+        reason: 'Inspect working tree state before editing',
       })
       if (result.exitCode !== 0) {
         throw new AppError(
-          "COMMAND_EXIT_NONZERO",
+          'COMMAND_EXIT_NONZERO',
           `git status failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`,
         )
       }
-      const lines = result.stdout.split("\n").filter((l) => l.trim().length > 0)
-      const branchLine = lines.find((l) => l.startsWith("## "))
-      const changes = lines.filter((l) => !l.startsWith("## "))
+      const lines = result.stdout.split('\n').filter((l) => l.trim().length > 0)
+      const branchLine = lines.find((l) => l.startsWith('## '))
+      const changes = lines.filter((l) => !l.startsWith('## '))
       return {
         cwd: resolved,
-        branch: branchLine?.replace(/^## /, "") ?? "unknown",
+        branch: branchLine?.replace(/^## /, '') ?? 'unknown',
         dirty: changes.length > 0,
         changeCount: changes.length,
         changes: changes.slice(0, 100),
-        note: changes.length === 0 ? "Working tree clean." : undefined,
+        note: changes.length === 0 ? 'Working tree clean.' : undefined,
       }
     },
   }
@@ -677,48 +677,48 @@ export type ReadDiffInput = z.infer<typeof ReadDiffInput>
 
 export function createReadDiffTool(deps: RepoToolContext): AgentTool<ReadDiffInput> {
   return {
-    name: "repo.read_diff",
+    name: 'repo.read_diff',
     description:
-      "Read the current unified diff of a git repository inside the authorized workspace. Use it to review what has changed before delivering. Read-only.",
+      'Read the current unified diff of a git repository inside the authorized workspace. Use it to review what has changed before delivering. Read-only.',
     inputSchema: ReadDiffInput,
-    risk: "read",
-    idempotency: "safe",
+    risk: 'read',
+    idempotency: 'safe',
     timeoutMs: 15_000,
     isReadOnly: true,
     isConcurrencySafe: () => true,
     policyPaths: (input) => [input.path, ...(input.files ?? [])],
     async execute(input, ctx: ToolExecutionContext) {
       const resolved = await deps.pathGuard.assertReadable(input.path)
-      const args = ["diff", "--no-color", "--stat=200"]
-      if (input.staged) args.push("--cached")
+      const args = ['diff', '--no-color', '--stat=200']
+      if (input.staged) args.push('--cached')
       if (input.files && input.files.length > 0)
-        args.push("--", ...input.files.map((f) => path.relative(resolved, f)))
+        args.push('--', ...input.files.map((f) => path.relative(resolved, f)))
 
       const statResult = await ctx.runCommand({
-        executable: "git",
+        executable: 'git',
         args,
         cwd: resolved,
         timeoutMs: 10_000,
-        reason: "Review the diff before delivery",
+        reason: 'Review the diff before delivery',
       })
       if (statResult.exitCode !== 0) {
         throw new AppError(
-          "COMMAND_EXIT_NONZERO",
+          'COMMAND_EXIT_NONZERO',
           `git diff failed (exit ${statResult.exitCode}): ${statResult.stderr || statResult.stdout}`,
         )
       }
 
-      const fullArgs = ["diff", "--no-color", "--unified=3"]
-      if (input.staged) fullArgs.push("--cached")
+      const fullArgs = ['diff', '--no-color', '--unified=3']
+      if (input.staged) fullArgs.push('--cached')
       if (input.files && input.files.length > 0) {
-        fullArgs.push("--", ...input.files.map((f) => path.relative(resolved, f)))
+        fullArgs.push('--', ...input.files.map((f) => path.relative(resolved, f)))
       }
       const fullResult = await ctx.runCommand({
-        executable: "git",
+        executable: 'git',
         args: fullArgs,
         cwd: resolved,
         timeoutMs: 10_000,
-        reason: "Review the diff before delivery",
+        reason: 'Review the diff before delivery',
       })
 
       return {
@@ -746,7 +746,7 @@ const GitCommitInput = z.object({
     .string()
     .min(1)
     .max(5_000)
-    .refine((value) => value.trim().length > 0, { message: "commit message must not be blank" }),
+    .refine((value) => value.trim().length > 0, { message: 'commit message must not be blank' }),
   /** 允许空提交（默认不允许：没有暂存改动就拒绝，避免误以为已经提交）。 */
   allowEmpty: z.boolean().default(false),
 })
@@ -766,12 +766,12 @@ export type GitCommitInput = z.infer<typeof GitCommitInput>
  */
 export function createGitCommitTool(deps: RepoToolContext): AgentTool<GitCommitInput> {
   return {
-    name: "repo.git_commit",
+    name: 'repo.git_commit',
     description:
-      "Create a git commit from the CURRENT staging area only. Never stages files, never pushes, never amends. Fails when nothing is staged unless allowEmpty:true. Requires an absolute repository path.",
+      'Create a git commit from the CURRENT staging area only. Never stages files, never pushes, never amends. Fails when nothing is staged unless allowEmpty:true. Requires an absolute repository path.',
     inputSchema: GitCommitInput,
-    risk: "command",
-    idempotency: "non_idempotent",
+    risk: 'command',
+    idempotency: 'non_idempotent',
     timeoutMs: 60_000,
     isReadOnly: false,
     isConcurrencySafe: () => false,
@@ -781,64 +781,64 @@ export function createGitCommitTool(deps: RepoToolContext): AgentTool<GitCommitI
      * 而不是"任意 git 命令"。
      */
     policyCommand: (input) => ({
-      executable: "git",
-      args: ["commit", "-m", input.message, ...(input.allowEmpty ? ["--allow-empty"] : [])],
+      executable: 'git',
+      args: ['commit', '-m', input.message, ...(input.allowEmpty ? ['--allow-empty'] : [])],
       cwd: input.path,
       timeoutMs: 60_000,
-      networkProfile: "none",
-      reason: `Commit staged changes: ${input.message.split("\n")[0] ?? ""}`,
+      networkProfile: 'none',
+      reason: `Commit staged changes: ${input.message.split('\n')[0] ?? ''}`,
     }),
     async execute(input, ctx: ToolExecutionContext) {
       const resolved = await deps.pathGuard.assertReadable(input.path)
       if (!input.allowEmpty) {
         const staged = await ctx.runCommand({
-          executable: "git",
-          args: ["diff", "--cached", "--quiet"],
+          executable: 'git',
+          args: ['diff', '--cached', '--quiet'],
           cwd: resolved,
           timeoutMs: 10_000,
-          networkProfile: "none",
-          reason: "Check whether anything is staged before committing",
+          networkProfile: 'none',
+          reason: 'Check whether anything is staged before committing',
         })
         // git diff --quiet: 0 = 无差异，1 = 有差异，>1 = 真错误
         if (staged.exitCode === 0) {
           throw new AppError(
-            "TOOL_FAILED",
-            "Nothing is staged, so there is nothing to commit. " +
-              "Stage the intended files first; repo.git_commit never runs `git add` for you.",
+            'TOOL_FAILED',
+            'Nothing is staged, so there is nothing to commit. ' +
+              'Stage the intended files first; repo.git_commit never runs `git add` for you.',
           )
         }
         if (staged.exitCode !== 1) {
           throw new AppError(
-            "COMMAND_EXIT_NONZERO",
+            'COMMAND_EXIT_NONZERO',
             `git diff --cached failed (exit ${staged.exitCode}): ${staged.stderr || staged.stdout}`,
           )
         }
       }
 
-      const args = ["commit", "-m", input.message]
-      if (input.allowEmpty) args.push("--allow-empty")
+      const args = ['commit', '-m', input.message]
+      if (input.allowEmpty) args.push('--allow-empty')
       const result = await ctx.runCommand({
-        executable: "git",
+        executable: 'git',
         args,
         cwd: resolved,
         timeoutMs: 50_000,
-        networkProfile: "none",
-        reason: `Commit staged changes: ${input.message.split("\n")[0] ?? ""}`,
+        networkProfile: 'none',
+        reason: `Commit staged changes: ${input.message.split('\n')[0] ?? ''}`,
       })
       if (result.exitCode !== 0) {
         throw new AppError(
-          "COMMAND_EXIT_NONZERO",
+          'COMMAND_EXIT_NONZERO',
           `git commit failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`,
         )
       }
 
       const head = await ctx.runCommand({
-        executable: "git",
-        args: ["rev-parse", "HEAD"],
+        executable: 'git',
+        args: ['rev-parse', 'HEAD'],
         cwd: resolved,
         timeoutMs: 10_000,
-        networkProfile: "none",
-        reason: "Read the new commit id",
+        networkProfile: 'none',
+        reason: 'Read the new commit id',
       })
       const commit = head.stdout.trim()
       return {

@@ -8,7 +8,7 @@
  * 因此序列化必须是**确定的**：对象键排序、不依赖插入顺序、不依赖 `Date.now()`。
  */
 
-import { createHash } from "node:crypto"
+import { createHash } from 'node:crypto'
 
 /**
  * 递归排序对象键后序列化。数组的顺序是有语义的（命令参数、补丁行），保留原序。
@@ -19,9 +19,9 @@ export function stableStringify(value: unknown): string {
 }
 
 function sortValue(value: unknown): unknown {
-  if (value === null || typeof value !== "object") {
+  if (value === null || typeof value !== 'object') {
     // 函数与 undefined 在 JSON 里本就会被丢弃，这里统一成 undefined
-    return typeof value === "function" || value === undefined ? undefined : value
+    return typeof value === 'function' || value === undefined ? undefined : value
   }
   if (Array.isArray(value)) {
     return value.map((item) => sortValue(item))
@@ -36,7 +36,7 @@ function sortValue(value: unknown): unknown {
 }
 
 export function sha256(input: string | Buffer): string {
-  return createHash("sha256").update(input).digest("hex")
+  return createHash('sha256').update(input).digest('hex')
 }
 
 /**
