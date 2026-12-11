@@ -1,8 +1,17 @@
 #!/usr/bin/env node
 /**
- * 打包脚本：把 TypeScript 源码打成**三个自包含的 ESM 单文件**。
+ * 打包脚本：把 TypeScript 源码打成**自包含的 ESM 单文件**。
  *
- * 为什么是三个而不是一个：
+ * 三种模式：
+ * - `node scripts/build.mjs`——只打 JS（三个入口，约 15s），日常改代码用这条；
+ * - `node scripts/build.mjs --types`——只生成 `dist/index.d.ts`；
+ * - `node scripts/build.mjs --all`——JS + 类型，CI 与 `prepack` 用这条。
+ *
+ * 为什么把类型拆出去：`.d.ts` 由 api-extractor 展平成单文件，是整个构建里最慢的
+ * 一步（20s 上下，占三分之二），而它只在发布和 CI 时才需要完整。日常 `npm run build`
+ * 不该为它付这个时间。
+ *
+ * 为什么是三个 JS 入口而不是一个：
  * - `dist/cli/main.js` 是可执行入口（`bin`），必须能被 `node` 直接跑；
  * - `dist/index.js` 是包入口（`main` + `exports`），供 SDK 调用方 import；
  * - `dist/cli/tui.js` 只被 `scripts/bench-tui.mjs` 单独引用（TUI 渲染基准）。
@@ -17,9 +26,10 @@
  *   就会把 `typescript`（约 10MB）打进产物，体积直接翻十倍；
  * - `__MOD_AGENT_VERSION__` 必须注入，`src/cli/index.ts` 的 `readVersion()` 依赖它；
  *   打包后按 `import.meta.url` 找 package.json 的写法会静默失效；
- * - 构建末尾的三条自检不是装饰：shebang 丢了 `mod` 命令直接无法执行；
- *   相对导入没打平说明产物不是单文件；`.d.ts` 里留了无后缀相对导入，
- *   用 `node16`/`nodenext` 解析的下游用户会报 TS2835。
+ * - 构建末尾的自检不是装饰：shebang 丢了 `mod` 命令直接无法执行；相对导入没打平
+ *   说明产物不是单文件；`.d.ts` 里留了无后缀相对导入，用 `node16`/`nodenext`
+ *   解析的下游用户会报 TS2835；`.d.ts` 里出现重复声明，下游开
+ *   `skipLibCheck: false` 会报 TS2300。
  */
 import { promises as fs, readFileSync } from 'node:fs'
 import { builtinModules } from 'node:module'
@@ -32,6 +42,11 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const dist = path.join(root, 'dist')
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
 
+const args = new Set(process.argv.slice(2))
+const wantTypes = args.has('--types') || args.has('--all')
+const wantJs = !args.has('--types')
+const fullBuild = args.has('--all')
+
 /** 依赖一律 external：产物只装自己的代码，依赖由 node_modules 提供。 */
 const external = [
   ...Object.keys(pkg.dependencies ?? {}),
@@ -40,21 +55,18 @@ const external = [
   /^node:/,
 ]
 
-const targets = [
-  { entry: 'src/cli/main.ts', output: 'cli/main.js' },
-  // 只有 SDK 入口产出类型声明：单文件 `.d.ts` 由 api-extractor 展平，
-  // 内部再多的相对导入也不会漏到对外类型里。
-  { entry: 'src/index.ts', output: 'index.js', declarations: true },
-  { entry: 'src/cli/tui.ts', output: 'cli/tui.js' },
-]
+/** 不产出类型声明的入口，只有 SDK 入口需要 `.d.ts`。 */
+const cliTarget = { entry: 'src/cli/main.ts', output: 'cli/main.js' }
+const tuiTarget = { entry: 'src/cli/tui.ts', output: 'cli/tui.js' }
+const sdkTarget = { entry: 'src/index.ts', output: 'index.js' }
 
-async function buildTarget(target) {
+async function bundle(target, { declarations = false } = {}) {
   await build({
     configFile: false,
     root,
     logLevel: 'warn',
     define: { __MOD_AGENT_VERSION__: JSON.stringify(pkg.version) },
-    plugins: target.declarations
+    plugins: declarations
       ? [
           dts({
             include: ['src/**/*.ts'],
@@ -68,7 +80,7 @@ async function buildTarget(target) {
       : [],
     build: {
       outDir: 'dist',
-      // 三次构建写同一个 outDir，只在第一次清空
+      // 多次构建写同一个 outDir，清理由 cleanOutputs() 统一负责
       emptyOutDir: false,
       target: 'node22.12',
       // Vite 8 走 rolldown + oxc，esbuild 已是可选依赖（不装就用不了），
@@ -99,22 +111,36 @@ async function check(condition, message) {
   console.log(`  ✓ ${message}`)
 }
 
-async function main() {
-  await fs.rm(dist, { recursive: true, force: true })
-
-  for (const target of targets) {
-    console.log(`[build] ${target.entry} → dist/${target.output}`)
-    await buildTarget(target)
+/**
+ * 只删自己会重写的东西：JS 构建不动 `dist/index.d.ts`，否则日常跑一次
+ * `npm run build` 就把已经生成好的类型删掉，`npm link` 之后 TS 调用方会拿到隐式 any。
+ */
+async function cleanOutputs() {
+  if (fullBuild) {
+    await fs.rm(dist, { recursive: true, force: true })
+    return
   }
+  if (wantJs) {
+    await fs.rm(path.join(dist, 'cli'), { recursive: true, force: true })
+    await fs.rm(path.join(dist, 'index.js'), { force: true })
+    await fs.rm(path.join(dist, 'index.js.map'), { force: true })
+  }
+}
 
-  console.log('[build] 自检')
+async function checkJs() {
   const cli = await fs.readFile(path.join(dist, 'cli/main.js'), 'utf8')
   await check(cli.startsWith('#!/usr/bin/env node'), 'dist/cli/main.js 首行是 shebang')
   await check(
     !/(?:from|import)\s*\(?\s*["']\.{1,2}\//.test(cli),
     'dist/cli/main.js 不含相对导入（单文件自包含）',
   )
+  await check(
+    cli.includes('setSourceMapsEnabled'),
+    'dist/cli/main.js 打开了 source map 还原（压缩后栈才有源码行号）',
+  )
+}
 
+async function checkTypes() {
   const types = await fs.readFile(path.join(dist, 'index.d.ts'), 'utf8')
   await check(!/from\s+["']\.{1,2}\//.test(types), 'dist/index.d.ts 无相对导入（已展平）')
 
@@ -131,7 +157,9 @@ async function main() {
       ? 'dist/index.d.ts 无重复声明'
       : `dist/index.d.ts 存在重复声明：${duplicated.join(', ')}`,
   )
+}
 
+async function reportSizes() {
   const files = [
     'cli/main.js',
     'cli/main.js.map',
@@ -142,11 +170,57 @@ async function main() {
   ]
   let total = 0
   for (const file of files) {
-    const { size } = await fs.stat(path.join(dist, file))
+    let size
+    try {
+      ;({ size } = await fs.stat(path.join(dist, file)))
+    } catch {
+      continue
+    }
     total += size
     console.log(`  ${file.padEnd(20)} ${(size / 1024).toFixed(1).padStart(8)} KB`)
   }
   console.log(`  ${'合计'.padEnd(18)} ${(total / 1024).toFixed(1).padStart(8)} KB`)
+  if (wantJs && !wantTypes) {
+    const hasTypes = await fs
+      .stat(path.join(dist, 'index.d.ts'))
+      .then(() => true)
+      .catch(() => false)
+    console.log(
+      hasTypes
+        ? '  类型声明沿用上一次生成的结果；改过对外 API 时跑 npm run build:types'
+        : '  未生成类型声明；需要时跑 npm run build:types',
+    )
+  }
+}
+
+async function main() {
+  const startedAt = Date.now()
+  await cleanOutputs()
+
+  if (wantJs) {
+    console.log(`[build] ${cliTarget.entry} → dist/${cliTarget.output}`)
+    await bundle(cliTarget)
+    // `--all` 时顺带产出类型：一次构建同时拿 JS 与 d.ts，省掉重复跑 SDK 入口
+    console.log(`[build] ${sdkTarget.entry} → dist/${sdkTarget.output}`)
+    await bundle(sdkTarget, { declarations: wantTypes })
+    console.log(`[build] ${tuiTarget.entry} → dist/${tuiTarget.output}`)
+    await bundle(tuiTarget)
+    console.log('[build] 自检')
+    await checkJs()
+  }
+
+  if (wantTypes && !wantJs) {
+    console.log(`[build] ${sdkTarget.entry} → dist/${sdkTarget.output} + dist/index.d.ts`)
+    await bundle(sdkTarget, { declarations: true })
+  }
+
+  if (wantTypes) {
+    console.log('[build] 类型自检')
+    await checkTypes()
+  }
+
+  console.log(`[build] 完成，用时 ${((Date.now() - startedAt) / 1000).toFixed(1)}s`)
+  await reportSizes()
 }
 
 await main()

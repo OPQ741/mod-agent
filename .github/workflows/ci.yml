@@ -116,12 +116,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Compile TypeScript
-        run: npm run build
+      - name: Bundle JS and generate types
+        # 全量构建：日常 `npm run build` 只打 JS，类型声明走 build:types，
+        # CI 必须两条都跑，否则 d.ts 的展平结果（重复声明、无后缀导入）没人验。
+        run: npm run build:all
 
       - name: Smoke test the CLI entrypoint
-        # 编译通过不等于能启动：入口是 ESM + node: 前缀导入，
-        # 少了 .js 后缀这类问题只有真跑一次才会暴露。
+        # 构建通过不等于能启动：产物是压缩后的单文件，shebang、external 依赖、
+        # 版本号注入这类问题只有真跑一次才会暴露（构建末尾另有静态自检）。
         run: node dist/cli/main.js --version
 
   # 评测离线且不烧 API 额度，必须进 CI：否则 Prompt / 工具改动只有本地跑过，

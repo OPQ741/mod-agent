@@ -40,8 +40,14 @@ node dist/cli/main.js --provider openai-compat --base-url https://api.deepseek.c
 npm test          # vitest run，离线运行
 npm run eval      # 构建后回放 39 个端到端评测场景，离线（JSON 摘要进 stdout）
 npm run typecheck # tsc --noEmit（strict）
-npm run build     # Vite 打包到 dist/（单文件 + sourcemap）
+npm run build      # 只打 JS：dist/ 三个单文件 + sourcemap（约 15s）
+npm run build:types # 只生成 dist/index.d.ts（api-extractor 展平，约 15s）
+npm run build:all   # 两者都跑；CI 与 prepack 用这条
 ```
+
+`npm run build` 不带类型声明是刻意的：`.d.ts` 的展平是最慢的一步，日常改代码不需要它。改过对外 API 后再跑一次 `npm run build:types`；`npm publish` / `npm pack` 会由 `prepack` 自动执行全量构建。
+
+产物是压缩后的单文件，栈里的行号靠同目录的 `*.js.map` 还原。CLI 入口启动时会自己调 `process.setSourceMapsEnabled(true)`，所以 `mod` 无论是 `npm link`、`npx` 还是 `node dist/cli/main.js` 启动，未捕获异常的栈都直接指向 `src/` 的源码行。没有走 CLI 入口、只 `import` SDK 的程序需要自己开 `node --enable-source-maps`——库不该去改宿主进程的全局设置。
 
 `package.json` 目前是 `private: true`（尚未作为 npm 包发布）；`bin` 已声明 `mod` / `mod-agent` 两个入口，指向同一个 `dist/cli/main.js`。本地试用可先 `npm link` 再敲 `mod`。
 
