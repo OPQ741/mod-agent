@@ -146,22 +146,22 @@ flowchart TB
 
 ## 3. 组件职责边界
 
-| 组件               | 职责                                                                                                              | 不应承担                             |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| CLI / TUI          | 命令解析、流式渲染、Diff 展示、审批交互                                                                           | 不持有模型密钥、不直接执行任意命令   |
-| Agent Runtime      | 驱动主循环、状态转换、停止条件、预算控制                                                                          | 不把未校验的模型文本直接喂 shell     |
-| Planner            | 需求归一化、计划生成、动态重规划                                                                                  | 不在阻塞性澄清未解决前进入执行       |
-| Context Builder    | 聚合规则、文件、符号、搜索结果、Git 状态                                                                          | 不把整个仓库无差别塞进上下文         |
-| Tool Registry      | 工具 Schema、风险标签、超时、幂等属性                                                                             | 不允许模型绕过 Policy 直连实现函数   |
-| Tool Policy        | 风险判定、审批分级、注入检测                                                                                      | 不依赖模型输出来决定授权             |
-| Sandbox / Worktree | 隔离工作区、命令生命周期、资源限制                                                                                | 不假设 Docker 能抵御所有宿主机风险   |
-| Validation Runner  | 类型检查 / lint / 测试 / 构建，结果归一化                                                                         | 不根据模型口头声明伪造通过结果       |
-| Persistence        | 任务、事件、检查点、审批、工具调用持久化                                                                          | 不把内存队列当唯一事实来源           |
-| Session Manager    | 会话命名、fork / branch / resume / export，管理 transcript 与 worktree 的绑定                                     | 不接管工具执行、不判定权限           |
-| Model Gateway      | Provider 适配、路由、用量统计、结构化输出校验                                                                     | 不与任务持久化耦合成一个大类         |
-| Plugin Loader      | 声明式 plugin 与函数级 mod 的加载、审计与信任分级（详见 [tools-and-extensions.md §7](./tools-and-extensions.md)） | 不越 Policy 授权、不静默改写引擎事件 |
+| 组件               | 职责                                                                                                                                     | 不应承担                                                      |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| CLI / TUI          | 命令解析、流式渲染、Diff 展示、审批交互                                                                                                  | 不持有模型密钥、不直接执行任意命令                            |
+| Agent Runtime      | 驱动主循环、状态转换、停止条件、预算控制                                                                                                 | 不把未校验的模型文本直接喂 shell                              |
+| Planner            | 需求归一化、计划生成、动态重规划                                                                                                         | 不在阻塞性澄清未解决前进入执行                                |
+| Context Builder    | 聚合规则、文件、符号、搜索结果、Git 状态                                                                                                 | 不把整个仓库无差别塞进上下文                                  |
+| Tool Registry      | 工具 Schema、风险标签、超时、幂等属性                                                                                                    | 不允许模型绕过 Policy 直连实现函数                            |
+| Tool Policy        | 风险判定、审批分级、注入检测                                                                                                             | 不依赖模型输出来决定授权                                      |
+| Sandbox / Worktree | 隔离工作区、命令生命周期、资源限制                                                                                                       | 不假设 Docker 能抵御所有宿主机风险                            |
+| Validation Runner  | 类型检查 / lint / 测试 / 构建，结果归一化                                                                                                | 不根据模型口头声明伪造通过结果                                |
+| Persistence        | 任务、事件、检查点、审批、工具调用持久化                                                                                                 | 不把内存队列当唯一事实来源                                    |
+| Session Manager    | 会话命名、fork / branch / resume / export，管理 transcript 与 worktree 的绑定                                                            | 不接管工具执行、不判定权限                                    |
+| Model Gateway      | Provider 适配、路由、用量统计、结构化输出校验                                                                                            | 不与任务持久化耦合成一个大类                                  |
+| Plugin Bundle      | 声明式 bundle（技能目录 + MCP server）的发现、校验与合并（`src/plugins/`，详见 [tools-and-extensions.md §7](./tools-and-extensions.md)） | 不加载进程内代码、不越 Policy 授权、不静默覆盖用户的 MCP 配置 |
 
-> 上表是**职责边界（目标态）**。已落地与否见 §5：`Planner` 与 `Plugin Loader` 目前没有对应代码，`Session Manager` 只是 `cli/session.ts` 的一次会话组装（不做 fork / branch / export）。
+> 上表是**职责边界（目标态）**。已落地与否见 §5：`Planner` 没有、也**不再计划**独立的实现（计划是 `ExecutionPlan` 的状态，见 [ADR 2026-12-11](./audit/ADR_2026-12-11_EXTENSION_SURFACE.md) 决策 1）；`Plugin Loader` 收敛成 bundle（决策 2），不做函数级 mod；`Session Manager` 只是 `cli/session.ts` 的一次会话组装（不做 fork / branch / export）。
 
 ## 4. 技术选型
 
@@ -214,7 +214,8 @@ src/
   tools/                # registry、executor、Hook、builtin/（repo、edit、command、
                         # plan、symbols、impact、subagent）
   mcp/                  # 自研 MCP 客户端（stdio + Streamable HTTP）、HTTP 安全、信任指纹
-  skills/               # .mod/skills/<name>/SKILL.md 的索引加载
+  plugins/              # 声明式 bundle：manifest 校验 + 发现（只扩展 skills 与 mcpServers）
+  skills/               # 多根技能加载（project / user / MOD_AGENT_SKILLS_DIR / plugin）+ 内容指纹
   policy/               # 权限判定引擎、规则匹配、命令拆段、路径守卫、自动分类
   sandbox/              # 受限子进程与 Docker 后端、分层路由、命令生命周期、可执行文件解析
   patch/                # 统一 diff、编辑引擎（read-before-edit、精确替换、结构化校验）
@@ -224,21 +225,22 @@ src/
   observability/        # 结构化日志（脱敏）与 metrics
   config/               # settings、profiles、permissions、用户设置落盘
   shared/               # 契约与 Zod schema、错误、id、hash、token 估算、脱敏（唯一叶子层）
-tests/                  # 41 个文件 / 787 条离线用例（ScriptedProvider 回放）
+infra/                  # 部署资产：infra/docker/Dockerfile（沙箱运行时镜像）
+tests/                  # 45 个测试文件 / 817 条离线用例（ScriptedProvider 回放，另有 3 个 fixture）
 evals/                  # 39 个确定性端到端场景 + run.mjs
 scripts/                # 文档链接校验、AGENTS.md 命令校验、压测
 docs/                   # VitePress 站点（含 audit/ 下带日期的评审）
 ```
 
-### 设计稿里有、代码里没有
+### 设计稿里有、代码里没有（以及 2026-12-11 补齐的部分）
 
-早期设计稿里的 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/` 都**不存在**，别照着找：
+早期设计稿里的 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/` 与现在的实现对应关系如下：
 
-- **`planner/`**：没有独立的规划器或重规划器。计划能力是 `tools/builtin/plan.ts`（`enter_plan_mode` / `exit_plan_mode`）加 runtime 的 plan 模式判定；计划文本由模型产出、由工具校验。
-- **`tui/`**：TUI 是 `cli/tui.ts` 一个文件（765 行），不拆组件目录。
-- **`plugins/`**：没有 Plugin Loader。扩展面只有两条——MCP Server 与项目级 Skills；没有声明式 plugin 清单，也没有函数级 mod。
-- **`infra/`、`Dockerfile`**：仓库根目录没有 `infra/`，也没有入库的镜像定义。Docker 沙箱是 `sandbox/` 里的一个后端，需显式启用；未启用时退化为受限子进程，不提供文件系统与网络隔离。
-- **`.agent/skills/`**：实际约定是 `.mod/skills/<name>/SKILL.md`（`src/skills/loader.ts:42`），整个 `.mod/` 被 gitignore，所以 Skills 属于本地 / 运行期资产，不随仓库提交。
+- **`planner/`**：仍然没有独立规划器或重规划器，**以后也不建**。计划能力是 `tools/builtin/plan.ts`（`enter_plan_mode` / `exit_plan_mode`）加 runtime 的 plan 模式判定；`ExecutionPlan` 的步骤带 `status`，`exit_plan_mode` 在已有计划时即为**修订**（发 `task.plan_updated`），所以计划和执行是同一个对象的两面，不需要额外的规划器进程。决策与边界见 [ADR 2026-12-11 决策 1](./audit/ADR_2026-12-11_EXTENSION_SURFACE.md)。
+- **`tui/`**：TUI 是 `cli/tui.ts` 一个文件，不拆组件目录（已在 ADR 里明确不做，理由是不为拆而拆）。
+- **`plugins/`**：有声明式 **bundle**（`src/plugins/manifest.ts` + `discovery.ts`），但只扩展两类东西——技能目录与 MCP server。**没有** Plugin Loader、没有命令型 hook、没有函数级 mod：Node 的 `vm` 不是安全边界，进程内加载第三方代码等于把权限模型交出去。bundle 的 MCP server 只能补空，settings 里的同名 server 永远优先。
+- **`infra/`、`Dockerfile`**：现在有 `infra/docker/Dockerfile`（沙箱运行时镜像：node + git + ripgrep + 编译工具链）与 `.github/workflows/docker-image.yml`（tag 触发、构建推 GHCR、推完 smoke test）。**镜像不是 CLI 的发布物**：CLI 走 npm，容器里跑的是被调起的项目命令；默认后端仍是受限子进程，Docker 要显式启用并在 `settings.sandbox.image` 指定镜像。
+- **`.agent/skills/`**：实际约定是 `.mod/skills/<name>/SKILL.md`，整个 `.mod/` 被 gitignore 且**这是有意为之**——克隆一个陌生仓库不该让它的技能正文直接成为你的指令集。共享技能走多根：`project` > `~/.mod/skills` > `MOD_AGENT_SKILLS_DIR` > `plugin:<name>`，同名按优先级先到先得，并用正文 sha256 指纹区分"同一份内容"与"被影子覆盖"（后者留告警）。
 
 模块边界约束（由 `eslint.boundaries.mjs` 在 CI 里检查，不是口头约定）：
 

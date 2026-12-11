@@ -754,19 +754,44 @@ export async function* runToolBatch(
       rt.deps.metrics.increment("policy.decision.allow")
     }
 
-    // 计划提交成功 → 对外发一条可审计的 `task.plan_ready`
+    // 计划提交/修订成功 → 对外发一条可审计事件
     if (call.toolName === "plan.exit_plan_mode" && result.status === "succeeded") {
       const submitted = result.output as
-        { steps?: number; plan?: unknown; planFilePath?: string } | undefined
-      // 计划必须交回主循环：它要进检查点、进下一轮的动态上下文。
+        | {
+            status?: "submitted" | "revised"
+            revision?: number
+            steps?: number
+            done?: number
+            blocked?: number
+            plan?: unknown
+            planFilePath?: string
+          }
+        | undefined
+      // 计划必须交回主循环：它要进检查点、进下一轮锚点与动态上下文。
       const plan = submitted?.plan as ExecutionPlan | undefined
       if (plan) rt.s.activePlan = plan
-      yield await rt.sink.emit("task.plan_ready", {
+      /**
+       * 首次提交与后续修订走两种事件：消费端（CLI、审计、看板）关心的是
+       * "计划范围变了" 还是 "同一份计划在推进"，混成一个类型就把这两件事抹平了。
+       *
+       * 两个 `sink.emit` 各写一个字面量，而不是 `emit(cond ? a : b)`：
+       * `tests/event-contract.test.ts` 靠扫描字面量确认"声明的事件真有人发"，
+       * 动态拼接会让新事件绕过这道守卫。
+       */
+      const payload = {
+        revision: submitted?.revision ?? plan?.revision ?? 0,
         steps: submitted?.steps ?? 0,
+        done: submitted?.done ?? 0,
+        blocked: submitted?.blocked ?? 0,
         plan: submitted?.plan ?? null,
         // 计划文件是给人看的落点；事件里带上它，CLI 才能直接指路。
         planFilePath: submitted?.planFilePath ?? null,
-      })
+      }
+      if (submitted?.status === "revised") {
+        yield await rt.sink.emit("task.plan_updated", payload)
+      } else {
+        yield await rt.sink.emit("task.plan_ready", payload)
+      }
     }
 
     /* ---- ⑧ 结果回灌（错误也是数据） ---- */

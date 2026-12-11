@@ -465,6 +465,8 @@ fork 的安全约束：工具集受 frontmatter `allowed-tools` 白名单限制�
 - 仓库内 Skill 是项目辅助指引而非安全策略；启用外部来源 Skill 前审阅并固定版本；
 - Skill 作为可评测资产：维护标准任务与成败案例，验证它是否真的降低步骤错误、修改范围与成本。
 
+> **已落地的部分（2026-12-11）**：`source` 与 `content_hash` 是真的——`src/skills/loader.ts` 按 `project` > `~/.mod/skills` > `MOD_AGENT_SKILLS_DIR` > `plugin:<name>` 四根扫描，同名先到先得，并用正文 sha256 前 16 位区分"同一份内容"与"被影子覆盖"（后者告警）；工具结果带上读取时重算的指纹。**Router 仍不存在**：技能靠 `tool_search` 按关键字激活，不做按任务类型的自动召回。`version` / `trust_level` 也还没做成字段——版本靠指纹与目录来源间接表达。
+
 ### 6.4 规则加载的激活矩阵（Cursor 实证，出处：https://cursor.com/docs/rules ）
 
 规则不是一股脑全塞进 prompt。用 frontmatter 三个开关决定一条规则何时注入上下文，这样既不撑爆上下文，又能装很多规则：
@@ -519,6 +521,8 @@ fork 的安全约束：工具集受 frontmatter `allowed-tools` 白名单限制�
 ## 7. Plugins 与 Mods：扩展的打包与函数级扩展点
 
 出处：Claude Code `plugins/overview`、`plugins/components`、`plugins/manifest-reference`、`plugins/marketplace-reference`、`plugins/mods/*` 与 `anthropics/claude-code/tree/main/plugins` v2.1.300 实证。Skills / Hooks / MCP / Subagents / Output styles / Workflows 各管一段能力，但真实团队会遇到两类问题：**一个想复用的能力横跨多个组件（比如"code review 包"要同时挂 skill + hook + subagent + MCP），怎么打包？以及"给所有工具调用注入统一校验"或"改写系统提示的某一节"这类需求，frontmatter 那一层够不着，怎么办？** Claude Code 的答案分别是 Plugins 与 Mods。mod-agent 应当同样预留两层，但把它们放在**不同的信任级**。
+
+> **已落地范围（2026-12-11）**：只做了**声明式 bundle** 的 `skills` + `mcpServers` 两个字段（`src/plugins/manifest.ts` + `discovery.ts`，发现位置 `.mod/plugins/*/plugin.json` 与 `~/.mod/plugins/*/plugin.json`）。没有 marketplace、没有安装/卸载命令、没有代码签名、**没有 mods**——本节其余内容是设计对照，不要当成已有能力读。决策与理由见 [ADR 2026-12-11](./audit/ADR_2026-12-11_EXTENSION_SURFACE.md) 决策 2。
 
 ### 7.1 Plugin：声明式扩展的打包与分发单位
 
@@ -583,7 +587,7 @@ Mods 与 skills / plugins 的关键差别在**能改写别的扩展点向模型�
 
 ### 7.4 落地节奏
 
-- **Phase 4（Skills / MCP 同期）**：Plugin 声明式打包 + 本地 marketplace + 保留 marketplace 名 + `mod plugin details` 审计入口。这一期只做"把已有的 6 类扩展点打包成一份目录 + 装/卸/启用/禁用"，不做在线 marketplace；
+- **Phase 4（Skills / MCP 同期）**：Plugin 声明式打包 + 本地 marketplace + 保留 marketplace 名 + `mod plugin details` 审计入口。这一期只做"把已有的 6 类扩展点打包成一份目录 + 装/卸/启用/禁用"，不做在线 marketplace。**2026-12-11 只先落了最窄的一层**：`plugin.json` + `skills` / `mcpServers`，没有 marketplace、没有装/卸命令、没有 `details` 审计入口；bundle 的 MCP server 只能补空（settings 同名优先），且仍要过启动审批；
 - **Phase 5（团队与企业）**：企业 managed 层的 `blockedMarketplaces` / `strictKnownMarketplaces`、远程 marketplace（`github` / `npm` / `archive` 三档 source）；
 - **Phase 6+（引擎事件总线稳定之后）**：Mods 函数级扩展点。前提是 §6.5 的事件清单已经收敛、子代理与 team 事件也已经稳定，否则改一次事件名就要重跑一遍 mod 兼容性；策略 mod（"用户关不掉的那一个"）与 mods 同期上，不留裸奔窗口；
 - **反 sprawl 边界**：`themes/`（配色）、`monitors/`（进程外监控）、语音输入、屏幕阅读器适配、状态栏自定义、终端配置等 —— 都属"用户体验层"的扩展，本设计文档不预留结构，Phase 6 后按需再加。这一档如果提前抽象，会变成"为了未来可能的插件写一堆现在没人用的字段"。

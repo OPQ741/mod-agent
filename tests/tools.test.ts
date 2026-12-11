@@ -32,6 +32,7 @@ import {
   createEnterPlanModeTool,
   createExitPlanModeTool,
   createToolSearchTool,
+  type PlanController,
 } from "../src/tools/builtin/plan.js"
 import { EditEngine } from "../src/patch/edit.js"
 import {
@@ -1106,10 +1107,18 @@ describe("tools/builtin: command / test", () => {
 describe("tools/builtin: plan / tool_search", () => {
   it("plan.enter_plan_mode 返回激活状态与下一步提示", async () => {
     await withWorkspace(async (ws) => {
-      const controller = {
+      const controller: PlanController = {
         enter: async () => ({ active: true as const, planFilePath: "plan.md" }),
-        exit: async () => ({ status: "submitted" as const, steps: 0, planFilePath: "plan.md" }),
+        submit: async (plan, _taskId) => ({
+          status: "submitted" as const,
+          revision: 1,
+          steps: plan.steps.length,
+          done: 0,
+          plan: { ...plan, revision: 1 },
+          planFilePath: "plan.md",
+        }),
         isActive: () => true,
+        hasPlan: () => false,
       }
       const tool = createEnterPlanModeTool(controller)
       expect(tool.deferred).toBe(true)
@@ -1126,13 +1135,22 @@ describe("tools/builtin: plan / tool_search", () => {
   it("plan.exit_plan_mode 校验步骤 id 唯一与依赖存在（走 executor 才会跑到 validate）", async () => {
     await withWorkspace(async (ws) => {
       const submitted: unknown[] = []
-      const controller = {
+      const controller: PlanController = {
         enter: async () => ({ active: true as const, planFilePath: "plan.md" }),
-        exit: async (plan: unknown) => {
+        submit: async (plan, _taskId) => {
           submitted.push(plan)
-          return { status: "submitted" as const, steps: 1, planFilePath: "plan.md" }
+          const revision = submitted.length
+          return {
+            status: "submitted" as const,
+            revision,
+            steps: plan.steps.length,
+            done: plan.steps.filter((step) => step.status === "done").length,
+            plan: { ...plan, revision },
+            planFilePath: "plan.md",
+          }
         },
         isActive: () => true,
+        hasPlan: () => false,
       }
       const { registry, executor } = makeToolRuntime({ workspace: ws })
       registry.registerWithLengthCheck(createExitPlanModeTool(controller), "builtin")
@@ -1163,6 +1181,68 @@ describe("tools/builtin: plan / tool_search", () => {
       })
       expect(ok.status).toBe("succeeded")
       expect(submitted).toHaveLength(1)
+    })
+  })
+
+  it("plan.exit_plan_mode：依赖成环拒绝；无旧计划时不许提交，有旧计划则允许修订", async () => {
+    await withWorkspace(async (ws) => {
+      let active = false
+      let hasPlan = false
+      let revisions = 0
+      const controller: PlanController = {
+        enter: async () => ({ active: true as const, planFilePath: "plan.md" }),
+        submit: async (plan) => {
+          revisions += 1
+          const revision = revisions
+          return {
+            status: revision === 1 ? ("submitted" as const) : ("revised" as const),
+            revision,
+            steps: plan.steps.length,
+            done: plan.steps.filter((step) => step.status === "done").length,
+            plan: { ...plan, revision },
+            planFilePath: "plan.md",
+          }
+        },
+        isActive: () => active,
+        hasPlan: () => hasPlan,
+      }
+      const { registry, executor } = makeToolRuntime({ workspace: ws })
+      registry.registerWithLengthCheck(createExitPlanModeTool(controller), "builtin")
+
+      // 没进计划模式、也没有旧计划：拒绝，否则它就成了绕过计划环节的快捷方式
+      const early = await runTool(executor, "plan.exit_plan_mode", {
+        plan: { summary: "x", steps: [{ id: "s1", objective: "a" }] },
+      })
+      expect(early.status).toBe("failed")
+      expect(early.error?.message).toMatch(/Enter plan mode first/u)
+
+      active = true
+      const cycle = await runTool(executor, "plan.exit_plan_mode", {
+        plan: {
+          summary: "x",
+          steps: [
+            { id: "s1", objective: "a", dependencies: ["s2"] },
+            { id: "s2", objective: "b", dependencies: ["s1"] },
+          ],
+        },
+      })
+      expect(cycle.status).toBe("failed")
+      expect(cycle.error?.message).toMatch(/Dependency cycle/u)
+
+      const first = await runTool(executor, "plan.exit_plan_mode", {
+        plan: { summary: "x", steps: [{ id: "s1", objective: "a" }] },
+      })
+      expect(first.status).toBe("succeeded")
+      expect((first.output as { revision?: number }).revision).toBe(1)
+
+      // 回到非计划模式，但已有计划 → 这是修订，不是新一轮规划
+      active = false
+      hasPlan = true
+      const revised = await runTool(executor, "plan.exit_plan_mode", {
+        plan: { summary: "x", steps: [{ id: "s1", objective: "a", status: "done" }] },
+      })
+      expect(revised.status).toBe("succeeded")
+      expect(revised.output).toMatchObject({ status: "revised", revision: 2, done: 1 })
     })
   })
 

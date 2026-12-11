@@ -87,6 +87,11 @@ export function renderEventText(event: TaskEvent): string | undefined {
       const file = payload.planFilePath ? ` · ${String(payload.planFilePath)}` : ""
       return `[计划] 已提交 ${String(payload.steps ?? 0)} 个步骤${file}`
     }
+    case "task.plan_updated": {
+      const file = payload.planFilePath ? ` · ${String(payload.planFilePath)}` : ""
+      const progress = `${String(payload.done ?? 0)}/${String(payload.steps ?? 0)} 完成`
+      return `[计划] v${String(payload.revision ?? "?")} 已更新 · ${progress}${file}`
+    }
     case "task.completed":
       return undefined
     case "task.failed":

@@ -240,14 +240,26 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             stringValue("status") !== "passed",
           )
           return
-        case "task.plan_ready": {
+        case "task.plan_ready":
+        case "task.plan_updated": {
           const plan = isRecord(payload.plan) ? payload.plan : undefined
           const steps = Array.isArray(plan?.steps) ? plan.steps : []
           const summary = typeof plan?.summary === "string" ? plan.summary : ""
           const truncate = (value: string): string =>
             value.length > 180 ? value.slice(0, 179) + "…" : value
 
-          line(`▤ 计划：${truncate(summary || `${numberValue("steps") ?? steps.length} 个步骤`)}`)
+          const revision = numberValue("revision") ?? 0
+          const done = numberValue("done") ?? 0
+          const verb = item.type === "task.plan_updated" ? "计划更新" : "计划"
+          const meta = [
+            revision > 0 ? `v${revision}` : undefined,
+            steps.length > 0 ? `${done}/${steps.length} 完成` : undefined,
+          ]
+            .filter((part): part is string => part !== undefined)
+            .join(" · ")
+          line(
+            `▤ ${verb}：${truncate(summary || `${numberValue("steps") ?? steps.length} 个步骤`)}${meta ? ` · ${meta}` : ""}`,
+          )
           for (const [index, rawStep] of steps.slice(0, 20).entries()) {
             if (!isRecord(rawStep)) continue
             const objective =
@@ -260,7 +272,15 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
               rawStep.risk === "high" || rawStep.risk === "medium" || rawStep.risk === "low"
                 ? rawStep.risk
                 : "low"
-            line(`  ${index + 1}. ${truncate(objective)} · ${risk}`)
+            const mark =
+              rawStep.status === "done"
+                ? "✓"
+                : rawStep.status === "blocked"
+                  ? "!"
+                  : rawStep.status === "in_progress"
+                    ? "▸"
+                    : " "
+            line(`  ${mark} ${index + 1}. ${truncate(objective)} · ${risk}`)
 
             const files = Array.isArray(rawStep.filesLikelyAffected)
               ? rawStep.filesLikelyAffected.filter(
@@ -607,6 +627,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const summaries: Record<string, string> = {
       "task.status_changed": "task status",
       "task.plan_ready": "plan ready",
+      "task.plan_updated": "plan updated",
       "file.changed": "file changed",
       "validation.started": "validation started",
       "validation.completed": "validation completed",

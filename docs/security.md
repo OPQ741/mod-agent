@@ -81,6 +81,8 @@ flowchart TB
 
 当前 Docker 后端已启用只读镜像根文件系统，并仅为 `/tmp`、`/var/tmp`、`/run` 提供有容量上限的 tmpfs；授权工作区仍以读写方式挂载，这是代码修改所必需的。rootless daemon 检查可由 `requireRootless` 强制，但为兼容 Docker Desktop / rootful daemon，默认不强制。即使启用 rootless，也仍需结合最小挂载、凭证隔离和宿主机策略评估，不能将其单独视为完整的生产级强隔离。不要挂载 Docker Socket、宿主机 home、SSH agent 或云凭证目录；升级镜像或更改临时目录策略后，必须执行真实 Docker 集成验收。
 
+参考镜像在 `infra/docker/Dockerfile`（node + git + ripgrep + 编译工具链），由 `.github/workflows/docker-image.yml` 在 tag 时构建并推 GHCR，推完跑一次 smoke test。**换镜像不改变隔离保证**：隔离来自 `--network none`、只读根、最小挂载与工作区属主，不来自镜像内容；镜像只决定"命令能不能跑起来"（缺 git 会让 `repo.git_status` 失效，缺 rg 会让 `repo.search_text` 退回内置 walk）。
+
 ### 3.1 沙箱安全与网络过滤的业界实证
 
 fail-closed（失败即关闭）原则（Devin 官方文档原文，出处：https://docs.devin.ai/cli/reference/configuration/config-file ）：当隔离执行环境无法建立时（例如沙箱工具在平台不可用），CLI 应拒绝启动任务，而不是降级为裸跑。原文："If `--sandbox` is passed but sandbox resolution fails… the CLI will refuse to start rather than running unsandboxed." 这是隔离意图永不被静默绕过的安全底线。

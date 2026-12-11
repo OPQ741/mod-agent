@@ -64,6 +64,39 @@ export const HttpUrlSchema = z
     { message: "端点里不要内嵌用户名/密码，凭证只放环境变量或 ~/.mod/credentials" },
   )
 
+/**
+ * 外部 MCP server 声明。
+ *
+ * 单独导出是因为它有两个消费者：settings 与**插件 bundle**（`src/plugins/manifest.ts`）。
+ * 两处各写一份 schema 迟早会漂移 —— 一处加了 `allowPrivateNetwork`、另一处没加，
+ * 表现为"设置里能用、bundle 里被静默拒掉"。
+ */
+export const McpServerConfigSchema = z.union([
+  z
+    .object({
+      transport: z.literal("stdio").optional(),
+      command: z.string().min(1),
+      args: z.array(z.string()).default([]),
+      env: z.record(z.string(), z.string()).default({}),
+      /** 单次 initialize / tools/call 的超时；默认 10s。 */
+      timeoutMs: z.number().int().positive().default(10_000),
+    })
+    .strict(),
+  z
+    .object({
+      transport: z.literal("http"),
+      /** Streamable HTTP endpoint（POST JSON-RPC）。 */
+      url: z.string().url(),
+      headers: z.record(z.string(), z.string()).default({}),
+      /** 明确允许连接 loopback / 私网 / 链路本地地址；默认拒绝。 */
+      allowPrivateNetwork: z.boolean().default(false),
+      timeoutMs: z.number().int().positive().default(10_000),
+    })
+    .strict(),
+])
+
+export const McpServersSchema = z.record(z.string(), McpServerConfigSchema)
+
 export const SettingsSchema = z.object({
   /**
    * 模型 id：**必填项**（除非用 `--model` / `/model` 覆盖）。
@@ -105,34 +138,7 @@ export const SettingsSchema = z.object({
    * 连接失败不阻塞启动：runtime 会记录诊断并跳过该 server，`doctor` 里可见。
    * 工具默认按 `external_side_effect` 处理，即使 `bypassPermissions` 也需要显式放行。
    */
-  mcpServers: z
-    .record(
-      z.string(),
-      z.union([
-        z
-          .object({
-            transport: z.literal("stdio").optional(),
-            command: z.string().min(1),
-            args: z.array(z.string()).default([]),
-            env: z.record(z.string(), z.string()).default({}),
-            /** 单次 initialize / tools/call 的超时；默认 10s。 */
-            timeoutMs: z.number().int().positive().default(10_000),
-          })
-          .strict(),
-        z
-          .object({
-            transport: z.literal("http"),
-            /** Streamable HTTP endpoint（POST JSON-RPC）。 */
-            url: z.string().url(),
-            headers: z.record(z.string(), z.string()).default({}),
-            /** 明确允许连接 loopback / 私网 / 链路本地地址；默认拒绝。 */
-            allowPrivateNetwork: z.boolean().default(false),
-            timeoutMs: z.number().int().positive().default(10_000),
-          })
-          .strict(),
-      ]),
-    )
-    .prefault({}),
+  mcpServers: McpServersSchema.prefault({}),
   /**
    * 内置 MCP 预设。可选项见 `src/mcp/presets.ts`：
    * `browser`（Playwright MCP，本机 npx 启动）与 `github`（GitHub 远程 MCP）。

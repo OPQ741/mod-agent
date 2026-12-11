@@ -99,11 +99,13 @@ export async function saveCheckpoint(
     version,
     status,
     /**
-     * `completedStepIds` 记的是**计划步骤**的完成情况；当前主循环是平铺的单循环，
-     * 不按计划步骤推进，所以沿用上一个检查点的值（没有计划就是空数组），
-     * 绝不拿 `changedFiles` 顶替 —— 那会让恢复方把改动过的文件当成已完成的步骤。
+     * `completedStepIds` 记的是**计划步骤**的完成情况。计划本身带 `status`
+     * 之后这一列才有真数据：从 `plan.steps` 里挑 done 的 id，而不是沿用空数组。
+     * 没有传新计划的调用点（压缩前）沿用上一个检查点的值。
      */
-    completedStepIds: existing?.completedStepIds ?? [],
+    completedStepIds: plan
+      ? plan.steps.filter((step) => step.status === "done").map((step) => step.id)
+      : (existing?.completedStepIds ?? []),
     changedFiles: [...changedFiles],
     messageCount: messages.length,
     /**

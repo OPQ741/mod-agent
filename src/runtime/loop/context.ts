@@ -56,7 +56,21 @@ export async function* assembleTurn(
       ? {
           plan: {
             summary: rt.s.activePlan.summary,
-            pending: rt.s.activePlan.steps.map((step) => `${step.id}: ${step.objective}`),
+            /**
+             * 只列**未完成**步骤：已完成的步骤留在列表里只会稀释注意力，
+             * 而完成度由 done/total 单独给出。阻塞与进行中要带状态标记 ——
+             * "卡在哪一步"是模型最需要而摘要最容易丢掉的信息。
+             */
+            pending: rt.s.activePlan.steps
+              .filter((step) => step.status !== "done")
+              .map((step) =>
+                step.status === "pending"
+                  ? `${step.id}: ${step.objective}`
+                  : `${step.id} (${step.status}): ${step.objective}`,
+              ),
+            done: rt.s.activePlan.steps.filter((step) => step.status === "done").length,
+            total: rt.s.activePlan.steps.length,
+            revision: rt.s.activePlan.revision,
           },
         }
       : {}),

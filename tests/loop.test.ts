@@ -1090,6 +1090,38 @@ describe("主循环 · 检查点与恢复", () => {
     expect(occurrences).toBe(1)
   })
 
+  it("插件 bundle 贡献的技能会注册成工具，来源标记为 plugin:<name>", async () => {
+    const ws = await workspace({
+      ".mod/plugins/team/plugin.json": JSON.stringify({
+        name: "team",
+        version: "1.0.0",
+        skills: ["skills"],
+      }),
+      ".mod/plugins/team/skills/release/SKILL.md": [
+        "---",
+        "name: team-release",
+        "description: Team release flow",
+        "---",
+        "",
+        "BUNDLE BODY: run the team checklist",
+      ].join("\n"),
+    })
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        toolUse("tool_search", { query: "release" }),
+        toolUse("skill.team-release", {}),
+        final("ok"),
+      ],
+    })
+    await collect(runtime.run(taskId))
+
+    const messages = JSON.stringify(await runtime.store.getMessages(taskId))
+    expect(messages).toContain("BUNDLE BODY: run the team checklist")
+    // 来源要能追溯：同一份内容可能来自项目、用户目录或 bundle，排障时需要知道是哪一份
+    expect(messages).toContain("plugin:team")
+  })
+
   it("请求点名了子目录文件时，就近的 AGENTS.md 也会进规则（不是只读根规则）", async () => {
     const ws = await workspace({
       "src/AGENTS.md": "# src 规则\n\n- 改动必须带测试\n",
@@ -1144,6 +1176,7 @@ describe("主循环 · 任务模式", () => {
           dependencies: [],
           doneWhen: ["parser tests pass"],
           risk: "low",
+          status: "pending",
         },
       ],
       validation: [],
@@ -1170,7 +1203,7 @@ describe("主循环 · 任务模式", () => {
 
     // 计划必须真的落成一个人能打开的文件，而不是只活在事件与数据库里
     const planText = await fs.readFile(ws.abs(`.mod/plans/${taskId}.md`), "utf8")
-    expect(planText).toContain("状态：已提交")
+    expect(planText).toContain("状态：执行中")
     expect(planText).toContain("s1：extract parseStep")
     expect(planText).toContain("完成标准：parser tests pass")
 
@@ -1191,6 +1224,78 @@ describe("主循环 · 任务模式", () => {
     const payload = ready?.payload as { steps?: number; planFilePath?: string } | undefined
     expect(payload?.steps).toBe(1)
     expect(payload?.planFilePath).toContain(`${taskId}.md`)
+  })
+
+  it("计划修订：第二次提交发 plan_updated，锚点与检查点反映完成度", async () => {
+    const ws = await workspace()
+    const requests: ModelRequest[] = []
+    const step = (id: string, objective: string, status: string) => ({
+      id,
+      objective,
+      filesLikelyAffected: [],
+      toolsAllowed: [],
+      dependencies: [],
+      doneWhen: [],
+      risk: "low",
+      status,
+    })
+    const planV1 = {
+      summary: "two step change",
+      assumptions: [],
+      steps: [step("s1", "extract parser", "pending"), step("s2", "cover parser", "pending")],
+      validation: [],
+      requiresApproval: false,
+    }
+    // 第二版：s1 标完成、s2 进行中。修订不需要重新进计划模式。
+    const planV2 = {
+      ...planV1,
+      steps: [step("s1", "extract parser", "done"), step("s2", "cover parser", "in_progress")],
+    }
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        toolUse("tool_search", { query: "plan" }),
+        toolUse("plan.enter_plan_mode", { reason: "multi-file change" }),
+        toolUse("plan.exit_plan_mode", { plan: planV1 }),
+        toolUse("plan.exit_plan_mode", { plan: planV2 }),
+        final("done"),
+      ],
+      settings: settingsWith({ permissionMode: "bypassPermissions" }),
+      onRequest: (request) => requests.push(request),
+    })
+    const { outcome, events } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe("completed")
+
+    const types = eventTypes(events)
+    expect(types).toContain("task.plan_ready")
+    expect(types).toContain("task.plan_updated")
+
+    const ready = events.find((event) => event.type === "task.plan_ready")
+    expect(ready?.payload).toMatchObject({ revision: 1, steps: 2, done: 0 })
+    const updated = events.find((event) => event.type === "task.plan_updated")
+    expect(updated?.payload).toMatchObject({ revision: 2, steps: 2, done: 1 })
+
+    // 修订号与完成清单都要落进检查点：--resume 之后不退回 v1、不丢已完成步骤
+    const latest = await runtime.store.latestCheckpoint(taskId)
+    expect(latest?.plan?.revision).toBe(2)
+    expect(latest?.completedStepIds).toEqual(["s1"])
+
+    // 锚点与动态上下文只列未完成步骤，且带状态标记
+    const lastContext = String(
+      requests
+        .at(-1)
+        ?.messages.map((message) => String(message.content))
+        .join("\n") ?? "",
+    )
+    expect(lastContext).toContain("(1/2 done)")
+    expect(lastContext).toContain("pending-steps: s2 (in_progress): cover parser")
+    expect(lastContext).not.toContain("pending-steps: s1:")
+
+    // 计划文件要能反映进度，而不是停在提交那一刻
+    const planText = await fs.readFile(ws.abs(`.mod/plans/${taskId}.md`), "utf8")
+    expect(planText).toContain("修订：v2")
+    expect(planText).toContain("进度：1/2 完成")
+    expect(planText).toContain("[x] s1")
   })
 
   it("同一轮的连续只读调用真的并行执行，结果按原顺序回灌", async () => {

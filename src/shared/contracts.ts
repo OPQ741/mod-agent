@@ -438,6 +438,8 @@ export type ToolUseDecision = z.infer<typeof ToolUseDecisionSchema>
 export const TASK_EVENT_TYPES = [
   "task.status_changed",
   "task.plan_ready",
+  /** 计划修订（v2 及以后）：步骤状态变了，是同一份计划的新版本，不是新计划。 */
+  "task.plan_updated",
   "tool.started",
   "tool.progress",
   "tool.completed",
@@ -503,6 +505,14 @@ export interface PolicyDecision {
  * 计划与验证（verification-and-multiagent.md §1）
  * ------------------------------------------------------------------ */
 
+/**
+ * 计划步骤。
+ *
+ * 带了 `status`，所以计划不只是"提交时的一张纸"，而是一份**可被持续更新的
+ * 执行状态**：模型在推进过程中把步骤标成 done / blocked，下一次提交即为修订。
+ * 状态由模型显式维护（像 todo 清单），不做"按改动文件猜完成度"的推断 ——
+ * 猜错比不猜更糟：它会让计划显示 100% 完成，而任务其实没做完。
+ */
 export const ExecutionPlanStepSchema = z.object({
   id: z.string(),
   objective: z.string(),
@@ -511,6 +521,9 @@ export const ExecutionPlanStepSchema = z.object({
   dependencies: z.array(z.string()).default([]),
   doneWhen: z.array(z.string()).default([]),
   risk: z.enum(["low", "medium", "high"]).default("low"),
+  status: z.enum(["pending", "in_progress", "done", "blocked"]).default("pending"),
+  /** 为什么卡住 / 为什么算完成；给下一轮和交付报告看，不参与校验。 */
+  note: z.string().optional(),
 })
 
 export const ExecutionPlanSchema = z.object({
@@ -527,6 +540,12 @@ export const ExecutionPlanSchema = z.object({
     )
     .default([]),
   requiresApproval: z.boolean().default(false),
+  /**
+   * 修订号：由 runtime 计算并回写（模型传什么都会被覆盖）。
+   * 放在计划体内而不是单独一列，是为了随检查点一起持久化 —— `--resume` 之后
+   * 修订号接着数，不会又变回 v1。
+   */
+  revision: z.number().int().nonnegative().default(0),
 })
 export type ExecutionPlan = z.infer<typeof ExecutionPlanSchema>
 export type ExecutionPlanStep = z.infer<typeof ExecutionPlanStepSchema>

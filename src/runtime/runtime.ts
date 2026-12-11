@@ -41,10 +41,12 @@ import {
 import { createEditFileTool, createWriteFileTool } from "../tools/builtin/edit.js"
 import {
   createProjectSkillTool,
-  discoverProjectSkills,
+  discoverSkills,
+  resolveSkillRoots,
   skillToolName,
   type ProjectSkill,
 } from "../skills/loader.js"
+import { discoverPlugins, mergeBundleMcpServers, type PluginBundle } from "../plugins/discovery.js"
 import { createMcpConnection, createMcpTool, type McpConnection } from "../mcp/client.js"
 import { resolveMcpServers } from "../mcp/presets.js"
 import { createMcpServerStartupRequest, type McpServerStartupRequest } from "../mcp/trust.js"
@@ -60,6 +62,7 @@ import {
   createEnterPlanModeTool,
   createExitPlanModeTool,
   createToolSearchTool,
+  planProgress,
   type DeferredToolEntry,
   type PlanController,
 } from "../tools/builtin/plan.js"
@@ -212,6 +215,13 @@ export interface RunOptions {
 interface TaskScopedState {
   planModeActive: boolean
   activatedDeferred: Set<string>
+  /**
+   * 本任务已经提交的计划。
+   *
+   * 存在 runtime 而不是只存在主循环里：`plan.exit_plan_mode` 的**修订**判定
+   * 与计划文件重写都发生在工具执行期，那时主循环的 `s.activePlan` 还没更新。
+   */
+  activePlan?: ExecutionPlan
 }
 
 export class AgentRuntime {
@@ -248,9 +258,14 @@ export class AgentRuntime {
   private readonly taskStates = new Map<string, TaskScopedState>()
   /** 会话级表达偏好；每个新任务装配静态提示词时读取。 */
   private outputStyle: OutputStyle
-  /** 项目技能只扫描 / 注册一次；`.mod/skills` 变更需要重启进程才生效。 */
+  /**
+   * 技能只扫描 / 注册一次；任何技能根（含 bundle）的变更都需要重启进程才生效。
+   * 内容指纹在扫描时算好，用来区分"同名同内容"与"被影子覆盖"。
+   */
   private skillsLoaded = false
   private projectSkills: ProjectSkill[] = []
+  /** 插件 bundle 的发现结果；undefined 表示还没扫过。 */
+  private pluginBundles: PluginBundle[] | undefined
   /** MCP 连接与工具注册只做一次；连接失败的 server 不重试，避免阻塞每一轮。 */
   private mcpLoaded = false
   /** 并发任务共享同一次 MCP 审批与连接初始化，避免后来的任务拿到不完整工具表。 */
@@ -475,10 +490,11 @@ export class AgentRuntime {
   }
 
   private planController(): PlanController {
+    const taskState = (taskId: string) => this.taskState(taskId)
     return {
       enter: async (taskId) => {
-        this.taskState(taskId).planModeActive = true
-        const planFilePath = await this.writePlanFile(taskId)
+        taskState(taskId).planModeActive = true
+        const planFilePath = await this.writePlanFile(taskId, taskState(taskId).activePlan)
         this.logger.info("plan.entered", {
           taskId,
           workspaceRoot: this.workspaceRoot,
@@ -486,15 +502,46 @@ export class AgentRuntime {
         })
         return { active: true as const, planFilePath }
       },
-      exit: async (plan, taskId) => {
-        const state = this.taskStates.get(taskId)
-        if (!state?.planModeActive) throw new AppError("INVALID_INPUT", "Not in plan mode")
+      submit: async (plan, taskId) => {
+        const state = taskState(taskId)
+        const previous = state.activePlan
+        /**
+         * 不在计划模式、也没有旧计划时拒绝：这条路径不是"执行中更新"，
+         * 而是想跳过读代码直接拿到计划态。工具层的 `validate` 会先拦一次，
+         * 这里再兜一次是因为控制器也可能被别的调用方直接驱动。
+         */
+        if (!state.planModeActive && !previous) {
+          throw new AppError(
+            "INVALID_INPUT",
+            "Not in plan mode and this task has no plan yet. Enter plan mode first.",
+          )
+        }
         state.planModeActive = false
-        const planFilePath = await this.writePlanFile(taskId, plan)
-        this.logger.info("plan.submitted", { taskId, steps: plan.steps.length, planFilePath })
-        return { status: "submitted" as const, steps: plan.steps.length, planFilePath }
+        const revision = (previous?.revision ?? 0) + 1
+        // 修订号与"步骤状态"都由这里归一化，不信模型传上来的 revision
+        const normalized: ExecutionPlan = { ...plan, revision }
+        state.activePlan = normalized
+        const planFilePath = await this.writePlanFile(taskId, normalized)
+        const progress = planProgress(normalized)
+        this.logger.info("plan.submitted", {
+          taskId,
+          revision,
+          steps: progress.steps,
+          done: progress.done,
+          blocked: progress.blocked,
+          planFilePath,
+        })
+        return {
+          status: revision === 1 ? ("submitted" as const) : ("revised" as const),
+          revision,
+          steps: progress.steps,
+          done: progress.done,
+          plan: normalized,
+          planFilePath,
+        }
       },
       isActive: (taskId) => this.taskStates.get(taskId)?.planModeActive ?? false,
+      hasPlan: (taskId) => this.taskStates.get(taskId)?.activePlan !== undefined,
     }
   }
 
@@ -516,11 +563,59 @@ export class AgentRuntime {
     return file
   }
 
+  /**
+   * 插件 bundle 只发现一次，技能与 MCP 两条装配路径共用同一份结果。
+   *
+   * 发现失败不阻塞启动：bundle 是可选扩展，坏掉的 manifest 只该出现在告警里，
+   * 不该让一个能正常工作的仓库起不来。
+   */
+  private async loadPluginBundles(): Promise<PluginBundle[]> {
+    if (this.pluginBundles) return this.pluginBundles
+    try {
+      const discovery = await discoverPlugins({ workspaceRoot: this.workspaceRoot })
+      for (const warning of discovery.warnings) this.logger.warn("plugins.warning", { warning })
+      this.pluginBundles = discovery.bundles
+      if (discovery.bundles.length > 0) {
+        this.logger.info("plugins.loaded", {
+          count: discovery.bundles.length,
+          names: discovery.bundles.map((bundle) => bundle.name),
+        })
+      }
+    } catch (err) {
+      this.logger.warn("plugins.discovery_failed", {
+        error: err instanceof Error ? err.message : String(err),
+      })
+      this.pluginBundles = []
+    }
+    return this.pluginBundles
+  }
+
   private async loadProjectSkills(): Promise<void> {
     if (this.skillsLoaded) return
     this.skillsLoaded = true
     try {
-      this.projectSkills = await discoverProjectSkills(this.workspaceRoot)
+      /**
+       * 技能来自多个根，按优先级去重：project > user > MOD_AGENT_SKILLS_DIR > plugin。
+       * `.mod/` 不入库是有意为之，所以"共享技能"只能靠根目录，不能靠 `git add`。
+       */
+      const plugins = await this.loadPluginBundles()
+      const roots = resolveSkillRoots({
+        workspaceRoot: this.workspaceRoot,
+        pluginRoots: plugins.flatMap((bundle) =>
+          bundle.skillRoots.map((dir) => ({ name: bundle.name, path: dir })),
+        ),
+      })
+      const discovery = await discoverSkills(roots)
+      for (const shadow of discovery.shadowed) {
+        // 内容一致 = 同一份技能被复制到多处，静默即可；内容不同必须留痕
+        if (shadow.sameContent) continue
+        this.logger.warn("skills.shadowed", {
+          name: shadow.name,
+          winner: shadow.winner,
+          shadowed: shadow.shadowed,
+        })
+      }
+      this.projectSkills = discovery.skills
     } catch (err) {
       this.logger.warn("skills.discovery_failed", {
         error: err instanceof Error ? err.message : String(err),
@@ -564,11 +659,22 @@ export class AgentRuntime {
   }
 
   private async loadMcpServersOnce(): Promise<void> {
-    const { servers, warnings } = resolveMcpServers(
+    const resolved = resolveMcpServers(
       this.settings.mcpServers ?? {},
       this.settings.mcpPresets ?? [],
     )
-    for (const warning of warnings) this.logger.warn("mcp.preset_skipped", { reason: warning })
+    for (const warning of resolved.warnings) {
+      this.logger.warn("mcp.preset_skipped", { reason: warning })
+    }
+    /**
+     * bundle 里的 server 只能**补空**：settings 显式声明的同名 server 永远优先。
+     * 反向合并等于让安装进来的第三方配置替换用户手写的 command，那是提权路径。
+     */
+    const merged = mergeBundleMcpServers(await this.loadPluginBundles(), resolved.servers)
+    for (const conflict of merged.conflicts) {
+      this.logger.warn("mcp.bundle_conflict", { reason: conflict })
+    }
+    const servers = merged.servers
     for (const [serverName, config] of Object.entries(servers)) {
       const request = createMcpServerStartupRequest(serverName, config)
       let approved: boolean
@@ -1214,9 +1320,18 @@ export class AgentRuntime {
           roundsLeft: Math.max(0, state.budget.maxRounds - round),
           changedFiles: editEngine.trackedFiles,
           // 计划提交后每轮都带上待办步骤，计划才真正驱动执行：模型不用回头翻
-          // 历史里的那次工具调用，就能看到还剩哪几步。
+          // 历史里的那次工具调用，就能看到还剩哪几步。已完成的步骤不再列出，
+          // 阻塞/进行中的带状态标记 —— "卡在哪"是这一步最需要的信息。
           ...(plan && plan.steps.length > 0
-            ? { pendingSteps: plan.steps.map((step) => `${step.id}: ${step.objective}`) }
+            ? {
+                pendingSteps: plan.steps
+                  .filter((step) => step.status !== "done")
+                  .map((step) =>
+                    step.status === "pending"
+                      ? `${step.id}: ${step.objective}`
+                      : `${step.id} (${step.status}): ${step.objective}`,
+                  ),
+              }
             : {}),
           now: this.now().toISOString(),
         }),
@@ -1653,10 +1768,14 @@ function sameWorkspace(left: string, right: string): boolean {
 
 /** 计划文件的人类可读渲染；骨架与完整计划共用一套格式，diff 更直观。 */
 function renderPlanMarkdown(taskId: string, plan: ExecutionPlan | undefined, now: Date): string {
+  const progress = plan ? planProgress(plan) : undefined
   const lines = [
     `# 执行计划 · ${taskId}`,
     "",
-    `- 状态：${plan ? "已提交" : "草拟中"}`,
+    `- 状态：${plan ? (progress?.done === progress?.steps ? "已完成" : "执行中") : "草拟中"}`,
+    ...(plan
+      ? [`- 修订：v${plan.revision}`, `- 进度：${progress?.done}/${progress?.steps} 完成`]
+      : []),
     `- 更新时间：${now.toISOString()}`,
     "",
   ]
@@ -1679,9 +1798,14 @@ function renderPlanMarkdown(taskId: string, plan: ExecutionPlan | undefined, now
   }
   lines.push("## 步骤", "")
   for (const step of plan.steps) {
-    lines.push(`- [ ] ${step.id}：${step.objective}`)
+    // 计划文件是给人 review 的：勾选框直接反映步骤状态，不用再去翻事件流
+    const box = step.status === "done" ? "[x]" : step.status === "blocked" ? "[!]" : "[ ]"
+    const marker = step.status === "in_progress" ? "（进行中）" : ""
+    lines.push(`- ${box} ${step.id}：${step.objective}${marker}`)
     if (step.dependencies.length > 0) lines.push(`  - 依赖：${step.dependencies.join(", ")}`)
     lines.push(`  - 风险：${step.risk}`)
+    if (step.status !== "pending") lines.push(`  - 状态：${step.status}`)
+    if (step.note) lines.push(`  - 备注：${step.note}`)
     if (step.filesLikelyAffected.length > 0)
       lines.push(`  - 可能改动：${step.filesLikelyAffected.join(", ")}`)
     if (step.toolsAllowed.length > 0) lines.push(`  - 工具：${step.toolsAllowed.join(", ")}`)

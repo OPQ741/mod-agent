@@ -169,7 +169,14 @@ export function buildDynamicContext(ctx: DynamicContext): string {
 export interface TaskAnchors {
   /** 用户原始目标（不从摘要里取）。 */
   objective: string
-  plan?: { summary: string; pending: readonly string[] }
+  /** 当前计划：未完成步骤逐条列在锚点里，完成度与修订号也在这，模型不用去翻历史。 */
+  plan?: {
+    summary: string
+    pending: readonly string[]
+    done?: number
+    total?: number
+    revision?: number
+  }
   /** 最近一次验证失败的定位（check + exit + 首行诊断 + 落盘产物）。 */
   lastFailure?: { checkId: string; exitCode?: number; summary: string; artifactUri?: string }
   /** 阻塞项，典型是被策略拒绝的工具调用。 */
@@ -194,10 +201,14 @@ export function buildAnchorsBlock(anchors: TaskAnchors): string {
     `objective: ${anchorLine(anchors.objective, 300)}`,
   ]
   if (anchors.plan) {
+    const p = anchors.plan
+    const progress =
+      p.done !== undefined && p.total !== undefined ? ` (${p.done}/${p.total} done)` : ""
+    const revision = p.revision !== undefined && p.revision > 0 ? ` v${p.revision}` : ""
     lines.push(
-      `plan: ${anchors.plan.pending.length} pending — ${anchorLine(anchors.plan.summary, 160)}`,
+      `plan${revision}: ${p.pending.length} pending${progress} — ${anchorLine(p.summary, 160)}`,
     )
-    for (const step of anchors.plan.pending.slice(0, 5)) lines.push(`  - ${anchorLine(step, 160)}`)
+    for (const step of p.pending.slice(0, 5)) lines.push(`  - ${anchorLine(step, 160)}`)
   }
   if (anchors.lastFailure) {
     const failure = anchors.lastFailure

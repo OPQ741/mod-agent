@@ -34,7 +34,9 @@ interface TaskEvent<T = unknown> {
 }
 ```
 
-事件类型：`task.status_changed`、`task.plan_ready`、`tool.started`、`tool.progress`、`tool.completed`、`agent.message_delta`、`approval.required`、`approval.decided`、`file.changed`、`validation.started`、`validation.completed`、`checkpoint.created`、`task.warning`、`task.completed`、`task.failed`、`task.cancelled`、`retry.api`。
+事件类型：`task.status_changed`、`task.plan_ready`、`task.plan_updated`、`tool.started`、`tool.progress`、`tool.completed`、`agent.message_delta`、`approval.required`、`approval.decided`、`file.changed`、`validation.started`、`validation.completed`、`checkpoint.created`、`task.warning`、`task.completed`、`task.failed`、`task.cancelled`、`retry.api`。
+
+`task.plan_ready` 是首次提交，`task.plan_updated` 是同一份计划的修订（步骤状态推进或范围调整）：两者 payload 同形（`{ revision, steps, done, blocked, plan, planFilePath }`），消费端按类型区分"计划范围变了"与"计划在推进"，不靠比对 payload 猜。计划步骤自带 `status`（`pending` / `in_progress` / `done` / `blocked`），修订号随计划一起落检查点，`--resume` 之后接着数。
 
 CLI 全屏 TUI 直接消费结构化 `TaskEvent`，而不是先把事件格式化成不可追踪的字符串：assistant 增量按 `taskId + turn` 合并，工具调用按 `taskId + callId` 维护 `started → progress → completed/failed`，审批按 `taskId + approvalId` 从 `pending → resolved` 更新。每条消息保留内部稳定 ID、role 与状态；终端只显示 role / 状态 / 摘要，不回显敏感工具参数。事件条目与普通日志共用 1,000 条上限，每条消息正文仍限制 16,000 字符，避免结构化生命周期引入新的无界内存增长。重绘时从事件尾部逆向收集当前视口所需的行，不再对完整历史做全量 wrap / flatten；历史数组采用延迟压缩，避免每条新事件都移动整个队列。运行 `npm run bench:tui` 可生成 10,000 条混合 assistant/tool 事件并测量事件分发吞吐，使用 `TUI_BENCH_EVENTS` 可调整规模。`stream-json` 和行式 REPL 的输出契约保持不变。
 

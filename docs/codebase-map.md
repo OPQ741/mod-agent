@@ -1,6 +1,6 @@
 # Codebase Map · 代码库地图与结构体检
 
-> 基线：`master` @ `04022d2` + 2026-12-10 的 ADR 落地（行数按工作区实测，计非空行）。`src/` 共 98 个 TS 文件、27,354 行；`tests/` 43 个测试文件（另有 3 个 fixture）、16,476 行、804 条用例（`npm run test:coverage`：800 通过 / 4 跳过 / 0 失败，84 s，行覆盖 86.31%）。
+> 基线：`master` @ `7e7b49b` + 2026-12-11 的扩展面收敛（行数按工作区实测，计非空行）。`src/` 共 100 个 TS 文件、28,029 行；`tests/` 45 个测试文件（另有 3 个 fixture）、16,908 行、817 条用例（`npm run test:coverage`：813 通过 / 4 跳过 / 0 失败，行覆盖 86.47%）。
 >
 > 目录、行数、依赖边都是脚本扫 `src/` 得出的，不是照抄文档。§1–§4 是"地图"，随代码更新；§5 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](./audit/CURRENT_REVIEW_2026-12-01.md)。
 
@@ -13,7 +13,7 @@
 | 目录             | 作用                                                               | 说明                                                                  |
 | ---------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
 | `src/`           | 全部实现，96 文件 / 27.0k 行                                       | 见 §3 逐个目录                                                        |
-| `tests/`         | 43 测试文件 + 3 fixture / 16.5k 行 / 804 条用例                    | 离线：模型侧用 `ScriptedProvider` 回放，命令侧只跑跨平台命令          |
+| `tests/`         | 45 测试文件 + 3 fixture / 16.9k 行 / 817 条用例                    | 离线：模型侧用 `ScriptedProvider` 回放，命令侧只跑跨平台命令          |
 | `docs/`          | VitePress 文档站（25 篇）+ `audit/`（9 份带日期的评审）+ `public/` | 站点头部、侧栏、导航表三处需与新增文档同步                            |
 | `evals/`         | `cases.json`（39 个端到端场景）+ `run.mjs` + `math/`               | 每个场景在独立临时工作区真跑一次 CLI，失败退出码 1                    |
 | `scripts/`       | 4 个校验/压测脚本                                                  | 文档锚点校验、AGENTS.md 命令校验、TUI 与全链路压测                    |
@@ -161,7 +161,7 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 **5. ✅ 覆盖率基线已建立（2026-12-10 落地）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`，`coverage` 段暂时**不设阈值**（先有基线再谈门槛）。
 
-当前基线（2026-12-10 复测）：语句 83.45%、分支 71.29%、函数 87.34%、行 86.31%。
+当前基线（2026-12-11 复测）：语句 83.6%、分支 71.38%、函数 87.57%、行 86.47%（本机负载高时 `cli` / `worktree` 两个重型文件会撞 30 s 单测超时，复测数字用 `--testTimeout=120000` 跑出来；这是测量参数，不是仓库配置）。
 
 | 层              | 行覆盖 | 层        | 行覆盖 |
 | --------------- | ------ | --------- | ------ |
@@ -195,6 +195,8 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 **10. ✅ 词法检索加探测式 ripgrep（2026-12-10 落地，ADR 决策 2）。** 内置 `walk()` 只按目录名过滤、不读 `.gitignore`、有 10,000 文件上限，大仓库会把预算花在产物目录上。现在 `repo.search_text` 先探 `rg --version`：可用就走 rg（`-c` 取精确计数 + `-n` 取正文，两轮），不可用或输出不可解析就回退内置实现，两条路结果形状一致，响应里用 `engine` 标注走的哪条。逃生阀是 `MOD_AGENT_DISABLE_RIPGREP=1`。回归证据：`tests/repo-search-ripgrep.test.ts` 11 条（fake runner 回放 rg 输出，不依赖机器装没装 rg）。
 
+**11. ✅ 扩展面收敛（2026-12-11 落地，[ADR](./audit/ADR_2026-12-11_EXTENSION_SURFACE.md) 决策 1–4）。** 四件事一起做，因为它们是同一类问题：设计稿里的东西要么换个位置存在、要么不该做，但一直只写在文档里。现在：`ExecutionPlan` 的步骤带 `status`，`exit_plan_mode` 在已有计划时即修订并发 `task.plan_updated`（修订号随检查点持久化）；`src/plugins/` 用声明式 bundle 扩展 skills 与 mcpServers（settings 同名 server 优先，bundle 不能覆盖）；`infra/docker/Dockerfile` 与 `docker-image.yml` 补上沙箱镜像的构建与发布（**本机无 Docker，未做真实构建**）；`skills/loader.ts` 支持四根优先级与 sha256 指纹，`.mod/` 继续 gitignore。回归证据：`tests/skills.test.ts`、`tests/plugins.test.ts`，以及 `tests/loop.test.ts` / `tests/tools.test.ts` 里的计划修订与 bundle 集成用例。
+
 **9. 可选：三个偏胖的模块。** `tools/builtin/repo.ts` 730 行 6 个工具、`policy/engine.ts` 的 `evaluateValidation` 369 行、`tools/executor.ts` 的 `execute` 273 行。都属于"读得下去但再长就难受"，建议按改动频率决定，不必为拆而拆。
 
 ### 不建议做的事
@@ -211,6 +213,11 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 6. ✅ **词法检索加探测式 ripgrep**（已完成，见 §6.10 / [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 2）→ `npm test`（`tests/repo-search-ripgrep.test.ts`）。
 7. ✅ **`store/driver.ts` 把 `node:sqlite` 收在一层后面**（已完成，见 [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 1）：`sqlite.ts` 不再 `import("node:sqlite")`，只调 `openDatabase()`；驱动不可用仍返回可读原因并降级到内存 Store。→ `npm test`（`tests/store-driver.test.ts`）。
 8. ✅ **MCP 对端契约测试**（已完成，见 [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 4）：`tests/fixtures/mcp-sdk-server.mjs` / `mcp-sdk-http-server.mjs` 用官方 SDK 起 stdio 与 Streamable HTTP 两个对端，tap 传输把两个方向的 JSON-RPC 记进探针文件；`tests/mcp-conformance.test.ts` 4 条锁握手参数、请求形状、工具级错误语义 → `npm test`。
-9. **待做**：是否把 `test:coverage` 接进 CI。
+9. ✅ **扩展面收敛四项**（已完成，见 [ADR 2026-12-11](./audit/ADR_2026-12-11_EXTENSION_SURFACE.md)）：
+   - 计划变成可执行状态：步骤带 `status`、`exit_plan_mode` 支持修订（`task.plan_updated`）、修订号随检查点走 → `npm test`（`tests/loop.test.ts`、`tests/tools.test.ts`）；
+   - 插件 bundle：`src/plugins/manifest.ts` + `discovery.ts`，只扩展 skills 与 mcpServers，MCP 冲突只补空 → `tests/plugins.test.ts`；
+   - 沙箱镜像与发布：`infra/docker/Dockerfile` + `.github/workflows/docker-image.yml`，**本机无 Docker，未做真实构建**；
+   - 技能多根 + 指纹：`skills/loader.ts` 四根优先级与 sha256 指纹，`.mod/` 继续 gitignore → `tests/skills.test.ts`。
+10. **待做**：是否把 `test:coverage` 接进 CI。
 
 第 3 步之后才动 `loop.ts`：先把重复的 HTTP 层收掉，拆主循环时才不会两边同时改。第 4 步是纯体力活，建议单独开 PR，改动动机与影响面写清楚，避免和功能改动混在一起。第一阶段的模块边界已经换了位置（`runtime/loop/*`），外部只经 `loop/index.ts` 的导出面访问，深路径导入一律改成了 `loop/index.js`。
