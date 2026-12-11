@@ -387,7 +387,7 @@ export class McpHttpClient implements McpConnection {
 
   constructor(
     readonly serverName: string,
-    private readonly config: McpHttpConfig,
+    config: McpHttpConfig,
   ) {
     // 连接前展开一次模板；后续每个请求复用同一份 header，避免环境变化导致半路换 token
     this.effectiveConfig = resolveHttpConfig(config)
@@ -480,7 +480,7 @@ export class McpHttpClient implements McpConnection {
         accept: 'application/json, text/event-stream',
         ...(this.effectiveConfig.headers ?? {}),
       }
-      const method = String(payload.method ?? '')
+      const method = typeof payload.method === 'string' ? payload.method : ''
       if (this.stateless) {
         headers['MCP-Protocol-Version'] = MCP_PROTOCOL_VERSION
         headers['Mcp-Method'] = method
@@ -1055,7 +1055,7 @@ function resolveLocalJsonSchemaRef(
 
   if (typeof current === 'boolean') return current
   if (typeof current === 'object' && current !== null && !Array.isArray(current)) {
-    return current as JsonSchemaObject
+    return current
   }
   return undefined
 }
@@ -1072,7 +1072,7 @@ function parseToolList(result: unknown): McpToolDefinition[] {
       name: tool.name,
       ...(typeof tool.description === 'string' ? { description: tool.description } : {}),
       ...(typeof tool.inputSchema === 'object' && tool.inputSchema !== null
-        ? { inputSchema: tool.inputSchema as JsonSchemaObject }
+        ? { inputSchema: tool.inputSchema }
         : {}),
     })
   }

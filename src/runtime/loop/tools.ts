@@ -214,10 +214,17 @@ export async function* runToolBatch(
             diagnosis: string
           }
       let control: GroupControl | undefined
-      const groupEnd = parallelGroup[parallelGroup.length - 1]!.index
+      const lastItem = parallelGroup[parallelGroup.length - 1]
+      if (!lastItem) {
+        throw new AppError('INVALID_INPUT', 'parallel tool group is empty')
+      }
+      const groupEnd = lastItem.index
 
       for (let g = 0; g < parallelGroup.length; g += 1) {
-        const item = parallelGroup[g]!
+        const item = parallelGroup[g]
+        // 下标来自同一数组的 length，理论上不会缺；显式守卫是为了不写 `!`，
+        // 也让"数组被并发改动"这种未来改动立刻暴露成错误而不是崩溃在 later 行。
+        if (!item) throw new AppError('INVALID_INPUT', 'parallel tool group index out of range')
         const callId = item.call.callId
         const settledItem = settled[g]
         if (!settledItem || settledItem.status === 'rejected') {
@@ -633,7 +640,8 @@ export async function* runToolBatch(
     for (const chunk of takeProgress(progressQueue)) {
       yield await rt.sink.emit('tool.progress', { callId, tool: call.toolName, ...chunk })
     }
-    if (execError !== undefined) throw execError
+    // 上游可能抛任意值；这里统一成 AppError，主循环的 `instanceof AppError` 分流才有意义
+    if (execError !== undefined) throw toAppError(execError)
     if (outcome === undefined) {
       throw new AppError('TOOL_FAILED', 'Tool execution finished without returning a result')
     }

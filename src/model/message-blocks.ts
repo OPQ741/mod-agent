@@ -21,7 +21,10 @@ export function stringifyBlocks(blocks: readonly TextualBlock[]): string {
           return block.text
         case 'tool_result':
           return block.content
-        default:
+        // thinking / tool_use 不进文本：否则同一段历史发给不同后端，
+        // 模型看到的"工具返回了什么"会不一致（见文件头注释）。
+        case 'thinking':
+        case 'tool_use':
           return ''
       }
     })

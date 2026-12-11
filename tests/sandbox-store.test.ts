@@ -28,6 +28,7 @@ import {
 import { MemoryStore } from '../src/store/memory'
 import { SqliteStore, createStore } from '../src/store/sqlite'
 import { VersionConflictError } from '../src/store/types'
+import type { Store } from '../src/store/types'
 import { PathGuard } from '../src/policy/pathguard'
 import { normalizeCommandRequest } from '../src/shared/contracts'
 import { createUsage } from '../src/shared/contracts'
@@ -513,19 +514,17 @@ describe('sandbox/index: fail-closed 选择与能力声明', () => {
   it('requireIsolation 优先于 failIfUnavailable=false，Docker 不可用时仍 fail-closed', async () => {
     const ws = await createTempWorkspace()
     try {
-      await expect(
-        selectSandbox({
-          settings: settingsWith({
-            sandbox: { enabled: true, requireIsolation: true, failIfUnavailable: false },
-          }),
-          workspaceRoot: ws.root,
-          assertCwd: (cwd) => new PathGuard({ workspaceRoot: ws.root }).assertCwd(cwd),
-          probeDocker: async () => false,
+      const error = await selectSandbox({
+        settings: settingsWith({
+          sandbox: { enabled: true, requireIsolation: true, failIfUnavailable: false },
         }),
-      ).rejects.toMatchObject({
-        code: 'SANDBOX_UNAVAILABLE',
-        message: expect.stringContaining('Required OS-level isolation'),
-      })
+        workspaceRoot: ws.root,
+        assertCwd: (cwd) => new PathGuard({ workspaceRoot: ws.root }).assertCwd(cwd),
+        probeDocker: async () => false,
+      }).catch((reason: unknown) => reason)
+      expect(error).toBeInstanceOf(AppError)
+      expect((error as AppError).code).toBe('SANDBOX_UNAVAILABLE')
+      expect((error as AppError).message).toContain('Required OS-level isolation')
     } finally {
       await ws.cleanup()
     }
@@ -649,10 +648,7 @@ describe('sandbox/docker: 加固参数不依赖镜像默认值', () => {
 
 function storeTests(
   name: string,
-  create: () => Promise<{
-    store: import('../src/store/types').Store
-    cleanup: () => Promise<void>
-  }>,
+  create: () => Promise<{ store: Store; cleanup: () => Promise<void> }>,
 ) {
   describe(`store/${name}`, () => {
     it('任务创建后可读回，带乐观锁版本号', async () => {

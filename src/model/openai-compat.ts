@@ -202,7 +202,7 @@ export function toOpenAIMessages(message: ModelMessageLike): unknown[] {
       }))
     const text = message.content
       .filter((b) => b.type === 'text')
-      .map((b) => (b as { type: 'text'; text: string }).text)
+      .map((b) => b.text)
       .join('')
     return [
       {
@@ -506,6 +506,7 @@ function interruptedOpenAIStream(
 }
 
 export function mapFinishReason(reason: string | undefined): StopReason {
+  if (!reason) return 'unknown'
   switch (reason) {
     case 'stop':
       return 'end_turn'
@@ -514,7 +515,7 @@ export function mapFinishReason(reason: string | undefined): StopReason {
     case 'length':
       return 'max_tokens'
     default:
-      return reason ? 'unknown' : 'unknown'
+      return 'unknown'
   }
 }
 

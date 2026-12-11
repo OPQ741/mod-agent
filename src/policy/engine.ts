@@ -193,8 +193,7 @@ export class PolicyEngine {
   async evaluate(request: PolicyRequest): Promise<PolicyDecision> {
     const base = {
       timeoutMs: this.settings.limits.commandTimeoutMs,
-      networkProfile: (request.command?.networkProfile ??
-        'none') as CommandRequest['networkProfile'],
+      networkProfile: request.command?.networkProfile ?? 'none',
       parameterHash: parameterHash(request.args),
     }
 
@@ -242,8 +241,7 @@ export class PolicyEngine {
   ): Promise<PolicyDecision> {
     const base = {
       timeoutMs: this.settings.limits.commandTimeoutMs,
-      networkProfile: (request.command?.networkProfile ??
-        'none') as CommandRequest['networkProfile'],
+      networkProfile: request.command?.networkProfile ?? 'none',
       parameterHash: parameterHash(request.args),
     }
 

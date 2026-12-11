@@ -17,7 +17,8 @@ import { fileURLToPath } from 'node:url'
 import { AgentRuntime } from '../src/runtime/runtime'
 import { MemoryStore } from '../src/store/memory'
 import { ScriptedProvider, type ScriptStep } from '../src/model/scripted'
-import { Logger, Metrics, noopLogger } from '../src/observability/logger'
+import type { Logger } from '../src/observability/logger'
+import { Metrics, noopLogger } from '../src/observability/logger'
 import { PathGuard } from '../src/policy/pathguard'
 import { EditEngine } from '../src/patch/edit'
 import { ToolRegistry } from '../src/tools/registry'
@@ -30,8 +31,12 @@ import {
   type Settings,
   type SettingsInput,
 } from '../src/config/settings'
-import type { CommandResult } from '../src/shared/contracts'
-import type { ToolExecutionContext } from '../src/shared/contracts'
+import type {
+  CommandOutputChunk,
+  CommandRequestInput,
+  CommandResult,
+  ToolExecutionContext,
+} from '../src/shared/contracts'
 import type { ModelRequest } from '../src/model/types'
 import type { HookDefinition } from '../src/tools/hooks'
 import type { McpServerStartupRequest } from '../src/mcp/trust'
@@ -152,7 +157,7 @@ export async function createTestRuntime(options: {
     tempDir: options.workspace,
     metrics,
     logger,
-  }) as TestRuntime
+  })
 }
 
 /** 收集生成器事件，返回 [事件列表, LoopOutcome]。 */
@@ -173,20 +178,38 @@ export function eventTypes(events: ReadonlyArray<{ type: string }>): string[] {
   return events.map((e) => e.type)
 }
 
+/**
+ * 把消息内容压成可断言的文本。
+ *
+ * `ModelMessage.content` 既可能是字符串，也可能是内容块数组；直接 `String()`
+ * 对块数组只会得到 `[object Object]`，断言会变成"永远命中不了"的假阴性。
+ */
+export function messageText(messages: ReadonlyArray<{ content: unknown }> | undefined): string {
+  return (messages ?? [])
+    .map((message) =>
+      typeof message.content === 'string' ? message.content : JSON.stringify(message.content),
+    )
+    .join('\n')
+}
+
 /* ------------------------------------------------------------------ *
  * 工具层测试脚手架
  * ------------------------------------------------------------------ */
 
+/** 记录调用参数的命令运行器返回值。 */
+export type FakeCommandRunner = ((
+  req: CommandRequestInput,
+  options?: { onOutput?: (chunk: CommandOutputChunk) => void },
+) => Promise<CommandResult>) & {
+  calls: Array<{ executable: string; args: string[] }>
+}
+
 /** 一个把结果记进内存的"命令运行器"，替代真实沙箱。 */
 export function fakeCommandRunner(
-  result:
-    | Partial<CommandResult>
-    | ((req: { executable: string; args: string[] }) => Partial<CommandResult>),
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-): (req: any) => Promise<CommandResult> {
+  result: Partial<CommandResult> | ((req: CommandRequestInput) => Partial<CommandResult>),
+): FakeCommandRunner {
   const calls: Array<{ executable: string; args: string[] }> = []
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const fn = async (req: any): Promise<CommandResult> => {
+  const fn = async (req: CommandRequestInput): Promise<CommandResult> => {
     calls.push({ executable: req.executable, args: req.args ?? [] })
     const partial = typeof result === 'function' ? result(req) : result
     const base: CommandResult = {
@@ -201,14 +224,12 @@ export function fakeCommandRunner(
     }
     return { ...base, ...partial }
   }
-  ;(fn as unknown as { calls: typeof calls }).calls = calls
-  return fn
+  return Object.assign(fn, { calls })
 }
 
 export function makeToolContext(options: {
   workspace: TempWorkspace
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  runCommand?: (req: any) => Promise<CommandResult>
+  runCommand?: FakeCommandRunner
   signal?: AbortSignal
   readTracker?: EditEngine
 }): ToolExecutionContext {

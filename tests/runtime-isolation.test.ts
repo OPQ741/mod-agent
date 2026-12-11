@@ -20,6 +20,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  AppError,
   collect,
   createTempWorkspace,
   createTestRuntime,
@@ -33,6 +34,11 @@ import {
 import { final, toolUse } from '../src/model/scripted'
 import type { ModelProvider, ModelRequest, ModelResponse } from '../src/model/types'
 import { AgentRuntime } from '../src/runtime/runtime'
+
+/** Promise 的拒绝理由必须是 Error（`AbortSignal.reason` 是 `any`）。 */
+function toError(value: unknown, fallback: string): Error {
+  return value instanceof Error ? value : new Error(fallback)
+}
 
 const workspaces: TempWorkspace[] = []
 
@@ -361,10 +367,10 @@ describe('Runtime · 恢复必须在原工作区', () => {
      * 静默在错误目录里续跑比直接报错危险：工具会对着 B 读写，
      * 而任务记录、检查点、diff 都属于 A。
      */
-    await expect(runtimeB.resume(taskId)).rejects.toMatchObject({
-      code: 'INVALID_INPUT',
-      message: expect.stringContaining(wsA.root),
-    })
+    const resumeError = await runtimeB.resume(taskId).catch((error: unknown) => error)
+    expect(resumeError).toBeInstanceOf(AppError)
+    expect((resumeError as AppError).code).toBe('INVALID_INPUT')
+    expect((resumeError as AppError).message).toContain(wsA.root)
   })
 
   it('同一工作区（Windows 大小写不同）仍可恢复', async () => {
@@ -409,10 +415,10 @@ describe('Runtime · 跨 Runtime 任务租约', () => {
     await first.next()
 
     const second = runtimeB.run(taskId)
-    await expect(second.next()).rejects.toMatchObject({
-      code: 'INVALID_INPUT',
-      message: expect.stringContaining('leased by another Runtime'),
-    })
+    const leaseError = await second.next().catch((error: unknown) => error)
+    expect(leaseError).toBeInstanceOf(AppError)
+    expect((leaseError as AppError).code).toBe('INVALID_INPUT')
+    expect((leaseError as AppError).message).toContain('leased by another Runtime')
 
     const { outcome } = await collect(first)
     expect(outcome.status).toBe('completed')
@@ -448,7 +454,7 @@ describe('Runtime · 跨 Runtime 任务租约', () => {
         providerSignal = signal
         notifyRequestStarted()
         return new Promise<ModelResponse>((_resolve, reject) => {
-          const abort = () => reject(signal?.reason ?? new Error('aborted'))
+          const abort = () => reject(toError(signal?.reason, 'aborted'))
           if (signal?.aborted) abort()
           else signal?.addEventListener('abort', abort, { once: true })
         })

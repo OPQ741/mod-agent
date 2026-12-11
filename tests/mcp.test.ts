@@ -604,10 +604,9 @@ describe('MCP · 启动门禁', () => {
     const runtime = await createTestRuntime({ workspace: ws, script: [], settings })
     const report = await runtime.doctor()
 
-    expect(report.mcpServers.find((server) => server.name === 'probe')).toMatchObject({
-      connected: false,
-      error: expect.stringContaining('No MCP startup approval handler'),
-    })
+    const probe = report.mcpServers.find((server) => server.name === 'probe')
+    expect(probe?.connected).toBe(false)
+    expect(probe?.error).toContain('No MCP startup approval handler')
     expect(await ws.exists('server-started.txt')).toBe(false)
     await runtime.close()
   })
@@ -1000,10 +999,13 @@ describe('MCP JSON Schema validation', () => {
 
   it('preflights nested schemas and rejects unsupported constraints even when a property is absent', () => {
     expect(
-      validateAgainstSchema({}, {
-        type: 'object',
-        properties: { optional: { type: 'string', format: 'email' } },
-      } as never),
+      validateAgainstSchema(
+        {},
+        {
+          type: 'object',
+          properties: { optional: { type: 'string', format: 'email' } },
+        },
+      ),
     ).toContain('unsupported JSON Schema keyword "format"')
     expect(
       validateAgainstSchema('x', {
@@ -1086,9 +1088,9 @@ describe('MCP JSON Schema validation', () => {
     expect(
       validateAgainstSchema({}, { properties: { value: { $ref: '#/$defs/missing' } } }),
     ).toContain('unresolved or unsupported local JSON Schema reference')
-    expect(
-      validateAgainstSchema('x', { $ref: 'https://example.com/schema.json' } as never),
-    ).toContain('unresolved or unsupported local JSON Schema reference')
+    expect(validateAgainstSchema('x', { $ref: 'https://example.com/schema.json' })).toContain(
+      'unresolved or unsupported local JSON Schema reference',
+    )
   })
 
   it('supports recursive local references with bounded value depth', () => {
@@ -1121,7 +1123,7 @@ describe('MCP JSON Schema validation', () => {
       validateAgainstSchema('ready', {
         type: 'string',
         format: 'email',
-      } as never),
+      }),
     ).toContain('unsupported JSON Schema keyword "format"')
     expect(
       validateAgainstSchema('x', {

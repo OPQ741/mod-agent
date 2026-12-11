@@ -155,10 +155,10 @@ describe('内核兜底：真实后端没有模型名就不发请求', () => {
     let fetched = false
     const provider = new AnthropicProvider({
       apiKey: 'test-key',
-      fetchImpl: (async () => {
+      fetchImpl: async () => {
         fetched = true
         throw new Error('network must not be called')
-      }) as never,
+      },
     })
     const runtime = await AgentRuntime.create({
       workspaceRoot,

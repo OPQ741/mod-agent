@@ -447,6 +447,8 @@ export const TASK_EVENT_TYPES = [
   'agent.message_delta',
   'approval.required',
   'approval.decided',
+  /** 审批在无人处理的情况下过期：与"被拒绝"不同，它是超时而不是人的决定。 */
+  'approval.expired',
   'file.changed',
   'validation.started',
   'validation.completed',
@@ -480,7 +482,132 @@ export const TaskEventSchema: z.ZodType<TaskEvent> = z.object({
   timestamp: z.string(),
   payload: z.unknown(),
   parentCallId: z.string().nullable().optional(),
-}) as unknown as z.ZodType<TaskEvent>
+})
+
+/**
+ * 计划事件的载荷（`task.plan_ready` / `task.plan_updated` 共用）。
+ *
+ * `plan` 保留完整计划原文：事件流是审计事实，消费端现在只读计数，
+ * 但事后要回答"提交时计划长什么样"只能靠它。
+ */
+export interface PlanEventPayload {
+  revision: number
+  steps: number
+  done: number
+  blocked: number
+  plan: unknown
+  /** 人可读的计划文件路径；没写文件时为 null。 */
+  planFilePath: string | null
+}
+
+/**
+ * `task.warning` 的载荷。
+ *
+ * 以 `reason` 区分：同一个事件类型承载多种"任务能继续、但需要人知道"的情况，
+ * 分开定义后消费端 switch reason 才能收窄到具体字段。新增 reason 必须在这里
+ * 登记，否则发送端编译不过 —— 这正是这条契约存在的意义。
+ */
+export type TaskWarningPayload =
+  | {
+      reason: 'context_compacted'
+      beforeTokens: number
+      afterTokens: number
+      folded: number
+      summarized: boolean
+      summaryChars?: number
+    }
+  | { reason: 'no_progress' | 'no_progress_compressed'; diagnosis: string }
+  | { reason: 'clarification_required'; question: string }
+  | { reason: 'cancelled'; message: string }
+  | { reason: 'output_truncated'; attempt: number; limit: number }
+  | {
+      reason: 'stream_interrupted'
+      message: string
+      recoveredToolCalls: number
+      recoveriesLeft: number
+    }
+  | { reason: 'denial_limit_reached'; message: string; denials: number }
+  | { reason: 'validation_failed'; attempt: number; limit: number; diagnosis: string }
+  | { reason: 'pause_ignored' | 'cancel_ignored'; status: TaskStatus; detail: string }
+
+/** 模型退避重试（`retry.api`）的载荷，字段与 `ModelGateway` 的 `RetryEvent` 一致。 */
+export interface RetryEventPayload {
+  attempt: number
+  maxRetries: number
+  retryDelayMs: number
+  errorStatus?: number
+  error: string
+}
+
+/**
+ * 每类事件的载荷契约。
+ *
+ * 这张表是事件流唯一的载荷定义：`EventSink.emit` 用它约束发送端，
+ * CLI / TUI / 审计端用它收窄读取端。之前 `payload` 只有 `unknown`，
+ * 发送端写错字段名、读取端读不存在的字段都不会被发现 —— 只能靠
+ * "这条分支永远走不到"来掩盖（`retry.api` 就因此错过一次字段改名）。
+ */
+export interface TaskEventPayloads {
+  'task.status_changed': {
+    from?: TaskStatus | null
+    to: TaskStatus
+    subtype?: string
+    reason?: string
+    openCalls?: number
+    unknownOutcomes?: string[]
+  }
+  'task.plan_ready': PlanEventPayload
+  'task.plan_updated': PlanEventPayload
+  'tool.started': { callId: string; tool: string; risk: ToolRisk }
+  'tool.progress': CommandOutputChunk & { callId: string; tool: string }
+  'tool.completed': {
+    callId: string
+    tool: string
+    status: 'succeeded' | 'failed' | 'timed_out' | 'cancelled'
+    durationMs: number
+    errorCode?: string
+    truncated: boolean
+  }
+  'agent.message_delta': { turn: number; text: string }
+  'approval.required': {
+    approvalId: string
+    tool: string
+    parameterHash: string
+    reason: string
+  }
+  'approval.decided': {
+    approvalId: string
+    tool: string
+    decision: string
+    by: string
+    parameterHash: string
+  }
+  'approval.expired': { approvalId: string; tool: string; expiresAt: string }
+  'file.changed': { path: string }
+  'validation.started': { checks: string[] }
+  'validation.completed': { status: ValidationReport['status']; checks: number }
+  'checkpoint.created': { checkpointId: string; version: number }
+  'task.warning': TaskWarningPayload
+  'task.completed': {
+    subtype: string
+    summary?: string
+    validationStatus: ValidationReport['status'] | 'not_run'
+    changedFiles: string[]
+    turns: number
+    permissionDenials: Array<{ toolName: string; reason: string }>
+  }
+  'task.failed': { code: string; message: string; diagnosis?: string }
+  'task.cancelled': { reason: string; phase?: 'requested' }
+  'retry.api': RetryEventPayload
+}
+
+/** 某个事件类型的载荷类型。 */
+export type TaskEventPayload<K extends TaskEventType> = TaskEventPayloads[K]
+
+/** 带类型载荷的事件视图，供读取端在收窄 `type` 后直接使用。 */
+export type TypedTaskEvent = {
+  [K in TaskEventType]: Omit<TaskEvent<TaskEventPayloads[K]>, 'type'> & { type: K }
+}[TaskEventType]
 
 /* ------------------------------------------------------------------ *
  * 权限判定（security.md §4.2）

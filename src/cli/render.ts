@@ -9,7 +9,13 @@
  * 否则 `mod --print ... --output-format json | jq` 会被诊断信息污染到解析失败。
  */
 
-import type { BudgetUsage, TaskEvent } from '../shared/contracts'
+import type {
+  BudgetUsage,
+  TaskEvent,
+  TaskEventPayload,
+  TaskEventType,
+  TaskWarningPayload,
+} from '../shared/contracts'
 import type { MetricSnapshot } from '../observability/logger'
 import type { LoopOutcome } from '../runtime/loop/index'
 import type { PendingApproval } from '../runtime/driver'
@@ -29,36 +35,70 @@ export function parseOutputFormat(value: string | undefined): OutputFormat {
   }
 }
 
+/**
+ * 取出某类事件的载荷。
+ *
+ * 存储层读回来的 `payload` 是 JSON 列（`unknown`），`switch (event.type)` 只告诉
+ * 编译器"事件类型是什么"，不会自动把载荷收窄到对应形状。收窄只允许发生在这一处，
+ * 并用 `TaskEventPayloads` 的唯一来源保证分支内字段名与发送端一致。
+ */
+function payloadOf<K extends TaskEventType>(event: TaskEvent, type: K): TaskEventPayload<K> {
+  // switch 已判定类型；再核一次标签，避免将来有人复用此函数却传错类型，
+  // 静默读到另一类事件的载荷（那会变成 `undefined` 渲染，比抛错更难查）。
+  if (event.type !== type) {
+    throw new Error(`event payload mismatch: expected ${type}, got ${event.type}`)
+  }
+  return event.payload as TaskEventPayload<K>
+}
+
 /** 把一条事件渲染成一行人类可读文本；返回 undefined 表示这条不值得占用一行。 */
 export function renderEventText(event: TaskEvent): string | undefined {
-  const payload = (event.payload ?? {}) as Record<string, unknown>
   switch (event.type) {
     case 'task.status_changed': {
-      const from = payload.from ? `${String(payload.from)} → ` : ''
-      const subtype = payload.subtype ? ` (${String(payload.subtype)})` : ''
-      return `[状态] ${from}${String(payload.to ?? '?')}${subtype}`
+      const p = payloadOf(event, 'task.status_changed')
+      const from = p.from ? `${p.from} → ` : ''
+      const subtype = p.subtype ? ` (${p.subtype})` : ''
+      return `[状态] ${from}${p.to}${subtype}`
     }
-    case 'tool.started':
-      return `[工具] ${String(payload.tool ?? '?')} 开始`
+    case 'tool.started': {
+      const p = payloadOf(event, 'tool.started')
+      return `[工具] ${p.tool} 开始`
+    }
     case 'tool.completed': {
-      const status = String(payload.status ?? '?')
-      const ms = payload.durationMs ? ` · ${String(payload.durationMs)}ms` : ''
-      const truncated = payload.truncated ? ' · 已截断' : ''
-      const err = payload.errorCode ? ` · ${String(payload.errorCode)}` : ''
-      return `[工具] ${String(payload.tool ?? '?')} ${status}${ms}${truncated}${err}`
+      const p = payloadOf(event, 'tool.completed')
+      const ms = p.durationMs ? ` · ${p.durationMs}ms` : ''
+      const truncated = p.truncated ? ' · 已截断' : ''
+      const err = p.errorCode ? ` · ${p.errorCode}` : ''
+      return `[工具] ${p.tool} ${p.status}${ms}${truncated}${err}`
     }
-    case 'approval.required':
-      return `[审批] ${String(payload.tool ?? '?')} 需要批准：${String(payload.reason ?? '')}`
-    case 'approval.decided':
-      return `[审批] ${String(payload.decision ?? '?')} · ${String(payload.tool ?? '?')} · by ${String(payload.by ?? '?')}`
-    case 'file.changed':
-      return `[改动] ${String(payload.path ?? '?')}`
-    case 'validation.started':
-      return `[验证] 开始：${Array.isArray(payload.checks) ? payload.checks.join(', ') : ''}`.trimEnd()
-    case 'validation.completed':
-      return `[验证] ${String(payload.status ?? '?')}`
-    case 'checkpoint.created':
-      return `[检查点] v${String(payload.version ?? '?')}`
+    case 'approval.required': {
+      const p = payloadOf(event, 'approval.required')
+      return `[审批] ${p.tool} 需要批准：${p.reason}`
+    }
+    case 'approval.decided': {
+      const p = payloadOf(event, 'approval.decided')
+      return `[审批] ${p.decision} · ${p.tool} · by ${p.by}`
+    }
+    case 'approval.expired': {
+      const p = payloadOf(event, 'approval.expired')
+      return `[审批] 已过期 · ${p.tool} · 截止 ${p.expiresAt}`
+    }
+    case 'file.changed': {
+      const p = payloadOf(event, 'file.changed')
+      return `[改动] ${p.path}`
+    }
+    case 'validation.started': {
+      const p = payloadOf(event, 'validation.started')
+      return `[验证] 开始：${p.checks.join(', ')}`.trimEnd()
+    }
+    case 'validation.completed': {
+      const p = payloadOf(event, 'validation.completed')
+      return `[验证] ${p.status}`
+    }
+    case 'checkpoint.created': {
+      const p = payloadOf(event, 'checkpoint.created')
+      return `[检查点] v${p.version}`
+    }
     case 'tool.progress':
       /**
        * 长命令的增量输出。
@@ -75,46 +115,64 @@ export function renderEventText(event: TaskEvent): string | undefined {
        */
       return undefined
     case 'task.warning':
-      return `[警告] ${describeWarning(payload)}`
+      return `[警告] ${describeWarning(payloadOf(event, 'task.warning'))}`
     /**
-     * 字段名必须与 `RetryEvent` 对齐（`retryDelayMs` / `error`）。
+     * 字段名必须与 `RetryEventPayload` 对齐（`retryDelayMs` / `error`）。
      * 之前这里读的是 `delayMs` / `reason` —— 两个都不存在，
      * 而这条分支又因为事件从未 emit 而永远走不到，所以一直没人发现。
+     * 现在载荷有类型，字段名写错会直接编译失败。
      */
-    case 'retry.api':
-      return `[重试] 第 ${String(payload.attempt ?? '?')}/${String(payload.maxRetries ?? '?')} 次 · 等待 ${String(payload.retryDelayMs ?? '?')}ms · ${String(payload.error ?? '')}`
+    case 'retry.api': {
+      const p = payloadOf(event, 'retry.api')
+      return `[重试] 第 ${p.attempt}/${p.maxRetries} 次 · 等待 ${p.retryDelayMs}ms · ${p.error}`
+    }
     case 'task.plan_ready': {
-      const file = payload.planFilePath ? ` · ${String(payload.planFilePath)}` : ''
-      return `[计划] 已提交 ${String(payload.steps ?? 0)} 个步骤${file}`
+      const p = payloadOf(event, 'task.plan_ready')
+      const file = p.planFilePath ? ` · ${p.planFilePath}` : ''
+      return `[计划] 已提交 ${p.steps} 个步骤${file}`
     }
     case 'task.plan_updated': {
-      const file = payload.planFilePath ? ` · ${String(payload.planFilePath)}` : ''
-      const progress = `${String(payload.done ?? 0)}/${String(payload.steps ?? 0)} 完成`
-      return `[计划] v${String(payload.revision ?? '?')} 已更新 · ${progress}${file}`
+      const p = payloadOf(event, 'task.plan_updated')
+      const file = p.planFilePath ? ` · ${p.planFilePath}` : ''
+      return `[计划] v${p.revision} 已更新 · ${p.done}/${p.steps} 完成${file}`
     }
     case 'task.completed':
       return undefined
-    case 'task.failed':
-      return `[失败] ${String(payload.code ?? '?')}：${String(payload.message ?? '')}`
-    case 'task.cancelled':
-      return `[取消] ${String(payload.reason ?? '已取消')}`
+    case 'task.failed': {
+      const p = payloadOf(event, 'task.failed')
+      return `[失败] ${p.code}：${p.message}`
+    }
+    case 'task.cancelled': {
+      const p = payloadOf(event, 'task.cancelled')
+      return `[取消] ${p.reason || '已取消'}`
+    }
     default:
-      return `[${event.type}] ${safeJson(payload)}`
+      return `[${event.type}] ${safeJson(event.payload)}`
   }
 }
 
-function describeWarning(payload: Record<string, unknown>): string {
-  const reason = String(payload.reason ?? '')
-  switch (reason) {
+function describeWarning(payload: TaskWarningPayload): string {
+  switch (payload.reason) {
     case 'context_compacted':
-      return `上下文已压缩：${String(payload.beforeTokens)} → ${String(payload.afterTokens)} tokens（折叠 ${String(payload.folded)} 条）`
+      return `上下文已压缩：${payload.beforeTokens} → ${payload.afterTokens} tokens（折叠 ${payload.folded} 条）`
     case 'no_progress':
     case 'no_progress_compressed':
       return '进度守卫触发：连续动作没有产生新进展'
     case 'clarification_required':
-      return `模型提问：${String(payload.question ?? '')}`
+      return `模型提问：${payload.question}`
     case 'cancelled':
-      return String(payload.message ?? '收到中断信号')
+      return payload.message
+    case 'pause_ignored':
+    case 'cancel_ignored':
+      return `控制请求被忽略（${payload.detail}）`
+    case 'output_truncated':
+      return `模型输出被截断（第 ${payload.attempt}/${payload.limit} 次续写）`
+    case 'stream_interrupted':
+      return `流式输出中断：${payload.message}（已恢复 ${payload.recoveredToolCalls} 个工具调用，剩余 ${payload.recoveriesLeft} 次）`
+    case 'denial_limit_reached':
+      return `审批拒绝次数达到上限（${payload.denials}）`
+    case 'validation_failed':
+      return `验证未通过（第 ${payload.attempt}/${payload.limit} 轮修复）`
     default:
       return safeJson(payload)
   }

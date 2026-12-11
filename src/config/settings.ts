@@ -365,10 +365,7 @@ export function mergeSettings(layers: readonly SettingsLayer[]): Settings {
   const ordered = [...layers].sort(
     (a, b) => LAYER_PRIORITY.indexOf(a.name) - LAYER_PRIORITY.indexOf(b.name),
   )
-  const merged: Record<string, unknown> = structuredClone(DEFAULT_SETTINGS) as Record<
-    string,
-    unknown
-  >
+  const merged: Record<string, unknown> = structuredClone(DEFAULT_SETTINGS)
   applyInto(merged, ordered)
   return SettingsSchema.parse(merged)
 }
@@ -431,9 +428,9 @@ function applyInto(target: Record<string, unknown>, ordered: readonly SettingsLa
               union.push(item)
             }
           }
-          writePath(base as Record<string, unknown>, [nested], union)
+          writePath(base, [nested], union)
         } else {
-          writePath(base as Record<string, unknown>, [nested], nestedValues[0]?.value)
+          writePath(base, [nested], nestedValues[0]?.value)
         }
       }
       writePath(target, pathParts, base)
@@ -446,7 +443,7 @@ function applyInto(target: Record<string, unknown>, ordered: readonly SettingsLa
 function collectKeys(ordered: readonly SettingsLayer[]): string[] {
   const keys = new Set<string>()
   for (const layer of ordered) {
-    for (const key of Object.keys(layer.values as Record<string, unknown>)) {
+    for (const key of Object.keys(layer.values)) {
       keys.add(key)
     }
   }
@@ -459,7 +456,7 @@ function collectNestedKeys(
 ): string[] {
   const keys = new Set<string>()
   for (const layer of ordered) {
-    const node = readPath(layer.values as Record<string, unknown>, basePath)
+    const node = readPath(layer.values, basePath)
     if (!isPlainObject(node)) continue
     for (const key of Object.keys(node)) keys.add(key)
   }
@@ -643,7 +640,7 @@ export async function saveUserSettings(
     base = { ...(parsed.value as Record<string, unknown>) }
   }
 
-  const merged = deepMergeObjects(base, patch as Record<string, unknown>)
+  const merged = deepMergeObjects(base, patch)
   const checked = SettingsSchema.safeParse(merged)
   if (!checked.success) {
     throw new Error(`写入 ${file} 前校验失败：${formatSettingsIssues(checked.error)}`)
@@ -727,7 +724,7 @@ function parseSettingsJson(
      */
     const checked = SettingsSchema.safeParse(json)
     if (!checked.success) return { ok: false, error: formatSettingsIssues(checked.error) }
-    return { ok: true, value: json as SettingsInput }
+    return { ok: true, value: json }
   } catch {
     /**
      * 不回显 `err.message`：Node 的 JSON 解析错误会带一小段原文

@@ -6,7 +6,7 @@
  * 不碰 IO），所以可以脱离主循环单独验证。
  */
 
-import { AppError } from '../../shared/errors'
+import type { AppError } from '../../shared/errors'
 import { hardenUntrustedOutput } from '../../shared/sanitize'
 import type { ContentBlock, ModelMessage } from '../../model/types'
 import type { ToolExecutionResult } from '../../shared/contracts'

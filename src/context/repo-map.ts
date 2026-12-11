@@ -319,7 +319,10 @@ async function createTsModuleResolver(root: string): Promise<TsModuleResolver | 
     const directory = path.dirname(fromFile)
     let configPath = configByDirectory.get(directory)
     if (configPath === undefined) {
-      configPath = ts.findConfigFile(directory, ts.sys.fileExists, 'tsconfig.json') ?? null
+      // 传箭头包一层：`ts.sys.fileExists` 是挂在 sys 对象上的方法，
+      // 直接当回调传会丢失 this 绑定（TypeScript 自己也没把它声明成独立函数）。
+      configPath =
+        ts.findConfigFile(directory, (file) => ts.sys.fileExists(file), 'tsconfig.json') ?? null
       if (configPath) {
         const relative = path.relative(root, configPath)
         if (

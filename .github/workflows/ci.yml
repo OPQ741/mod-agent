@@ -37,6 +37,17 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Guard tsconfig strictness & type escapes
+        # 类型检查本身只有"跑过/没跑过"两种结果，强度写在 tsconfig 里。
+        # 这两条把"强度"和"不许绕过"也变成门禁：改小 strict、加 @ts-ignore
+        # 都会在这里失败，而不是让 typecheck 静默通过。
+        run: |
+          npm run lint:tsconfig
+          npm run lint:types
+
+      - name: Package contract
+        run: npm run lint:package
+
       - name: Markdown, docs links & AGENTS.md commands
         run: |
           npm run lint:md

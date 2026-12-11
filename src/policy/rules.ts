@@ -129,8 +129,12 @@ export function matchCommand(rule: PermissionRule, segmentText: string): boolean
       }
       return text.startsWith(rule.matcher)
     }
+    // glob / domain / param 规则不用于命令文本匹配
+    case 'glob':
+    case 'domain':
+    case 'param':
+      return false
     default:
-      // glob / domain / param 规则不用于命令文本匹配
       return false
   }
 }

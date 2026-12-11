@@ -44,7 +44,7 @@ import type { ModelGateway } from '../../model/gateway'
 import type { Store } from '../../store/types'
 import { transitionWithRetry } from '../task-write'
 import type { ToolExecutor } from '../../tools/executor'
-import { ToolRegistry } from '../../tools/registry'
+import type { ToolRegistry } from '../../tools/registry'
 import type { PolicyEngine } from '../../policy/engine'
 import type { PathGuard } from '../../policy/pathguard'
 import type { EditEngine } from '../../patch/edit'
@@ -336,7 +336,7 @@ export async function* runTask(
           sink.reserve('task.status_changed', { from: observedFrom, to: status, subtype }),
         { stopIf: (current) => !assertSafeTransition(current.status, status), patch: { usage } },
       )
-      if (written.applied && written.event) {
+      if (written.applied) {
         event = sink.commit(written.event)
       } else {
         deps.logger.warn('task.finish_write_abandoned', {
@@ -408,7 +408,7 @@ export async function* runTask(
         patch: { usage },
       },
     )
-    if (started.applied && started.event) {
+    if (started.applied) {
       yield sink.commit(started.event)
     } else {
       deps.logger.warn('task.start_write_abandoned', {

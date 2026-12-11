@@ -19,6 +19,7 @@ import {
   createTempWorkspace,
   createTestRuntime,
   eventTypes,
+  messageText,
   settingsWith,
   type TempWorkspace,
   type TestRuntime,
@@ -31,9 +32,9 @@ import type { ModelRequest } from '../src/model/types'
 import type { Settings } from '../src/config/settings'
 import type { ScriptStep } from '../src/model/scripted'
 import type { HookDefinition } from '../src/tools/hooks'
-import type { TaskEvent } from '../src/shared/contracts'
+import type { TaskEvent, TaskEventPayload } from '../src/shared/contracts'
 import type { ValidationCheck } from '../src/validation/runner'
-import { DEFAULT_BUDGET } from '../src/shared/contracts'
+import type { DEFAULT_BUDGET } from '../src/shared/contracts'
 
 const workspaces: TempWorkspace[] = []
 
@@ -483,7 +484,7 @@ describe('主循环 · tool.progress', () => {
     const progress = events.filter((e) => e.type === 'tool.progress')
     expect(progress.length).toBeGreaterThan(0)
     const joined = progress
-      .map((e) => String((e.payload as { text?: unknown }).text ?? ''))
+      .map((e) => (e.payload as TaskEventPayload<'tool.progress'>).text)
       .join('')
     expect(joined).toContain('step-1')
     // 进度事件必须挂在这次调用上，而不是一条无主日志
@@ -1205,14 +1206,10 @@ describe('主循环 · 任务模式', () => {
 
     // 2) 提交后的第一轮请求就带上待办步骤（模型不必回头翻历史工具调用）。
     const lastRequest = requests.at(-1)
-    const afterSubmit = String(
-      lastRequest?.messages.map((message) => String(message.content)).join('\n') ?? '',
-    )
+    const afterSubmit = messageText(lastRequest?.messages)
     expect(afterSubmit).toContain('pending-steps: s1: extract parseStep')
     // 提交前（第一轮）不能凭空出现计划步骤。
-    expect(
-      String(requests[0]?.messages.map((message) => String(message.content)).join('\n') ?? ''),
-    ).not.toContain('pending-steps:')
+    expect(messageText(requests[0]?.messages)).not.toContain('pending-steps:')
 
     // 3) 事件流仍要留下可审计的 plan_ready。
     expect(eventTypes(events)).toContain('task.plan_ready')
@@ -1277,12 +1274,7 @@ describe('主循环 · 任务模式', () => {
     expect(latest?.completedStepIds).toEqual(['s1'])
 
     // 锚点与动态上下文只列未完成步骤，且带状态标记
-    const lastContext = String(
-      requests
-        .at(-1)
-        ?.messages.map((message) => String(message.content))
-        .join('\n') ?? '',
-    )
+    const lastContext = messageText(requests.at(-1)?.messages)
     expect(lastContext).toContain('(1/2 done)')
     expect(lastContext).toContain('pending-steps: s2 (in_progress): cover parser')
     expect(lastContext).not.toContain('pending-steps: s1:')

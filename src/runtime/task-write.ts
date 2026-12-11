@@ -41,17 +41,30 @@ export interface TaskWriteOptions {
   sleep?: (ms: number) => Promise<void>
 }
 
-export interface TaskWriteResult {
-  /** 是否真的写进去了。false 时 `state` 是**现状**，调用方据此决定怎么收场。 */
-  applied: boolean
-  state: TaskState
-  /** 写入前的状态（`applied` 为真时才有），用于发 `from → to` 事件。 */
-  previous?: TaskState
-  /** 期间观察到的版本冲突次数（可观测性用，不是错误）。 */
-  conflicts: number
-  /** 放弃写入的原因：状态守卫命中，或冲突重试耗尽。 */
-  reason?: 'state_guard' | 'version_conflict'
-}
+/**
+ * 原子写的结果。
+ *
+ * 判别式联合而不是"`applied: boolean` + 可选 `reason`"：写入失败时一定带原因，
+ * 调用方 `if (!result.applied)` 之后可以直接使用 `reason`，不必再处理 undefined。
+ * 之前这里靠调用方 `?? 'state_guard'` 兜底，等于把不变式分散到每个调用点。
+ */
+export type TaskWriteResult =
+  | {
+      applied: true
+      state: TaskState
+      /** 写入前的状态，用于发 `from → to` 事件。 */
+      previous: TaskState
+      /** 期间观察到的版本冲突次数（可观测性用，不是错误）。 */
+      conflicts: number
+    }
+  | {
+      applied: false
+      /** 现状：调用方据此决定怎么收场。 */
+      state: TaskState
+      conflicts: number
+      /** 放弃写入的原因：状态守卫命中，或冲突重试耗尽。 */
+      reason: 'state_guard' | 'version_conflict'
+    }
 
 export async function updateTaskWithRetry(
   store: Store,
@@ -100,9 +113,9 @@ function delay(ms: number): Promise<void> {
 }
 
 /** 原子迁移的结果：`applied` 为真时 `event` 与状态是在同一个事务里落库的。 */
-export interface TransitionWriteResult extends TaskWriteResult {
-  event?: TaskEvent
-}
+export type TransitionWriteResult =
+  | (Extract<TaskWriteResult, { applied: true }> & { event: TaskEvent })
+  | Extract<TaskWriteResult, { applied: false }>
 
 /**
  * 状态迁移的唯一正确写法：**状态 + 事件同事务**，冲突按退避重试，守卫命中就放弃。

@@ -96,7 +96,8 @@ describe('MCP HTTP outbound target security', () => {
       expect(requests).toBe(0)
       const response = await getMcpHttp(endpoint, {}, AbortSignal.timeout(2_000), true)
       expect(response.ok).toBe(true)
-      expect(JSON.parse(response.text).data[0].id).toBe('local-model')
+      const body = JSON.parse(response.text) as { data: Array<{ id: string }> }
+      expect(body.data[0]?.id).toBe('local-model')
       expect(requests).toBe(1)
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()))

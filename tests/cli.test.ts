@@ -915,7 +915,9 @@ describe('CLI · 自定义模型与端点', () => {
     expect(result.stdout).toContain('当前模型 deepseek-chat')
     expect(result.stdout).toContain('后端 openai-compat')
     expect(result.stdout).toContain('Model Profile 凭证')
-    const saved = JSON.parse(await fs.readFile(path.join(homeDir, '.mod', 'settings.json'), 'utf8'))
+    const saved = JSON.parse(
+      await fs.readFile(path.join(homeDir, '.mod', 'settings.json'), 'utf8'),
+    ) as { credentialRef?: string }
     expect(saved.credentialRef).toBe('deepseek')
   })
 
@@ -1567,7 +1569,7 @@ describe('CLI · 渲染与审批求解', () => {
         eventId: 'e1',
         taskId: 't1',
         seq: 1,
-        type: type as 'tool.started',
+        type: type,
         timestamp: '',
         payload,
         parentCallId: null,
@@ -1582,7 +1584,7 @@ describe('CLI · 渲染与审批求解', () => {
     const payload = buildJsonResult({
       taskId: 't1',
       durationMs: 5,
-      metrics: { counters: {}, timings: {} } as never,
+      metrics: { counters: {}, timings: {} },
     })
     expect(payload.is_error).toBe(true)
     expect(payload.subtype).toBe('error_during_execution')

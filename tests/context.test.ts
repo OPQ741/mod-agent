@@ -555,7 +555,9 @@ describe('context/compaction: 只在 turn boundary 压缩且不破坏配对', ()
     const toolMessages = result.messages.filter((m) => m.role === 'tool')
     for (const message of toolMessages) {
       expect(typeof message.content).toBe('string')
-      expect(String(message.content).length).toBeLessThan(2_000)
+      const content =
+        typeof message.content === 'string' ? message.content : JSON.stringify(message.content)
+      expect(content.length).toBeLessThan(2_000)
     }
   })
 

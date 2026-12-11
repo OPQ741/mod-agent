@@ -240,7 +240,7 @@ export async function resolveMcpHttpTarget(
 function createPinnedLookup(
   addresses: readonly McpDnsAddress[],
 ): NonNullable<RequestOptions['lookup']> {
-  return (hostname, options, callback) => {
+  return (_hostname, options, callback) => {
     if (options.all) {
       callback(
         null,

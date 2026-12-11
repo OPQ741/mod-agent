@@ -27,7 +27,21 @@ export default tseslint.config(
   },
 
   js.configs.recommended,
-  ...tseslint.configs.recommended,
+  /**
+   * 打开**类型感知**规则集（`recommended-type-checked`）。
+   *
+   * 之前的配置只跑 `recommended`（纯语法规则），像 `no-floating-promises` 这类
+   * 需要类型信息的规则一条都没生效。代价是 lint 必须能读到 tsconfig：
+   * 下面只对 TS 文件接入 `projectService`，`.mjs` / `.cjs` 脚本不在 tsconfig 的
+   * include 里，仍按纯语法规则检查。
+   */
+  ...tseslint.configs.recommendedTypeChecked,
+
+  // 脚本、配置、测试 fixture（不在 tsconfig 里）：关掉所有类型规则，避免解析报错
+  {
+    files: ['**/*.{js,mjs,cjs}'],
+    ...tseslint.configs.disableTypeChecked,
+  },
 
   // 所有 JS/TS 源文件：Node 环境
   {
@@ -37,6 +51,22 @@ export default tseslint.config(
       sourceType: 'module',
       globals: {
         ...globals.node,
+      },
+    },
+  },
+
+  // TypeScript 源文件：接入类型信息
+  {
+    files: ['**/*.{ts,mts,cts}'],
+    languageOptions: {
+      parserOptions: {
+        /**
+         * `projectService` 按文件就近找 tsconfig，不需要手工维护 project 列表；
+         * 文件不在任何 project 里会直接报错，而不是静默降级成非类型规则 ——
+         * 后者会让"以为开了类型检查"变成假的。
+         */
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
       },
     },
     rules: {
@@ -51,6 +81,53 @@ export default tseslint.config(
           caughtErrorsIgnorePattern: '^_',
         },
       ],
+
+      // ——— 类型安全 ———
+      // 漏掉 await 的 Promise 是最难靠测试发现的一类 bug：命令没跑完就往下走，
+      // 错误变成 unhandled rejection。
+      '@typescript-eslint/no-floating-promises': 'error',
+      // `if (promise)` / `new Promise(async …)` / 把 async 函数当同步回调传
+      '@typescript-eslint/no-misused-promises': 'error',
+      // await 一个非 Promise 值，通常意味着函数签名记错了
+      '@typescript-eslint/await-thenable': 'error',
+      // 联合类型在 switch 里漏分支，靠编译器兜住
+      '@typescript-eslint/switch-exhaustiveness-check': 'error',
+      // `String(obj)` / 模板字符串里塞对象会得到 [object Object]
+      '@typescript-eslint/no-base-to-string': 'error',
+      // 显式 any 一律不允许；收窄不了时用 unknown + 守卫
+      '@typescript-eslint/no-explicit-any': 'error',
+
+      /**
+       * `require-await` 关掉：本项目的 `Store` / `ModelAdapter` / 工具接口普遍用
+       * `async` 签名表达"可能异步"，实现里直接返回值是合法的接口实现。
+       * 真正要防的"忘了 await"由上面的 `no-floating-promises` 覆盖。
+       */
+      '@typescript-eslint/require-await': 'off',
+
+      // ——— 导入纪律 ———
+      // 项目开了 verbatimModuleSyntax：类型必须 `import type` 进来，
+      // 否则打包器会把纯类型当值保留（或反过来在运行时找不到导出）。
+      '@typescript-eslint/consistent-type-imports': [
+        'error',
+        { prefer: 'type-imports', fixStyle: 'separate-type-imports' },
+      ],
+    },
+  },
+
+  /**
+   * 非空断言：`src/` 里只留三处有不变式背书的用法，逐步收紧；
+   * 测试里大量用于构造 fixture（`rows[0]!`），不在这里制造噪音。
+   */
+  {
+    files: ['src/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-non-null-assertion': 'error',
+    },
+  },
+  {
+    files: ['tests/**/*.ts', 'docs/.vitepress/**/*.ts'],
+    rules: {
+      '@typescript-eslint/no-non-null-assertion': 'off',
     },
   },
 

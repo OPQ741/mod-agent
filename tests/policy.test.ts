@@ -44,7 +44,9 @@ import {
   matchSimpleIgnore,
 } from '../src/policy/pathguard'
 import { PolicyEngine, evaluateOnce, indexRules } from '../src/policy/engine'
+import type { PolicyEngineOptions } from '../src/policy/engine'
 import { AUTO_CLASSIFIER_NAME, createAutoClassifier } from '../src/policy/classifier'
+import type { SettingsInput } from '../src/config/settings'
 import { AppError } from '../src/shared/errors'
 import { normalizeCommandRequest } from '../src/shared/contracts'
 import { createTempWorkspace, settingsWith } from './helpers'
@@ -53,15 +55,16 @@ function cmd(executable: string, args: string[] = []) {
   return normalizeCommandRequest({ executable, args, cwd: 'D:/w', reason: 'test' })
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-const policy = (overrides: any = {}, extra: any = {}) =>
+const policy = (
+  overrides: SettingsInput = {},
+  extra: Partial<Omit<PolicyEngineOptions, 'settings' | 'cwd'>> = {},
+) =>
   new PolicyEngine({
     settings: settingsWith(overrides),
     cwd: process.cwd(),
     hasTty: true,
     ...extra,
   })
-
 describe('policy/command: 复合命令拆分', () => {
   it('按 && || ; | 拆段，不留尾巴', () => {
     const segments = parseCommandLine('git status && npm test; echo hi | grep x')

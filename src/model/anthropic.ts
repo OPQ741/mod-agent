@@ -223,7 +223,12 @@ export function parseAnthropicResponse(
         text += typeof block.text === 'string' ? block.text : ''
         break
       case 'thinking':
-        thinking.push({ type: 'thinking', thinking: String(block.thinking ?? '') })
+        // 上游偶尔把 thinking 塞成对象（错误回显）；只接受字符串，
+        // 否则 `String(obj)` 会得到 `[object Object]` 并原样回灌给模型。
+        thinking.push({
+          type: 'thinking',
+          thinking: typeof block.thinking === 'string' ? block.thinking : '',
+        })
         break
       case 'tool_use': {
         const input = block.input
@@ -324,7 +329,7 @@ async function* parseAnthropicStream(
 
       const json = parseSseJson(event.data)
       if (!json) continue
-      const type = typeof json.type === 'string' ? json.type : event.event
+      const type = typeof json.type === 'string' ? json.type : (event.event ?? '')
 
       switch (type) {
         case 'message_start': {
@@ -517,6 +522,7 @@ function mergeUsage(target: Record<string, unknown>, source: Record<string, unkn
 }
 
 export function mapStopReason(reason: string | undefined): StopReason {
+  if (!reason) return 'unknown'
   switch (reason) {
     case 'end_turn':
       return 'end_turn'

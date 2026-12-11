@@ -18,12 +18,20 @@ import { OpenAICompatProvider, parseOpenAIResponse } from '../src/model/openai-c
 import { ModelGateway } from '../src/model/gateway'
 import { ScriptedProvider, final } from '../src/model/scripted'
 import { parseSseBlock, readSseEvents } from '../src/model/streaming'
+import type { TaskEventPayload } from '../src/shared/contracts'
 import type {
   ModelProvider,
   ModelRequest,
   ModelResponse,
   ModelStreamChunk,
 } from '../src/model/types'
+
+/** 取出 fetch 调用里的请求体（测试断言的是发出去的 JSON）。 */
+function requestBody(init: RequestInit | undefined): Record<string, unknown> {
+  const raw = init?.body
+  if (typeof raw !== 'string') return {}
+  return JSON.parse(raw) as Record<string, unknown>
+}
 import { AgentRuntime } from '../src/runtime/runtime'
 import { CliSession } from '../src/cli/session'
 import { createMemoryIo } from '../src/cli/io'
@@ -284,7 +292,7 @@ describe('model/openai-compat: 流式与非流式结果一致', () => {
     const provider = new OpenAICompatProvider({
       baseUrl: 'https://example.test/v1',
       apiKey: 'k',
-      fetchImpl: (async () => sseResponse(openAISse(true))) as unknown as typeof fetch,
+      fetchImpl: async () => sseResponse(openAISse(true)),
     })
 
     const chunks: ModelStreamChunk[] = []
@@ -300,7 +308,7 @@ describe('model/openai-compat: 流式与非流式结果一致', () => {
     const provider = new OpenAICompatProvider({
       baseUrl: 'https://example.test/v1',
       apiKey: 'k',
-      fetchImpl: (async () => sseResponse(openAISse(false))) as unknown as typeof fetch,
+      fetchImpl: async () => sseResponse(openAISse(false)),
     })
 
     let response: ModelResponse | undefined
@@ -516,7 +524,7 @@ describe('runtime/loop: 流式增量进入事件流', () => {
     expect(deltas.length).toBeGreaterThan(1)
     expect(deltas.length).toBeLessThanOrEqual(10)
     const joined = deltas
-      .map((event) => String((event.payload as { text?: unknown }).text ?? ''))
+      .map((event) => (event.payload as TaskEventPayload<'agent.message_delta'>).text)
       .join('')
     expect(joined).toBe(longText)
 
@@ -607,7 +615,7 @@ describe('model/openai-compat: stream_options', () => {
       baseUrl: 'https://example.test/v1',
       apiKey: 'k',
       fetchImpl: (async (_url: string, init?: RequestInit) => {
-        bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
+        bodies.push(requestBody(init))
         return sseResponse(openAISse(true))
       }) as unknown as typeof fetch,
     })
@@ -627,7 +635,7 @@ describe('model/openai-compat: stream_options', () => {
       apiKey: 'k',
       fetchImpl: (async (_url: string, init?: RequestInit) => {
         calls += 1
-        bodies.push(JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>)
+        bodies.push(requestBody(init))
         if (calls === 1) {
           return new Response('{"error":"Unrecognized request argument: stream_options"}', {
             status: 400,
@@ -658,11 +666,11 @@ describe('model/openai-compat: stream_options', () => {
     const provider = new OpenAICompatProvider({
       baseUrl: 'https://example.test/v1',
       apiKey: 'k',
-      fetchImpl: (async () =>
+      fetchImpl: async () =>
         new Response('{"error":"max_tokens is too large"}', {
           status: 400,
           headers: { 'content-type': 'application/json' },
-        })) as unknown as typeof fetch,
+        }),
     })
 
     await expect(async () => {

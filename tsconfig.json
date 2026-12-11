@@ -5,10 +5,22 @@
     "moduleResolution": "bundler",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["node"],
+
+    // ——— 类型检查强度 ———
+    // 这一组是全项目的底线：任何一项被关掉，`npm run typecheck` 都会漏掉一整类错误。
+    // `scripts/verify-tsconfig-guard.mjs` 会校验它们仍然开着，防止"为了过 CI"悄悄放宽。
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
+    "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false,
+    "noUncheckedSideEffectImports": true,
+    "moduleDetection": "force",
+
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
@@ -20,6 +32,7 @@
   "include": [
     "src/**/*.ts",
     "tests/**/*.ts",
+    "evals/**/*.ts",
     "scripts/**/*.ts",
     "vitest.config.ts",
     "docs/.vitepress/**/*.ts",

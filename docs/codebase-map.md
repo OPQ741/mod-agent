@@ -175,6 +175,14 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 分支 71% 是比行覆盖更值得看的口径——差在防御性分支（超时、断流、并发冲突的 `catch` 路径）。要抬就抬分支：先盯 `cli/repl`、`render` 与 `tools/builtin`，别用行覆盖刷数字。
 
+**6. ✅ 类型检查强度已收口（2026-12-11 落地）。** 三件事一起做，缺一件都不算"类型安全"：
+
+- **类型感知 lint**：`eslint.config.mjs` 从 `recommended` 换成 `recommendedTypeChecked`，TS 文件经 `projectService` 接入 tsconfig，`.mjs` 脚本明确走 `disableTypeChecked`（否则会以"文件不在 project 里"报错，把真问题埋掉）。
+- **严格档位当契约**：`tsconfig.json` 增补 `noUnusedLocals` / `noUnusedParameters` / `noImplicitReturns` / `allowUnreachableCode: false` / `allowUnusedLabels: false` / `noUncheckedSideEffectImports` / `moduleDetection: force`，并把 `evals/` 纳入 include。`scripts/verify-tsconfig-guard.mjs` 校验这 14 项档位仍开着、且四个源目录的每个 `.ts` 都在编译列表里。
+- **载荷类型有唯一来源**：`shared/contracts.ts` 新增 `TaskEventPayloads`，`EventSink.emit` / `Runtime.appendEvent` 按事件类型约束载荷；`cli/render.ts` 与 `runtime/driver.ts` 只在读库边界收窄一次。顺带修掉三处真 bug：`retry.api` 读的是不存在的 `delayMs`/`reason`、计划文件里 `[object Object]` 的验证项、以及发了却没声明的 `approval.expired`（`tests/event-contract.test.ts` 现在双向校验）。
+
+`npm run lint` 里新增 `lint:tsconfig` / `lint:types` / `lint:package` 三道守卫，CI 的 lint job 同步执行。
+
 ### P2 · 局部重复与体验问题
 
 **6. ✅ 两个 provider 适配器的重复已消除（2026-12-10 落地）。** 抽了三个纯搬移模块，行为零变化：

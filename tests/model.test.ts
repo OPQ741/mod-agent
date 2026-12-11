@@ -48,6 +48,17 @@ function okResponse(body: unknown): Response {
   })
 }
 
+/** 取出请求体（测试断言的是两个后端发出去的 JSON 形状）。 */
+function requestBody(init: RequestInit | undefined): {
+  messages: unknown[]
+  tools: unknown[]
+  system?: unknown
+} {
+  const raw = init?.body
+  if (typeof raw !== 'string') return { messages: [], tools: [] }
+  return JSON.parse(raw) as { messages: unknown[]; tools: unknown[]; system?: unknown }
+}
+
 function httpErrorResponse(status: number, body = '{}'): Response {
   return new Response(body, { status, headers: { 'content-type': 'application/json' } })
 }
@@ -77,7 +88,7 @@ describe('model/openai-compat: 请求与响应映射', () => {
     )
     const provider = new OpenAICompatProvider({
       baseUrl: 'https://api.test/v1',
-      fetchImpl: fetchImpl as never,
+      fetchImpl: fetchImpl,
     })
     await provider.generate(baseRequest(), undefined)
 
@@ -85,7 +96,7 @@ describe('model/openai-compat: 请求与响应映射', () => {
     expect(call).toBeDefined()
     const [url, init] = call as [string, RequestInit]
     expect(url).toBe('https://api.test/v1/chat/completions')
-    const body = JSON.parse(String(init?.body))
+    const body = requestBody(init)
     expect(body.messages[0]).toEqual({ role: 'system', content: 'You are an agent' })
     expect(body.tools[0]).toEqual({
       type: 'function',
@@ -225,9 +236,9 @@ describe('model/openai-compat: 请求与响应映射', () => {
   it('网络异常 → MODEL_NETWORK，取消 → MODEL_TIMEOUT', async () => {
     const failing = new OpenAICompatProvider({
       baseUrl: 'https://api.test/v1',
-      fetchImpl: (async () => {
+      fetchImpl: async () => {
         throw new Error('socket hang up')
-      }) as never,
+      },
     })
     await expect(failing.generate(baseRequest(), undefined)).rejects.toMatchObject({
       code: 'MODEL_NETWORK',
@@ -235,11 +246,11 @@ describe('model/openai-compat: 请求与响应映射', () => {
 
     const aborting = new OpenAICompatProvider({
       baseUrl: 'https://api.test/v1',
-      fetchImpl: (async () => {
+      fetchImpl: async () => {
         const err = new Error('aborted')
         err.name = 'AbortError'
         throw err
-      }) as never,
+      },
     })
     await expect(aborting.generate(baseRequest(), undefined)).rejects.toMatchObject({
       code: 'MODEL_TIMEOUT',
@@ -260,7 +271,7 @@ describe('model/openai-compat: 请求与响应映射', () => {
     const provider = new OpenAICompatProvider({
       baseUrl: 'https://api.test/v1',
       apiKey: 'sk-test-key-1234567890',
-      fetchImpl: fetchImpl as never,
+      fetchImpl: fetchImpl,
     })
     await provider.generate(baseRequest(), undefined)
     const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit] | undefined)?.[1]
@@ -272,7 +283,7 @@ describe('model/openai-compat: 请求与响应映射', () => {
     const fetchImpl = vi.fn(async () => okResponse({ choices: [{ message: { content: 'ok' } }] }))
     const provider = new OpenAICompatProvider({
       baseUrl: 'https://api.test/v1/',
-      fetchImpl: fetchImpl as never,
+      fetchImpl: fetchImpl,
     })
     await provider.generate(baseRequest(), undefined)
     expect((fetchImpl.mock.calls[0] as unknown as [string] | undefined)?.[0]).toBe(
@@ -372,25 +383,25 @@ describe('model/anthropic: 请求与响应映射', () => {
         usage: {},
       }),
     )
-    const provider = new AnthropicProvider({ apiKey: 'k', fetchImpl: fetchImpl as never })
+    const provider = new AnthropicProvider({ apiKey: 'k', fetchImpl: fetchImpl })
     await provider.generate(baseRequest(), undefined)
     const anthropicInit = (
       fetchImpl.mock.calls[0] as unknown as [string, RequestInit] | undefined
     )?.[1]
-    const body = JSON.parse(String(anthropicInit?.body))
+    const body = requestBody(anthropicInit)
     expect(body.system).toBe('You are an agent')
     expect(body.tools[0]).toMatchObject({
       name: 'repo.read_file',
       input_schema: TOOLS[0]!.inputSchema,
     })
-    expect(anthropicInit?.headers).toMatchObject({ 'anthropic-version': expect.any(String) })
+    const anthropicHeaders = anthropicInit?.headers as Record<string, string> | undefined
+    expect(typeof anthropicHeaders?.['anthropic-version']).toBe('string')
   })
 
   it('HTTP 错误分类与 OpenAI 侧保持一致的错误码语义', async () => {
     const provider = new AnthropicProvider({
       apiKey: 'k',
-      fetchImpl: (async () =>
-        httpErrorResponse(429, '{"error":{"message":"rate limited"}}')) as never,
+      fetchImpl: async () => httpErrorResponse(429, '{"error":{"message":"rate limited"}}'),
     })
     await expect(provider.generate(baseRequest(), undefined)).rejects.toMatchObject({
       code: 'MODEL_RATE_LIMIT',
@@ -610,11 +621,11 @@ describe('model/gateway: 重试、退避、记账', () => {
   it('429 也遵守 Anthropic 返回的 Retry-After（不再退回指数退避）', async () => {
     const provider = new AnthropicProvider({
       apiKey: 'k',
-      fetchImpl: (async () =>
+      fetchImpl: async () =>
         new Response('{"error":{"message":"rate limited"}}', {
           status: 429,
           headers: { 'retry-after': '3' },
-        })) as never,
+        }),
     })
     await expect(provider.generate(baseRequest(), undefined)).rejects.toMatchObject({
       code: 'MODEL_RATE_LIMIT',
@@ -628,14 +639,14 @@ describe('model: 单价可注入（按模型画像/配置记账）', () => {
     const provider = new AnthropicProvider({
       apiKey: 'k',
       pricing: { inputUsdPerMTok: 1, outputUsdPerMTok: 2 },
-      fetchImpl: (async () =>
+      fetchImpl: async () =>
         okResponse({
           id: 'msg_1',
           model: 'claude-sonnet-4-5',
           content: [{ type: 'text', text: 'ok' }],
           stop_reason: 'end_turn',
           usage: { input_tokens: 1_000, output_tokens: 1_000 },
-        })) as never,
+        }),
     })
     const response = await provider.generate(baseRequest())
     expect(response.costUsd).toBeCloseTo(0.003, 6)
@@ -645,13 +656,13 @@ describe('model: 单价可注入（按模型画像/配置记账）', () => {
     const provider = new OpenAICompatProvider({
       baseUrl: 'https://api.test/v1',
       pricing: { inputUsdPerMTok: 0.5, outputUsdPerMTok: 1 },
-      fetchImpl: (async () =>
+      fetchImpl: async () =>
         okResponse({
           id: 'chatcmpl_1',
           model: 'gpt-4o',
           choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }],
           usage: { prompt_tokens: 1_000, completion_tokens: 1_000 },
-        })) as never,
+        }),
     })
     const response = await provider.generate(baseRequest())
     expect(response.costUsd).toBeCloseTo(0.0015, 6)

@@ -27,10 +27,13 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - `npm run docs` — 本地预览文档站（默认 `http://localhost:5173`）。
 - `npm run docs:build` — 构建静态产物到 `docs/.vitepress/dist`。
 - `npm run lint` — 全量校验：ESLint + markdownlint + 文档链接 + Prettier。
-- `npm run lint:eslint` — 仅检查 JS/TS。
+- `npm run lint:eslint` — 仅检查 JS/TS（含**类型感知**规则：`no-floating-promises`、`no-misused-promises`、`switch-exhaustiveness-check` 等）。
 - `npm run lint:md` — 仅检查 Markdown。
 - `npm run lint:links` — 按 VitePress 锚点规则校验 `docs/` 内文档的页内 / 跨页链接。
 - `npm run lint:agents` — 校验本文件里引用的 `npm run` 命令真实存在（`scripts/verify-agents-md-commands.mjs`）。
+- `npm run lint:tsconfig` — 守卫 `tsconfig.json` 的严格档位与 include 覆盖面（`scripts/verify-tsconfig-guard.mjs`）。
+- `npm run lint:types` — 扫描 `@ts-ignore` / `@ts-nocheck` / 裸 `@ts-expect-error` / `any` 逃逸（`scripts/verify-type-escapes.mjs`）。
+- `npm run lint:package` — 校验 `package.json` 入口字段、`engines` 与 `lint` 汇总（`scripts/verify-package-contract.mjs`）。
 - `npm run lint:fix` — 自动修复 ESLint / markdownlint / Prettier 问题。
 - `npm run format:check` — 仅检查格式，不写文件。
 - `npm run typecheck` — TypeScript strict 类型检查（`tsc --noEmit`）。
@@ -58,6 +61,8 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 | 改 VitePress 站点配置（主题、导航、构建）              | `docs/.vitepress/config.mts`；主题/静态资源在 `docs/public/`                                                                                                                                                                                                                        | `npm run docs:build`                                                                              |
 | 修本文件里引用的命令是否还存在                         | `scripts/verify-agents-md-commands.mjs`；改 `package.json` scripts 或本文件后必跑                                                                                                                                                                                                   | `npm run lint:agents`                                                                             |
 | 修 ESLint / Prettier / commitlint / markdownlint 规则  | 分别对应 `eslint.config.mjs`、`.prettierrc.json`、`commitlint.config.mjs`、`.markdownlint-cli2.jsonc`                                                                                                                                                                               | `npm run lint`                                                                                    |
+| 改 tsconfig 严格档位 / include                         | `tsconfig.json`；档位是契约，必须同步 `scripts/verify-tsconfig-guard.mjs` 的期望值                                                                                                                                                                                                  | `npm run lint:tsconfig` → `npm run typecheck`                                                     |
+| 改 package.json 入口 / scripts / engines               | `package.json`；新增子校验必须同时挂进 `lint` 汇总，`scripts/verify-package-contract.mjs` 会拦                                                                                                                                                                                      | `npm run lint:package`                                                                            |
 | 改跨层依赖 / 新增跨目录 import                         | `eslint.boundaries.mjs` 里的分层规则表；方向依据见 `docs/codebase-map.md` §5                                                                                                                                                                                                        | `npm run lint:eslint`（探针文件验证规则确实会拦）                                                 |
 | 改 Git 钩子                                            | `.husky/pre-commit`、`.husky/commit-msg`；配 `lint-staged.config.mjs` 决定哪些文件跑哪些命令                                                                                                                                                                                        | 本地 `git commit` 空提交一次自测                                                                  |
 | 改 CI / GitHub Actions                                 | `.github/workflows/*.yml`；`.nvmrc` 决定 Node 版本；`dependabot.yml` 决定依赖更新节奏                                                                                                                                                                                               | `actionlint`（可选），推送后看 Actions                                                            |
@@ -93,6 +98,8 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - 源码里不要再按 `import.meta.url` 找 `package.json`：打包后入口层级会变，这类写法会静默降级。需要版本号等构建期信息，走 `scripts/build.mjs` 的 `define` 注入（`__MOD_AGENT_VERSION__`），并同步 `vitest.config.ts` 的 `define`。
 - source map 的开关写在 `src/cli/main.ts`（`process.setSourceMapsEnabled(true)`），不要改成 `NODE_OPTIONS=--enable-source-maps`：那个环境变量会传给本 CLI 派生的每个子进程（命令执行、沙箱、测试），连别人的运行时行为一起改。
 - 禁止用 `--no-verify` 跳过 Git 钩子、或注释掉失败的检查来「让 CI 变绿」。
+- 禁止为了让类型检查通过而改小 `tsconfig.json` 的严格档位，或新增 `as any` / `@ts-ignore` / 裸 `@ts-expect-error`：前两者由 `scripts/verify-tsconfig-guard.mjs`、`scripts/verify-type-escapes.mjs` 拦截，确需放开时先改脚本并写明理由。
+- 事件类型与载荷以 `src/shared/contracts.ts` 的 `TASK_EVENT_TYPES` / `TaskEventPayloads` 为唯一来源：新增事件要同时登记类型、载荷与至少一个发送点，`tests/event-contract.test.ts` 双向校验。
 - 文本文件统一 LF（见 `.gitattributes`），不要修改 git 的 `core.autocrlf` 设置。
 - 提交信息必须符合 Conventional Commits（`commit-msg` 钩子会拦，`release-please` 也依赖它）。
 - 不要在生成的源码、提交信息、日志或测试报告中输出密钥、Token、密码等敏感数据（`secret-scan.yml` 会跑 gitleaks）。

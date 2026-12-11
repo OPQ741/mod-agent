@@ -512,7 +512,9 @@ describe('tools/executor: 八阶段生命周期', () => {
         hooks: {
           // 用真实结果做判断：既验证 hook 拿得到 result，也验证 replaceOutput 生效
           postToolUse: async ({ result }) =>
-            String(result.output ?? '').includes('sk-') ? { replaceOutput: '[scrubbed]' } : {},
+            (typeof result.output === 'string' ? result.output : '').includes('sk-')
+              ? { replaceOutput: '[scrubbed]' }
+              : {},
         },
       })
       const result = await runTool(executor, 'secret.tool', { message: 'x' })
@@ -749,9 +751,10 @@ describe('tools/builtin: repo 工具（ACI 纪律）', () => {
   it('repo.git_commit 只提交暂存区：绝不自动 git add，也不碰 push / amend', async () => {
     await withWorkspace(async (ws) => {
       const runner = fakeCommandRunner((req) => {
-        if (req.args[0] === 'diff') return { exitCode: 1 }
-        if (req.args[0] === 'commit') return { stdout: '[main abc123] msg\n', exitCode: 0 }
-        if (req.args[0] === 'rev-parse') return { stdout: 'abc123\n', exitCode: 0 }
+        const args = req.args ?? []
+        if (args[0] === 'diff') return { exitCode: 1 }
+        if (args[0] === 'commit') return { stdout: '[main abc123] msg\n', exitCode: 0 }
+        if (args[0] === 'rev-parse') return { stdout: 'abc123\n', exitCode: 0 }
         return { exitCode: 0 }
       })
       const tool = createGitCommitTool({
@@ -821,10 +824,9 @@ describe('tools/builtin: repo 工具（ACI 纪律）', () => {
         { path: ws.root },
         makeToolContext({ workspace: ws, runCommand: runner }),
       )
-      expect(
-        (runner as unknown as { calls: Array<{ executable: string }> }).calls[0]!.executable,
-      ).toBe('git')
-      expect(out).toMatchObject({ dirty: true, branch: expect.any(String) })
+      expect(runner.calls[0]?.executable).toBe('git')
+      expect(out).toMatchObject({ dirty: true })
+      expect(typeof (out as { branch?: unknown }).branch).toBe('string')
     })
   })
 
@@ -864,7 +866,7 @@ describe('tools/builtin: edit / write', () => {
     await withWorkspace(async (ws) => {
       const file = await ws.write('src/a.ts', 'const value = 1\n')
       const editEngine = new EditEngine()
-      await editEngine.recordRead(
+      editEngine.recordRead(
         file,
         (await import('node:fs')).statSync(file).mtimeMs,
         'const value = 1\n',
@@ -906,11 +908,7 @@ describe('tools/builtin: edit / write', () => {
     await withWorkspace(async (ws) => {
       const file = await ws.write('src/a.ts', 'original\n')
       const editEngine = new EditEngine()
-      await editEngine.recordRead(
-        file,
-        (await import('node:fs')).statSync(file).mtimeMs,
-        'original\n',
-      )
+      editEngine.recordRead(file, (await import('node:fs')).statSync(file).mtimeMs, 'original\n')
       const tool = createWriteFileTool({ pathGuard: makePathGuard(ws) })
       await expect(
         tool.execute(
@@ -942,11 +940,7 @@ describe('tools/builtin: edit / write', () => {
     await withWorkspace(async (ws) => {
       const file = await ws.write('config.json', '{ "a": 1 }')
       const editEngine = new EditEngine()
-      await editEngine.recordRead(
-        file,
-        (await import('node:fs')).statSync(file).mtimeMs,
-        '{ "a": 1 }',
-      )
+      editEngine.recordRead(file, (await import('node:fs')).statSync(file).mtimeMs, '{ "a": 1 }')
       const tool = createEditFileTool({ pathGuard: makePathGuard(ws) })
       await expect(
         tool.execute(

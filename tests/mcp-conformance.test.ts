@@ -123,10 +123,8 @@ describe('MCP 契约 · 官方 SDK server 作为对端', () => {
       expect(result.text).toContain('UNTRUSTED EXTERNAL CONTENT')
       expect(result.isError).toBe(false)
 
-      await expect(tool.execute({ text: 42 } as never, {} as never)).rejects.toThrow(
-        /Invalid arguments/u,
-      )
-      await expect(tool.execute({} as never, {} as never)).rejects.toThrow(/Invalid arguments/u)
+      await expect(tool.execute({ text: 42 }, {} as never)).rejects.toThrow(/Invalid arguments/u)
+      await expect(tool.execute({}, {} as never)).rejects.toThrow(/Invalid arguments/u)
     } finally {
       await client.close()
       await ws.cleanup()

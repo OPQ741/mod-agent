@@ -17,7 +17,7 @@
  * 工具错误是数据不是异常，模型下一轮顺手就能改对。
  */
 
-import { z } from 'zod'
+import type { z } from 'zod'
 import { asRecord } from '../shared/casts'
 import type {
   AgentTool,
@@ -510,7 +510,12 @@ export function renderOutput(output: unknown): string {
   try {
     return JSON.stringify(output, null, 2)
   } catch {
-    return String(output)
+    /**
+     * 循环引用会让 `JSON.stringify` 抛错。此时**不要**退回 `String(output)`：
+     * 对普通对象它只会得到 `[object Object]`，模型会以为工具返回了这个字符串。
+     * 明确告知"结果无法序列化"比给一份看起来合法的假数据更安全。
+     */
+    return '[output could not be serialized: circular reference or non-JSON value]'
   }
 }
 

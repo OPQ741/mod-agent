@@ -15,10 +15,15 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import type {
   Budget,
+  CommandRequest,
+  CommandRequestInput,
   CommandResult,
   ExecutionPlan,
+  NetworkProfile,
   PermissionMode,
   TaskEvent,
+  TaskEventPayload,
+  TaskEventType,
   TaskMode,
 } from '../shared/contracts'
 import { DEFAULT_BUDGET, isTerminalStatus } from '../shared/contracts'
@@ -78,7 +83,7 @@ import {
 import { selectSandbox, type SandboxBackend } from '../sandbox/index'
 import type { SandboxSelection } from '../sandbox/index'
 import { ModelGateway } from '../model/gateway'
-import type { ModelProvider } from '../model/types'
+import type { ModelMessage, ModelProvider } from '../model/types'
 import { createStore } from '../store/sqlite'
 import type { Store, TaskState } from '../store/types'
 import { Logger, Metrics } from '../observability/logger'
@@ -118,7 +123,7 @@ const INTERRUPTED_TASK_STATUSES = new Set([
  * 不能把历史读取记录伪装成对当前磁盘内容的新鲜读取。
  */
 async function collectPreviouslyReadPaths(
-  messages: readonly import('../model/types').ModelMessage[],
+  messages: readonly ModelMessage[],
   workspaceRoot: string,
 ): Promise<string[]> {
   const root = await fs.realpath(workspaceRoot).catch(() => path.resolve(workspaceRoot))
@@ -1702,7 +1707,11 @@ export class AgentRuntime {
     }
   }
 
-  async appendEvent(taskId: string, type: string, payload: unknown): Promise<void> {
+  async appendEvent<K extends TaskEventType>(
+    taskId: string,
+    type: K,
+    payload: TaskEventPayload<K>,
+  ): Promise<void> {
     const events = await this.store.readAllEvents(taskId)
     const seq = events.length + 1
     await this.store.appendEvents(taskId, [
@@ -1813,7 +1822,17 @@ function renderPlanMarkdown(taskId: string, plan: ExecutionPlan | undefined, now
   }
   lines.push('')
   if (plan.validation.length > 0) {
-    lines.push('## 验证', '', ...plan.validation.map((item) => `- ${item}`), '')
+    // 这里曾经直接插值 `item`，写进计划文件的是 `[object Object]`：
+    // 验证项是对象（command / purpose / required），必须显式摊平。
+    lines.push(
+      '## 验证',
+      '',
+      ...plan.validation.map((item) => {
+        const optional = item.required ? '' : '（可选）'
+        return `- \`${item.command.join(' ')}\`${optional} — ${item.purpose}`
+      }),
+      '',
+    )
   }
   return lines.join('\n')
 }
@@ -1897,9 +1916,9 @@ function toKind(id: string): ValidationCheck['kind'] {
 }
 
 function normalize(
-  req: import('../shared/contracts').CommandRequestInput,
-  defaultNetworkProfile: import('../shared/contracts').NetworkProfile,
-): import('../shared/contracts').CommandRequest {
+  req: CommandRequestInput,
+  defaultNetworkProfile: NetworkProfile,
+): CommandRequest {
   return {
     executable: req.executable,
     args: req.args ?? [],

@@ -85,7 +85,8 @@ export async function runRepl(options: ReplOptions): Promise<number> {
   }
 
   const handleSlash = async (input: string): Promise<'continue' | 'exit'> => {
-    const [command, ...rest] = input.slice(1).split(/\s+/)
+    // `command` 可能为 undefined（输入只有一个 `/`），默认空串让 switch 落在 default 分支
+    const [command = '', ...rest] = input.slice(1).split(/\s+/)
     const argument = rest.join(' ').trim()
     switch (command) {
       case 'help':

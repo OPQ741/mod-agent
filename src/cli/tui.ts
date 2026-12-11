@@ -175,9 +175,9 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     event(item) {
       const payload = isRecord(item.payload) ? item.payload : {}
       const stringValue = (key: string, fallback = ''): string =>
-        typeof payload[key] === 'string' ? (payload[key] as string) : fallback
+        typeof payload[key] === 'string' ? payload[key] : fallback
       const numberValue = (key: string): number | undefined =>
-        typeof payload[key] === 'number' ? (payload[key] as number) : undefined
+        typeof payload[key] === 'number' ? payload[key] : undefined
 
       switch (item.type) {
         case 'agent.message_delta': {
@@ -494,7 +494,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   // Event delivery may be retried by persistence / reconnect layers. Keep a bounded
   // sliding window so replayed deltas do not append duplicate assistant text.
   const seenEventIds = new Set<string>()
-  const eventIdRing: Array<string | undefined> = new Array(4_096)
+  const eventIdRing = new Array<string | undefined>(4_096).fill(undefined)
   const MAX_SEEN_EVENT_IDS = eventIdRing.length
   let eventIdCursor = 0
   let eventIdCount = 0
@@ -640,7 +640,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     }
     const detail = Object.entries(payload)
       .filter(
-        ([key, value]) =>
+        (entry): entry is [string, string | number] =>
           [
             'status',
             'path',
@@ -650,8 +650,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             'reason',
             'exitCode',
             'summary',
-          ].includes(key) &&
-          (typeof value === 'string' || typeof value === 'number'),
+          ].includes(entry[0]) &&
+          (typeof entry[1] === 'string' || typeof entry[1] === 'number'),
       )
       .map(([key, value]) => `${key}=${value}`)
       .join(' · ')
@@ -691,7 +691,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       }
     }
     visible.reverse()
-    const body: string[] = new Array(Math.max(0, bodyRows - visible.length)).fill('')
+    const body: string[] = new Array<string>(Math.max(0, bodyRows - visible.length)).fill('')
     for (const line of visible) {
       const fitted = fit(line.text, columns)
       body.push(line.tone === 'warn' ? `${WARN}${fitted}${RESET}` : fitted)

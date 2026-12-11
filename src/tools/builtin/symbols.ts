@@ -10,11 +10,13 @@
  */
 
 import { constants, promises as fs } from 'node:fs'
+import type { Dirent } from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
 
 import { AppError } from '../../shared/errors'
 import type { AgentTool } from '../../shared/contracts'
+import type * as tsTypes from 'typescript'
 import type { PathGuard } from '../../policy/pathguard'
 
 const INDEXED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs'])
@@ -127,7 +129,7 @@ async function buildIndex(
   const truncatedFiles = discovered.length > MAX_FILES
   const files = new Map<string, CachedFileSymbols>()
   const symbols: SymbolRecord[] = []
-  let ts: typeof import('typescript') | undefined
+  let ts: typeof tsTypes | undefined
   let truncatedSymbols = false
 
   for (const file of discovered.slice(0, MAX_FILES)) {
@@ -196,7 +198,7 @@ async function collectFiles(
 ): Promise<string[]> {
   const files: string[] = []
   const walk = async (dir: string): Promise<void> => {
-    let entries: import('node:fs').Dirent[]
+    let entries: Dirent[]
     try {
       entries = await fs.readdir(dir, { withFileTypes: true })
     } catch {
@@ -219,14 +221,14 @@ async function collectFiles(
 }
 
 function visitDeclarations(
-  ts: typeof import('typescript'),
-  source: import('typescript').SourceFile,
+  ts: typeof tsTypes,
+  source: tsTypes.SourceFile,
   file: string,
   root: string,
   out: SymbolRecord[],
   maxSymbols = MAX_SYMBOLS,
 ): void {
-  const visit = (node: import('typescript').Node, container?: string): void => {
+  const visit = (node: tsTypes.Node, container?: string): void => {
     if (out.length >= maxSymbols) return
     const entry = declarationEntry(ts, node, container)
     if (entry) {
@@ -255,10 +257,10 @@ function visitDeclarations(
 }
 
 function declarationEntry(
-  ts: typeof import('typescript'),
-  node: import('typescript').Node,
+  ts: typeof tsTypes,
+  node: tsTypes.Node,
   container?: string,
-): { name: string; kind: SymbolKind; nameNode: import('typescript').Node } | undefined {
+): { name: string; kind: SymbolKind; nameNode: tsTypes.Node } | undefined {
   if (
     ts.isFunctionDeclaration(node) ||
     ts.isClassDeclaration(node) ||
@@ -266,7 +268,7 @@ function declarationEntry(
     ts.isTypeAliasDeclaration(node) ||
     ts.isEnumDeclaration(node)
   ) {
-    const nameNode = (node as { name?: import('typescript').Node }).name
+    const nameNode = (node as { name?: tsTypes.Node }).name
     if (!nameNode || !ts.isIdentifier(nameNode)) return undefined
     const kind: SymbolKind = ts.isFunctionDeclaration(node)
       ? 'function'
@@ -286,7 +288,7 @@ function declarationEntry(
       ts.isPropertyDeclaration(node) ||
       ts.isPropertySignature(node))
   ) {
-    const nameNode = (node as { name?: import('typescript').Node }).name
+    const nameNode = (node as { name?: tsTypes.Node }).name
     if (!nameNode || !ts.isIdentifier(nameNode)) return undefined
     return {
       name: nameNode.text,
@@ -300,17 +302,12 @@ function declarationEntry(
   return undefined
 }
 
-function hasExportModifier(
-  ts: typeof import('typescript'),
-  node: import('typescript').Node,
-): boolean {
-  const modifiers = (
-    node as { modifiers?: import('typescript').NodeArray<import('typescript').ModifierLike> }
-  ).modifiers
+function hasExportModifier(ts: typeof tsTypes, node: tsTypes.Node): boolean {
+  const modifiers = (node as { modifiers?: tsTypes.NodeArray<tsTypes.ModifierLike> }).modifiers
   return modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ?? false
 }
 
-async function loadTypeScript(): Promise<typeof import('typescript')> {
+async function loadTypeScript(): Promise<typeof tsTypes> {
   try {
     return await import('typescript')
   } catch (err) {

@@ -128,14 +128,14 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
       const current = await worktreeDiffStructured(info)
       const file = current.files.find((candidate) => candidate.path === item.path)
       const hunk = file?.hunks.find((candidate) => candidate.patchHash === item.patchHash)
-      if (!hunk) {
+      if (!file || !hunk) {
         stale += 1
         input.io.out(`↻ 已变化，跳过旧快照：${safeTerminalText(item.path)}\n`)
         continue
       }
 
       input.io.out(
-        `\n[${safeTerminalText(item.path)}] Hunk ${hunk.index + 1}/${file!.hunks.length}` +
+        `\n[${safeTerminalText(item.path)}] Hunk ${hunk.index + 1}/${file.hunks.length}` +
           ` · +${hunk.additions}/-${hunk.deletions}\n`,
       )
       const visibleLines = hunk.lines.slice(0, 40)

@@ -316,32 +316,28 @@ export class SqliteStore implements Store {
   async getTask(taskId: string): Promise<TaskState | undefined> {
     this.assertOpen()
     const row = this.db.prepare(`SELECT * FROM coding_tasks WHERE id = ?`).get(taskId) as
-      Record<string, unknown> | undefined
+      TaskRow | undefined
     if (!row) return undefined
     return {
-      id: String(row.id),
-      title: String(row.title),
-      userRequest: String(row.user_request),
+      id: row.id,
+      title: row.title,
+      userRequest: row.user_request,
       mode: row.mode as TaskState['mode'],
       status: row.status as TaskStatus,
-      stateVersion: Number(row.state_version),
-      workspaceRoot: String(row.workspace_root),
-      ...(row.base_commit ? { baseCommit: String(row.base_commit) } : {}),
-      ...(row.worktree_ref ? { worktreeRef: String(row.worktree_ref) } : {}),
+      stateVersion: row.state_version,
+      workspaceRoot: row.workspace_root,
+      ...(row.base_commit ? { baseCommit: row.base_commit } : {}),
+      ...(row.worktree_ref ? { worktreeRef: row.worktree_ref } : {}),
       // 列由本模块自己写入，正常不会解析失败；真失败说明行已损坏，
       // 此时按"新建任务"对齐（默认预算 + 零用量），不会悄悄放大限额。
-      budget: parseJson<Budget>(String(row.budget_json), DEFAULT_BUDGET),
-      usage: parseJson<BudgetUsage>(String(row.usage_json), createUsage()),
-      ...(row.plan_version !== null && row.plan_version !== undefined
-        ? { planVersion: Number(row.plan_version) }
-        : {}),
-      ...(row.current_checkpoint_id
-        ? { currentCheckpointId: String(row.current_checkpoint_id) }
-        : {}),
-      ...(row.last_error_code ? { lastErrorCode: String(row.last_error_code) } : {}),
-      ...(row.cancel_requested_at ? { cancelRequestedAt: String(row.cancel_requested_at) } : {}),
-      createdAt: String(row.created_at),
-      updatedAt: String(row.updated_at),
+      budget: parseJson<Budget>(row.budget_json, DEFAULT_BUDGET),
+      usage: parseJson<BudgetUsage>(row.usage_json, createUsage()),
+      ...(row.plan_version !== null ? { planVersion: row.plan_version } : {}),
+      ...(row.current_checkpoint_id ? { currentCheckpointId: row.current_checkpoint_id } : {}),
+      ...(row.last_error_code ? { lastErrorCode: row.last_error_code } : {}),
+      ...(row.cancel_requested_at ? { cancelRequestedAt: row.cancel_requested_at } : {}),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
       messages: await this.getMessages(taskId),
     }
   }
@@ -530,7 +526,7 @@ export class SqliteStore implements Store {
     this.assertOpen()
     const rows = this.db
       .prepare(`SELECT * FROM task_events WHERE task_id = ? AND seq > ? ORDER BY seq`)
-      .all(taskId, seq) as Array<Record<string, unknown>>
+      .all(taskId, seq) as EventRow[]
     return rows.map(toEvent)
   }
 
@@ -538,7 +534,7 @@ export class SqliteStore implements Store {
     this.assertOpen()
     const rows = this.db
       .prepare(`SELECT * FROM task_events WHERE task_id = ? ORDER BY seq`)
-      .all(taskId) as Array<Record<string, unknown>>
+      .all(taskId) as EventRow[]
     return rows.map(toEvent)
   }
 
@@ -659,7 +655,7 @@ export class SqliteStore implements Store {
     this.assertOpen()
     const row = this.db
       .prepare(`SELECT * FROM task_checkpoints WHERE task_id = ? ORDER BY version DESC LIMIT 1`)
-      .get(taskId) as Record<string, unknown> | undefined
+      .get(taskId) as CheckpointRow | undefined
     return row ? toCheckpoint(row) : undefined
   }
 
@@ -692,7 +688,7 @@ export class SqliteStore implements Store {
   async getApproval(id: string): Promise<ApprovalRecord | undefined> {
     this.assertOpen()
     const row = this.db.prepare(`SELECT * FROM approvals WHERE id = ?`).get(id) as
-      Record<string, unknown> | undefined
+      ApprovalRow | undefined
     return row ? toApproval(row) : undefined
   }
 
@@ -705,7 +701,7 @@ export class SqliteStore implements Store {
       .prepare(
         `SELECT * FROM approvals WHERE task_id = ? AND parameter_hash = ? AND status = 'pending' LIMIT 1`,
       )
-      .get(taskId, parameterHash) as Record<string, unknown> | undefined
+      .get(taskId, parameterHash) as ApprovalRow | undefined
     return row ? toApproval(row) : undefined
   }
 
@@ -805,7 +801,7 @@ export class SqliteStore implements Store {
     this.assertOpen()
     const rows = this.db
       .prepare(`SELECT * FROM tool_calls WHERE task_id = ? AND status = 'started'`)
-      .all(taskId) as Array<Record<string, unknown>>
+      .all(taskId) as ToolCallRow[]
     return rows.map(toToolCall)
   }
 
@@ -832,17 +828,8 @@ export class SqliteStore implements Store {
     this.assertOpen()
     const rows = this.db
       .prepare(`SELECT * FROM task_artifacts WHERE task_id = ? ORDER BY created_at`)
-      .all(taskId) as Array<Record<string, unknown>>
-    return rows.map((row) => ({
-      id: String(row.id),
-      taskId: String(row.task_id),
-      kind: String(row.kind),
-      uri: String(row.uri),
-      sha256: String(row.sha256),
-      sizeBytes: Number(row.size_bytes ?? 0),
-      ...(row.metadata_json ? { metadata: parseJson(String(row.metadata_json), {}) } : {}),
-      createdAt: String(row.created_at),
-    }))
+      .all(taskId) as ArtifactRow[]
+    return rows.map(toArtifact)
   }
 
   async close(): Promise<void> {
@@ -886,7 +873,7 @@ function messageOf(err: unknown): string {
 
 function changesOf(result: unknown): number {
   if (typeof result === 'object' && result !== null && 'changes' in result) {
-    return Number((result as { changes: unknown }).changes ?? 1)
+    return Number(result.changes ?? 1)
   }
   // 老版本 StatementSync.run() 返回 undefined，视为成功
   return 1
@@ -909,76 +896,181 @@ function parseJsonOpt<T>(text: string): T | undefined {
   }
 }
 
-function toEvent(row: Record<string, unknown>): TaskEvent {
+/* ------------------------------------------------------------------ *
+ * 行类型
+ *
+ * `node:sqlite` 的 `StatementSync.get()` / `.all()` 返回 `Record<string, unknown>`，
+ * 之前整份映射层都用 `String(row.x)` 硬转：一旦列类型与预期不符（迁移漏加列、
+ * 以后换 JSON 列），得到的是 `[object Object]` 这种"看起来有值"的脏数据，而不是
+ * 立刻暴露的错误。这里按建表语句把每张表的行形状写清楚，映射层直接读字段。
+ * ------------------------------------------------------------------ */
+
+interface TaskRow {
+  id: string
+  title: string
+  user_request: string
+  mode: string
+  status: string
+  state_version: number
+  workspace_root: string
+  base_commit: string | null
+  worktree_ref: string | null
+  budget_json: string
+  usage_json: string
+  plan_version: number | null
+  current_checkpoint_id: string | null
+  last_error_code: string | null
+  cancel_requested_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+interface EventRow {
+  /** AUTOINCREMENT 主键：只在 `eventId` 兜底里用得到。 */
+  id: number
+  task_id: string
+  seq: number
+  event_type: string
+  payload_json: string
+  parent_call_id: string | null
+  created_at: string
+}
+
+interface CheckpointRow {
+  id: string
+  task_id: string
+  version: number
+  status: string
+  plan_json: string | null
+  completed_steps_json: string
+  changed_files_json: string
+  context_summary_json: string | null
+  workspace_snapshot_ref: string | null
+  message_count: number
+  created_at: string
+}
+
+interface ApprovalRow {
+  id: string
+  task_id: string
+  tool_call_id: string | null
+  tool_name: string
+  request_summary: string
+  parameter_hash: string
+  policy_version: string
+  status: string
+  requested_at: string
+  expires_at: string
+  decided_by: string | null
+  decided_at: string | null
+  decision_reason: string | null
+}
+
+interface ToolCallRow {
+  id: string
+  task_id: string
+  tool_name: string
+  input_hash: string
+  idempotency_key: string
+  idempotency: string
+  status: string
+  started_at: string
+  finished_at: string | null
+  duration_ms: number | null
+  error_code: string | null
+  retry_count: number
+  result_ref: string | null
+}
+
+interface ArtifactRow {
+  id: string
+  task_id: string
+  kind: string
+  uri: string
+  sha256: string
+  size_bytes: number
+  metadata_json: string | null
+  created_at: string
+}
+
+function toEvent(row: EventRow): TaskEvent {
   return {
-    eventId: String(row.id ?? `${row.task_id}:${row.seq}`),
-    taskId: String(row.task_id),
-    seq: Number(row.seq),
-    type: String(row.event_type),
-    timestamp: String(row.created_at),
-    payload: parseJson(String(row.payload_json ?? '{}'), {}),
-    parentCallId:
-      row.parent_call_id === null || row.parent_call_id === undefined
-        ? null
-        : String(row.parent_call_id),
+    eventId: String(row.id),
+    taskId: row.task_id,
+    seq: row.seq,
+    type: row.event_type,
+    timestamp: row.created_at,
+    payload: parseJson(row.payload_json, {}),
+    parentCallId: row.parent_call_id,
   }
 }
 
-function toCheckpoint(row: Record<string, unknown>): Checkpoint {
+function toCheckpoint(row: CheckpointRow): Checkpoint {
   // 计划解析不出来就当作"没存计划"，而不是塞一个空对象冒充合法计划 ——
   // 空对象会让下游以为计划存在却没有步骤，诊断信息反而更差。
-  const plan = row.plan_json ? parseJsonOpt<ExecutionPlan>(String(row.plan_json)) : undefined
+  const plan = row.plan_json ? parseJsonOpt<ExecutionPlan>(row.plan_json) : undefined
   return {
-    id: String(row.id),
-    taskId: String(row.task_id),
-    version: Number(row.version),
+    id: row.id,
+    taskId: row.task_id,
+    version: row.version,
     status: row.status as TaskStatus,
     ...(plan ? { plan } : {}),
-    completedStepIds: parseJson(String(row.completed_steps_json ?? '[]'), [] as string[]),
-    changedFiles: parseJson(String(row.changed_files_json ?? '[]'), [] as string[]),
-    ...(row.context_summary_json ? { contextSummary: String(row.context_summary_json) } : {}),
-    ...(row.workspace_snapshot_ref
-      ? { workspaceSnapshotRef: String(row.workspace_snapshot_ref) }
-      : {}),
-    messageCount: Number(row.message_count ?? 0),
-    createdAt: String(row.created_at),
+    completedStepIds: parseJson(row.completed_steps_json, [] as string[]),
+    changedFiles: parseJson(row.changed_files_json, [] as string[]),
+    ...(row.context_summary_json ? { contextSummary: row.context_summary_json } : {}),
+    ...(row.workspace_snapshot_ref ? { workspaceSnapshotRef: row.workspace_snapshot_ref } : {}),
+    messageCount: row.message_count,
+    createdAt: row.created_at,
   }
 }
 
-function toApproval(row: Record<string, unknown>): ApprovalRecord {
+function toApproval(row: ApprovalRow): ApprovalRecord {
   return {
-    id: String(row.id),
-    taskId: String(row.task_id),
-    ...(row.tool_call_id ? { toolCallId: String(row.tool_call_id) } : {}),
-    toolName: String(row.tool_name),
-    requestSummary: String(row.request_summary),
-    parameterHash: String(row.parameter_hash),
-    policyVersion: String(row.policy_version),
+    id: row.id,
+    taskId: row.task_id,
+    ...(row.tool_call_id ? { toolCallId: row.tool_call_id } : {}),
+    toolName: row.tool_name,
+    requestSummary: row.request_summary,
+    parameterHash: row.parameter_hash,
+    policyVersion: row.policy_version,
     status: row.status as ApprovalRecord['status'],
-    requestedAt: String(row.requested_at),
-    expiresAt: String(row.expires_at),
-    ...(row.decided_by ? { decidedBy: String(row.decided_by) } : {}),
-    ...(row.decided_at ? { decidedAt: String(row.decided_at) } : {}),
-    ...(row.decision_reason ? { decisionReason: String(row.decision_reason) } : {}),
+    requestedAt: row.requested_at,
+    expiresAt: row.expires_at,
+    ...(row.decided_by ? { decidedBy: row.decided_by } : {}),
+    ...(row.decided_at ? { decidedAt: row.decided_at } : {}),
+    ...(row.decision_reason ? { decisionReason: row.decision_reason } : {}),
   }
 }
 
-function toToolCall(row: Record<string, unknown>): ToolCallRecord {
+function toToolCall(row: ToolCallRow): ToolCallRecord {
   return {
-    id: String(row.id),
-    taskId: String(row.task_id),
-    toolName: String(row.tool_name),
-    inputHash: String(row.input_hash),
-    idempotencyKey: String(row.idempotency_key),
+    id: row.id,
+    taskId: row.task_id,
+    toolName: row.tool_name,
+    inputHash: row.input_hash,
+    idempotencyKey: row.idempotency_key,
     idempotency: row.idempotency as ToolCallRecord['idempotency'],
     status: row.status as ToolCallRecord['status'],
-    startedAt: String(row.started_at),
-    ...(row.finished_at ? { finishedAt: String(row.finished_at) } : {}),
-    ...(row.duration_ms !== null && row.duration_ms !== undefined
-      ? { durationMs: Number(row.duration_ms) }
+    startedAt: row.started_at,
+    ...(row.finished_at ? { finishedAt: row.finished_at } : {}),
+    ...(row.duration_ms !== null ? { durationMs: row.duration_ms } : {}),
+    ...(row.error_code ? { errorCode: row.error_code } : {}),
+    retryCount: row.retry_count,
+    ...(row.result_ref ? { resultRef: row.result_ref } : {}),
+  }
+}
+
+function toArtifact(row: ArtifactRow): ArtifactRecord {
+  return {
+    id: row.id,
+    taskId: row.task_id,
+    kind: row.kind,
+    uri: row.uri,
+    sha256: row.sha256,
+    sizeBytes: row.size_bytes,
+    ...(row.metadata_json
+      ? { metadata: parseJson<Record<string, unknown>>(row.metadata_json, {}) }
       : {}),
-    ...(row.error_code ? { errorCode: String(row.error_code) } : {}),
-    retryCount: Number(row.retry_count ?? 0),
-    ...(row.result_ref ? { resultRef: String(row.result_ref) } : {}),
+    createdAt: row.created_at,
   }
 }

@@ -150,7 +150,7 @@ function buildHunks(
   ops: readonly Op[],
   context: number,
 ): DiffHunk[] {
-  const changed: boolean[] = new Array(ops.length).fill(false)
+  const changed: boolean[] = new Array<boolean>(ops.length).fill(false)
   ops.forEach((op, index) => {
     if (op.type !== 'equal') changed[index] = true
   })

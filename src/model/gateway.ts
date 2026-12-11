@@ -11,22 +11,23 @@
  */
 
 import { AppError, isRetryableCode } from '../shared/errors'
+import type { RetryEventPayload } from '../shared/contracts'
 import {
   isModelStreamEnd,
   type ModelDelta,
   type ModelProvider,
   type ModelRequest,
   type ModelResponse,
+  type ModelStreamChunk,
   type ModelUsage,
 } from './types'
 
-export interface RetryEvent {
-  attempt: number
-  maxRetries: number
-  retryDelayMs: number
-  errorStatus?: number
-  error: string
-}
+/**
+ * 退避事件。字段定义收在 `shared/contracts` 的 `RetryEventPayload`：
+ * 它同时是 `retry.api` 事件的载荷，两处各写一份必然会在改名时漏掉一边
+ * （`delayMs` → `retryDelayMs` 就这么漏过一次）。
+ */
+export type RetryEvent = RetryEventPayload
 
 /**
  * `stream()` 产出的事件。
@@ -97,7 +98,6 @@ export class ModelGateway {
   private readonly sleepFn: (ms: number, signal?: AbortSignal) => Promise<void>
   private readonly onRetry?: (event: RetryEvent) => void
   private readonly streamingEnabled: boolean
-  private readonly now: () => number
   private totals: UsageTotals = { ...EMPTY_USAGE }
 
   constructor(options: GatewayOptions) {
@@ -111,7 +111,6 @@ export class ModelGateway {
     this.sleepFn = options.sleep ?? defaultSleep
     this.onRetry = options.onRetry
     this.streamingEnabled = options.streaming !== false
-    this.now = options.now ?? Date.now
   }
 
   get providerId(): string {
@@ -233,7 +232,7 @@ export class ModelGateway {
       signal?.addEventListener('abort', onOuterAbort, { once: true })
       if (signal?.aborted) onOuterAbort()
 
-      let iterator: AsyncIterator<import('./types').ModelStreamChunk> | undefined
+      let iterator: AsyncIterator<ModelStreamChunk> | undefined
       try {
         iterator = generateStream(input, controller.signal)[Symbol.asyncIterator]()
         while (true) {
@@ -375,8 +374,7 @@ function nextWithAbort<T>(
       signal.removeEventListener('abort', onAbort)
       callback()
     }
-    const onAbort = (): void =>
-      finish(() => reject(signal.reason ?? new Error('Model stream aborted')))
+    const onAbort = (): void => finish(() => reject(toError(signal.reason)))
     signal.addEventListener('abort', onAbort, { once: true })
     if (signal.aborted) {
       onAbort()
@@ -386,9 +384,15 @@ function nextWithAbort<T>(
       .then(() => iterator.next())
       .then(
         (step) => finish(() => resolve(step)),
-        (error: unknown) => finish(() => reject(error)),
+        // 上游可能 reject 一个字符串/对象；Promise 的拒绝理由必须是 Error，
+        // 否则调用方拿不到栈，`instanceof AppError` 分流也会全部落空。
+        (error: unknown) => finish(() => reject(toError(error))),
       )
   })
+}
+
+function toError(value: unknown): Error {
+  return value instanceof Error ? value : new Error(String(value))
 }
 
 function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {

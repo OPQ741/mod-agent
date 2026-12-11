@@ -187,13 +187,13 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     .description('只读诊断：配置、存储、沙箱、工具、凭证')
     .option('--json', '输出 JSON')
     .action(async (options: { json?: boolean }) => {
-      const global = program.opts() as GlobalOptions
+      const global = program.opts<GlobalOptions>()
       exitCode = await executeDoctor({
         io,
         env,
         cwd: resolveCwd(options, program, cwd),
         // `--settings` 与 `-C` 一样会被子命令吞掉，得回 program 上取
-        cliSettings: (program.opts() as { settings?: string }).settings,
+        cliSettings: program.opts<{ settings?: string }>().settings,
         model: global.model,
         provider: global.provider,
         baseUrl: global.baseUrl,
@@ -238,12 +238,12 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     .description('打印合并后的生效配置')
     .option('--json', '输出 JSON')
     .action(async (options: { json?: boolean }) => {
-      const global = program.opts() as GlobalOptions
+      const global = program.opts<GlobalOptions>()
       exitCode = await executeConfig({
         io,
         env,
         cwd: resolveCwd(options, program, cwd),
-        cliSettings: (program.opts() as { settings?: string }).settings,
+        cliSettings: program.opts<{ settings?: string }>().settings,
         model: global.model,
         provider: global.provider,
         baseUrl: global.baseUrl,
@@ -270,7 +270,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       '写入哪个后端的槽位：anthropic | openai-compat（默认取当前生效后端）',
     )
     .action(async (options: { provider?: string }) => {
-      const global = program.opts() as GlobalOptions
+      const global = program.opts<GlobalOptions>()
       /**
        * `--provider` 同时也是全局参数（本次运行覆盖）。commander 会把它归到
        * program 上，子命令自己那份通常收不到；两处取并集，写在 `config`
@@ -291,7 +291,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     .command('validate')
     .description('校验当前可见配置层并报告字段错误')
     .action(async () => {
-      const global = program.opts() as GlobalOptions
+      const global = program.opts<GlobalOptions>()
       const workspaceRoot = path.resolve(resolveCwd({}, program, cwd))
       const trusted = await resolveWorkspaceTrust(io, {
         workspaceRoot,
@@ -1188,7 +1188,7 @@ function resolveCwd(
   fallback: string,
 ): string {
   const own = (subOptions as { cwd?: string }).cwd
-  const global = (program.opts() as { cwd?: string }).cwd
+  const global = program.opts<{ cwd?: string }>().cwd
   return own ?? global ?? fallback
 }
 
@@ -1334,10 +1334,7 @@ function reportFailure(io: CliIo, err: unknown): number {
 
 function isCommanderError(err: unknown): err is { exitCode: number; code: string } {
   return (
-    typeof err === 'object' &&
-    err !== null &&
-    'exitCode' in err &&
-    typeof (err as { exitCode: unknown }).exitCode === 'number'
+    typeof err === 'object' && err !== null && 'exitCode' in err && typeof err.exitCode === 'number'
   )
 }
 

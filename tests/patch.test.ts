@@ -45,9 +45,7 @@ describe('patch/edit: 匹配与替换原语', () => {
     const original = 'say \u201Chello\u201D now'
     const positions = findOccurrences(original, '"hello"')
     expect(positions).toHaveLength(1)
-    expect(original.slice(positions[0]!, positions[0]! + '"hello"'.length)).toBe(
-      '\u201Chello\u201D',
-    )
+    expect(original.slice(positions[0], positions[0]! + '"hello"'.length)).toBe('\u201Chello\u201D')
   })
 
   it('replaceAtPositions 用 split/join，newString 里的 $& 不被当成替换模式', () => {

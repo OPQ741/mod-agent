@@ -10,7 +10,7 @@
  * 它不做渲染，也不做输出格式，那些属于前端。
  */
 
-import type { BudgetUsage, TaskEvent } from '../shared/contracts'
+import type { BudgetUsage, TaskEvent, TaskEventPayload } from '../shared/contracts'
 import type { MetricSnapshot } from '../observability/logger'
 import type { ValidationCheck } from '../validation/runner'
 import type { LoopOutcome } from './loop/index'
@@ -80,6 +80,13 @@ export function exitCodeFor(outcome: LoopOutcome | undefined, unresolved: boolea
     case 'cancelled':
     case 'approval_required':
       return EXIT_BLOCKED
+    // 失败类子类型逐个列出：新增一个 subtype 时这里会编译报错，
+    // 逼着作者决定它到底算"失败"还是别的退出码，而不是被 default 吞掉。
+    case 'error_during_execution':
+    case 'error_max_budget_usd':
+    case 'error_max_turns':
+    case 'error_no_progress':
+      return EXIT_ERROR
     default:
       return EXIT_ERROR
   }
@@ -172,11 +179,13 @@ export async function driveTask(
 }
 
 function toPendingApproval(event: TaskEvent): PendingApproval {
-  const payload = (event.payload ?? {}) as Record<string, unknown>
+  // 审批事件只有一个发送方（`loop/tools.ts`），载荷形状由契约固定，
+  // 收窄一次即可，不必对每个字段再 `String()` 兜底。
+  const payload = event.payload as TaskEventPayload<'approval.required'>
   return {
-    approvalId: String(payload.approvalId ?? ''),
-    tool: String(payload.tool ?? ''),
-    parameterHash: String(payload.parameterHash ?? ''),
-    reason: typeof payload.reason === 'string' ? payload.reason : '',
+    approvalId: payload.approvalId,
+    tool: payload.tool,
+    parameterHash: payload.parameterHash,
+    reason: payload.reason,
   }
 }

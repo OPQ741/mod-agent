@@ -6,7 +6,7 @@
  * 读全量事件再 +1 的路径必然撞 `(task_id, seq)` 唯一约束。
  */
 
-import type { TaskEvent } from '../../shared/contracts'
+import type { TaskEvent, TaskEventPayload, TaskEventType } from '../../shared/contracts'
 import { redactSecrets } from '../../shared/sanitize'
 import type { Store } from '../../store/types'
 
@@ -35,9 +35,15 @@ export class EventSink {
     this.seq = startSeq
   }
 
-  async emit(
-    type: TaskEvent['type'],
-    payload: unknown,
+  /**
+   * 发一条事件。
+   *
+   * 载荷类型由 `TaskEventPayloads` 约束：事件类型写对、载荷字段写错（或漏字段）
+   * 会在编译期报错，而不是等到某个消费端读到 `undefined` 才发现。
+   */
+  async emit<K extends TaskEventType>(
+    type: K,
+    payload: TaskEventPayload<K>,
     parentCallId?: string | null,
   ): Promise<TaskEvent> {
     let event = this.reserve(type, payload, parentCallId)
@@ -72,7 +78,11 @@ export class EventSink {
    * 所在的事务里；只有事务提交成功，调用方才允许 `commit()` 推进游标。失败路径
    * 不推进，于是不会在事件表里留下空洞（下一顺位会被下一条事件正常用掉）。
    */
-  reserve(type: TaskEvent['type'], payload: unknown, parentCallId?: string | null): TaskEvent {
+  reserve<K extends TaskEventType>(
+    type: K,
+    payload: TaskEventPayload<K>,
+    parentCallId?: string | null,
+  ): TaskEvent {
     const seq = this.seq + 1
     return {
       eventId: `${this.taskId}:${seq}`,

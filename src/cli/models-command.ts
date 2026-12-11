@@ -1,4 +1,4 @@
-import { Command } from 'commander'
+import type { Command } from 'commander'
 import { EXIT_ERROR } from '../runtime/driver'
 import {
   ModelProfileSchema,
@@ -86,8 +86,12 @@ async function testProfile(
     let models: string[] | undefined
     try {
       const body: unknown = JSON.parse(response.text)
-      if (typeof body === 'object' && body !== null && 'data' in body && Array.isArray(body.data)) {
-        models = body.data.flatMap((item) =>
+      // 先取到 `unknown` 再判，避免 `in` 把 `body.data` 拓宽成 `any`：
+      // `any` 会顺着 flatMap 一路回流，最终把整段模型名校验变成无类型操作。
+      const data =
+        typeof body === 'object' && body !== null ? (body as { data?: unknown }).data : undefined
+      if (Array.isArray(data)) {
+        models = (data as unknown[]).flatMap((item) =>
           typeof item === 'object' && item !== null && 'id' in item && typeof item.id === 'string'
             ? [item.id]
             : [],
@@ -176,11 +180,11 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         command: Command,
       ) => {
         try {
-          const globalOptions = command.optsWithGlobals() as {
+          const globalOptions = command.optsWithGlobals<{
             provider?: string
             model?: string
             baseUrl?: string
-          }
+          }>()
           const provider = options.provider ?? globalOptions.provider
           const model = options.model ?? globalOptions.model
           const baseUrl = options.baseUrl ?? globalOptions.baseUrl
@@ -312,11 +316,11 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         command: Command,
       ) => {
         try {
-          const globalOptions = command.optsWithGlobals() as {
+          const globalOptions = command.optsWithGlobals<{
             provider?: string
             model?: string
             baseUrl?: string
-          }
+          }>()
           const provider = options.provider ?? globalOptions.provider
           const model = options.model ?? globalOptions.model
           const baseUrl = options.baseUrl ?? globalOptions.baseUrl

@@ -351,15 +351,16 @@ async function resume(taskId: string, deps: Deps): Promise<void> {
 ```bash
 node -v             # >= 22，以 .nvmrc 与 package.json 的 engines 为准
 npm install
-npm run typecheck   # tsc --noEmit：strict + noUncheckedIndexedAccess
-npm run lint        # ESLint + markdownlint + 文档链接 + Prettier
+npm run typecheck   # tsc --noEmit：strict + noUncheckedIndexedAccess + 未使用检查
+npm run lint        # ESLint（类型感知）+ markdownlint + 文档链接 + tsconfig/类型逃逸/包契约守卫 + Prettier
 npm run docs        # 本地预览文档站，http://localhost:5173
 ```
 
-两条只在这个仓库的实现期会碰到的事：
+三条与"检查强度"直接相关的事：
 
-- `npm run typecheck` 现在实际只覆盖 `docs/.vitepress/`。`tsconfig.json` 的 `include` 已经写了 `src/**/*.ts`，第一个 `src/` PR 落地那天它才开始把关。所以契约文件和第一版实现要在同一个 PR 里，别先合契约再合实现。
-- 除了 `strict`，还开了 `noUncheckedIndexedAccess` 与 `noFallthroughCasesInSwitch`。§7 里那句"三态判定别靠 switch fallthrough"，仓库层面就拦得住一半。
+- `npm run typecheck` 覆盖 `src/`、`tests/`、`evals/`、`scripts/` 与 `docs/.vitepress/`；`scripts/verify-tsconfig-guard.mjs` 会核对每个源文件都进了编译列表，防止用 `exclude` 把文件排除在检查之外。
+- 除了 `strict`，还开了 `noUncheckedIndexedAccess`、`noUnusedLocals` / `noUnusedParameters`、`noImplicitReturns`、`noUncheckedSideEffectImports`。改小任何一项都会被 `npm run lint:tsconfig` 拦下 —— 严格档位当契约对待。
+- `npm run lint:eslint` 走类型感知规则（`no-floating-promises`、`no-misused-promises`、`switch-exhaustiveness-check`、`no-base-to-string` 等），`npm run lint:types` 禁止 `@ts-ignore` / `@ts-nocheck` / 裸 `@ts-expect-error` 与 `src/` 里的 `any` 逃逸。
 
 日常循环按 §8 的口径走：先给模块补一条最小可验证用例，再写实现，`runtime` 每加一条分支就同时加一条 `ScriptedProvider` 脚本。仓库协作那部分（husky 钩子、Conventional Commits、默认分支 `master` 与 squash merge、文档站标题不能动）见根目录 `CONTRIBUTING.md` 与 `AGENTS.md`，本文不重复。
 

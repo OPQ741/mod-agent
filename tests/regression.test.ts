@@ -41,7 +41,7 @@ import { EditEngine } from '../src/patch/edit'
 import { createWriteFileTool } from '../src/tools/builtin/edit'
 import { createTestRunTool, discoverChecks } from '../src/tools/builtin/command'
 import type { ModelRequest } from '../src/model/types'
-import type { TaskEvent } from '../src/shared/contracts'
+import type { TaskEvent, TaskEventPayload } from '../src/shared/contracts'
 
 const workspaces: TempWorkspace[] = []
 
@@ -64,7 +64,7 @@ async function workspace(files: Record<string, string> = {}): Promise<TempWorksp
 function reasons(events: ReadonlyArray<TaskEvent>): string[] {
   return events
     .filter((event) => event.type === 'task.warning')
-    .map((event) => String((event.payload as { reason?: unknown }).reason ?? ''))
+    .map((event) => (event.payload as TaskEventPayload<'task.warning'>).reason)
 }
 
 /* ------------------------------------------------------------------ *
@@ -677,7 +677,7 @@ describe('回归 · retry.api 进入事件流', () => {
     const runtime = await AgentRuntime.create({
       workspaceRoot: ws.root,
       settings: settingsWith({ permissionMode: 'acceptEdits' }),
-      provider: provider as never,
+      provider: provider,
       store: new MemoryStore(),
       logger: noopLogger(),
       metrics: new Metrics(),
@@ -891,7 +891,7 @@ describe('回归 · 退避期间取消要立刻返回', () => {
     }
     // 不注入 sleep：这里要验证的就是**真实**等待能否被打断
     const gateway = new ModelGateway({
-      provider: provider as never,
+      provider: provider,
       baseBackoffMs: 20_000,
       maxBackoffMs: 20_000,
       maxRetries: 3,

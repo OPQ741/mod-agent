@@ -40,11 +40,12 @@ function rgRunner(overrides: {
   countsExit?: number
 }): ReturnType<typeof fakeCommandRunner> {
   return fakeCommandRunner((req) => {
-    if (req.args.includes('--version')) return RG_VERSION
-    if (req.args.includes('-c')) {
+    const args = req.args ?? []
+    if (args.includes('--version')) return RG_VERSION
+    if (args.includes('-c')) {
       return { stdout: overrides.counts ?? '', exitCode: overrides.countsExit ?? 0 }
     }
-    if (req.args.includes('-n')) return { stdout: overrides.lines ?? '' }
+    if (args.includes('-n')) return { stdout: overrides.lines ?? '' }
     return {}
   })
 }
