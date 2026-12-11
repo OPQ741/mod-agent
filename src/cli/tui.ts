@@ -20,8 +20,8 @@
  * - 退出时一定恢复光标与主屏幕（异常路径由 `close()` 兜底）。
  */
 
-import type { CliIo } from './io.js'
-import type { TaskEvent } from '../shared/contracts.js'
+import type { CliIo } from './io'
+import type { TaskEvent } from '../shared/contracts'
 
 export interface TuiOptions {
   workspace: string

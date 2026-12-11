@@ -8,7 +8,7 @@ import {
   getMcpHttp,
   postMcpHttp,
   resolveMcpHttpTarget,
-} from '../src/mcp/http-security.js'
+} from '../src/mcp/http-security'
 
 describe('MCP HTTP outbound target security', () => {
   it('only accepts absolute HTTP(S) endpoints without embedded credentials or fragments', async () => {

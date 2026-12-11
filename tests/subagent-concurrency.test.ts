@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { SubagentConcurrencyGate } from '../src/runtime/subagent-concurrency.js'
+import { SubagentConcurrencyGate } from '../src/runtime/subagent-concurrency'
 
 describe('SubagentConcurrencyGate', () => {
   it('fails fast at the configured limit and admits work after release', () => {

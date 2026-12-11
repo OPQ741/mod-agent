@@ -22,22 +22,18 @@ import {
   settingsWith,
   type TempWorkspace,
   type TestRuntime,
-} from './helpers.js'
-import { ask, final, parallelToolUse, toolUse } from '../src/model/scripted.js'
-import { driveTask, exitCodeFor, EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from '../src/runtime/driver.js'
-import {
-  nextEventSeq,
-  renderToolResultForModel,
-  type LoopOutcome,
-} from '../src/runtime/loop/index.js'
-import { failedResult, okResult } from '../src/tools/executor.js'
-import type { ModelRequest } from '../src/model/types.js'
-import type { Settings } from '../src/config/settings.js'
-import type { ScriptStep } from '../src/model/scripted.js'
-import type { HookDefinition } from '../src/tools/hooks.js'
-import type { TaskEvent } from '../src/shared/contracts.js'
-import type { ValidationCheck } from '../src/validation/runner.js'
-import { DEFAULT_BUDGET } from '../src/shared/contracts.js'
+} from './helpers'
+import { ask, final, parallelToolUse, toolUse } from '../src/model/scripted'
+import { driveTask, exitCodeFor, EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from '../src/runtime/driver'
+import { nextEventSeq, renderToolResultForModel, type LoopOutcome } from '../src/runtime/loop/index'
+import { failedResult, okResult } from '../src/tools/executor'
+import type { ModelRequest } from '../src/model/types'
+import type { Settings } from '../src/config/settings'
+import type { ScriptStep } from '../src/model/scripted'
+import type { HookDefinition } from '../src/tools/hooks'
+import type { TaskEvent } from '../src/shared/contracts'
+import type { ValidationCheck } from '../src/validation/runner'
+import { DEFAULT_BUDGET } from '../src/shared/contracts'
 
 const workspaces: TempWorkspace[] = []
 

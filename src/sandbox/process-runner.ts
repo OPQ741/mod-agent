@@ -10,15 +10,10 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process'
-import type { CommandOutputChunk, CommandRequest, CommandResult } from '../shared/contracts.js'
-import { AppError } from '../shared/errors.js'
-import {
-  filterEnv,
-  isSensitiveEnvName,
-  stripAnsi,
-  DEFAULT_ENV_ALLOWLIST,
-} from '../shared/sanitize.js'
-import { resolveExecutable } from './executable-resolver.js'
+import type { CommandOutputChunk, CommandRequest, CommandResult } from '../shared/contracts'
+import { AppError } from '../shared/errors'
+import { filterEnv, isSensitiveEnvName, stripAnsi, DEFAULT_ENV_ALLOWLIST } from '../shared/sanitize'
+import { resolveExecutable } from './executable-resolver'
 
 export interface RunProcessOptions {
   /** 单条命令的字节硬顶，超过即截断并标 truncated。 */

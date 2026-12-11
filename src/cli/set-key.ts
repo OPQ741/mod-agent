@@ -12,12 +12,12 @@
 
 import path from 'node:path'
 
-import { loadSettings } from '../config/settings.js'
-import { EXIT_ERROR, EXIT_OK } from '../runtime/driver.js'
-import { resolveWorkspaceTrust } from './approval.js'
-import { displayCredentialsPath, saveCredentials, type StoredProviderId } from './credentials.js'
-import type { CliIo } from './io.js'
-import { normalizeProviderId, resolveProvider } from './provider.js'
+import { loadSettings } from '../config/settings'
+import { EXIT_ERROR, EXIT_OK } from '../runtime/driver'
+import { resolveWorkspaceTrust } from './approval'
+import { displayCredentialsPath, saveCredentials, type StoredProviderId } from './credentials'
+import type { CliIo } from './io'
+import { normalizeProviderId, resolveProvider } from './provider'
 
 export interface SetKeyInput {
   io: CliIo

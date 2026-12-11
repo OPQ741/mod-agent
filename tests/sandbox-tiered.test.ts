@@ -15,10 +15,10 @@ import {
   RestrictedSubprocessBackend,
   selectSandbox,
   type SandboxBackend,
-} from '../src/sandbox/index.js'
-import { routeSandboxTier, TieredSandboxBackend } from '../src/sandbox/tiered.js'
-import { settingsWith } from './helpers.js'
-import type { CommandResult } from '../src/shared/contracts.js'
+} from '../src/sandbox/index'
+import { routeSandboxTier, TieredSandboxBackend } from '../src/sandbox/tiered'
+import { settingsWith } from './helpers'
+import type { CommandResult } from '../src/shared/contracts'
 
 const OK: CommandResult = {
   exitCode: 0,

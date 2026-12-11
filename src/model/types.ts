@@ -6,7 +6,7 @@
  * 不渗进业务代码。
  */
 
-import type { JsonSchemaObject } from '../shared/json-schema.js'
+import type { JsonSchemaObject } from '../shared/json-schema'
 
 export type ContentBlock =
   | { type: 'text'; text: string }

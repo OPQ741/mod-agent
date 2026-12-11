@@ -11,37 +11,37 @@ import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 import path from 'node:path'
 
-import { DuplicateToolError, ToolRegistry } from '../src/tools/registry.js'
-import { EMPTY_OUTPUT_NOTICE, ToolExecutor, renderCommandResult } from '../src/tools/executor.js'
-import { AppError } from '../src/shared/errors.js'
-import type { AgentTool, ToolExecutionResult } from '../src/shared/contracts.js'
+import { DuplicateToolError, ToolRegistry } from '../src/tools/registry'
+import { EMPTY_OUTPUT_NOTICE, ToolExecutor, renderCommandResult } from '../src/tools/executor'
+import { AppError } from '../src/shared/errors'
+import type { AgentTool, ToolExecutionResult } from '../src/shared/contracts'
 import {
   createListFilesTool,
   createReadFileTool,
   createSearchTextTool,
   createGitStatusTool,
   createGitCommitTool,
-} from '../src/tools/builtin/repo.js'
-import { createEditFileTool, createWriteFileTool } from '../src/tools/builtin/edit.js'
+} from '../src/tools/builtin/repo'
+import { createEditFileTool, createWriteFileTool } from '../src/tools/builtin/edit'
 import {
   createCommandRunTool,
   discoverChecks,
   extractFailureSummary,
-} from '../src/tools/builtin/command.js'
+} from '../src/tools/builtin/command'
 import {
   createEnterPlanModeTool,
   createExitPlanModeTool,
   createToolSearchTool,
   type PlanController,
-} from '../src/tools/builtin/plan.js'
-import { EditEngine } from '../src/patch/edit.js'
+} from '../src/tools/builtin/plan'
+import { EditEngine } from '../src/patch/edit'
 import {
   createTempWorkspace,
   fakeCommandRunner,
   makePathGuard,
   makeToolContext,
   makeToolRuntime,
-} from './helpers.js'
+} from './helpers'
 
 /* ------------------------------------------------------------------ *
  * 测试用工具

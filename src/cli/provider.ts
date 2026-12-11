@@ -8,19 +8,19 @@
 
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
-import { createModelAdapter } from '../model/adapter-registry.js'
-import { ScriptedProvider } from '../model/scripted.js'
-import type { ModelProvider } from '../model/types.js'
-import type { ScriptStep } from '../model/scripted.js'
-import type { Settings } from '../config/settings.js'
-import { resolveModelProfile } from '../model/catalog.js'
-import { DecisionSchema } from '../shared/contracts.js'
+import { createModelAdapter } from '../model/adapter-registry'
+import { ScriptedProvider } from '../model/scripted'
+import type { ModelProvider } from '../model/types'
+import type { ScriptStep } from '../model/scripted'
+import type { Settings } from '../config/settings'
+import { resolveModelProfile } from '../model/catalog'
+import { DecisionSchema } from '../shared/contracts'
 import {
   credentialsFilePath,
   displayCredentialsPath,
   loadCredentials,
   type StoredCredentials,
-} from './credentials.js'
+} from './credentials'
 
 export type ProviderId = 'anthropic' | 'openai-compat' | 'scripted'
 

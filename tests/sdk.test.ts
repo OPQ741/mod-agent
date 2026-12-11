@@ -9,14 +9,14 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { promises as fs } from 'node:fs'
 
-import { query, EXIT_OK, EXIT_BLOCKED, EXIT_ERROR } from '../src/sdk/index.js'
-import { runCli } from '../src/cli/index.js'
-import { createMemoryIo } from '../src/cli/io.js'
-import { ScriptedProvider, toolUse, final } from '../src/model/scripted.js'
-import { settingsWith, createTempWorkspace, type TempWorkspace } from './helpers.js'
-import { createStore } from '../src/store/sqlite.js'
-import type { Settings } from '../src/config/settings.js'
-import type { TaskEvent } from '../src/shared/contracts.js'
+import { query, EXIT_OK, EXIT_BLOCKED, EXIT_ERROR } from '../src/sdk/index'
+import { runCli } from '../src/cli/index'
+import { createMemoryIo } from '../src/cli/io'
+import { ScriptedProvider, toolUse, final } from '../src/model/scripted'
+import { settingsWith, createTempWorkspace, type TempWorkspace } from './helpers'
+import { createStore } from '../src/store/sqlite'
+import type { Settings } from '../src/config/settings'
+import type { TaskEvent } from '../src/shared/contracts'
 
 const workspaces: TempWorkspace[] = []
 

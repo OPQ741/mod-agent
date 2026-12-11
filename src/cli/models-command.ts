@@ -1,15 +1,15 @@
 import { Command } from 'commander'
-import { EXIT_ERROR } from '../runtime/driver.js'
+import { EXIT_ERROR } from '../runtime/driver'
 import {
   ModelProfileSchema,
   loadModelProfiles,
   saveModelProfiles,
   useModelProfile,
   type ModelProfile,
-} from '../model/profiles.js'
-import { loadCredentials, saveProfileCredential } from './credentials.js'
-import type { CliIo } from './io.js'
-import { getMcpHttp } from '../mcp/http-security.js'
+} from '../model/profiles'
+import { loadCredentials, saveProfileCredential } from './credentials'
+import type { CliIo } from './io'
+import { getMcpHttp } from '../mcp/http-security'
 
 export interface ModelCommandContext {
   io: CliIo

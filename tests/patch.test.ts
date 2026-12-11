@@ -17,10 +17,10 @@ import {
   normalizeForMatch,
   replaceAtPositions,
   validateStructuredFile,
-} from '../src/patch/edit.js'
-import { diffText, formatAll, summarize } from '../src/patch/diff.js'
-import { AppError } from '../src/shared/errors.js'
-import { createTempWorkspace } from './helpers.js'
+} from '../src/patch/edit'
+import { diffText, formatAll, summarize } from '../src/patch/diff'
+import { AppError } from '../src/shared/errors'
+import { createTempWorkspace } from './helpers'
 
 async function readAndRecord(engine: EditEngine, file: string): Promise<string> {
   const content = await fs.readFile(file, 'utf8')

@@ -5,8 +5,8 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { createSearchTextTool } from '../src/tools/builtin/repo.js'
-import { createTempWorkspace, makePathGuard, makeToolContext } from './helpers.js'
+import { createSearchTextTool } from '../src/tools/builtin/repo'
+import { createTempWorkspace, makePathGuard, makeToolContext } from './helpers'
 
 describe('repo.search_text 安全边界', () => {
   it('病态正则超时后终止 Worker，不阻塞主线程', async () => {

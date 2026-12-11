@@ -16,18 +16,18 @@ import {
   isResumable,
   blocksNewToolCalls,
   canTransition,
-} from '../src/runtime/state-machine.js'
-import { assertWithinBudget, budgetPressure, checkBudget } from '../src/runtime/budget.js'
-import { ProgressGuard, fingerprintResult } from '../src/runtime/progress.js'
+} from '../src/runtime/state-machine'
+import { assertWithinBudget, budgetPressure, checkBudget } from '../src/runtime/budget'
+import { ProgressGuard, fingerprintResult } from '../src/runtime/progress'
 import {
   mapAcceptance,
   runChecks,
   summarizeReport,
   type ValidationCheck,
-} from '../src/validation/runner.js'
-import { AppError } from '../src/shared/errors.js'
-import { DEFAULT_BUDGET, type BudgetUsage, type TaskStatus } from '../src/shared/contracts.js'
-import { fakeCommandRunner } from './helpers.js'
+} from '../src/validation/runner'
+import { AppError } from '../src/shared/errors'
+import { DEFAULT_BUDGET, type BudgetUsage, type TaskStatus } from '../src/shared/contracts'
+import { fakeCommandRunner } from './helpers'
 
 function usage(overrides: Partial<BudgetUsage> = {}): BudgetUsage {
   return {

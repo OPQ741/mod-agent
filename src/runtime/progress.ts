@@ -11,9 +11,9 @@
  * 系统不该继续让它空试烧 token，而要把这几轮失败压成一段诊断重新规划。
  */
 
-import { AppError } from '../shared/errors.js'
-import { sha256 } from '../shared/hash.js'
-import type { Budget } from '../shared/contracts.js'
+import { AppError } from '../shared/errors'
+import { sha256 } from '../shared/hash'
+import type { Budget } from '../shared/contracts'
 
 /** 一次观测：工具 + 参数指纹 + 结果指纹。 */
 export interface Observation {

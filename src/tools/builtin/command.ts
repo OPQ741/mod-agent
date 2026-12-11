@@ -9,15 +9,11 @@
  */
 
 import { z } from 'zod'
-import { NetworkProfileSchema } from '../../shared/contracts.js'
-import type {
-  AgentTool,
-  CommandRequestInput,
-  ToolExecutionContext,
-} from '../../shared/contracts.js'
-import { AppError } from '../../shared/errors.js'
-import { EMPTY_OUTPUT_NOTICE, renderCommandResult, withEmptyNotice } from '../executor.js'
-import type { PathGuard } from '../../policy/pathguard.js'
+import { NetworkProfileSchema } from '../../shared/contracts'
+import type { AgentTool, CommandRequestInput, ToolExecutionContext } from '../../shared/contracts'
+import { AppError } from '../../shared/errors'
+import { EMPTY_OUTPUT_NOTICE, renderCommandResult, withEmptyNotice } from '../executor'
+import type { PathGuard } from '../../policy/pathguard'
 
 const AbsolutePath = z
   .string()
@@ -29,7 +25,7 @@ const AbsolutePath = z
     },
   )
 
-const CommandRunInput = z.object({
+const CommandRunInputSchema = z.object({
   /** 要执行的程序名或绝对路径。不接受 shell 字符串。 */
   executable: z.string().min(1),
   /** 参数数组。每个元素是一个独立参数，不做 shell 解析。 */
@@ -48,7 +44,7 @@ const CommandRunInput = z.object({
    */
   networkProfile: NetworkProfileSchema.optional(),
 })
-export type CommandRunInput = z.infer<typeof CommandRunInput>
+export type CommandRunInput = z.infer<typeof CommandRunInputSchema>
 
 export interface CommandLimits {
   defaultTimeoutMs: number
@@ -78,7 +74,7 @@ export function createCommandRunTool(deps: {
     name: 'command.run',
     description:
       'Run a single command inside the authorized workspace. Pass the executable and an args array (never a shell string). The command is subject to policy review, runs in the sandbox, and is killed as a whole process group on timeout.',
-    inputSchema: CommandRunInput,
+    inputSchema: CommandRunInputSchema,
     risk: 'command',
     idempotency: 'non_idempotent',
     timeoutMs: 600_000,
@@ -140,7 +136,7 @@ export function createCommandRunTool(deps: {
  * test.run
  * ------------------------------------------------------------------ */
 
-const TestRunInput = z.object({
+const TestRunInputSchema = z.object({
   cwd: AbsolutePath,
   /**
    * 要跑的检查命令（数组形式）。省略时自动从 package.json scripts 里发现
@@ -151,7 +147,7 @@ const TestRunInput = z.object({
   filter: z.string().optional(),
   timeoutMs: z.number().int().positive().optional(),
 })
-export type TestRunInput = z.infer<typeof TestRunInput>
+export type TestRunInput = z.infer<typeof TestRunInputSchema>
 
 export interface DiscoveredCheck {
   id: string
@@ -246,7 +242,7 @@ export function createTestRunTool(deps: {
     name: 'test.run',
     description:
       "Run the project's verification command (typecheck / lint / test / build) inside the authorized workspace. Omit `command` to auto-discover from package.json scripts. Commands are terminated as a process tree on timeout. Returns exit code, duration and a trimmed failure summary.",
-    inputSchema: TestRunInput,
+    inputSchema: TestRunInputSchema,
     risk: 'command',
     idempotency: 'keyed',
     timeoutMs: 600_000,

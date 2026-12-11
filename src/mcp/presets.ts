@@ -7,7 +7,7 @@
  * 这样用户想换 endpoint、加 header 或本地起服务时不必关掉预设。
  */
 
-import type { McpHttpConfig, McpServerConfig, McpStdioConfig } from './client.js'
+import type { McpHttpConfig, McpServerConfig, McpStdioConfig } from './client'
 
 export type McpPresetName = 'browser' | 'github'
 

@@ -12,7 +12,7 @@ import {
   DEFAULT_MODEL_PROFILE,
   resolveContextWindowTokens,
   resolveModelProfile,
-} from '../src/model/catalog.js'
+} from '../src/model/catalog'
 
 describe('model/catalog: 模型画像', () => {
   it('按前缀识别 Claude 与 GPT 系列，窗口与单价跟着模型走', () => {

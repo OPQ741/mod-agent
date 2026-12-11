@@ -10,9 +10,9 @@
  * 标记出错时后果要落在"多打扰用户"这一边，而不是"静默放行"那一边。
  */
 
-import type { AgentTool, PermissionMode, TaskMode } from '../shared/contracts.js'
-import { assertConvertible } from '../shared/json-schema.js'
-import type { ToolSpec } from '../model/types.js'
+import type { AgentTool, PermissionMode, TaskMode } from '../shared/contracts'
+import { assertConvertible } from '../shared/json-schema'
+import type { ToolSpec } from '../model/types'
 
 export interface RegisteredTool {
   tool: AgentTool

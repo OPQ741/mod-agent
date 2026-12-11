@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { SANDBOX_IMAGE_DEFAULTS, selectSandboxImage } from '../src/sandbox/image.js'
+import { SANDBOX_IMAGE_DEFAULTS, selectSandboxImage } from '../src/sandbox/image'
 
 let root: string
 

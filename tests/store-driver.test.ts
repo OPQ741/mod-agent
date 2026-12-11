@@ -9,8 +9,8 @@
 import { describe, expect, it } from 'vitest'
 import path from 'node:path'
 
-import { openDatabase } from '../src/store/driver.js'
-import { createTempWorkspace } from './helpers.js'
+import { openDatabase } from '../src/store/driver'
+import { createTempWorkspace } from './helpers'
 
 describe('store/driver', () => {
   it('自动创建不存在的父目录后打开库文件', async () => {

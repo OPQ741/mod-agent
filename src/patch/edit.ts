@@ -19,9 +19,9 @@
 
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { AppError } from '../shared/errors.js'
-import { contentHash } from '../shared/hash.js'
-import type { EditSession } from '../shared/contracts.js'
+import { AppError } from '../shared/errors'
+import { contentHash } from '../shared/hash'
+import type { EditSession } from '../shared/contracts'
 
 export interface ReadRecord {
   mtimeMs: number

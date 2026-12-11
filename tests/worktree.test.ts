@@ -13,7 +13,7 @@ import { promisify } from 'node:util'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { sha256 } from '../src/shared/hash.js'
+import { sha256 } from '../src/shared/hash'
 
 import {
   createWorktree,
@@ -22,7 +22,7 @@ import {
   rejectWorktreeHunk,
   worktreeDiffStructured,
   type WorktreeInfo,
-} from '../src/worktree/index.js'
+} from '../src/worktree/index'
 
 const execFileAsync = promisify(execFile)
 const temps: string[] = []
@@ -103,7 +103,7 @@ describe('worktree: 创建与隔离', () => {
 
 describe('worktree: structured diff', () => {
   it('把 unified diff 解析为文件与独立 hunk，并统计增删行', async () => {
-    const { parseUnifiedDiff } = await import('../src/worktree/index.js')
+    const { parseUnifiedDiff } = await import('../src/worktree/index')
     const document = parseUnifiedDiff(
       [
         'diff --git a/src/a.ts b/src/a.ts',

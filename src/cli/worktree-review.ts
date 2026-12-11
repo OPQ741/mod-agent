@@ -1,11 +1,11 @@
-import type { CliIo } from './io.js'
+import type { CliIo } from './io'
 import {
   findRepoRoot,
   listWorktrees,
   rejectWorktreeHunk,
   worktreeDiffStructured,
   type WorktreeInfo,
-} from '../worktree/index.js'
+} from '../worktree/index'
 
 interface WorktreeReviewInput {
   io: CliIo

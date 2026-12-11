@@ -12,11 +12,11 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
-import type { AgentTool, ToolExecutionContext } from '../../shared/contracts.js'
-import { AppError } from '../../shared/errors.js'
-import type { PathGuard } from '../../policy/pathguard.js'
-import { validateStructuredFile } from '../../patch/edit.js'
-import { diffText } from '../../patch/diff.js'
+import type { AgentTool, ToolExecutionContext } from '../../shared/contracts'
+import { AppError } from '../../shared/errors'
+import type { PathGuard } from '../../policy/pathguard'
+import { validateStructuredFile } from '../../patch/edit'
+import { diffText } from '../../patch/diff'
 
 const AbsolutePath = z
   .string()
@@ -35,21 +35,21 @@ export interface EditToolDeps {
  * repo.edit_file
  * ------------------------------------------------------------------ */
 
-const EditFileInput = z.object({
+const EditFileInputSchema = z.object({
   path: AbsolutePath,
   oldString: z.string().min(1, 'oldString must not be empty'),
   newString: z.string(),
   /** 显式放开批量替换；默认要求恰好匹配一次。 */
   allowMultiple: z.boolean().default(false),
 })
-export type EditFileInput = z.infer<typeof EditFileInput>
+export type EditFileInput = z.infer<typeof EditFileInputSchema>
 
 export function createEditFileTool(deps: EditToolDeps): AgentTool<EditFileInput> {
   return {
     name: 'repo.edit_file',
     description:
       'Replace an exact string in an existing file (search-and-replace). The file must have been read with repo.read_file in this session. oldString must match exactly once unless allowMultiple is true — this is the primary guard against hallucinated edits.',
-    inputSchema: EditFileInput,
+    inputSchema: EditFileInputSchema,
     risk: 'workspace_write',
     idempotency: 'keyed',
     timeoutMs: 15_000,
@@ -100,7 +100,7 @@ export function createEditFileTool(deps: EditToolDeps): AgentTool<EditFileInput>
  * repo.write_file
  * ------------------------------------------------------------------ */
 
-const WriteFileInput = z.object({
+const WriteFileInputSchema = z.object({
   path: AbsolutePath,
   content: z.string(),
   /** 覆盖已有文件时必须为 true（防止误覆盖）。 */
@@ -108,14 +108,14 @@ const WriteFileInput = z.object({
   /** 大文件整写上限（字节）。 */
   maxBytes: z.number().int().positive().max(2_000_000).default(64_000),
 })
-export type WriteFileInput = z.infer<typeof WriteFileInput>
+export type WriteFileInput = z.infer<typeof WriteFileInputSchema>
 
 export function createWriteFileTool(deps: EditToolDeps): AgentTool<WriteFileInput> {
   return {
     name: 'repo.write_file',
     description:
       'Create a new file, or fully rewrite a small existing one. For existing files larger than maxBytes, use repo.edit_file instead — wholesale rewrites of large files risk dropping code you did not intend to change.',
-    inputSchema: WriteFileInput,
+    inputSchema: WriteFileInputSchema,
     risk: 'workspace_write',
     idempotency: 'keyed',
     timeoutMs: 15_000,

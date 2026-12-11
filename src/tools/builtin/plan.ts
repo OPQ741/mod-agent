@@ -7,9 +7,9 @@
  */
 
 import { z } from 'zod'
-import type { AgentTool, ToolExecutionContext } from '../../shared/contracts.js'
-import { AppError } from '../../shared/errors.js'
-import { ExecutionPlanSchema, type ExecutionPlan } from '../../shared/contracts.js'
+import type { AgentTool, ToolExecutionContext } from '../../shared/contracts'
+import { AppError } from '../../shared/errors'
+import { ExecutionPlanSchema, type ExecutionPlan } from '../../shared/contracts'
 
 /** 规划模式控制器：由 runtime 提供，工具本身不持有状态。 */
 export interface PlanController {
@@ -66,17 +66,17 @@ export function planProgress(plan: ExecutionPlan): {
  * plan.enter
  * ------------------------------------------------------------------ */
 
-const EnterPlanModeInput = z.object({
+const EnterPlanModeInputSchema = z.object({
   reason: z.string().min(1, 'explain why planning is needed'),
 })
-export type EnterPlanModeInput = z.infer<typeof EnterPlanModeInput>
+export type EnterPlanModeInput = z.infer<typeof EnterPlanModeInputSchema>
 
 export function createEnterPlanModeTool(controller: PlanController): AgentTool<EnterPlanModeInput> {
   return {
     name: 'plan.enter_plan_mode',
     description:
       'Enter plan mode: write and command tools are removed from your tool list for the next turn (not merely discouraged), so you can only read and search. Use this before a multi-file change. Submit the plan with plan.exit_plan_mode.',
-    inputSchema: EnterPlanModeInput,
+    inputSchema: EnterPlanModeInputSchema,
     risk: 'read',
     idempotency: 'safe',
     timeoutMs: 5_000,
@@ -101,10 +101,10 @@ export function createEnterPlanModeTool(controller: PlanController): AgentTool<E
  * plan.exit_plan_mode
  * ------------------------------------------------------------------ */
 
-const ExitPlanModeInput = z.object({
+const ExitPlanModeInputSchema = z.object({
   plan: ExecutionPlanSchema,
 })
-export type ExitPlanModeInput = z.infer<typeof ExitPlanModeInput>
+export type ExitPlanModeInput = z.infer<typeof ExitPlanModeInputSchema>
 
 export function createExitPlanModeTool(controller: PlanController): AgentTool<ExitPlanModeInput> {
   return {
@@ -113,7 +113,7 @@ export function createExitPlanModeTool(controller: PlanController): AgentTool<Ex
       'Submit the structured plan (steps with ids, dependencies, and per-step status) and leave plan mode. ' +
       'Call it again later to revise the active plan: flip steps to done/blocked as you progress, ' +
       'or adjust scope. Each revision is recorded as a task.plan_updated event.',
-    inputSchema: ExitPlanModeInput,
+    inputSchema: ExitPlanModeInputSchema,
     risk: 'read',
     idempotency: 'keyed',
     timeoutMs: 10_000,
@@ -211,11 +211,11 @@ function findDependencyCycle(graph: ReadonlyMap<string, readonly string[]>): str
  * tool_search（延迟加载激活）
  * ------------------------------------------------------------------ */
 
-const ToolSearchInput = z.object({
+const ToolSearchInputSchema = z.object({
   query: z.string().min(1),
   limit: z.number().int().positive().max(20).default(5),
 })
-export type ToolSearchInput = z.infer<typeof ToolSearchInput>
+export type ToolSearchInput = z.infer<typeof ToolSearchInputSchema>
 
 export interface DeferredToolEntry {
   name: string
@@ -239,7 +239,7 @@ export function createToolSearchTool(options: {
     name: 'tool_search',
     description:
       'Find and activate deferred tools by keyword. Deferred tools are not in your tool list yet; matched tools become available in your NEXT turn with their full input schema.',
-    inputSchema: ToolSearchInput,
+    inputSchema: ToolSearchInputSchema,
     risk: 'read',
     idempotency: 'safe',
     timeoutMs: 5_000,

@@ -23,18 +23,17 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const execFileAsync = promisify(execFile)
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const distCli = path.join(repoRoot, 'dist', 'cli', 'index.js')
-const distIo = path.join(repoRoot, 'dist', 'cli', 'io.js')
+// 打包后是单文件产物：`dist/index.js` 同时导出 runCli 与 createMemoryIo。
+const distEntry = path.join(repoRoot, 'dist', 'index.js')
 
 async function main() {
   try {
-    await fs.access(distCli)
+    await fs.access(distEntry)
   } catch {
-    throw new Error('找不到 dist/cli/index.js：请先运行 npm run build（npm run eval 已包含）')
+    throw new Error('找不到 dist/index.js：请先运行 npm run build（npm run eval 已包含）')
   }
 
-  const { runCli } = await import(pathToFileURL(distCli).href)
-  const { createMemoryIo } = await import(pathToFileURL(distIo).href)
+  const { runCli, createMemoryIo } = await import(pathToFileURL(distEntry).href)
   const dataset = JSON.parse(await fs.readFile(path.join(repoRoot, 'evals', 'cases.json'), 'utf8'))
   if (!Array.isArray(dataset.cases) || dataset.cases.length === 0) {
     throw new Error('evals/cases.json 没有用例')

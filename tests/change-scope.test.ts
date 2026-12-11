@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { evaluateChangeScope, parseNumstatChangedLines } from '../src/runtime/change-scope.js'
+import { evaluateChangeScope, parseNumstatChangedLines } from '../src/runtime/change-scope'
 
 describe('runtime/change-scope', () => {
   it('从 git diff --numstat 统计增删行，二进制行忽略', () => {

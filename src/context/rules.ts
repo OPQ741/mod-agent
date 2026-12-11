@@ -11,9 +11,9 @@
 
 import { constants as fsConstants, promises as fs } from 'node:fs'
 import path from 'node:path'
-import { contentHash } from '../shared/hash.js'
-import { stripInvisibleCharacters } from '../shared/sanitize.js'
-import { estimateTokens } from '../shared/tokens.js'
+import { contentHash } from '../shared/hash'
+import { stripInvisibleCharacters } from '../shared/sanitize'
+import { estimateTokens } from '../shared/tokens'
 
 export const RULE_FILE_NAMES: ReadonlyArray<string> = ['AGENTS.md', 'CLAUDE.md']
 const MAX_IMPORT_DEPTH = 4

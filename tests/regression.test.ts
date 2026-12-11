@@ -28,20 +28,20 @@ import {
   noopLogger,
   settingsWith,
   type TempWorkspace,
-} from './helpers.js'
-import { final, parallelToolUse, toolUse } from '../src/model/scripted.js'
-import { ScriptedProvider } from '../src/model/scripted.js'
-import { ModelGateway } from '../src/model/gateway.js'
-import { updateTaskWithRetry } from '../src/runtime/task-write.js'
-import { AgentRuntime } from '../src/runtime/runtime.js'
-import { ToolExecutor } from '../src/tools/executor.js'
-import { ToolRegistry } from '../src/tools/registry.js'
-import { driveTask } from '../src/runtime/driver.js'
-import { EditEngine } from '../src/patch/edit.js'
-import { createWriteFileTool } from '../src/tools/builtin/edit.js'
-import { createTestRunTool, discoverChecks } from '../src/tools/builtin/command.js'
-import type { ModelRequest } from '../src/model/types.js'
-import type { TaskEvent } from '../src/shared/contracts.js'
+} from './helpers'
+import { final, parallelToolUse, toolUse } from '../src/model/scripted'
+import { ScriptedProvider } from '../src/model/scripted'
+import { ModelGateway } from '../src/model/gateway'
+import { updateTaskWithRetry } from '../src/runtime/task-write'
+import { AgentRuntime } from '../src/runtime/runtime'
+import { ToolExecutor } from '../src/tools/executor'
+import { ToolRegistry } from '../src/tools/registry'
+import { driveTask } from '../src/runtime/driver'
+import { EditEngine } from '../src/patch/edit'
+import { createWriteFileTool } from '../src/tools/builtin/edit'
+import { createTestRunTool, discoverChecks } from '../src/tools/builtin/command'
+import type { ModelRequest } from '../src/model/types'
+import type { TaskEvent } from '../src/shared/contracts'
 
 const workspaces: TempWorkspace[] = []
 

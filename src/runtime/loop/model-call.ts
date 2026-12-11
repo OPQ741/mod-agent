@@ -10,14 +10,14 @@
  * 返回三种结果：拿到响应 / 本轮结束回去重建上下文 / 任务到终态。
  */
 
-import type { TaskEvent } from '../../shared/contracts.js'
-import type { RetryEvent } from '../../model/gateway.js'
-import type { ContentBlock, ModelRequest, ModelResponse } from '../../model/types.js'
-import { AppError, toAppError } from '../../shared/errors.js'
-import { readCompletedToolCalls } from './messages.js'
-import { DELTA_FLUSH_CHARS, DELTA_FLUSH_CHUNKS, MAX_STREAM_RECOVERIES } from './stream.js'
-import type { LoopRuntime, StageResult } from './state.js'
-import type { TurnContext } from './context.js'
+import type { TaskEvent } from '../../shared/contracts'
+import type { RetryEvent } from '../../model/gateway'
+import type { ContentBlock, ModelRequest, ModelResponse } from '../../model/types'
+import { AppError, toAppError } from '../../shared/errors'
+import { readCompletedToolCalls } from './messages'
+import { DELTA_FLUSH_CHARS, DELTA_FLUSH_CHUNKS, MAX_STREAM_RECOVERIES } from './stream'
+import type { LoopRuntime, StageResult } from './state'
+import type { TurnContext } from './context'
 
 /** 模型阶段的产物：要么拿到响应，要么按阶段语义结束本轮。 */
 export type ModelStep = { kind: 'response'; response: ModelResponse } | StageResult

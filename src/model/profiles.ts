@@ -6,7 +6,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
-import { HttpUrlSchema, saveUserSettings } from '../config/settings.js'
+import { HttpUrlSchema, saveUserSettings } from '../config/settings'
 
 export const ModelProtocolSchema = z.enum(['anthropic', 'openai-compat'])
 const ModelBaseUrlSchema = HttpUrlSchema.refine(

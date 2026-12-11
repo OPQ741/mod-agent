@@ -8,13 +8,13 @@
  * 与状态迁移，所以能脱离主循环单独构造输入来验证（压缩阈值、锚点内容、工具过滤）。
  */
 
-import type { TaskEvent } from '../../shared/contracts.js'
-import type { ModelMessage } from '../../model/types.js'
-import type { ToolRegistry } from '../../tools/registry.js'
-import { buildAnchorsBlock } from '../../context/system-prompt.js'
-import { compact, dedupeMessages } from '../../context/compaction.js'
-import { resolveContextWindowTokens } from '../../model/catalog.js'
-import type { LoopRuntime } from './state.js'
+import type { TaskEvent } from '../../shared/contracts'
+import type { ModelMessage } from '../../model/types'
+import type { ToolRegistry } from '../../tools/registry'
+import { buildAnchorsBlock } from '../../context/system-prompt'
+import { compact, dedupeMessages } from '../../context/compaction'
+import { resolveContextWindowTokens } from '../../model/catalog'
+import type { LoopRuntime } from './state'
 
 /** 一轮装配的产物：工具清单 + 实际发给模型的消息。 */
 export interface TurnContext {

@@ -6,9 +6,9 @@
  * 读全量事件再 +1 的路径必然撞 `(task_id, seq)` 唯一约束。
  */
 
-import type { TaskEvent } from '../../shared/contracts.js'
-import { redactSecrets } from '../../shared/sanitize.js'
-import type { Store } from '../../store/types.js'
+import type { TaskEvent } from '../../shared/contracts'
+import { redactSecrets } from '../../shared/sanitize'
+import type { Store } from '../../store/types'
 
 /**
  * 失败事件的 `message` 会原样落库，并被 CLI 和 `--resume` 历史再次打印。

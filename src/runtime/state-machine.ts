@@ -6,7 +6,7 @@
  * 事后极难定位的矛盾。
  */
 
-import type { TaskStatus } from '../shared/contracts.js'
+import type { TaskStatus } from '../shared/contracts'
 
 /**
  * 合法转换表。

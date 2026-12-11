@@ -11,11 +11,11 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
-import { ToolExecutor } from '../src/tools/executor.js'
-import { HookManager, type HookDefinition } from '../src/tools/hooks.js'
-import { ToolRegistry } from '../src/tools/registry.js'
-import type { AgentTool } from '../src/shared/contracts.js'
-import type { PolicyDecision } from '../src/policy/engine.js'
+import { ToolExecutor } from '../src/tools/executor'
+import { HookManager, type HookDefinition } from '../src/tools/hooks'
+import { ToolRegistry } from '../src/tools/registry'
+import type { AgentTool } from '../src/shared/contracts'
+import type { PolicyDecision } from '../src/policy/engine'
 import {
   collect,
   createTempWorkspace,
@@ -23,8 +23,8 @@ import {
   makeToolContext,
   settingsWith,
   type TempWorkspace,
-} from './helpers.js'
-import { final, toolUse } from '../src/model/scripted.js'
+} from './helpers'
+import { final, toolUse } from '../src/model/scripted'
 
 const Allow: PolicyDecision = {
   effect: 'allow',

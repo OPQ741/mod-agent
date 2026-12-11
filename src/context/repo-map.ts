@@ -16,8 +16,8 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import type * as tsTypes from 'typescript'
 
-import { estimateTokens } from '../shared/tokens.js'
-import type { Logger } from '../observability/logger.js'
+import { estimateTokens } from '../shared/tokens'
+import type { Logger } from '../observability/logger'
 
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs'])
 

@@ -18,8 +18,8 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import type { McpServerConfig } from '../mcp/client.js'
-import { PluginManifestSchema, type PluginManifest } from './manifest.js'
+import type { McpServerConfig } from '../mcp/client'
+import { PluginManifestSchema, type PluginManifest } from './manifest'
 
 export type PluginSource = 'project' | 'user'
 

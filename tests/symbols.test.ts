@@ -7,9 +7,9 @@ import {
   createTestRuntime,
   settingsWith,
   type TempWorkspace,
-} from './helpers.js'
-import { final, toolUse } from '../src/model/scripted.js'
-import { createSymbolIndexService } from '../src/tools/builtin/symbols.js'
+} from './helpers'
+import { final, toolUse } from '../src/model/scripted'
+import { createSymbolIndexService } from '../src/tools/builtin/symbols'
 
 const workspaces: TempWorkspace[] = []
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PassThrough } from 'node:stream'
 
-import { createProcessIo } from '../src/cli/io.js'
+import { createProcessIo } from '../src/cli/io'
 
 describe('createProcessIo 的关闭语义', () => {
   it('close() 会让等待中的 ask 立即返回 null，且之后不再重新打开输入', async () => {

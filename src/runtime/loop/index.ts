@@ -26,42 +26,42 @@ import type {
   ExecutionPlan,
   TaskMode,
   ValidationReport,
-} from '../../shared/contracts.js'
+} from '../../shared/contracts'
 import {
   DecisionSchema,
   ToolUseDecisionSchema,
   isTerminalStatus,
   type TaskStatus,
-} from '../../shared/contracts.js'
-import { AppError, toAppError } from '../../shared/errors.js'
-import { newCallId } from '../../shared/ids.js'
-import { parameterHash } from '../../shared/hash.js'
-import type { ModelMessage } from '../../model/types.js'
-import { messageToText } from '../../model/types.js'
-import { clipByTokens } from '../../shared/tokens.js'
-import { resolveContextWindowTokens } from '../../model/catalog.js'
-import type { ModelGateway } from '../../model/gateway.js'
-import type { Store } from '../../store/types.js'
-import { transitionWithRetry } from '../task-write.js'
-import type { ToolExecutor } from '../../tools/executor.js'
-import { ToolRegistry } from '../../tools/registry.js'
-import type { PolicyEngine } from '../../policy/engine.js'
-import type { PathGuard } from '../../policy/pathguard.js'
-import type { EditEngine } from '../../patch/edit.js'
-import type { Settings } from '../../config/settings.js'
-import type { Logger, Metrics } from '../../observability/logger.js'
-import { assertWithinBudget, budgetPressure } from '../budget.js'
-import { ProgressGuard } from '../progress.js'
-import type { ValidationCheck } from '../../validation/runner.js'
-import { EventSink, nextEventSeq } from './events.js'
-import { MAX_TRUNCATION_RECOVERIES, OUTPUT_TRUNCATED_CONTINUE } from './stream.js'
-import { closeDanglingToolUses, seedMessages } from './messages.js'
-import { assertSafeTransition, saveCheckpoint } from './plumbing.js'
-import type { LoopRuntime, LoopState } from './state.js'
-import { assembleTurn } from './context.js'
-import { callModel } from './model-call.js'
-import { validateAndDeliver } from './verify.js'
-import { runToolBatch, type PreparedCall } from './tools.js'
+} from '../../shared/contracts'
+import { AppError, toAppError } from '../../shared/errors'
+import { newCallId } from '../../shared/ids'
+import { parameterHash } from '../../shared/hash'
+import type { ModelMessage } from '../../model/types'
+import { messageToText } from '../../model/types'
+import { clipByTokens } from '../../shared/tokens'
+import { resolveContextWindowTokens } from '../../model/catalog'
+import type { ModelGateway } from '../../model/gateway'
+import type { Store } from '../../store/types'
+import { transitionWithRetry } from '../task-write'
+import type { ToolExecutor } from '../../tools/executor'
+import { ToolRegistry } from '../../tools/registry'
+import type { PolicyEngine } from '../../policy/engine'
+import type { PathGuard } from '../../policy/pathguard'
+import type { EditEngine } from '../../patch/edit'
+import type { Settings } from '../../config/settings'
+import type { Logger, Metrics } from '../../observability/logger'
+import { assertWithinBudget, budgetPressure } from '../budget'
+import { ProgressGuard } from '../progress'
+import type { ValidationCheck } from '../../validation/runner'
+import { EventSink, nextEventSeq } from './events'
+import { MAX_TRUNCATION_RECOVERIES, OUTPUT_TRUNCATED_CONTINUE } from './stream'
+import { closeDanglingToolUses, seedMessages } from './messages'
+import { assertSafeTransition, saveCheckpoint } from './plumbing'
+import type { LoopRuntime, LoopState } from './state'
+import { assembleTurn } from './context'
+import { callModel } from './model-call'
+import { validateAndDeliver } from './verify'
+import { runToolBatch, type PreparedCall } from './tools'
 
 export interface LoopDeps {
   store: Store
@@ -751,8 +751,8 @@ export async function* runTask(
  * （测试与外部深路径导入都在用），所以从 `loop/index.ts` 继续转出去。
  * ------------------------------------------------------------------ */
 
-export { nextEventSeq } from './events.js'
-export { closeDanglingToolUses, renderToolResultForModel } from './messages.js'
-export { computeDiff } from './delivery.js'
+export { nextEventSeq } from './events'
+export { closeDanglingToolUses, renderToolResultForModel } from './messages'
+export { computeDiff } from './delivery'
 
 export { parameterHash }

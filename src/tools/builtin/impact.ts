@@ -7,10 +7,10 @@
 import path from 'node:path'
 import { z } from 'zod'
 
-import { repoMapIndexFor } from '../../context/repo-map.js'
-import type { AgentTool } from '../../shared/contracts.js'
+import { repoMapIndexFor } from '../../context/repo-map'
+import type { AgentTool } from '../../shared/contracts'
 
-const RepoImpactInput = z.object({
+const RepoImpactInputSchema = z.object({
   changedPaths: z
     .array(z.string().trim().min(1).max(500))
     .min(1)
@@ -19,7 +19,7 @@ const RepoImpactInput = z.object({
   maxDepth: z.number().int().min(1).max(5).default(3),
   limit: z.number().int().min(1).max(100).default(30),
 })
-export type RepoImpactInput = z.infer<typeof RepoImpactInput>
+export type RepoImpactInput = z.infer<typeof RepoImpactInputSchema>
 
 export interface RepoImpactDeps {
   workspaceRoot: string
@@ -54,7 +54,7 @@ export function createRepoImpactTool(deps: RepoImpactDeps): AgentTool<RepoImpact
     name: 'repo.impact',
     description:
       'Find files that directly or transitively import changed files using the repository import graph. Also list affected test files to help scope regression tests. This is dependency-graph analysis, not semantic function call-site analysis.',
-    inputSchema: RepoImpactInput,
+    inputSchema: RepoImpactInputSchema,
     risk: 'read',
     idempotency: 'safe',
     timeoutMs: 20_000,

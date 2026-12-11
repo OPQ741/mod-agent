@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_SETTINGS } from '../src/config/settings.js'
-import { formatDoctorReport } from '../src/cli/doctor.js'
-import type { DoctorReport } from '../src/runtime/runtime.js'
-import type { ProviderAuth } from '../src/cli/provider.js'
+import { DEFAULT_SETTINGS } from '../src/config/settings'
+import { formatDoctorReport } from '../src/cli/doctor'
+import type { DoctorReport } from '../src/runtime/runtime'
+import type { ProviderAuth } from '../src/cli/provider'
 
 const auth: ProviderAuth = {
   id: 'anthropic',

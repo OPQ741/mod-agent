@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
-import { TASK_EVENT_TYPES } from '../src/shared/contracts.js'
+import { TASK_EVENT_TYPES } from '../src/shared/contracts'
 
 const SRC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'src')
 

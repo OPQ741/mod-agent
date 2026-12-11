@@ -9,9 +9,9 @@
  * 拼完整后才能 `JSON.parse`（详见 model-gateway.md §1.2）。
  */
 
-import { asRecord, numberOr } from '../shared/casts.js'
-import { AppError } from '../shared/errors.js'
-import { estimateTokens } from '../shared/tokens.js'
+import { asRecord, numberOr } from '../shared/casts'
+import { AppError } from '../shared/errors'
+import { estimateTokens } from '../shared/tokens'
 import {
   DEFAULT_PRICING,
   estimateCost,
@@ -25,10 +25,10 @@ import {
   type ModelUsage,
   type ModelPricing,
   type StopReason,
-} from './types.js'
-import { stringifyBlocks } from './message-blocks.js'
-import { postJson } from './provider-http.js'
-import { parseSseJson, readSseEvents } from './streaming.js'
+} from './types'
+import { stringifyBlocks } from './message-blocks'
+import { postJson } from './provider-http'
+import { parseSseJson, readSseEvents } from './streaming'
 
 export interface OpenAICompatOptions {
   baseUrl: string

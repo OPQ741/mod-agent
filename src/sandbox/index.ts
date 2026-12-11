@@ -16,13 +16,13 @@ import {
   type CommandRequestInput,
   type CommandResult,
   type NetworkProfile,
-} from '../shared/contracts.js'
-import { AppError } from '../shared/errors.js'
-import type { Settings } from '../config/settings.js'
-import { runProcess, OutputBudget, type RunProcessResult } from './process-runner.js'
-import { TieredSandboxBackend } from './tiered.js'
-import { selectSandboxImage } from './image.js'
-import type { SandboxBackend, SandboxProbeResult } from './types.js'
+} from '../shared/contracts'
+import { AppError } from '../shared/errors'
+import type { Settings } from '../config/settings'
+import { runProcess, OutputBudget, type RunProcessResult } from './process-runner'
+import { TieredSandboxBackend } from './tiered'
+import { selectSandboxImage } from './image'
+import type { SandboxBackend, SandboxProbeResult } from './types'
 
 export type { SandboxBackend, SandboxProbeResult }
 
@@ -548,4 +548,4 @@ export async function selectSandbox(options: {
   }
 }
 
-export { OutputBudget, runProcess, killTree } from './process-runner.js'
+export { OutputBudget, runProcess, killTree } from './process-runner'

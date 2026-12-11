@@ -12,9 +12,9 @@
  * `TOOL_PERMISSION_DENIED` 更不能让模型换一条命令绕过策略。
  */
 
-import type { CommandRequestInput, CommandResult, ValidationReport } from '../shared/contracts.js'
-import { AppError } from '../shared/errors.js'
-import { extractFailureSummary } from '../tools/builtin/command.js'
+import type { CommandRequestInput, CommandResult, ValidationReport } from '../shared/contracts'
+import { AppError } from '../shared/errors'
+import { extractFailureSummary } from '../tools/builtin/command'
 
 export type CheckKind = 'format' | 'typecheck' | 'lint' | 'test' | 'build'
 

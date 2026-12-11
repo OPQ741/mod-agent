@@ -11,8 +11,8 @@ import { constants as fsConstants, promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { sha256 } from '../shared/hash.js'
-import { resolveHttpConfig, resolveStdioConfig, type McpServerConfig } from './client.js'
+import { sha256 } from '../shared/hash'
+import { resolveHttpConfig, resolveStdioConfig, type McpServerConfig } from './client'
 
 const TRUST_FILE = 'trust-store.json'
 const TRUST_VERSION = 1

@@ -1,11 +1,26 @@
+import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vitest/config'
+
+/**
+ * 测试里 `--version` 必须看到真实的 package.json 版本（`tests/cli.test.ts` 有断言），
+ * 而生产构建的版本号是构建期注入的常量。这里注入同一个值，让两条路径行为一致。
+ */
+const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
+  version: string
+}
 
 /**
  * 测试全部跑在 node 环境、离线、不联网：
  * 模型侧一律用 `ScriptedProvider` 回放固定决策，命令侧只跑能在任何机器上成功的命令。
  * 这样"测试失败"永远意味着代码有问题，不会是网络或环境抖动。
+ *
+ * `define` 只为对齐一件事：`--version` 在生产构建里读的是构建期注入的常量
+ * （`tests/cli.test.ts` 断言它等于 package.json 的版本），这里注入同一个值。
  */
 export default defineConfig({
+  define: {
+    __MOD_AGENT_VERSION__: JSON.stringify(pkg.version),
+  },
   test: {
     include: ['tests/**/*.test.ts', 'evals/**/*.test.ts'],
     environment: 'node',

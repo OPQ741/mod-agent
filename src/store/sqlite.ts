@@ -9,17 +9,11 @@
  * `createStore()` 回落到内存实现，并显式告知调用方。
  */
 
-import type {
-  Budget,
-  BudgetUsage,
-  ExecutionPlan,
-  TaskEvent,
-  TaskStatus,
-} from '../shared/contracts.js'
-import { DEFAULT_BUDGET, createUsage } from '../shared/contracts.js'
-import type { ModelMessage } from '../model/types.js'
-import { MemoryStore } from './memory.js'
-import { openDatabase, type DatabaseSyncLike } from './driver.js'
+import type { Budget, BudgetUsage, ExecutionPlan, TaskEvent, TaskStatus } from '../shared/contracts'
+import { DEFAULT_BUDGET, createUsage } from '../shared/contracts'
+import type { ModelMessage } from '../model/types'
+import { MemoryStore } from './memory'
+import { openDatabase, type DatabaseSyncLike } from './driver'
 import {
   VersionConflictError,
   type AppendResult,
@@ -29,7 +23,7 @@ import {
   type Store,
   type TaskState,
   type ToolCallRecord,
-} from './types.js'
+} from './types'
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS coding_tasks (

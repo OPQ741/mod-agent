@@ -8,9 +8,9 @@
 
 import { z } from 'zod'
 
-import type { AgentTool, ToolExecutionContext } from '../../shared/contracts.js'
+import type { AgentTool, ToolExecutionContext } from '../../shared/contracts'
 
-const SpawnInput = z.object({
+const SpawnInputSchema = z.object({
   task: z.string().min(1).max(2_000).describe('子 Agent 要独立调查的问题；只给结论所需的信息'),
   maxRounds: z.number().int().positive().max(20).default(8).describe('子 Agent 最大轮次'),
   mode: z
@@ -18,7 +18,7 @@ const SpawnInput = z.object({
     .default('read_only')
     .describe('read_only 只读侦察；worktree 在独立 Git worktree 中允许受控改文件'),
 })
-export type SpawnInput = z.infer<typeof SpawnInput>
+export type SpawnInput = z.infer<typeof SpawnInputSchema>
 
 export interface SubagentResult {
   childTaskId: string
@@ -64,7 +64,7 @@ export function createSubagentTool(runner: SubagentRunner): AgentTool<SpawnInput
     name: 'agent.spawn',
     description:
       'Spawn an isolated sub-agent. Default mode is read_only for reconnaissance. Use mode=worktree only when parallel implementation is useful: it gives the child a dedicated Git worktree and limited file-write tools; the parent must review its diff. The child cannot run shell commands, use MCP/browser tools, or spawn another sub-agent. Changes are never merged automatically.',
-    inputSchema: SpawnInput,
+    inputSchema: SpawnInputSchema,
     risk: 'external_side_effect',
     idempotency: 'non_idempotent',
     timeoutMs: 300_000,

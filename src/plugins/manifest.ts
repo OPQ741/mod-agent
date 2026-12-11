@@ -15,7 +15,7 @@
 
 import { z } from 'zod'
 
-import { McpServersSchema } from '../config/settings.js'
+import { McpServersSchema } from '../config/settings'
 
 /** bundle 名进日志、告警与技能来源标签，所以限制成稳定 slug。 */
 const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]*$/u

@@ -17,7 +17,7 @@ mod-agent 是一个基于 **TypeScript + Node.js** 的 AI Coding Agent CLI。它
 
 ```bash
 npm install
-npm run build                    # tsc -p tsconfig.build.json → dist/
+npm run build                    # Vite(rolldown) 打包 → dist/（压缩 + sourcemap）
 node dist/cli/main.js --version  # 冒烟：入口可启动
 node dist/cli/main.js doctor     # 只读自检：配置 / 存储 / 沙箱 / 工具 / 凭证
 ```
@@ -40,7 +40,7 @@ node dist/cli/main.js --provider openai-compat --base-url https://api.deepseek.c
 npm test          # vitest run，离线运行
 npm run eval      # 构建后回放 39 个端到端评测场景，离线（JSON 摘要进 stdout）
 npm run typecheck # tsc --noEmit（strict）
-npm run build     # 编译到 dist/
+npm run build     # Vite 打包到 dist/（单文件 + sourcemap）
 ```
 
 `package.json` 目前是 `private: true`（尚未作为 npm 包发布）；`bin` 已声明 `mod` / `mod-agent` 两个入口，指向同一个 `dist/cli/main.js`。本地试用可先 `npm link` 再敲 `mod`。

@@ -29,10 +29,10 @@ import {
   noopLogger,
   ScriptedProvider,
   type TempWorkspace,
-} from './helpers.js'
-import { final, toolUse } from '../src/model/scripted.js'
-import type { ModelProvider, ModelRequest, ModelResponse } from '../src/model/types.js'
-import { AgentRuntime } from '../src/runtime/runtime.js'
+} from './helpers'
+import { final, toolUse } from '../src/model/scripted'
+import type { ModelProvider, ModelRequest, ModelResponse } from '../src/model/types'
+import { AgentRuntime } from '../src/runtime/runtime'
 
 const workspaces: TempWorkspace[] = []
 

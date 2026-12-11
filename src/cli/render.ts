@@ -9,10 +9,10 @@
  * 否则 `mod --print ... --output-format json | jq` 会被诊断信息污染到解析失败。
  */
 
-import type { BudgetUsage, TaskEvent } from '../shared/contracts.js'
-import type { MetricSnapshot } from '../observability/logger.js'
-import type { LoopOutcome } from '../runtime/loop/index.js'
-import type { PendingApproval } from '../runtime/driver.js'
+import type { BudgetUsage, TaskEvent } from '../shared/contracts'
+import type { MetricSnapshot } from '../observability/logger'
+import type { LoopOutcome } from '../runtime/loop/index'
+import type { PendingApproval } from '../runtime/driver'
 
 export type OutputFormat = 'text' | 'json' | 'stream-json'
 

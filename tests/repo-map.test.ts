@@ -10,10 +10,10 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { RepoMapIndex } from '../src/context/repo-map.js'
-import { final } from '../src/model/scripted.js'
-import { collect, createTempWorkspace, createTestRuntime, type TempWorkspace } from './helpers.js'
-import type { ModelRequest } from '../src/model/types.js'
+import { RepoMapIndex } from '../src/context/repo-map'
+import { final } from '../src/model/scripted'
+import { collect, createTempWorkspace, createTestRuntime, type TempWorkspace } from './helpers'
+import type { ModelRequest } from '../src/model/types'
 
 async function seed(ws: TempWorkspace): Promise<void> {
   await ws.write(

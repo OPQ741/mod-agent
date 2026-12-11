@@ -39,7 +39,6 @@
     "docs/.vitepress/dist/**",
     ".workbuddy/**",
     ".research/**",
-    "temp/**",
-    "tmp/**",
+    "*/.tmp/**",
   ],
 }

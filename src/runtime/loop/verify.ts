@@ -8,19 +8,19 @@
  * 3. 交付报告落盘（`persistArtifact`）后才发 `task.completed`。
  */
 
-import type { Decision, TaskEvent, ValidationReport } from '../../shared/contracts.js'
-import { normalizeCommandRequest } from '../../shared/contracts.js'
-import { AppError } from '../../shared/errors.js'
+import type { Decision, TaskEvent, ValidationReport } from '../../shared/contracts'
+import { normalizeCommandRequest } from '../../shared/contracts'
+import { AppError } from '../../shared/errors'
 import {
   VALIDATION_TIMEOUT_MS,
   mapAcceptance,
   runChecks,
   summarizeReport,
-} from '../../validation/runner.js'
-import { persistArtifact } from './artifacts.js'
-import { saveCheckpoint } from './plumbing.js'
-import { pickFailureAnchor, buildDeliverySummary } from './delivery.js'
-import type { LoopRuntime, StageResult } from './state.js'
+} from '../../validation/runner'
+import { persistArtifact } from './artifacts'
+import { saveCheckpoint } from './plumbing'
+import { pickFailureAnchor, buildDeliverySummary } from './delivery'
+import type { LoopRuntime, StageResult } from './state'
 
 export async function* validateAndDeliver(
   rt: LoopRuntime,

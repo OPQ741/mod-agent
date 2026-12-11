@@ -18,8 +18,8 @@
  * 任何无法识别的形状一律返回 `ask`：引擎侧 `classifyWithFallback` 对异常同样回落 `ask`。
  */
 
-import type { AutoClassifier, PolicyRequest } from './engine.js'
-import { isUnresolvableShape, parseCommandSegments, usesSudo } from './command.js'
+import type { AutoClassifier, PolicyRequest } from './engine'
+import { isUnresolvableShape, parseCommandSegments, usesSudo } from './command'
 
 export interface AutoClassifierOptions {
   /** 档位内是否自动放行工作区写入（默认 true，对应"安全编辑"）。 */

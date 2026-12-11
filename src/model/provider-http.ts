@@ -9,7 +9,7 @@
  * 适配器自己再挂一个定时器只会让两个超时互相打断。
  */
 
-import { AppError } from '../shared/errors.js'
+import { AppError } from '../shared/errors'
 
 /**
  * HTTP 状态码 → 可重试性可由上层判断的 AppError。

@@ -11,9 +11,9 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { discoverPlugins, mergeBundleMcpServers } from '../src/plugins/discovery.js'
-import { PluginManifestSchema } from '../src/plugins/manifest.js'
-import { createTempWorkspace } from './helpers.js'
+import { discoverPlugins, mergeBundleMcpServers } from '../src/plugins/discovery'
+import { PluginManifestSchema } from '../src/plugins/manifest'
+import { createTempWorkspace } from './helpers'
 
 async function writeBundle(dir: string, name: string, manifest: unknown): Promise<void> {
   const root = path.join(dir, name)

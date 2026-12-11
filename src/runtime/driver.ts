@@ -10,11 +10,11 @@
  * 它不做渲染，也不做输出格式，那些属于前端。
  */
 
-import type { BudgetUsage, TaskEvent } from '../shared/contracts.js'
-import type { MetricSnapshot } from '../observability/logger.js'
-import type { ValidationCheck } from '../validation/runner.js'
-import type { LoopOutcome } from './loop/index.js'
-import type { AgentRuntime } from './runtime.js'
+import type { BudgetUsage, TaskEvent } from '../shared/contracts'
+import type { MetricSnapshot } from '../observability/logger'
+import type { ValidationCheck } from '../validation/runner'
+import type { LoopOutcome } from './loop/index'
+import type { AgentRuntime } from './runtime'
 
 /** 退出码（usage.md §4 / agent-loop.md §6.3）：0 成功、1 失败、2 被人打断或挡住。 */
 export const EXIT_OK = 0

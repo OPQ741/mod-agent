@@ -14,28 +14,28 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { AgentRuntime } from '../src/runtime/runtime.js'
-import { MemoryStore } from '../src/store/memory.js'
-import { ScriptedProvider, type ScriptStep } from '../src/model/scripted.js'
-import { Logger, Metrics, noopLogger } from '../src/observability/logger.js'
-import { PathGuard } from '../src/policy/pathguard.js'
-import { EditEngine } from '../src/patch/edit.js'
-import { ToolRegistry } from '../src/tools/registry.js'
-import { ToolExecutor } from '../src/tools/executor.js'
-import { PolicyEngine } from '../src/policy/engine.js'
-import { ModelGateway } from '../src/model/gateway.js'
+import { AgentRuntime } from '../src/runtime/runtime'
+import { MemoryStore } from '../src/store/memory'
+import { ScriptedProvider, type ScriptStep } from '../src/model/scripted'
+import { Logger, Metrics, noopLogger } from '../src/observability/logger'
+import { PathGuard } from '../src/policy/pathguard'
+import { EditEngine } from '../src/patch/edit'
+import { ToolRegistry } from '../src/tools/registry'
+import { ToolExecutor } from '../src/tools/executor'
+import { PolicyEngine } from '../src/policy/engine'
+import { ModelGateway } from '../src/model/gateway'
 import {
   DEFAULT_SETTINGS,
   SettingsSchema,
   type Settings,
   type SettingsInput,
-} from '../src/config/settings.js'
-import type { CommandResult } from '../src/shared/contracts.js'
-import type { ToolExecutionContext } from '../src/shared/contracts.js'
-import type { ModelRequest } from '../src/model/types.js'
-import type { HookDefinition } from '../src/tools/hooks.js'
-import type { McpServerStartupRequest } from '../src/mcp/trust.js'
-import { AppError } from '../src/shared/errors.js'
+} from '../src/config/settings'
+import type { CommandResult } from '../src/shared/contracts'
+import type { ToolExecutionContext } from '../src/shared/contracts'
+import type { ModelRequest } from '../src/model/types'
+import type { HookDefinition } from '../src/tools/hooks'
+import type { McpServerStartupRequest } from '../src/mcp/trust'
+import { AppError } from '../src/shared/errors'
 
 /* ------------------------------------------------------------------ *
  * 临时工作区

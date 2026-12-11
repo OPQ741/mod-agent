@@ -11,15 +11,15 @@ import type {
   ExecutionPlan,
   TaskEvent,
   ToolExecutionContext,
-} from '../../shared/contracts.js'
-import type { Checkpoint } from '../../store/types.js'
-import { isTerminalStatus, type TaskStatus } from '../../shared/contracts.js'
-import { newCheckpointId } from '../../shared/ids.js'
-import type { ModelMessage } from '../../model/types.js'
-import { assertTransition } from '../state-machine.js'
-import { persistArtifact } from './artifacts.js'
-import type { EventSink } from './events.js'
-import type { LoopDeps, LoopOptions } from './index.js'
+} from '../../shared/contracts'
+import type { Checkpoint } from '../../store/types'
+import { isTerminalStatus, type TaskStatus } from '../../shared/contracts'
+import { newCheckpointId } from '../../shared/ids'
+import type { ModelMessage } from '../../model/types'
+import { assertTransition } from '../state-machine'
+import { persistArtifact } from './artifacts'
+import type { EventSink } from './events'
+import type { LoopDeps, LoopOptions } from './index'
 
 /** 该状态迁移是否合法（非法迁移只返回 false，不抛）。 */
 export function assertSafeTransition(from: TaskStatus, to: TaskStatus): boolean {

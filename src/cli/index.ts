@@ -13,8 +13,8 @@ import path from 'node:path'
 import { promises as fs } from 'node:fs'
 import { Command } from 'commander'
 
-import { applyScalarSettingsPatch, loadSettings, type Settings } from '../config/settings.js'
-import { migrateLegacyCredentials } from './config-migration.js'
+import { applyScalarSettingsPatch, loadSettings, type Settings } from '../config/settings'
+import { migrateLegacyCredentials } from './config-migration'
 import {
   OUTPUT_STYLES,
   OutputStyleSchema,
@@ -22,33 +22,33 @@ import {
   TaskModeSchema,
   type Budget,
   type TaskMode,
-} from '../shared/contracts.js'
-import { AppError } from '../shared/errors.js'
-import { EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from '../runtime/driver.js'
-import { createProcessIo, type CliIo } from './io.js'
+} from '../shared/contracts'
+import { AppError } from '../shared/errors'
+import { EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from '../runtime/driver'
+import { createProcessIo, type CliIo } from './io'
 import {
   CREDENTIAL_ENV,
   formatMissingCredentials,
   loadScriptFile,
   normalizeProviderId,
   resolveProvider,
-} from './provider.js'
-import { parseOutputFormat } from './render.js'
-import { CliSession } from './session.js'
-import { applyWorkspaceSandboxPolicy } from '../sandbox/index.js'
-import { runRepl } from './repl.js'
-import { createInteractivePrompter, resolveWorkspaceTrust } from './approval.js'
-import { createScrollbackTuiIo, createTuiIo, restoreTerminal, type TuiIo } from './tui.js'
-import { formatDoctorReport } from './doctor.js'
-import { runFirstRunSetup } from './setup.js'
-import { executeConfigSetKey } from './set-key.js'
-import { registerModelCommands } from './models-command.js'
-import { runWorktreeReview } from './worktree-review.js'
-import { loadModelProfiles } from '../model/profiles.js'
-import { loadCredentials } from './credentials.js'
-import { SqliteStore } from '../store/sqlite.js'
-import { TrustStore } from '../mcp/trust.js'
-import { resolveContextWindowTokens, resolveModelProfile } from '../model/catalog.js'
+} from './provider'
+import { parseOutputFormat } from './render'
+import { CliSession } from './session'
+import { applyWorkspaceSandboxPolicy } from '../sandbox/index'
+import { runRepl } from './repl'
+import { createInteractivePrompter, resolveWorkspaceTrust } from './approval'
+import { createScrollbackTuiIo, createTuiIo, restoreTerminal, type TuiIo } from './tui'
+import { formatDoctorReport } from './doctor'
+import { runFirstRunSetup } from './setup'
+import { executeConfigSetKey } from './set-key'
+import { registerModelCommands } from './models-command'
+import { runWorktreeReview } from './worktree-review'
+import { loadModelProfiles } from '../model/profiles'
+import { loadCredentials } from './credentials'
+import { SqliteStore } from '../store/sqlite'
+import { TrustStore } from '../mcp/trust'
+import { resolveContextWindowTokens, resolveModelProfile } from '../model/catalog'
 import {
   createWorktree,
   findRepoRoot,
@@ -59,7 +59,7 @@ import {
   rejectWorktreeHunk,
   worktreeStatus,
   type WorktreeInfo,
-} from '../worktree/index.js'
+} from '../worktree/index'
 
 export interface CliContext {
   env?: NodeJS.ProcessEnv
@@ -1341,17 +1341,19 @@ function isCommanderError(err: unknown): err is { exitCode: number; code: string
   )
 }
 
-/** 版本号从仓库 package.json 读，不另写一份常量（避免升级时忘记同步）。 */
+/**
+ * 版本号由构建期注入（`scripts/build.mjs` 读 `package.json` 的 version）。
+ *
+ * 不保留"运行时按 `import.meta.url` 找 package.json"的写法：打包后入口可能被挪到
+ * `dist/cli/` 之外的层级，相对路径会指向不存在的位置，而失败又是静默降级成
+ * `0.0.0-dev`，等于版本号悄悄错掉。未注入时（vitest 之外的裸跑）退回占位值。
+ */
+declare const __MOD_AGENT_VERSION__: string
+
 async function readVersion(): Promise<string> {
-  try {
-    const url = new URL('../../package.json', import.meta.url)
-    const raw = await fs.readFile(url, 'utf8')
-    const parsed: unknown = JSON.parse(raw)
-    const version = (parsed as { version?: unknown }).version
-    return typeof version === 'string' ? version : '0.0.0-dev'
-  } catch {
-    return '0.0.0-dev'
-  }
+  return typeof __MOD_AGENT_VERSION__ === 'string' && __MOD_AGENT_VERSION__ !== ''
+    ? __MOD_AGENT_VERSION__
+    : '0.0.0-dev'
 }
 
 /** 进程入口：只在真正作为 CLI 运行时注册信号与退出。 */

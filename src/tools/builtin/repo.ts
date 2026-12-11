@@ -13,13 +13,13 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { Worker } from 'node:worker_threads'
 import { z } from 'zod'
-import type { AgentTool, ToolExecutionContext } from '../../shared/contracts.js'
-import { AppError } from '../../shared/errors.js'
-import { contentHash } from '../../shared/hash.js'
-import { clipLines, estimateTokens } from '../../shared/tokens.js'
-import { EMPTY_OUTPUT_NOTICE, withEmptyNotice } from '../executor.js'
-import type { PathGuard } from '../../policy/pathguard.js'
-import { probeRipgrep, searchWithRipgrep } from './ripgrep.js'
+import type { AgentTool, ToolExecutionContext } from '../../shared/contracts'
+import { AppError } from '../../shared/errors'
+import { contentHash } from '../../shared/hash'
+import { clipLines, estimateTokens } from '../../shared/tokens'
+import { EMPTY_OUTPUT_NOTICE, withEmptyNotice } from '../executor'
+import type { PathGuard } from '../../policy/pathguard'
+import { probeRipgrep, searchWithRipgrep } from './ripgrep'
 
 /** 跨平台绝对路径校验（Windows 是 `C:\...`，POSIX 是 `/...`）。 */
 const AbsolutePath = z
@@ -39,7 +39,7 @@ export interface RepoToolContext {
  * repo.list_files
  * ------------------------------------------------------------------ */
 
-const ListFilesInput = z.object({
+const ListFilesInputSchema = z.object({
   path: AbsolutePath,
   /** 递归深度上限，防止大仓库把上下文撑爆。 */
   maxDepth: z.number().int().min(1).max(10).default(3),
@@ -47,14 +47,14 @@ const ListFilesInput = z.object({
   extension: z.string().optional(),
   limit: z.number().int().positive().max(500).default(200),
 })
-export type ListFilesInput = z.infer<typeof ListFilesInput>
+export type ListFilesInput = z.infer<typeof ListFilesInputSchema>
 
 export function createListFilesTool(deps: RepoToolContext): AgentTool<ListFilesInput> {
   return {
     name: 'repo.list_files',
     description:
       'List files under an absolute directory inside the authorized workspace. Returns relative paths and sizes only — no file contents. Use repo.read_file to read a specific file.',
-    inputSchema: ListFilesInput,
+    inputSchema: ListFilesInputSchema,
     risk: 'read',
     idempotency: 'safe',
     timeoutMs: 10_000,
@@ -166,7 +166,7 @@ async function walk(
  * repo.read_file
  * ------------------------------------------------------------------ */
 
-const ReadFileInput = z.object({
+const ReadFileInputSchema = z.object({
   path: AbsolutePath,
   /** 起始行（1-based）。 */
   offset: z.number().int().nonnegative().default(0),
@@ -174,7 +174,7 @@ const ReadFileInput = z.object({
   /** 显式覆盖 256KB 硬顶（Claude Code 的 allow_large 语义）。 */
   allowLarge: z.boolean().default(false),
 })
-export type ReadFileInput = z.infer<typeof ReadFileInput>
+export type ReadFileInput = z.infer<typeof ReadFileInputSchema>
 
 export function createReadFileTool(
   deps: RepoToolContext,
@@ -184,7 +184,7 @@ export function createReadFileTool(
     name: 'repo.read_file',
     description:
       'Read a text file inside the authorized workspace. Requires an absolute path. Returns numbered lines with a pagination window; use offset/limit to page through large files.',
-    inputSchema: ReadFileInput,
+    inputSchema: ReadFileInputSchema,
     risk: 'read',
     idempotency: 'safe',
     timeoutMs: 10_000,
@@ -291,7 +291,7 @@ const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024
 const MAX_SEARCH_TOTAL_BYTES = 8 * 1024 * 1024
 const SEARCH_WORKER_TIMEOUT_MS = 1_500
 
-const SearchTextInput = z.object({
+const SearchTextInputSchema = z.object({
   pattern: z.string().min(1).max(MAX_SEARCH_PATTERN_LENGTH),
   path: AbsolutePath.optional(),
   /** 文件名后缀过滤。 */
@@ -301,7 +301,7 @@ const SearchTextInput = z.object({
   maxResults: z.number().int().positive().max(500).default(50),
   caseSensitive: z.boolean().default(true),
 })
-export type SearchTextInput = z.infer<typeof SearchTextInput>
+export type SearchTextInput = z.infer<typeof SearchTextInputSchema>
 
 interface SearchFile {
   file: string
@@ -432,7 +432,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
     name: 'repo.search_text',
     description:
       'Search for a regular expression inside the authorized workspace. Uses ripgrep when available (respects .gitignore, skips binaries); otherwise falls back to a bounded in-process scan whose matching runs in a time-limited Worker so a pathological pattern cannot block the agent event loop. Either way the search is bounded by pattern length, file count and per-file bytes. By default returns only file paths with hit counts; pass withLines:true to see matching lines.',
-    inputSchema: SearchTextInput,
+    inputSchema: SearchTextInputSchema,
     risk: 'read',
     idempotency: 'safe',
     timeoutMs: 30_000,
@@ -619,17 +619,17 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
  * repo.git_status / repo.read_diff
  * ------------------------------------------------------------------ */
 
-const GitStatusInput = z.object({
+const GitStatusInputSchema = z.object({
   path: AbsolutePath,
 })
-export type GitStatusInput = z.infer<typeof GitStatusInput>
+export type GitStatusInput = z.infer<typeof GitStatusInputSchema>
 
 export function createGitStatusTool(deps: RepoToolContext): AgentTool<GitStatusInput> {
   return {
     name: 'repo.git_status',
     description:
       'Show the working tree state of a git repository inside the authorized workspace (branch, staged/unstaged changes, untracked files). Read-only.',
-    inputSchema: GitStatusInput,
+    inputSchema: GitStatusInputSchema,
     risk: 'read',
     idempotency: 'safe',
     timeoutMs: 15_000,
@@ -666,21 +666,21 @@ export function createGitStatusTool(deps: RepoToolContext): AgentTool<GitStatusI
   }
 }
 
-const ReadDiffInput = z.object({
+const ReadDiffInputSchema = z.object({
   path: AbsolutePath,
   /** 只显示这些路径的 diff。 */
   files: z.array(AbsolutePath).optional(),
   /** 是否包含未提交的暂存改动。 */
   staged: z.boolean().default(false),
 })
-export type ReadDiffInput = z.infer<typeof ReadDiffInput>
+export type ReadDiffInput = z.infer<typeof ReadDiffInputSchema>
 
 export function createReadDiffTool(deps: RepoToolContext): AgentTool<ReadDiffInput> {
   return {
     name: 'repo.read_diff',
     description:
       'Read the current unified diff of a git repository inside the authorized workspace. Use it to review what has changed before delivering. Read-only.',
-    inputSchema: ReadDiffInput,
+    inputSchema: ReadDiffInputSchema,
     risk: 'read',
     idempotency: 'safe',
     timeoutMs: 15_000,
@@ -736,7 +736,7 @@ export function createReadDiffTool(deps: RepoToolContext): AgentTool<ReadDiffInp
  * repo.git_commit
  * ------------------------------------------------------------------ */
 
-const GitCommitInput = z.object({
+const GitCommitInputSchema = z.object({
   path: AbsolutePath,
   /**
    * 提交信息。**不允许空信息**：`git commit` 空信息会拉起编辑器，
@@ -750,7 +750,7 @@ const GitCommitInput = z.object({
   /** 允许空提交（默认不允许：没有暂存改动就拒绝，避免误以为已经提交）。 */
   allowEmpty: z.boolean().default(false),
 })
-export type GitCommitInput = z.infer<typeof GitCommitInput>
+export type GitCommitInput = z.infer<typeof GitCommitInputSchema>
 
 /**
  * 只做 commit：不暂存、不 push、不 amend。
@@ -769,7 +769,7 @@ export function createGitCommitTool(deps: RepoToolContext): AgentTool<GitCommitI
     name: 'repo.git_commit',
     description:
       'Create a git commit from the CURRENT staging area only. Never stages files, never pushes, never amends. Fails when nothing is staged unless allowEmpty:true. Requires an absolute repository path.',
-    inputSchema: GitCommitInput,
+    inputSchema: GitCommitInputSchema,
     risk: 'command',
     idempotency: 'non_idempotent',
     timeoutMs: 60_000,

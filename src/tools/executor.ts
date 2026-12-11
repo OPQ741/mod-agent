@@ -18,7 +18,7 @@
  */
 
 import { z } from 'zod'
-import { asRecord } from '../shared/casts.js'
+import { asRecord } from '../shared/casts'
 import type {
   AgentTool,
   CommandResult,
@@ -26,14 +26,14 @@ import type {
   ToolExecutionResult,
   TaskMode,
   PermissionMode,
-} from '../shared/contracts.js'
-import { AppError, toAppError } from '../shared/errors.js'
-import { clipByTokens, estimateTokens } from '../shared/tokens.js'
-import { redactSecrets } from '../shared/sanitize.js'
-import { newCallId } from '../shared/ids.js'
-import { parameterHash } from '../shared/hash.js'
-import type { PolicyDecision } from '../policy/engine.js'
-import type { ToolRegistry } from './registry.js'
+} from '../shared/contracts'
+import { AppError, toAppError } from '../shared/errors'
+import { clipByTokens, estimateTokens } from '../shared/tokens'
+import { redactSecrets } from '../shared/sanitize'
+import { newCallId } from '../shared/ids'
+import { parameterHash } from '../shared/hash'
+import type { PolicyDecision } from '../policy/engine'
+import type { ToolRegistry } from './registry'
 
 export interface ToolHooks {
   /** 返回 false / 抛出即阻断（exit 2 语义）。 */

@@ -11,8 +11,8 @@
 import { promises as fs, realpathSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
-import { AppError } from '../shared/errors.js'
-import { matchesBypassImmunePath } from './rules.js'
+import { AppError } from '../shared/errors'
+import { matchesBypassImmunePath } from './rules'
 
 export interface PathGuardOptions {
   workspaceRoot: string

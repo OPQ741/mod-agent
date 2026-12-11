@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { newCallId, newEventId, newTaskId, shortId } from '../src/shared/ids.js'
+import { newCallId, newEventId, newTaskId, shortId } from '../src/shared/ids'
 import {
   contentHash,
   idempotencyKey,
@@ -18,7 +18,7 @@ import {
   sha256,
   shortHash,
   stableStringify,
-} from '../src/shared/hash.js'
+} from '../src/shared/hash'
 import {
   AppError,
   ERROR_CODES,
@@ -27,8 +27,8 @@ import {
   isErrorCode,
   isRetryableCode,
   toAppError,
-} from '../src/shared/errors.js'
-import { clipByTokens, clipLines, estimateTokens } from '../src/shared/tokens.js'
+} from '../src/shared/errors'
+import { clipByTokens, clipLines, estimateTokens } from '../src/shared/tokens'
 import {
   DEFAULT_ENV_ALLOWLIST,
   describeSanitize,
@@ -40,9 +40,9 @@ import {
   scanInstructionShape,
   stripAnsi,
   stripInvisibleCharacters,
-} from '../src/shared/sanitize.js'
-import { assertConvertible, toJsonSchema } from '../src/shared/json-schema.js'
-import { normalizeCommandRequest } from '../src/shared/contracts.js'
+} from '../src/shared/sanitize'
+import { assertConvertible, toJsonSchema } from '../src/shared/json-schema'
+import { normalizeCommandRequest } from '../src/shared/contracts'
 import { z } from 'zod'
 
 describe('shared/ids', () => {

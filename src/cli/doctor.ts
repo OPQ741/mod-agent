@@ -8,10 +8,10 @@
  * 这里只做文本渲染，不碰网络、不读凭证内容。
  */
 
-import type { DoctorReport } from '../runtime/runtime.js'
-import type { Settings } from '../config/settings.js'
-import { resolveContextWindowTokens, resolveModelProfile } from '../model/catalog.js'
-import type { ProviderAuth } from './provider.js'
+import type { DoctorReport } from '../runtime/runtime'
+import type { Settings } from '../config/settings'
+import { resolveContextWindowTokens, resolveModelProfile } from '../model/catalog'
+import type { ProviderAuth } from './provider'
 
 export function formatDoctorReport(
   report: DoctorReport,

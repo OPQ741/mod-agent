@@ -21,9 +21,9 @@ import type {
   CommandRequestInput,
   CommandResult,
   NetworkProfile,
-} from '../shared/contracts.js'
-import type { SandboxBackend } from './types.js'
-import { parseCommandLine } from '../policy/command.js'
+} from '../shared/contracts'
+import type { SandboxBackend } from './types'
+import { parseCommandLine } from '../policy/command'
 import path from 'node:path'
 
 /** 允许在宿主机执行的只读 Git 子命令。 */

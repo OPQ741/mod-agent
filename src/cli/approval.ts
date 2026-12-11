@@ -14,9 +14,9 @@
 
 import { existsSync } from 'node:fs'
 import path from 'node:path'
-import type { CliIo } from './io.js'
-import type { ApprovalResolution, ApprovalResolver, PendingApproval } from '../runtime/driver.js'
-import { TrustStore, type McpServerStartupRequest } from '../mcp/trust.js'
+import type { CliIo } from './io'
+import type { ApprovalResolution, ApprovalResolver, PendingApproval } from '../runtime/driver'
+import { TrustStore, type McpServerStartupRequest } from '../mcp/trust'
 
 export function createInteractivePrompter(io: CliIo): ApprovalResolver {
   return async (request: PendingApproval): Promise<ApprovalResolution> => {

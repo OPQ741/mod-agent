@@ -5,9 +5,9 @@
  * implementation. Built-ins are registered here so the CLI/provider resolver
  * does not construct protocol clients in multiple places.
  */
-import { AnthropicProvider } from './anthropic.js'
-import { OpenAICompatProvider } from './openai-compat.js'
-import type { ModelPricing, ModelProvider } from './types.js'
+import { AnthropicProvider } from './anthropic'
+import { OpenAICompatProvider } from './openai-compat'
+import type { ModelPricing, ModelProvider } from './types'
 
 export type ModelAdapterId = 'anthropic' | 'openai-compat'
 

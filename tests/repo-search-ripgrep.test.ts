@@ -12,15 +12,15 @@ import {
   parseRipgrepCounts,
   parseRipgrepLines,
   probeRipgrep,
-} from '../src/tools/builtin/ripgrep.js'
-import { createSearchTextTool } from '../src/tools/builtin/repo.js'
+} from '../src/tools/builtin/ripgrep'
+import { createSearchTextTool } from '../src/tools/builtin/repo'
 import {
   createTempWorkspace,
   fakeCommandRunner,
   makePathGuard,
   makeToolContext,
   type TempWorkspace,
-} from './helpers.js'
+} from './helpers'
 
 /** 与 tools.test.ts 里的同名辅助一致：跑完即清理临时工作区。 */
 async function withWorkspace<T>(fn: (ws: TempWorkspace) => Promise<T>): Promise<T> {

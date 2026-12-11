@@ -10,7 +10,7 @@
  * `<system-reminder>` —— 否则每个项目一份静态块，缓存直接碎片化。
  */
 
-import type { OutputStyle, TaskMode } from '../shared/contracts.js'
+import type { OutputStyle, TaskMode } from '../shared/contracts'
 
 export interface StaticPromptOptions {
   /** 工具清单（分区排序后的最终下发集合）。 */

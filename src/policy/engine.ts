@@ -11,9 +11,9 @@
  * 因此这里刻意**不用** switch 的 fallthrough 表达三态，而是三段独立函数。
  */
 
-import type { CommandRequest, PermissionMode, TaskMode, ToolRisk } from '../shared/contracts.js'
-import type { Settings } from '../config/settings.js'
-import { parameterHash } from '../shared/hash.js'
+import type { CommandRequest, PermissionMode, TaskMode, ToolRisk } from '../shared/contracts'
+import type { Settings } from '../config/settings'
+import { parameterHash } from '../shared/hash'
 import {
   matchesBypassImmuneCommand,
   matchesBypassImmunePath,
@@ -25,8 +25,8 @@ import {
   type PathMatchContext,
   type PermissionRule,
   type RuleEffect,
-} from './rules.js'
-import { isUnresolvableShape, parseCommandSegments, usesSudo } from './command.js'
+} from './rules'
+import { isUnresolvableShape, parseCommandSegments, usesSudo } from './command'
 
 export interface PolicyRequest {
   toolName: string

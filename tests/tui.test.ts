@@ -9,11 +9,11 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { createMemoryIo } from '../src/cli/io.js'
-import { runRepl } from '../src/cli/repl.js'
-import { createScrollbackTuiIo, createTuiIo } from '../src/cli/tui.js'
-import type { CliSession } from '../src/cli/session.js'
-import { AppError } from '../src/shared/errors.js'
+import { createMemoryIo } from '../src/cli/io'
+import { runRepl } from '../src/cli/repl'
+import { createScrollbackTuiIo, createTuiIo } from '../src/cli/tui'
+import type { CliSession } from '../src/cli/session'
+import { AppError } from '../src/shared/errors'
 
 describe('cli/tui', () => {
   it('默认滚动历史界面保留终端输出、展示工具生命周期且不切换备用屏幕', () => {

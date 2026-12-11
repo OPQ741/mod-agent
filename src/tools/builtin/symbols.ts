@@ -13,9 +13,9 @@ import { constants, promises as fs } from 'node:fs'
 import path from 'node:path'
 import { z } from 'zod'
 
-import { AppError } from '../../shared/errors.js'
-import type { AgentTool } from '../../shared/contracts.js'
-import type { PathGuard } from '../../policy/pathguard.js'
+import { AppError } from '../../shared/errors'
+import type { AgentTool } from '../../shared/contracts'
+import type { PathGuard } from '../../policy/pathguard'
 
 const INDEXED_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mts', '.cts', '.mjs', '.cjs'])
 const MAX_FILES = 2_000
@@ -36,20 +36,20 @@ export interface SymbolRecord {
   signature: string
 }
 
-const SymbolQuery = z.object({
+const SymbolQuerySchema = z.object({
   query: z.string().min(1).max(200).describe('符号名片段；大小写不敏感'),
   kind: z
     .enum(['function', 'class', 'interface', 'type', 'enum', 'variable', 'method', 'property'])
     .optional(),
   limit: z.number().int().positive().max(100).default(30),
 })
-export type SymbolQuery = z.infer<typeof SymbolQuery>
+export type SymbolQuery = z.infer<typeof SymbolQuerySchema>
 
-const DefinitionQuery = z.object({
+const DefinitionQuerySchema = z.object({
   symbol: z.string().min(1).max(200).describe('精确符号名，也支持 Class.method'),
   limit: z.number().int().positive().max(20).default(5),
 })
-export type DefinitionQuery = z.infer<typeof DefinitionQuery>
+export type DefinitionQuery = z.infer<typeof DefinitionQuerySchema>
 
 interface CachedFileSymbols {
   mtimeMs: number
@@ -328,7 +328,7 @@ export function createSymbolsTool(deps: SymbolIndexDeps): AgentTool<SymbolQuery>
     name: 'repo.symbols',
     description:
       'Search TypeScript/JavaScript declarations (functions, classes, interfaces, types, enums, variables, members) by name. This is an AST symbol lookup, not a text search: use repo.search_text for call sites and string occurrences.',
-    inputSchema: SymbolQuery,
+    inputSchema: SymbolQuerySchema,
     risk: 'read',
     idempotency: 'safe',
     timeoutMs: 20_000,
@@ -346,7 +346,7 @@ export function createDefinitionTool(deps: SymbolIndexDeps): AgentTool<Definitio
     name: 'repo.definition',
     description:
       'Find the declaration of an exact TypeScript/JavaScript symbol (supports Class.method). Use repo.symbols for partial-name discovery.',
-    inputSchema: DefinitionQuery,
+    inputSchema: DefinitionQuerySchema,
     risk: 'read',
     idempotency: 'safe',
     timeoutMs: 20_000,

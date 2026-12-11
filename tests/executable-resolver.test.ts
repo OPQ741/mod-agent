@@ -12,9 +12,9 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { resolveExecutable } from '../src/sandbox/executable-resolver.js'
-import { runProcess } from '../src/sandbox/process-runner.js'
-import { normalizeCommandRequest } from '../src/shared/contracts.js'
+import { resolveExecutable } from '../src/sandbox/executable-resolver'
+import { runProcess } from '../src/sandbox/process-runner'
+import { normalizeCommandRequest } from '../src/shared/contracts'
 
 const isWindows = process.platform === 'win32'
 const temps: string[] = []

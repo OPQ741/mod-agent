@@ -8,8 +8,8 @@
  *    只记 token 看不出该优化什么。
  */
 
-import { redactSecrets } from '../shared/sanitize.js'
-import type { ToolLogger } from '../shared/contracts.js'
+import { redactSecrets } from '../shared/sanitize'
+import type { ToolLogger } from '../shared/contracts'
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
 

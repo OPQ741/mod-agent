@@ -6,14 +6,14 @@ import {
   createTestRuntime,
   settingsWith,
   type TempWorkspace,
-} from './helpers.js'
+} from './helpers'
 import { execFile } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
-import { listWorktrees, removeWorktree, type WorktreeInfo } from '../src/worktree/index.js'
-import { final, toolUse } from '../src/model/scripted.js'
+import { listWorktrees, removeWorktree, type WorktreeInfo } from '../src/worktree/index'
+import { final, toolUse } from '../src/model/scripted'
 
 const execFileAsync = promisify(execFile)
 const createdWorktrees: WorktreeInfo[] = []

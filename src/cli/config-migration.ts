@@ -20,14 +20,14 @@ import {
   stripDeprecatedCredentialFields,
   type CredentialSlot,
   type StoredCredentials,
-} from './credentials.js'
+} from './credentials'
 import {
   displaySettingsPath,
   readSettingsFile,
   saveUserSettings,
   userSettingsPath,
   type SettingsInput,
-} from '../config/settings.js'
+} from '../config/settings'
 
 export interface CredentialMigrationResult {
   /** 是否改动了任何一个文件。 */

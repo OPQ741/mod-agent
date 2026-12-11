@@ -11,19 +11,19 @@
  * - 拒绝上限是唯一的"不许再试"信号，必须在组结束点收口，不能只回喂给模型。
  */
 
-import type { CommandOutputChunk, ExecutionPlan, TaskEvent } from '../../shared/contracts.js'
-import type { ContentBlock } from '../../model/types.js'
-import type { ExecutionOutcome } from '../../tools/executor.js'
-import { ToolRegistry } from '../../tools/registry.js'
-import { parameterHash, sha256, stableStringify } from '../../shared/hash.js'
-import { normalizeCommandRequest } from '../../shared/contracts.js'
-import { AppError, toAppError } from '../../shared/errors.js'
-import { fingerprintResult } from '../progress.js'
-import { buildToolContext, saveCheckpoint } from './plumbing.js'
-import { renderToolResultForModel, toolCallStatusFor } from './messages.js'
-import { inspectChangeScope } from './delivery.js'
-import { progressTick, takeProgress } from './stream.js'
-import type { LoopRuntime, StageResult } from './state.js'
+import type { CommandOutputChunk, ExecutionPlan, TaskEvent } from '../../shared/contracts'
+import type { ContentBlock } from '../../model/types'
+import type { ExecutionOutcome } from '../../tools/executor'
+import { ToolRegistry } from '../../tools/registry'
+import { parameterHash, sha256, stableStringify } from '../../shared/hash'
+import { normalizeCommandRequest } from '../../shared/contracts'
+import { AppError, toAppError } from '../../shared/errors'
+import { fingerprintResult } from '../progress'
+import { buildToolContext, saveCheckpoint } from './plumbing'
+import { renderToolResultForModel, toolCallStatusFor } from './messages'
+import { inspectChangeScope } from './delivery'
+import { progressTick, takeProgress } from './stream'
+import type { LoopRuntime, StageResult } from './state'
 
 /** 本轮要执行的一次工具调用（已补齐 id、已通过字段校验）。 */
 export interface PreparedCall {

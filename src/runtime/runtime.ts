@@ -20,36 +20,36 @@ import type {
   PermissionMode,
   TaskEvent,
   TaskMode,
-} from '../shared/contracts.js'
-import { DEFAULT_BUDGET, isTerminalStatus } from '../shared/contracts.js'
-import { AppError } from '../shared/errors.js'
-import { newTaskId } from '../shared/ids.js'
-import { sha256 } from '../shared/hash.js'
-import { DEFAULT_SETTINGS, type Settings } from '../config/settings.js'
-import { PathGuard, loadGitignorePatterns } from '../policy/pathguard.js'
-import { PolicyEngine } from '../policy/engine.js'
-import { createAutoClassifier } from '../policy/classifier.js'
-import { EditEngine } from '../patch/edit.js'
-import { ToolRegistry } from '../tools/registry.js'
-import { ToolExecutor } from '../tools/executor.js'
-import { HookManager, type HookDefinition } from '../tools/hooks.js'
+} from '../shared/contracts'
+import { DEFAULT_BUDGET, isTerminalStatus } from '../shared/contracts'
+import { AppError } from '../shared/errors'
+import { newTaskId } from '../shared/ids'
+import { sha256 } from '../shared/hash'
+import { DEFAULT_SETTINGS, type Settings } from '../config/settings'
+import { PathGuard, loadGitignorePatterns } from '../policy/pathguard'
+import { PolicyEngine } from '../policy/engine'
+import { createAutoClassifier } from '../policy/classifier'
+import { EditEngine } from '../patch/edit'
+import { ToolRegistry } from '../tools/registry'
+import { ToolExecutor } from '../tools/executor'
+import { HookManager, type HookDefinition } from '../tools/hooks'
 import {
   createCommandRunTool,
   createTestRunTool,
   type DiscoveredCheck,
-} from '../tools/builtin/command.js'
-import { createEditFileTool, createWriteFileTool } from '../tools/builtin/edit.js'
+} from '../tools/builtin/command'
+import { createEditFileTool, createWriteFileTool } from '../tools/builtin/edit'
 import {
   createProjectSkillTool,
   discoverSkills,
   resolveSkillRoots,
   skillToolName,
   type ProjectSkill,
-} from '../skills/loader.js'
-import { discoverPlugins, mergeBundleMcpServers, type PluginBundle } from '../plugins/discovery.js'
-import { createMcpConnection, createMcpTool, type McpConnection } from '../mcp/client.js'
-import { resolveMcpServers } from '../mcp/presets.js'
-import { createMcpServerStartupRequest, type McpServerStartupRequest } from '../mcp/trust.js'
+} from '../skills/loader'
+import { discoverPlugins, mergeBundleMcpServers, type PluginBundle } from '../plugins/discovery'
+import { createMcpConnection, createMcpTool, type McpConnection } from '../mcp/client'
+import { resolveMcpServers } from '../mcp/presets'
+import { createMcpServerStartupRequest, type McpServerStartupRequest } from '../mcp/trust'
 import {
   createGitCommitTool,
   createGitStatusTool,
@@ -57,7 +57,7 @@ import {
   createReadDiffTool,
   createReadFileTool,
   createSearchTextTool,
-} from '../tools/builtin/repo.js'
+} from '../tools/builtin/repo'
 import {
   createEnterPlanModeTool,
   createExitPlanModeTool,
@@ -65,39 +65,39 @@ import {
   planProgress,
   type DeferredToolEntry,
   type PlanController,
-} from '../tools/builtin/plan.js'
-import { createDefinitionTool, createSymbolsTool } from '../tools/builtin/symbols.js'
-import { createRepoImpactTool } from '../tools/builtin/impact.js'
+} from '../tools/builtin/plan'
+import { createDefinitionTool, createSymbolsTool } from '../tools/builtin/symbols'
+import { createRepoImpactTool } from '../tools/builtin/impact'
 import {
   createSubagentTool,
   SUBAGENT_READ_ONLY_TOOLS,
   SUBAGENT_WORKTREE_TOOLS,
   type SubagentResult,
   type SpawnInput,
-} from '../tools/builtin/subagent.js'
-import { selectSandbox, type SandboxBackend } from '../sandbox/index.js'
-import type { SandboxSelection } from '../sandbox/index.js'
-import { ModelGateway } from '../model/gateway.js'
-import type { ModelProvider } from '../model/types.js'
-import { createStore } from '../store/sqlite.js'
-import type { Store, TaskState } from '../store/types.js'
-import { Logger, Metrics } from '../observability/logger.js'
-import { bundleRules } from '../context/rules.js'
+} from '../tools/builtin/subagent'
+import { selectSandbox, type SandboxBackend } from '../sandbox/index'
+import type { SandboxSelection } from '../sandbox/index'
+import { ModelGateway } from '../model/gateway'
+import type { ModelProvider } from '../model/types'
+import { createStore } from '../store/sqlite'
+import type { Store, TaskState } from '../store/types'
+import { Logger, Metrics } from '../observability/logger'
+import { bundleRules } from '../context/rules'
 import {
   buildDynamicContext,
   buildProjectMemoryReminder,
   buildStaticSystemPrompt,
-} from '../context/system-prompt.js'
-import { loadRepoMap } from '../context/repo-map.js'
-import type { ValidationCheck } from '../validation/runner.js'
-import { discoverChecks } from '../tools/builtin/command.js'
-import { runTask, type LoopDeps, type LoopOptions, type LoopOutcome } from './loop/index.js'
-import { createUsage, type OutputStyle, type ToolExecutionContext } from '../shared/contracts.js'
-import { canTransition, isResumable } from './state-machine.js'
-import { updateTaskWithRetry } from './task-write.js'
-import { redactSecrets, stripInvisibleCharacters } from '../shared/sanitize.js'
-import { createWorktree, removeWorktree } from '../worktree/index.js'
-import { SubagentConcurrencyGate } from './subagent-concurrency.js'
+} from '../context/system-prompt'
+import { loadRepoMap } from '../context/repo-map'
+import type { ValidationCheck } from '../validation/runner'
+import { discoverChecks } from '../tools/builtin/command'
+import { runTask, type LoopDeps, type LoopOptions, type LoopOutcome } from './loop/index'
+import { createUsage, type OutputStyle, type ToolExecutionContext } from '../shared/contracts'
+import { canTransition, isResumable } from './state-machine'
+import { updateTaskWithRetry } from './task-write'
+import { redactSecrets, stripInvisibleCharacters } from '../shared/sanitize'
+import { createWorktree, removeWorktree } from '../worktree/index'
+import { SubagentConcurrencyGate } from './subagent-concurrency'
 
 const TASK_LEASE_TTL_MS = 30_000
 const TASK_LEASE_HEARTBEAT_MS = 10_000
@@ -118,7 +118,7 @@ const INTERRUPTED_TASK_STATUSES = new Set([
  * 不能把历史读取记录伪装成对当前磁盘内容的新鲜读取。
  */
 async function collectPreviouslyReadPaths(
-  messages: readonly import('../model/types.js').ModelMessage[],
+  messages: readonly import('../model/types').ModelMessage[],
   workspaceRoot: string,
 ): Promise<string[]> {
   const root = await fs.realpath(workspaceRoot).catch(() => path.resolve(workspaceRoot))
@@ -1897,9 +1897,9 @@ function toKind(id: string): ValidationCheck['kind'] {
 }
 
 function normalize(
-  req: import('../shared/contracts.js').CommandRequestInput,
-  defaultNetworkProfile: import('../shared/contracts.js').NetworkProfile,
-): import('../shared/contracts.js').CommandRequest {
+  req: import('../shared/contracts').CommandRequestInput,
+  defaultNetworkProfile: import('../shared/contracts').NetworkProfile,
+): import('../shared/contracts').CommandRequest {
   return {
     executable: req.executable,
     args: req.args ?? [],

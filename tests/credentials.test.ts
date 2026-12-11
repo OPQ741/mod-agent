@@ -8,10 +8,10 @@ import {
   loadCredentials,
   saveCredentials,
   saveProfileCredential,
-} from '../src/cli/credentials.js'
-import { migrateLegacyCredentials } from '../src/cli/config-migration.js'
-import { resolveProvider } from '../src/cli/provider.js'
-import { DEFAULT_SETTINGS, userSettingsPath } from '../src/config/settings.js'
+} from '../src/cli/credentials'
+import { migrateLegacyCredentials } from '../src/cli/config-migration'
+import { resolveProvider } from '../src/cli/provider'
+import { DEFAULT_SETTINGS, userSettingsPath } from '../src/config/settings'
 
 const temps: string[] = []
 

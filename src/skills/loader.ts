@@ -35,8 +35,8 @@ import path from 'node:path'
 
 import { z } from 'zod'
 
-import type { AgentTool } from '../shared/contracts.js'
-import { sha256 } from '../shared/hash.js'
+import type { AgentTool } from '../shared/contracts'
+import { sha256 } from '../shared/hash'
 
 const MAX_SKILL_BODY_CHARS = 40_000
 

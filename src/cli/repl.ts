@@ -6,19 +6,19 @@
  * 所以"交互下能做的事"和"headless 下能做的事"不会长成两套语义。
  */
 
-import { EXIT_BLOCKED, EXIT_OK, type DriveResult } from '../runtime/driver.js'
+import { EXIT_BLOCKED, EXIT_OK, type DriveResult } from '../runtime/driver'
 import {
   OUTPUT_STYLES,
   OutputStyleSchema,
   TaskModeSchema,
   type OutputStyle,
   type TaskMode,
-} from '../shared/contracts.js'
-import { createInteractivePrompter } from './approval.js'
-import { AppError } from '../shared/errors.js'
-import type { CliIo } from './io.js'
-import type { TuiIo } from './tui.js'
-import type { CliSession } from './session.js'
+} from '../shared/contracts'
+import { createInteractivePrompter } from './approval'
+import { AppError } from '../shared/errors'
+import type { CliIo } from './io'
+import type { TuiIo } from './tui'
+import type { CliSession } from './session'
 
 export interface ReplOptions {
   session: CliSession

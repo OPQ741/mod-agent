@@ -19,8 +19,8 @@ import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const distCli = path.join(repoRoot, 'dist', 'cli', 'index.js')
-const distIo = path.join(repoRoot, 'dist', 'cli', 'io.js')
+// 打包后是单文件产物：`dist/index.js` 同时导出 runCli 与 createMemoryIo。
+const distEntry = path.join(repoRoot, 'dist', 'index.js')
 
 function boundedInt(name, fallback, max) {
   const parsed = Number(process.env[name])
@@ -34,11 +34,10 @@ function percentile(values, fraction) {
 }
 
 async function main() {
-  await fs.access(distCli).catch(() => {
-    throw new Error('dist/cli/index.js not found; run npm run build first')
+  await fs.access(distEntry).catch(() => {
+    throw new Error('dist/index.js not found; run npm run build first')
   })
-  const { runCli } = await import(pathToFileURL(distCli).href)
-  const { createMemoryIo } = await import(pathToFileURL(distIo).href)
+  const { runCli, createMemoryIo } = await import(pathToFileURL(distEntry).href)
 
   const fileCount = boundedInt('AGENT_BENCH_FILES', 1_000, 10_000)
   const readCount = boundedInt('AGENT_BENCH_READS', 30, 100)

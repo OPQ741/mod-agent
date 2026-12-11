@@ -20,8 +20,8 @@ import type {
   TaskEvent,
   TaskMode,
   TaskStatus,
-} from '../shared/contracts.js'
-import type { ModelMessage } from '../model/types.js'
+} from '../shared/contracts'
+import type { ModelMessage } from '../model/types'
 
 export interface TaskState {
   id: string

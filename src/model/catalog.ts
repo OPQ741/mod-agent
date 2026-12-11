@@ -13,7 +13,7 @@
  *   不是账单级精确（真要核对账，请以服务商账单为准）。
  */
 
-import { DEFAULT_PRICING, type ModelPricing } from './types.js'
+import { DEFAULT_PRICING, type ModelPricing } from './types'
 
 export interface ModelProfile {
   /** 命中的画像键（诊断用）。 */

@@ -5,8 +5,8 @@
  * 阈值全部由配置给出，不写死示例值（agent-loop.md §6 明确要求）。
  */
 
-import type { Budget, BudgetUsage } from '../shared/contracts.js'
-import { AppError } from '../shared/errors.js'
+import type { Budget, BudgetUsage } from '../shared/contracts'
+import { AppError } from '../shared/errors'
 
 export type BudgetDimension =
   'rounds' | 'toolCalls' | 'costUsd' | 'wallClockMs' | 'inputTokens' | 'repairRounds'

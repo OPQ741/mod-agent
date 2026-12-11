@@ -12,12 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
-import {
-  RULE_FILE_NAMES,
-  bundleRules,
-  collectRuleFiles,
-  expandImports,
-} from '../src/context/rules.js'
+import { RULE_FILE_NAMES, bundleRules, collectRuleFiles, expandImports } from '../src/context/rules'
 import {
   buildAnchorsBlock,
   buildContinuationPrompt,
@@ -26,16 +21,16 @@ import {
   buildRulesReminder,
   buildStaticSystemPrompt,
   buildUserRequest,
-} from '../src/context/system-prompt.js'
+} from '../src/context/system-prompt'
 import {
   compact,
   dedupeMessages,
   estimateMessagesTokens,
   shouldCompact,
-} from '../src/context/compaction.js'
-import { createTempWorkspace } from './helpers.js'
-import type { ModelMessage } from '../src/model/types.js'
-import { DEFAULT_SETTINGS, SettingsSchema, mergeSettings } from '../src/config/settings.js'
+} from '../src/context/compaction'
+import { createTempWorkspace } from './helpers'
+import type { ModelMessage } from '../src/model/types'
+import { DEFAULT_SETTINGS, SettingsSchema, mergeSettings } from '../src/config/settings'
 
 const STATIC_PROMPT_OPTIONS = {
   toolNames: ['repo.read_file', 'repo.edit_file', 'command.run'],

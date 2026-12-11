@@ -17,9 +17,9 @@
  * `completed → completed` 之外的任何目标都会被 `canTransition` 拒绝。
  */
 
-import { AppError } from '../shared/errors.js'
-import type { TaskEvent, TaskStatus } from '../shared/contracts.js'
-import { VersionConflictError, type Store, type TaskState } from '../store/types.js'
+import { AppError } from '../shared/errors'
+import type { TaskEvent, TaskStatus } from '../shared/contracts'
+import { VersionConflictError, type Store, type TaskState } from '../store/types'
 
 /** 冲突重试的默认退避（毫秒）。第三次之后不再等待，避免把一次取消拖成秒级。 */
 const DEFAULT_BACKOFF: readonly number[] = [0, 5, 20]

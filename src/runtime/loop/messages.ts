@@ -6,12 +6,12 @@
  * 不碰 IO），所以可以脱离主循环单独验证。
  */
 
-import { AppError } from '../../shared/errors.js'
-import { hardenUntrustedOutput } from '../../shared/sanitize.js'
-import type { ContentBlock, ModelMessage } from '../../model/types.js'
-import type { ToolExecutionResult } from '../../shared/contracts.js'
-import type { ToolCallStatus } from '../../store/types.js'
-import type { LoopDeps, LoopOptions } from './index.js'
+import { AppError } from '../../shared/errors'
+import { hardenUntrustedOutput } from '../../shared/sanitize'
+import type { ContentBlock, ModelMessage } from '../../model/types'
+import type { ToolExecutionResult } from '../../shared/contracts'
+import type { ToolCallStatus } from '../../store/types'
+import type { LoopDeps, LoopOptions } from './index'
 
 /**
  * 把"有 tool_use 但缺 tool_result"的历史补齐。
@@ -139,7 +139,7 @@ export async function seedMessages(
   options: LoopOptions,
   userRequest: string,
 ): Promise<ModelMessage[]> {
-  const { buildUserRequest, buildRulesReminder } = await import('../../context/system-prompt.js')
+  const { buildUserRequest, buildRulesReminder } = await import('../../context/system-prompt')
   const messages: ModelMessage[] = [{ role: 'user', content: buildUserRequest(userRequest) }]
   /**
    * 规则跟在用户请求**之后**：先让模型知道"要做什么"，再给"这个仓库的约定"。

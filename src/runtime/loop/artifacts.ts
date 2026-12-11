@@ -8,8 +8,8 @@
 
 import path from 'node:path'
 import { promises as fs } from 'node:fs'
-import { sha256 } from '../../shared/hash.js'
-import type { LoopDeps } from './index.js'
+import { sha256 } from '../../shared/hash'
+import type { LoopDeps } from './index'
 
 /**
  * 产物落盘并登记到 store。

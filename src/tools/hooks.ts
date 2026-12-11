@@ -18,9 +18,9 @@
  * 重新过 Zod、业务校验与 Policy —— 这一段顺序在 `executor.ts` 里已经钉死。
  */
 
-import type { ToolExecutionResult } from '../shared/contracts.js'
-import type { Logger } from '../observability/logger.js'
-import type { ToolHooks } from './executor.js'
+import type { ToolExecutionResult } from '../shared/contracts'
+import type { Logger } from '../observability/logger'
+import type { ToolHooks } from './executor'
 
 /** 钩子类型：决定它能做什么、失败后怎么处置。 */
 export type HookKind =

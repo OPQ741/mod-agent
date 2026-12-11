@@ -6,8 +6,8 @@
  * 未闭合工具调用查询，全部按 SQLite 版同样的语义实现，因此两套实现可以互换着跑测试。
  */
 
-import type { TaskEvent, TaskStatus } from '../shared/contracts.js'
-import type { ModelMessage } from '../model/types.js'
+import type { TaskEvent, TaskStatus } from '../shared/contracts'
+import type { ModelMessage } from '../model/types'
 import {
   VersionConflictError,
   type AppendResult,
@@ -18,7 +18,7 @@ import {
   type TaskLease,
   type TaskState,
   type ToolCallRecord,
-} from './types.js'
+} from './types'
 
 export class MemoryStore implements Store {
   readonly kind = 'memory' as const

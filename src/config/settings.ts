@@ -14,7 +14,7 @@
  */
 
 import { z } from 'zod'
-import { OutputStyleSchema } from '../shared/contracts.js'
+import { OutputStyleSchema } from '../shared/contracts'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'

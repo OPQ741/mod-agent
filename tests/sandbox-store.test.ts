@@ -17,23 +17,23 @@ import {
   describeSpawnFailure,
   killTree,
   runProcess,
-} from '../src/sandbox/process-runner.js'
+} from '../src/sandbox/process-runner'
 import {
   RestrictedSubprocessBackend,
   applyWorkspaceSandboxPolicy,
   buildDockerRunArgs,
   isRootlessDockerInfo,
   selectSandbox,
-} from '../src/sandbox/index.js'
-import { MemoryStore } from '../src/store/memory.js'
-import { SqliteStore, createStore } from '../src/store/sqlite.js'
-import { VersionConflictError } from '../src/store/types.js'
-import { PathGuard } from '../src/policy/pathguard.js'
-import { normalizeCommandRequest } from '../src/shared/contracts.js'
-import { createUsage } from '../src/shared/contracts.js'
-import { AppError } from '../src/shared/errors.js'
-import { createTempWorkspace, settingsWith } from './helpers.js'
-import { DEFAULT_BUDGET } from '../src/shared/contracts.js'
+} from '../src/sandbox/index'
+import { MemoryStore } from '../src/store/memory'
+import { SqliteStore, createStore } from '../src/store/sqlite'
+import { VersionConflictError } from '../src/store/types'
+import { PathGuard } from '../src/policy/pathguard'
+import { normalizeCommandRequest } from '../src/shared/contracts'
+import { createUsage } from '../src/shared/contracts'
+import { AppError } from '../src/shared/errors'
+import { createTempWorkspace, settingsWith } from './helpers'
+import { DEFAULT_BUDGET } from '../src/shared/contracts'
 
 const NODE = process.execPath
 
@@ -650,7 +650,7 @@ describe('sandbox/docker: 加固参数不依赖镜像默认值', () => {
 function storeTests(
   name: string,
   create: () => Promise<{
-    store: import('../src/store/types.js').Store
+    store: import('../src/store/types').Store
     cleanup: () => Promise<void>
   }>,
 ) {

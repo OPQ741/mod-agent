@@ -10,7 +10,7 @@ import type {
   CommandRequestInput,
   CommandResult,
   NetworkProfile,
-} from '../shared/contracts.js'
+} from '../shared/contracts'
 
 /**
  * 后端**实际具备**的隔离能力。

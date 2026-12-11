@@ -1,4 +1,4 @@
-import { AppError } from '../shared/errors.js'
+import { AppError } from '../shared/errors'
 
 /**
  * Fail-fast concurrency gate for child Agents. A queued child can otherwise

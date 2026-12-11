@@ -9,10 +9,10 @@
  * 测试会假绿，真正的问题（循环空转）被掩盖。
  */
 
-import { AppError } from '../shared/errors.js'
-import type { Decision } from '../shared/contracts.js'
-import { newCallId } from '../shared/ids.js'
-import { estimateTokens } from '../shared/tokens.js'
+import { AppError } from '../shared/errors'
+import type { Decision } from '../shared/contracts'
+import { newCallId } from '../shared/ids'
+import { estimateTokens } from '../shared/tokens'
 import {
   DEFAULT_PRICING,
   estimateCost,
@@ -25,7 +25,7 @@ import {
   type ModelUsage,
   type ModelPricing,
   type StopReason,
-} from './types.js'
+} from './types'
 
 /**
  * 一次响应里带多个 `tool_use`（并行工具调用）。

@@ -25,9 +25,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
-import { AppError } from '../shared/errors.js'
-import { sha256 } from '../shared/hash.js'
-import { shortId } from '../shared/ids.js'
+import { AppError } from '../shared/errors'
+import { sha256 } from '../shared/hash'
+import { shortId } from '../shared/ids'
 
 const execFileAsync = promisify(execFile)
 

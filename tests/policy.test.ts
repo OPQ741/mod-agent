@@ -26,7 +26,7 @@ import {
   stripWrappers,
   tokenizeSegment,
   usesSudo,
-} from '../src/policy/command.js'
+} from '../src/policy/command'
 import {
   matchCommand,
   matchesBypassImmuneCommand,
@@ -36,18 +36,18 @@ import {
   matchPath,
   matchParam,
   parseRule,
-} from '../src/policy/rules.js'
+} from '../src/policy/rules'
 import {
   CODE_LIKE_PATHS,
   PathGuard,
   isCodeLikePath,
   matchSimpleIgnore,
-} from '../src/policy/pathguard.js'
-import { PolicyEngine, evaluateOnce, indexRules } from '../src/policy/engine.js'
-import { AUTO_CLASSIFIER_NAME, createAutoClassifier } from '../src/policy/classifier.js'
-import { AppError } from '../src/shared/errors.js'
-import { normalizeCommandRequest } from '../src/shared/contracts.js'
-import { createTempWorkspace, settingsWith } from './helpers.js'
+} from '../src/policy/pathguard'
+import { PolicyEngine, evaluateOnce, indexRules } from '../src/policy/engine'
+import { AUTO_CLASSIFIER_NAME, createAutoClassifier } from '../src/policy/classifier'
+import { AppError } from '../src/shared/errors'
+import { normalizeCommandRequest } from '../src/shared/contracts'
+import { createTempWorkspace, settingsWith } from './helpers'
 
 function cmd(executable: string, args: string[] = []) {
   return normalizeCommandRequest({ executable, args, cwd: 'D:/w', reason: 'test' })
@@ -685,7 +685,7 @@ describe('policy/engine: 会话级放行与拒绝追踪', () => {
   it('按 hash 授权与实际参数的 hash 对得上 —— 批准后不会被反复问', async () => {
     const engine = policy({})
     const args = { path: 'D:/w/src/a.ts', content: '...' }
-    const { parameterHash } = await import('../src/shared/hash.js')
+    const { parameterHash } = await import('../src/shared/hash')
     engine.grantSessionAllowHash('Write', parameterHash(args))
     expect(engine.hasSessionAllow('Write', args)).toBe(true)
     expect(engine.hasSessionAllow('Write', { ...args, content: 'different' })).toBe(false)

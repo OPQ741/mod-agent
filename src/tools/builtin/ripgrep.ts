@@ -16,7 +16,7 @@
  *    `--hidden` 就会漏掉 `.github/`、`.mod/`，两个引擎的结果会不一致。
  */
 
-import type { CommandResult, ToolExecutionContext } from '../../shared/contracts.js'
+import type { CommandResult, ToolExecutionContext } from '../../shared/contracts'
 
 /** 与 `repo.ts` 的 `MAX_SEARCH_FILE_BYTES` 对齐：超过这个大小的文件不参与匹配。 */
 const RG_MAX_FILE_BYTES = 2 * 1024 * 1024

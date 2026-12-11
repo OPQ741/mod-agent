@@ -11,9 +11,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { selectSandbox } from '../src/sandbox/index.js'
-import { PathGuard } from '../src/policy/pathguard.js'
-import { createTempWorkspace, settingsWith } from './helpers.js'
+import { selectSandbox } from '../src/sandbox/index'
+import { PathGuard } from '../src/policy/pathguard'
+import { createTempWorkspace, settingsWith } from './helpers'
 
 const enabled = process.env.MOD_AGENT_DOCKER_INTEGRATION === '1'
 

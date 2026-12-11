@@ -8,7 +8,7 @@ import {
   loadModelProfiles,
   saveModelProfiles,
   useModelProfile,
-} from '../src/model/profiles.js'
+} from '../src/model/profiles'
 
 const tempDirs: string[] = []
 async function tempHome(): Promise<string> {

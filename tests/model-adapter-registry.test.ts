@@ -3,7 +3,7 @@ import {
   createModelAdapter,
   getModelAdapter,
   listModelAdapters,
-} from '../src/model/adapter-registry.js'
+} from '../src/model/adapter-registry'
 
 describe('model adapter registry', () => {
   it('注册 Anthropic Messages 与 OpenAI Chat Completions 两种协议适配器', () => {

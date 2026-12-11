@@ -19,7 +19,7 @@
 
 import path from 'node:path'
 import { promises as fs } from 'node:fs'
-import { AppError } from '../shared/errors.js'
+import { AppError } from '../shared/errors'
 
 const DEFAULT_PATHEXT = '.COM;.EXE;.BAT;.CMD'
 

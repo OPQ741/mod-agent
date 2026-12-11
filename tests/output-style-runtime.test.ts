@@ -7,9 +7,9 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { collect, createTempWorkspace, createTestRuntime, settingsWith } from './helpers.js'
-import { final, toolUse } from '../src/model/scripted.js'
-import type { ModelRequest } from '../src/model/types.js'
+import { collect, createTempWorkspace, createTestRuntime, settingsWith } from './helpers'
+import { final, toolUse } from '../src/model/scripted'
+import type { ModelRequest } from '../src/model/types'
 
 describe('Runtime · Output Style', () => {
   it('配置风格进入实际模型请求；会话切换只影响后续任务', async () => {

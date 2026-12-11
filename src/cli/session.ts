@@ -8,24 +8,24 @@
  * 3. 退出码就是成败：0 成功、1 失败、2 被人打断或挡在审批上。
  */
 
-import { Logger, Metrics, type LogLevel } from '../observability/logger.js'
-import { AgentRuntime, type DoctorReport } from '../runtime/runtime.js'
-import { driveTask, type DriveResult, type ApprovalResolver } from '../runtime/driver.js'
-import type { Budget, OutputStyle, TaskMode, TaskEvent } from '../shared/contracts.js'
-import type { ModelProvider } from '../model/types.js'
-import type { Settings } from '../config/settings.js'
-import type { CliIo } from './io.js'
-import { buildJsonResult, renderEventText, renderFinalText, type OutputFormat } from './render.js'
-import { createDenyResolver, createMcpStartupApprover } from './approval.js'
+import { Logger, Metrics, type LogLevel } from '../observability/logger'
+import { AgentRuntime, type DoctorReport } from '../runtime/runtime'
+import { driveTask, type DriveResult, type ApprovalResolver } from '../runtime/driver'
+import type { Budget, OutputStyle, TaskMode, TaskEvent } from '../shared/contracts'
+import type { ModelProvider } from '../model/types'
+import type { Settings } from '../config/settings'
+import type { CliIo } from './io'
+import { buildJsonResult, renderEventText, renderFinalText, type OutputFormat } from './render'
+import { createDenyResolver, createMcpStartupApprover } from './approval'
 import {
   formatMissingCredentials,
   formatMissingModel,
   resolveProvider,
   type ProviderAuth,
-} from './provider.js'
-import { AppError } from '../shared/errors.js'
-import { formatDoctorReport } from './doctor.js'
-import { loadModelProfiles, useModelProfile, type ModelProfile } from '../model/profiles.js'
+} from './provider'
+import { AppError } from '../shared/errors'
+import { formatDoctorReport } from './doctor'
+import { loadModelProfiles, useModelProfile, type ModelProfile } from '../model/profiles'
 
 export interface SessionOptions {
   workspaceRoot: string

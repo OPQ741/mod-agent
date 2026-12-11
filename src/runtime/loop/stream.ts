@@ -5,8 +5,8 @@
  * 落库量、首屏延迟和"看起来是否实时"。合并逻辑本身也在这里，见 `takeProgress`。
  */
 
-import type { CommandOutputChunk } from '../../shared/contracts.js'
-import { stripAnsi } from '../../shared/sanitize.js'
+import type { CommandOutputChunk } from '../../shared/contracts'
+import { stripAnsi } from '../../shared/sanitize'
 
 /** 单轮输出被截断时最多续写几次（超过就是"写不完"，要交给人）。 */
 export const MAX_TRUNCATION_RECOVERIES = 3

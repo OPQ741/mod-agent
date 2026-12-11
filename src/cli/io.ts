@@ -8,7 +8,7 @@
 
 import readline from 'node:readline'
 import { Writable } from 'node:stream'
-import type { TaskEvent } from '../shared/contracts.js'
+import type { TaskEvent } from '../shared/contracts'
 
 export interface CliIo {
   readonly isTty: boolean

@@ -13,8 +13,8 @@
  *    provider 里，这一层只负责把字节流切成 `{ event, data }`。
  */
 
-export type { ModelDelta, ModelStreamChunk } from './types.js'
-export { isModelStreamEnd } from './types.js'
+export type { ModelDelta, ModelStreamChunk } from './types'
+export { isModelStreamEnd } from './types'
 
 /** 一条 SSE 事件：`event:` 名（可选）与拼接后的 `data:` 正文。 */
 export interface SseEvent {

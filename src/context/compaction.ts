@@ -16,10 +16,10 @@
  * 做成配置项，让调用方按缓存热度权衡（model-gateway.md §5.2）。
  */
 
-import { estimateTokens } from '../shared/tokens.js'
-import type { ContentBlock, ModelMessage } from '../model/types.js'
-import { messageToText } from '../model/types.js'
-import { buildContinuationPrompt } from './system-prompt.js'
+import { estimateTokens } from '../shared/tokens'
+import type { ContentBlock, ModelMessage } from '../model/types'
+import { messageToText } from '../model/types'
+import { buildContinuationPrompt } from './system-prompt'
 
 export interface CompactionOptions {
   contextWindowTokens: number

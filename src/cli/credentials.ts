@@ -17,7 +17,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { z } from 'zod'
-import { HttpUrlSchema } from '../config/settings.js'
+import { HttpUrlSchema } from '../config/settings'
 
 export type StoredProviderId = 'anthropic' | 'openai-compat'
 

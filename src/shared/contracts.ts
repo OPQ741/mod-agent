@@ -10,7 +10,7 @@
  */
 
 import { z } from 'zod'
-import type { JsonSchemaObject } from './json-schema.js'
+import type { JsonSchemaObject } from './json-schema'
 
 /* ------------------------------------------------------------------ *
  * 基础枚举

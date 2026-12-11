@@ -17,8 +17,8 @@ import {
   discoverSkills,
   resolveSkillRoots,
   type SkillRoot,
-} from '../src/skills/loader.js'
-import { createTempWorkspace } from './helpers.js'
+} from '../src/skills/loader'
+import { createTempWorkspace } from './helpers'
 
 function skill(name: string, body: string, description = `${name} skill`): string {
   return ['---', `name: ${name}`, `description: ${description}`, '---', '', body, ''].join('\n')

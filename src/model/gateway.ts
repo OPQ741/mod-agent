@@ -10,7 +10,7 @@
  * 同时发起请求，形成重试风暴。
  */
 
-import { AppError, isRetryableCode } from '../shared/errors.js'
+import { AppError, isRetryableCode } from '../shared/errors'
 import {
   isModelStreamEnd,
   type ModelDelta,
@@ -18,7 +18,7 @@ import {
   type ModelRequest,
   type ModelResponse,
   type ModelUsage,
-} from './types.js'
+} from './types'
 
 export interface RetryEvent {
   attempt: number
@@ -233,7 +233,7 @@ export class ModelGateway {
       signal?.addEventListener('abort', onOuterAbort, { once: true })
       if (signal?.aborted) onOuterAbort()
 
-      let iterator: AsyncIterator<import('./types.js').ModelStreamChunk> | undefined
+      let iterator: AsyncIterator<import('./types').ModelStreamChunk> | undefined
       try {
         iterator = generateStream(input, controller.signal)[Symbol.asyncIterator]()
         while (true) {

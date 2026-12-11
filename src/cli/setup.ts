@@ -10,17 +10,17 @@
  * settings 已有的字段不覆盖 —— 用户显式配置优先于引导。
  */
 
-import type { Settings } from '../config/settings.js'
+import type { Settings } from '../config/settings'
 import {
   applyScalarSettingsPatch,
   displaySettingsPath,
   saveUserSettings,
   type SettingsInput,
-} from '../config/settings.js'
-import type { TaskMode } from '../shared/contracts.js'
-import type { CliIo } from './io.js'
-import { displayCredentialsPath, saveCredentials, type StoredProviderId } from './credentials.js'
-import { resolveProvider, type ProviderResolution } from './provider.js'
+} from '../config/settings'
+import type { TaskMode } from '../shared/contracts'
+import type { CliIo } from './io'
+import { displayCredentialsPath, saveCredentials, type StoredProviderId } from './credentials'
+import { resolveProvider, type ProviderResolution } from './provider'
 
 export interface FirstRunSetupOptions {
   io: CliIo

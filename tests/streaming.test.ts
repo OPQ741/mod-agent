@@ -13,20 +13,20 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { AnthropicProvider, parseAnthropicResponse } from '../src/model/anthropic.js'
-import { OpenAICompatProvider, parseOpenAIResponse } from '../src/model/openai-compat.js'
-import { ModelGateway } from '../src/model/gateway.js'
-import { ScriptedProvider, final } from '../src/model/scripted.js'
-import { parseSseBlock, readSseEvents } from '../src/model/streaming.js'
+import { AnthropicProvider, parseAnthropicResponse } from '../src/model/anthropic'
+import { OpenAICompatProvider, parseOpenAIResponse } from '../src/model/openai-compat'
+import { ModelGateway } from '../src/model/gateway'
+import { ScriptedProvider, final } from '../src/model/scripted'
+import { parseSseBlock, readSseEvents } from '../src/model/streaming'
 import type {
   ModelProvider,
   ModelRequest,
   ModelResponse,
   ModelStreamChunk,
-} from '../src/model/types.js'
-import { AgentRuntime } from '../src/runtime/runtime.js'
-import { CliSession } from '../src/cli/session.js'
-import { createMemoryIo } from '../src/cli/io.js'
+} from '../src/model/types'
+import { AgentRuntime } from '../src/runtime/runtime'
+import { CliSession } from '../src/cli/session'
+import { createMemoryIo } from '../src/cli/io'
 import {
   AppError,
   MemoryStore,
@@ -37,7 +37,7 @@ import {
   noopLogger,
   settingsWith,
   type TempWorkspace,
-} from './helpers.js'
+} from './helpers'
 
 /* ------------------------------------------------------------------ *
  * 辅助

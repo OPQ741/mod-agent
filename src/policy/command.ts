@@ -15,7 +15,7 @@
  *    `-files0-from` 的 `find`，只能精确匹配，前缀规则永远放不倒它们。
  */
 
-import type { CommandRequest } from '../shared/contracts.js'
+import type { CommandRequest } from '../shared/contracts'
 
 /** 需要剥离的 wrapper。剥离后继续处理后面的 token。 */
 const WRAPPERS: ReadonlySet<string> = new Set([

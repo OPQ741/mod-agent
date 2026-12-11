@@ -23,14 +23,14 @@ import type {
   TaskEvent,
   TaskMode,
   ValidationReport,
-} from '../../shared/contracts.js'
-import type { TaskStatus } from '../../shared/contracts.js'
-import type { ModelMessage } from '../../model/types.js'
-import type { TaskAnchors } from '../../context/system-prompt.js'
-import type { LoopDeps, LoopOptions, LoopOutcome } from './index.js'
-import type { EventSink } from './events.js'
-import type { ProgressGuard } from '../progress.js'
-import type { Store } from '../../store/types.js'
+} from '../../shared/contracts'
+import type { TaskStatus } from '../../shared/contracts'
+import type { ModelMessage } from '../../model/types'
+import type { TaskAnchors } from '../../context/system-prompt'
+import type { LoopDeps, LoopOptions, LoopOutcome } from './index'
+import type { EventSink } from './events'
+import type { ProgressGuard } from '../progress'
+import type { Store } from '../../store/types'
 
 /** `store.getTask()` 的返回值里，主循环实际用到的那几个字段。 */
 export interface LoopTaskSnapshot {

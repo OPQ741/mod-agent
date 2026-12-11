@@ -8,11 +8,11 @@
  * - `computeDiff`：按"改前/改后"读取器算统一 diff。
  */
 
-import type { ValidationReport } from '../../shared/contracts.js'
-import { diffText, summarize } from '../../patch/diff.js'
-import type { TaskAnchors } from '../../context/system-prompt.js'
-import { evaluateChangeScope, parseNumstatChangedLines } from '../change-scope.js'
-import type { LoopDeps } from './index.js'
+import type { ValidationReport } from '../../shared/contracts'
+import { diffText, summarize } from '../../patch/diff'
+import type { TaskAnchors } from '../../context/system-prompt'
+import { evaluateChangeScope, parseNumstatChangedLines } from '../change-scope'
+import type { LoopDeps } from './index'
 
 /** 从最新一次验证里挑出"该记住的失败"：只取第一条 failed check。 */
 export function pickFailureAnchor(validation: ValidationReport): TaskAnchors['lastFailure'] {

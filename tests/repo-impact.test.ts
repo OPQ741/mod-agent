@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { createRepoImpactTool } from '../src/tools/builtin/impact.js'
-import { createTempWorkspace } from './helpers.js'
+import { createRepoImpactTool } from '../src/tools/builtin/impact'
+import { createTempWorkspace } from './helpers'
 
 describe('repo.impact', () => {
   it('returns direct and transitive importers in nearest-first order', async () => {

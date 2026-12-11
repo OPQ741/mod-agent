@@ -11,13 +11,13 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { HttpUrlSchema, SettingsSchema, loadSettings } from '../src/config/settings.js'
-import { AnthropicProvider } from '../src/model/anthropic.js'
-import { AgentRuntime } from '../src/runtime/runtime.js'
-import { MemoryStore } from '../src/store/memory.js'
-import { Metrics, noopLogger } from '../src/observability/logger.js'
-import { AppError } from '../src/shared/errors.js'
-import { collect, createTempWorkspace, createTestRuntime, settingsWith } from './helpers.js'
+import { HttpUrlSchema, SettingsSchema, loadSettings } from '../src/config/settings'
+import { AnthropicProvider } from '../src/model/anthropic'
+import { AgentRuntime } from '../src/runtime/runtime'
+import { MemoryStore } from '../src/store/memory'
+import { Metrics, noopLogger } from '../src/observability/logger'
+import { AppError } from '../src/shared/errors'
+import { collect, createTempWorkspace, createTestRuntime, settingsWith } from './helpers'
 
 const temps: string[] = []
 

@@ -11,37 +11,31 @@
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { ModelGateway, backoffDelay } from '../src/model/gateway.js'
+import { ModelGateway, backoffDelay } from '../src/model/gateway'
 import {
   OpenAICompatProvider,
   mapFinishReason,
   parseArgsSafely,
   parseOpenAIResponse,
   toOpenAIMessages,
-} from '../src/model/openai-compat.js'
-import { classifyHttpError, parseRetryAfter } from '../src/model/provider-http.js'
+} from '../src/model/openai-compat'
+import { classifyHttpError, parseRetryAfter } from '../src/model/provider-http'
 import {
   AnthropicProvider,
   mapStopReason,
   parseAnthropicResponse,
   toAnthropicMessage,
-} from '../src/model/anthropic.js'
-import {
-  ScriptExhaustedError,
-  ScriptedProvider,
-  ask,
-  final,
-  toolUse,
-} from '../src/model/scripted.js'
+} from '../src/model/anthropic'
+import { ScriptExhaustedError, ScriptedProvider, ask, final, toolUse } from '../src/model/scripted'
 import {
   estimateCost,
   messageToText,
   type ModelProvider,
   type ModelRequest,
   type ModelResponse,
-} from '../src/model/types.js'
-import { AppError } from '../src/shared/errors.js'
-import type { ToolSpec } from '../src/model/types.js'
+} from '../src/model/types'
+import { AppError } from '../src/shared/errors'
+import type { ToolSpec } from '../src/model/types'
 
 /* ------------------------------------------------------------------ *
  * 辅助

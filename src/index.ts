@@ -8,54 +8,49 @@
  */
 
 /* 运行时内核 */
-export { AgentRuntime } from './runtime/runtime.js'
-export type {
-  CreateTaskInput,
-  DoctorReport,
-  RunOptions,
-  RuntimeOptions,
-} from './runtime/runtime.js'
-export { driveTask, exitCodeFor, EXIT_OK, EXIT_ERROR, EXIT_BLOCKED } from './runtime/driver.js'
+export { AgentRuntime } from './runtime/runtime'
+export type { CreateTaskInput, DoctorReport, RunOptions, RuntimeOptions } from './runtime/runtime'
+export { driveTask, exitCodeFor, EXIT_OK, EXIT_ERROR, EXIT_BLOCKED } from './runtime/driver'
 export type {
   ApprovalResolution,
   ApprovalResolver,
   DriveOptions,
   DriveResult,
   PendingApproval,
-} from './runtime/driver.js'
-export { runTask } from './runtime/loop/index.js'
-export type { LoopDeps, LoopOptions, LoopOutcome } from './runtime/loop/index.js'
-export { ProgressGuard } from './runtime/progress.js'
-export { checkBudget, assertWithinBudget, budgetPressure } from './runtime/budget.js'
-export { canTransition, assertTransition, IllegalTransitionError } from './runtime/state-machine.js'
+} from './runtime/driver'
+export { runTask } from './runtime/loop/index'
+export type { LoopDeps, LoopOptions, LoopOutcome } from './runtime/loop/index'
+export { ProgressGuard } from './runtime/progress'
+export { checkBudget, assertWithinBudget, budgetPressure } from './runtime/budget'
+export { canTransition, assertTransition, IllegalTransitionError } from './runtime/state-machine'
 
 /* Agent SDK */
-export { query } from './sdk/index.js'
-export type { QueryOptions, QueryResult } from './sdk/index.js'
+export { query } from './sdk/index'
+export type { QueryOptions, QueryResult } from './sdk/index'
 
 /* CLI（可复用、可测） */
-export { runCli, CREDENTIAL_ENV } from './cli/index.js'
-export type { CliContext } from './cli/index.js'
-export { CliSession } from './cli/session.js'
-export { createProcessIo, createMemoryIo } from './cli/io.js'
-export type { CliIo } from './cli/io.js'
-export { createInteractivePrompter, createDenyResolver } from './cli/approval.js'
-export { parseOutputFormat, renderEventText, buildJsonResult } from './cli/render.js'
+export { runCli, CREDENTIAL_ENV } from './cli/index'
+export type { CliContext } from './cli/index'
+export { CliSession } from './cli/session'
+export { createProcessIo, createMemoryIo } from './cli/io'
+export type { CliIo } from './cli/io'
+export { createInteractivePrompter, createDenyResolver } from './cli/approval'
+export { parseOutputFormat, renderEventText, buildJsonResult } from './cli/render'
 
 /* 模型层 */
-export { ModelGateway, backoffDelay } from './model/gateway.js'
-export type { GatewayOptions, UsageTotals, ModelStreamEvent } from './model/gateway.js'
-export { AnthropicProvider } from './model/anthropic.js'
-export { OpenAICompatProvider } from './model/openai-compat.js'
-export { ScriptedProvider, ScriptExhaustedError, toolUse, final, ask } from './model/scripted.js'
-export type { ScriptStep } from './model/scripted.js'
-export { estimateCost, DEFAULT_PRICING } from './model/types.js'
+export { ModelGateway, backoffDelay } from './model/gateway'
+export type { GatewayOptions, UsageTotals, ModelStreamEvent } from './model/gateway'
+export { AnthropicProvider } from './model/anthropic'
+export { OpenAICompatProvider } from './model/openai-compat'
+export { ScriptedProvider, ScriptExhaustedError, toolUse, final, ask } from './model/scripted'
+export type { ScriptStep } from './model/scripted'
+export { estimateCost, DEFAULT_PRICING } from './model/types'
 export {
   resolveModelProfile,
   resolveContextWindowTokens,
   DEFAULT_MODEL_PROFILE,
-} from './model/catalog.js'
-export type { ModelProfile } from './model/catalog.js'
+} from './model/catalog'
+export type { ModelProfile } from './model/catalog'
 export type {
   ModelProvider,
   ModelMessage,
@@ -64,54 +59,54 @@ export type {
   ModelDelta,
   ModelStreamChunk,
   ToolSpec,
-} from './model/types.js'
+} from './model/types'
 
 /* 工具层 */
-export { ToolRegistry, DuplicateToolError } from './tools/registry.js'
-export { ToolExecutor } from './tools/executor.js'
+export { ToolRegistry, DuplicateToolError } from './tools/registry'
+export { ToolExecutor } from './tools/executor'
 export {
   createListFilesTool,
   createReadFileTool,
   createSearchTextTool,
   createGitStatusTool,
   createReadDiffTool,
-} from './tools/builtin/repo.js'
-export { createEditFileTool, createWriteFileTool } from './tools/builtin/edit.js'
-export { createCommandRunTool, createTestRunTool, discoverChecks } from './tools/builtin/command.js'
+} from './tools/builtin/repo'
+export { createEditFileTool, createWriteFileTool } from './tools/builtin/edit'
+export { createCommandRunTool, createTestRunTool, discoverChecks } from './tools/builtin/command'
 export {
   createEnterPlanModeTool,
   createExitPlanModeTool,
   createToolSearchTool,
-} from './tools/builtin/plan.js'
+} from './tools/builtin/plan'
 
 /* 安全与编辑 */
-export { PolicyEngine } from './policy/engine.js'
-export { PathGuard, CODE_LIKE_PATHS } from './policy/pathguard.js'
+export { PolicyEngine } from './policy/engine'
+export { PathGuard, CODE_LIKE_PATHS } from './policy/pathguard'
 export {
   parseCommandLine,
   splitCommandLine,
   stripWrappers,
   isUnresolvableShape,
-} from './policy/command.js'
-export { EditEngine } from './patch/edit.js'
-export { diffText, formatUnifiedDiff, summarize } from './patch/diff.js'
-export { selectSandbox, RestrictedSubprocessBackend, DockerBackend } from './sandbox/index.js'
-export { runProcess, killTree } from './sandbox/process-runner.js'
+} from './policy/command'
+export { EditEngine } from './patch/edit'
+export { diffText, formatUnifiedDiff, summarize } from './patch/diff'
+export { selectSandbox, RestrictedSubprocessBackend, DockerBackend } from './sandbox/index'
+export { runProcess, killTree } from './sandbox/process-runner'
 
 /* 上下文与验证 */
 export {
   buildStaticSystemPrompt,
   buildDynamicContext,
   buildUserRequest,
-} from './context/system-prompt.js'
-export { bundleRules, collectRuleFiles, RULE_FILE_NAMES } from './context/rules.js'
-export { compact, dedupeMessages, shouldCompact } from './context/compaction.js'
-export { runChecks, mapAcceptance, summarizeReport } from './validation/runner.js'
+} from './context/system-prompt'
+export { bundleRules, collectRuleFiles, RULE_FILE_NAMES } from './context/rules'
+export { compact, dedupeMessages, shouldCompact } from './context/compaction'
+export { runChecks, mapAcceptance, summarizeReport } from './validation/runner'
 
 /* 存储与可观测 */
-export { createStore, SqliteStore } from './store/sqlite.js'
-export { MemoryStore } from './store/memory.js'
-export { VersionConflictError } from './store/types.js'
+export { createStore, SqliteStore } from './store/sqlite'
+export { MemoryStore } from './store/memory'
+export { VersionConflictError } from './store/types'
 export type {
   Store,
   TaskState,
@@ -119,14 +114,14 @@ export type {
   ApprovalRecord,
   ToolCallRecord,
   ArtifactRecord,
-} from './store/types.js'
-export { Logger, Metrics, noopLogger } from './observability/logger.js'
+} from './store/types'
+export { Logger, Metrics, noopLogger } from './observability/logger'
 
 /* 配置与契约 */
-export { DEFAULT_SETTINGS, loadSettings, mergeSettings, SettingsSchema } from './config/settings.js'
-export type { Settings, SettingsLayer, LoadedSettings } from './config/settings.js'
-export * from './shared/contracts.js'
-export { AppError, ERROR_CODES, toAppError, RETRYABLE } from './shared/errors.js'
-export { parameterHash, sha256, stableStringify } from './shared/hash.js'
-export { stripInvisibleCharacters, redactSecrets, filterEnv } from './shared/sanitize.js'
-export { estimateTokens, clipByTokens } from './shared/tokens.js'
+export { DEFAULT_SETTINGS, loadSettings, mergeSettings, SettingsSchema } from './config/settings'
+export type { Settings, SettingsLayer, LoadedSettings } from './config/settings'
+export * from './shared/contracts'
+export { AppError, ERROR_CODES, toAppError, RETRYABLE } from './shared/errors'
+export { parameterHash, sha256, stableStringify } from './shared/hash'
+export { stripInvisibleCharacters, redactSecrets, filterEnv } from './shared/sanitize'
+export { estimateTokens, clipByTokens } from './shared/tokens'

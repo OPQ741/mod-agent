@@ -6,9 +6,9 @@ import { promisify } from 'node:util'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { createMemoryIo } from '../src/cli/io.js'
-import { runWorktreeReview, safeTerminalText } from '../src/cli/worktree-review.js'
-import { createWorktree, removeWorktree, type WorktreeInfo } from '../src/worktree/index.js'
+import { createMemoryIo } from '../src/cli/io'
+import { runWorktreeReview, safeTerminalText } from '../src/cli/worktree-review'
+import { createWorktree, removeWorktree, type WorktreeInfo } from '../src/worktree/index'
 
 const execFileAsync = promisify(execFile)
 const roots: string[] = []

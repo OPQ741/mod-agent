@@ -12,32 +12,28 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { createServer } from 'node:http'
 import { promises as fs } from 'node:fs'
 import type { AddressInfo } from 'node:net'
-import type { ModelRequest } from '../src/model/types.js'
-import { validateAgainstSchema } from '../src/mcp/client.js'
+import type { ModelRequest } from '../src/model/types'
+import { validateAgainstSchema } from '../src/mcp/client'
 import { once } from 'node:events'
 
-import { PolicyEngine } from '../src/policy/engine.js'
-import { mergeSettings } from '../src/config/settings.js'
+import { PolicyEngine } from '../src/policy/engine'
+import { mergeSettings } from '../src/config/settings'
 import {
   expandMcpTemplate,
   resolveHttpConfig,
   resolveStdioConfig,
   createMcpTool,
   McpHttpClient,
-} from '../src/mcp/client.js'
-import { resolveMcpServers } from '../src/mcp/presets.js'
-import {
-  createMcpServerStartupRequest,
-  fingerprintMcpServer,
-  TrustStore,
-} from '../src/mcp/trust.js'
-import { createMcpStartupApprover, resolveWorkspaceTrust } from '../src/cli/approval.js'
-import type { CliIo } from '../src/cli/io.js'
-import { loadSettings } from '../src/config/settings.js'
-import { collect, createTempWorkspace, createTestRuntime, settingsWith } from './helpers.js'
-import { driveTask } from '../src/runtime/driver.js'
-import { final, toolUse } from '../src/model/scripted.js'
-import type { TempWorkspace } from './helpers.js'
+} from '../src/mcp/client'
+import { resolveMcpServers } from '../src/mcp/presets'
+import { createMcpServerStartupRequest, fingerprintMcpServer, TrustStore } from '../src/mcp/trust'
+import { createMcpStartupApprover, resolveWorkspaceTrust } from '../src/cli/approval'
+import type { CliIo } from '../src/cli/io'
+import { loadSettings } from '../src/config/settings'
+import { collect, createTempWorkspace, createTestRuntime, settingsWith } from './helpers'
+import { driveTask } from '../src/runtime/driver'
+import { final, toolUse } from '../src/model/scripted'
+import type { TempWorkspace } from './helpers'
 
 const workspaces: TempWorkspace[] = []
 
