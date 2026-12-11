@@ -17,7 +17,7 @@ import {
   blocksNewToolCalls,
   canTransition,
 } from '../src/runtime/state-machine'
-import { assertWithinBudget, budgetPressure, checkBudget } from '../src/runtime/budget'
+import { assertWithinBudget, budgetPressure, checkBudget, mergeBudget } from '../src/runtime/budget'
 import { ProgressGuard, fingerprintResult } from '../src/runtime/progress'
 import {
   mapAcceptance,
@@ -209,6 +209,15 @@ describe('预算门禁：六个维度各自都能独立刹车', () => {
     )
     expect(Number.isFinite(pressure)).toBe(true)
     expect(pressure).toBe(0)
+  })
+
+  it('mergeBudget 只覆盖真正给了值的键，配置里的 undefined 不会抹掉默认值', () => {
+    // 回归：`{ ...DEFAULT_BUDGET, ...settings.budget }` 在 `settings.budget` 带
+    // 显式 undefined 时会把 maxRounds 之类一起清掉，表现为"配置少写一项预算全失效"。
+    const merged = mergeBudget(DEFAULT_BUDGET, { maxRounds: undefined }, { maxToolCalls: 7 })
+    expect(merged.maxRounds).toBe(DEFAULT_BUDGET.maxRounds)
+    expect(merged.maxToolCalls).toBe(7)
+    expect(merged.maxCostUsd).toBe(DEFAULT_BUDGET.maxCostUsd)
   })
 })
 

@@ -12,6 +12,7 @@
 import { constants as fsConstants, promises as fs } from 'node:fs'
 import path from 'node:path'
 import { contentHash } from '../shared/hash'
+import { errnoCode } from '../shared/guards'
 import { stripInvisibleCharacters } from '../shared/sanitize'
 import { estimateTokens } from '../shared/tokens'
 
@@ -64,12 +65,7 @@ function isPathInside(root: string, target: string): boolean {
 }
 
 function isSymlinkLoop(error: unknown): boolean {
-  return (
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    (error as NodeJS.ErrnoException).code === 'ELOOP'
-  )
+  return errnoCode(error) === 'ELOOP'
 }
 
 function createImportBudget(): ImportBudget {

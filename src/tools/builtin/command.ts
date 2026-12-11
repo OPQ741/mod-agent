@@ -12,6 +12,7 @@ import { z } from 'zod'
 import { NetworkProfileSchema } from '../../shared/contracts'
 import type { AgentTool, CommandRequestInput, ToolExecutionContext } from '../../shared/contracts'
 import { AppError } from '../../shared/errors'
+import { isRecord } from '../../shared/guards'
 import { EMPTY_OUTPUT_NOTICE, renderCommandResult, withEmptyNotice } from '../executor'
 import type { PathGuard } from '../../policy/pathguard'
 
@@ -186,11 +187,10 @@ export function discoverChecks(packageJson: unknown): DiscoveredCheck[] {
 }
 
 function readScripts(packageJson: unknown): Record<string, string> {
-  if (typeof packageJson !== 'object' || packageJson === null) return {}
-  const scripts = (packageJson as { scripts?: unknown }).scripts
-  if (typeof scripts !== 'object' || scripts === null) return {}
+  const scripts = isRecord(packageJson) ? packageJson['scripts'] : undefined
+  if (!isRecord(scripts)) return {}
   const out: Record<string, string> = {}
-  for (const [key, value] of Object.entries(scripts as Record<string, unknown>)) {
+  for (const [key, value] of Object.entries(scripts)) {
     if (typeof value === 'string') out[key] = value
   }
   return out
@@ -205,10 +205,7 @@ function readScripts(packageJson: unknown): Record<string, string> {
  * 但会绕过 ci/setup 阶段锁定的那个包管理器版本。
  */
 function detectRunner(packageJson: unknown): 'npm' | 'pnpm' | 'yarn' | 'bun' {
-  const declared =
-    typeof packageJson === 'object' && packageJson !== null
-      ? (packageJson as { packageManager?: unknown }).packageManager
-      : undefined
+  const declared = isRecord(packageJson) ? packageJson['packageManager'] : undefined
   if (typeof declared === 'string') {
     const name = declared.split('@', 1)[0]?.toLowerCase()
     if (name === 'pnpm' || name === 'yarn' || name === 'bun') return name

@@ -104,7 +104,8 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
       return 1
     }
 
-    const info = matches[0] as WorktreeInfo
+    const info = matches[0]
+    if (!info) return 1
     const initial = await worktreeDiffStructured(info)
     const queue = initial.files.flatMap((file) =>
       file.hunks.map((hunk) => ({ path: file.path, patchHash: hunk.patchHash })),

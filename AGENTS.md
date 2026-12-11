@@ -130,6 +130,7 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - 流式的重试语义与其他请求不同且不可改回去：**一个增量都还没吐出来才允许重试**，吐过之后断流只能失败 —— 重放会让用户看到重复的半段文本。断流的补救只有一条：抛 `MODEL_STREAM_INTERRUPTED` 并把**参数已完整**的工具调用挂到 `details.toolCalls`，由主循环补配对后继续，且每任务最多恢复一次。
 - 增量输出（`tool.progress`）必须**节流后落库**，且只对声明 `streamsOutput` 的工具开：逐块 emit 会把事件表写成日志流水，给只读调用挂定时器只是浪费调度。增量在离开内核前就脱敏（`redactSecrets`），因为这条路径直接通向终端与事件表。
 - 沙箱后端必须声明 `capabilities`，命令的默认网络档位由能力位决定（默认写在 `defaultNetworkProfile`，不要在各处写死）：做不到真断网的后端默认 `inherit`，不要用「阻断」类错误码假装有隔离。
+- 类型层面有三条硬约定：`exactOptionalPropertyTypes` 开着，接口写 `?: T`（不要写 `?: T | undefined`），"没有值"在赋值处用条件展开折叠；外部数据（DB 读回、MCP/SSE wire、JSON 列、`package.json`）先过 `src/shared/guards.ts` 或 Zod schema，不要用 `as` 把 `unknown` 直接说成某个接口；`is` 谓词只留在真做了运行时检查的地方，凭一个 `type` 字段就断言整个结构的写法要换成 `isRecord` + 逐字段取值。
 - 任务状态持久化、错误重试上限、变更范围与验收证据链，见 `docs/architecture.md` 与 `docs/security.md`。
 
 ## 8. 参考

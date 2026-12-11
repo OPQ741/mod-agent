@@ -8,6 +8,7 @@
 
 import type { TaskEvent, TaskEventPayload, TaskEventType } from '../../shared/contracts'
 import { redactSecrets } from '../../shared/sanitize'
+import { isRecord } from '../../shared/guards'
 import type { Store } from '../../store/types'
 
 /**
@@ -18,11 +19,11 @@ import type { Store } from '../../store/types'
  * 不改变事件结构。
  */
 function redactFailurePayload(payload: unknown): unknown {
-  if (typeof payload !== 'object' || payload === null) return payload
-  const record = payload as Record<string, unknown>
-  if (typeof record.message !== 'string') return payload
-  const { text } = redactSecrets(record.message)
-  return text === record.message ? payload : { ...record, message: text }
+  if (!isRecord(payload)) return payload
+  const message = payload.message
+  if (typeof message !== 'string') return payload
+  const { text } = redactSecrets(message)
+  return text === message ? payload : { ...payload, message: text }
 }
 
 export class EventSink {

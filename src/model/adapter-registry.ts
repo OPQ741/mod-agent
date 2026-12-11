@@ -51,7 +51,7 @@ registerModelAdapter({
   protocol: 'anthropic-messages',
   create: (config) =>
     new AnthropicProvider({
-      apiKey: config.apiKey,
+      ...(config.apiKey ? { apiKey: config.apiKey } : {}),
       pricing: config.pricing,
       ...(config.baseUrl ? { baseUrl: config.baseUrl } : {}),
     }),

@@ -24,6 +24,7 @@ import {
   type TaskMode,
 } from '../shared/contracts'
 import { AppError } from '../shared/errors'
+import { isRecord, stringField } from '../shared/guards'
 import { EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from '../runtime/driver'
 import { createProcessIo, type CliIo } from './io'
 import {
@@ -188,16 +189,18 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     .option('--json', '输出 JSON')
     .action(async (options: { json?: boolean }) => {
       const global = program.opts<GlobalOptions>()
+      // `--settings` 与 `-C` 一样会被子命令吞掉，得回 program 上取
+      const settings = program.opts<{ settings?: string }>().settings
       exitCode = await executeDoctor({
         io,
         env,
         cwd: resolveCwd(options, program, cwd),
-        // `--settings` 与 `-C` 一样会被子命令吞掉，得回 program 上取
-        cliSettings: program.opts<{ settings?: string }>().settings,
-        model: global.model,
-        provider: global.provider,
-        baseUrl: global.baseUrl,
-        homeDir: context.homeDir,
+        // 选项包声明成 `?: T`，所以只把"真的给了值"的键放进去
+        ...(settings !== undefined ? { cliSettings: settings } : {}),
+        ...(global.model !== undefined ? { model: global.model } : {}),
+        ...(global.provider !== undefined ? { provider: global.provider } : {}),
+        ...(global.baseUrl !== undefined ? { baseUrl: global.baseUrl } : {}),
+        ...(context.homeDir !== undefined ? { homeDir: context.homeDir } : {}),
         trustWorkspace: Boolean(global.trustWorkspace),
         asJson: Boolean(options.json),
       })
@@ -212,7 +215,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       exitCode = await executeWorkspaceTrust({
         io,
         cwd: resolveCwd(options, program, cwd),
-        homeDir: context.homeDir,
+        ...(context.homeDir !== undefined ? { homeDir: context.homeDir } : {}),
         action: 'trust',
         yes: Boolean(options.yes),
       })
@@ -226,7 +229,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
       exitCode = await executeWorkspaceTrust({
         io,
         cwd: resolveCwd(options, program, cwd),
-        homeDir: context.homeDir,
+        ...(context.homeDir !== undefined ? { homeDir: context.homeDir } : {}),
         action: 'untrust',
         yes: true,
       })
@@ -239,15 +242,16 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     .option('--json', '输出 JSON')
     .action(async (options: { json?: boolean }) => {
       const global = program.opts<GlobalOptions>()
+      const settings = program.opts<{ settings?: string }>().settings
       exitCode = await executeConfig({
         io,
         env,
         cwd: resolveCwd(options, program, cwd),
-        cliSettings: program.opts<{ settings?: string }>().settings,
-        model: global.model,
-        provider: global.provider,
-        baseUrl: global.baseUrl,
-        homeDir: context.homeDir,
+        ...(settings !== undefined ? { cliSettings: settings } : {}),
+        ...(global.model !== undefined ? { model: global.model } : {}),
+        ...(global.provider !== undefined ? { provider: global.provider } : {}),
+        ...(global.baseUrl !== undefined ? { baseUrl: global.baseUrl } : {}),
+        ...(context.homeDir !== undefined ? { homeDir: context.homeDir } : {}),
         trustWorkspace: Boolean(global.trustWorkspace),
         asJson: Boolean(options.json),
       })
@@ -820,7 +824,10 @@ async function executeWorktreeDiff(input: {
       for (const info of candidates) input.io.err(`  ${info.branch} · ${info.path}\n`)
       return EXIT_ERROR
     }
-    const info = candidates[0] as WorktreeInfo
+    // 上面已排除 0 与 >1；`noUncheckedIndexedAccess` 下索引访问仍然是可能 undefined，
+    // 所以这里再做一次显式判断，而不是用 `as` 把它说成一定存在。
+    const info = candidates[0]
+    if (!info) return EXIT_ERROR
     if (input.asJson && input.stat) {
       input.io.err('--json 与 --stat 不能同时使用。\n')
       return EXIT_ERROR
@@ -870,7 +877,8 @@ async function executeWorktreeRejectHunk(input: {
       input.io.err('Hunk index 必须是从 0 开始的非负整数。\n')
       return EXIT_ERROR
     }
-    const info = candidates[0] as WorktreeInfo
+    const info = candidates[0]
+    if (!info) return EXIT_ERROR
     const document = await worktreeDiffStructured(info)
     const file = document.files.find((candidate) => candidate.path === input.filePath)
     const hunk = file?.hunks[hunkIndex]
@@ -1182,12 +1190,8 @@ async function executeConfig(input: {
  * 于是 doctor/config 会一直诊断当前目录：看起来在查工作区 A，实际查的是 B，
  * 而输出里那行"工作区"还会让人误以为生效了。两处都取一遍才不会漏。
  */
-function resolveCwd(
-  subOptions: { cwd?: string } | object,
-  program: Command,
-  fallback: string,
-): string {
-  const own = (subOptions as { cwd?: string }).cwd
+function resolveCwd(subOptions: unknown, program: Command, fallback: string): string {
+  const own = isRecord(subOptions) ? stringField(subOptions, 'cwd') : undefined
   const global = program.opts<{ cwd?: string }>().cwd
   return own ?? global ?? fallback
 }

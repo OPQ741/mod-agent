@@ -325,6 +325,7 @@ describe('cli/tui', () => {
       tui.event({
         eventId,
         taskId: 'task_1',
+        parentCallId: null,
         seq: 1,
         type,
         timestamp: '2026-11-30T00:00:00.000Z',
@@ -372,6 +373,7 @@ describe('cli/tui', () => {
     const duplicate = {
       eventId: 'evt-duplicate',
       taskId: 'task_dedupe',
+      parentCallId: null,
       seq: 1,
       type: 'agent.message_delta',
       timestamp: '2026-11-30T00:00:00.000Z',
@@ -398,6 +400,7 @@ describe('cli/tui', () => {
       tui.event({
         eventId,
         taskId: 'task_approval',
+        parentCallId: null,
         seq: eventId === 'approval-1' ? 1 : 2,
         type,
         timestamp: '2026-11-30T00:00:00.000Z',

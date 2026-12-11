@@ -9,9 +9,21 @@
  * `createStore()` 回落到内存实现，并显式告知调用方。
  */
 
-import type { Budget, BudgetUsage, ExecutionPlan, TaskEvent, TaskStatus } from '../shared/contracts'
-import { DEFAULT_BUDGET, createUsage } from '../shared/contracts'
+import type { BudgetUsage, TaskEvent, TaskStatus } from '../shared/contracts'
+import {
+  BudgetSchema,
+  DEFAULT_BUDGET,
+  ExecutionPlanSchema,
+  TaskModeSchema,
+  TaskStatusSchema,
+  ToolIdempotencySchema,
+  createUsage,
+} from '../shared/contracts'
+import { parseEnum } from '../shared/guards'
+import { AppError } from '../shared/errors'
+import { z } from 'zod'
 import type { ModelMessage } from '../model/types'
+import { ModelMessageSchema } from '../model/types'
 import { MemoryStore } from './memory'
 import { openDatabase, type DatabaseSyncLike } from './driver'
 import {
@@ -24,6 +36,17 @@ import {
   type TaskState,
   type ToolCallRecord,
 } from './types'
+
+/** 库里两类状态列的枚举：类型来自 `store/types.ts`，运行期按这里校验。 */
+const ApprovalStatusSchema = z.enum(['pending', 'allowed', 'denied', 'expired'])
+const ToolCallStatusSchema = z.enum([
+  'started',
+  'succeeded',
+  'failed',
+  'timed_out',
+  'cancelled',
+  'outcome_unknown',
+])
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS coding_tasks (
@@ -199,10 +222,14 @@ function ensureColumnOn(db: DatabaseSyncLike, table: string, column: string, ddl
 }
 
 /** 打开结果：成功给 store，失败给一句人能看懂的原因。 */
-export interface OpenResult {
-  store?: SqliteStore
-  reason?: string
-}
+/**
+ * 打开结果。
+ *
+ * 与 `OpenDatabaseResult` 同构的判别式联合：要么拿到 store，要么拿到降级原因。
+ * 之前两个字段都可选，`createStore` 里就只能对 `reason` 再兜一次底。
+ */
+export type OpenResult =
+  { store: SqliteStore; reason?: undefined } | { store?: undefined; reason: string }
 
 export class SqliteStore implements Store {
   readonly kind = 'sqlite' as const
@@ -310,7 +337,7 @@ export class SqliteStore implements Store {
         now,
         now,
       )
-    return (await this.getTask(input.id)) as TaskState
+    return this.requireTask(input.id)
   }
 
   async getTask(taskId: string): Promise<TaskState | undefined> {
@@ -322,15 +349,15 @@ export class SqliteStore implements Store {
       id: row.id,
       title: row.title,
       userRequest: row.user_request,
-      mode: row.mode as TaskState['mode'],
-      status: row.status as TaskStatus,
+      mode: parseEnum(TaskModeSchema, row.mode, 'coding_tasks.mode'),
+      status: parseEnum(TaskStatusSchema, row.status, 'coding_tasks.status'),
       stateVersion: row.state_version,
       workspaceRoot: row.workspace_root,
       ...(row.base_commit ? { baseCommit: row.base_commit } : {}),
       ...(row.worktree_ref ? { worktreeRef: row.worktree_ref } : {}),
       // 列由本模块自己写入，正常不会解析失败；真失败说明行已损坏，
       // 此时按"新建任务"对齐（默认预算 + 零用量），不会悄悄放大限额。
-      budget: parseJson<Budget>(row.budget_json, DEFAULT_BUDGET),
+      budget: parseJsonSchemaOr(row.budget_json, BudgetSchema, DEFAULT_BUDGET),
       usage: parseJson<BudgetUsage>(row.usage_json, createUsage()),
       ...(row.plan_version !== null ? { planVersion: row.plan_version } : {}),
       ...(row.current_checkpoint_id ? { currentCheckpointId: row.current_checkpoint_id } : {}),
@@ -340,6 +367,31 @@ export class SqliteStore implements Store {
       updatedAt: row.updated_at,
       messages: await this.getMessages(taskId),
     }
+  }
+
+  /**
+   * 写完立刻读回来的那条记录。
+   *
+   * 原来这里是 `(await this.getTask(id)) as TaskState`：写库成功但读不回来属于
+   * 程序缺陷（库半损坏、连接被关），应该带着 taskId 报错，而不是靠断言把它
+   * 伪装成一次成功的写入。
+   */
+  private async requireTask(taskId: string): Promise<TaskState> {
+    const task = await this.getTask(taskId)
+    if (!task) {
+      throw new AppError('INTERNAL_ERROR', `任务 ${taskId} 写入后读不回来`, {
+        details: { taskId },
+      })
+    }
+    return task
+  }
+
+  private async requireApproval(id: string): Promise<ApprovalRecord> {
+    const approval = await this.getApproval(id)
+    if (!approval) {
+      throw new AppError('INTERNAL_ERROR', `审批 ${id} 写入后读不回来`, { details: { id } })
+    }
+    return approval
   }
 
   async updateTask(
@@ -360,7 +412,7 @@ export class SqliteStore implements Store {
         (await this.getTask(taskId))?.stateVersion ?? -1,
       )
     }
-    return (await this.getTask(taskId)) as TaskState
+    return this.requireTask(taskId)
   }
 
   /**
@@ -576,7 +628,7 @@ export class SqliteStore implements Store {
       this.db.exec('ROLLBACK')
       throw err
     }
-    return (await this.getTask(taskId)) as TaskState
+    return this.requireTask(taskId)
   }
 
   async appendMessages(taskId: string, messages: readonly ModelMessage[]): Promise<void> {
@@ -601,8 +653,18 @@ export class SqliteStore implements Store {
       .prepare(`SELECT role, content_json FROM session_messages WHERE task_id = ? ORDER BY seq`)
       .all(taskId) as Array<{ role: string; content_json: string }>
     return rows.map((row) => {
-      const parsed = parseJson(row.content_json, {})
-      return parsed as ModelMessage
+      const message = parseJsonSchema(row.content_json, ModelMessageSchema)
+      if (message === undefined) {
+        throw new AppError('INTERNAL_ERROR', `会话消息 JSON 损坏：task ${taskId}`)
+      }
+      // Zod 的 `.optional()` 推出 `?: T | undefined`，而 `ModelMessage` 用的是 `?: T`：
+      // 在赋值处把"没值"折叠成"没有这个键"，两种写法才不冲突。
+      const { toolCallId, name, ...rest } = message
+      return {
+        ...rest,
+        ...(toolCallId !== undefined ? { toolCallId } : {}),
+        ...(name !== undefined ? { name } : {}),
+      }
     })
   }
 
@@ -726,7 +788,7 @@ export class SqliteStore implements Store {
         `Approval ${id} already decided (${existing.status}); approvals are single-use`,
       )
     }
-    return (await this.getApproval(id)) as ApprovalRecord
+    return this.requireApproval(id)
   }
 
   async expireApprovals(now: Date): Promise<number> {
@@ -879,6 +941,13 @@ function changesOf(result: unknown): number {
   return 1
 }
 
+/**
+ * 解析 JSON 列，调用方声明形状。
+ *
+ * 只用于"本模块自己写、自己读，且形状无关紧要"的列（事件载荷、用量快照、元信息）。
+ * 需要结构保证的列请用 `parseJsonSchema` / `parseJsonSchemaOr`：`as T` 只是让编译器
+ * 闭嘴，解析出来的东西可以是任意形状。
+ */
 function parseJson<T>(text: string, fallback: T): T {
   try {
     return JSON.parse(text) as T
@@ -887,13 +956,25 @@ function parseJson<T>(text: string, fallback: T): T {
   }
 }
 
-/** 解析失败返回 undefined（用于"这一列可空"的字段，避免用空对象冒充合法值）。 */
-function parseJsonOpt<T>(text: string): T | undefined {
+/** 按 schema 解析 JSON 列；不合法返回 undefined（用于"这一列可空"的字段）。 */
+function parseJsonSchema<S extends z.ZodType>(text: string, schema: S): z.infer<S> | undefined {
+  let raw: unknown
   try {
-    return JSON.parse(text) as T
+    raw = JSON.parse(text)
   } catch {
     return undefined
   }
+  const parsed = schema.safeParse(raw)
+  return parsed.success ? parsed.data : undefined
+}
+
+/** 按 schema 解析 JSON 列；不合法时回退（用于"必须有值"的列，避免半份数据）。 */
+function parseJsonSchemaOr<S extends z.ZodType>(
+  text: string,
+  schema: S,
+  fallback: z.infer<S>,
+): z.infer<S> {
+  return parseJsonSchema(text, schema) ?? fallback
 }
 
 /* ------------------------------------------------------------------ *
@@ -1008,15 +1089,15 @@ function toEvent(row: EventRow): TaskEvent {
 function toCheckpoint(row: CheckpointRow): Checkpoint {
   // 计划解析不出来就当作"没存计划"，而不是塞一个空对象冒充合法计划 ——
   // 空对象会让下游以为计划存在却没有步骤，诊断信息反而更差。
-  const plan = row.plan_json ? parseJsonOpt<ExecutionPlan>(row.plan_json) : undefined
+  const plan = row.plan_json ? parseJsonSchema(row.plan_json, ExecutionPlanSchema) : undefined
   return {
     id: row.id,
     taskId: row.task_id,
     version: row.version,
-    status: row.status as TaskStatus,
+    status: parseEnum(TaskStatusSchema, row.status, 'checkpoints.status'),
     ...(plan ? { plan } : {}),
-    completedStepIds: parseJson(row.completed_steps_json, [] as string[]),
-    changedFiles: parseJson(row.changed_files_json, [] as string[]),
+    completedStepIds: parseJson<string[]>(row.completed_steps_json, []),
+    changedFiles: parseJson<string[]>(row.changed_files_json, []),
     ...(row.context_summary_json ? { contextSummary: row.context_summary_json } : {}),
     ...(row.workspace_snapshot_ref ? { workspaceSnapshotRef: row.workspace_snapshot_ref } : {}),
     messageCount: row.message_count,
@@ -1033,7 +1114,7 @@ function toApproval(row: ApprovalRow): ApprovalRecord {
     requestSummary: row.request_summary,
     parameterHash: row.parameter_hash,
     policyVersion: row.policy_version,
-    status: row.status as ApprovalRecord['status'],
+    status: parseEnum(ApprovalStatusSchema, row.status, 'approvals.status'),
     requestedAt: row.requested_at,
     expiresAt: row.expires_at,
     ...(row.decided_by ? { decidedBy: row.decided_by } : {}),
@@ -1049,8 +1130,8 @@ function toToolCall(row: ToolCallRow): ToolCallRecord {
     toolName: row.tool_name,
     inputHash: row.input_hash,
     idempotencyKey: row.idempotency_key,
-    idempotency: row.idempotency as ToolCallRecord['idempotency'],
-    status: row.status as ToolCallRecord['status'],
+    idempotency: parseEnum(ToolIdempotencySchema, row.idempotency, 'tool_calls.idempotency'),
+    status: parseEnum(ToolCallStatusSchema, row.status, 'tool_calls.status'),
     startedAt: row.started_at,
     ...(row.finished_at ? { finishedAt: row.finished_at } : {}),
     ...(row.duration_ms !== null ? { durationMs: row.duration_ms } : {}),

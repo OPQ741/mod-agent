@@ -95,7 +95,7 @@ export class PolicyEngine {
   private readonly settings: Settings
   private readonly pathCtx: PathMatchContext
   private readonly hasTty: boolean
-  private readonly classifier?: AutoClassifier
+  private readonly classifier: AutoClassifier | undefined
   private readonly allowRules: Map<string, PermissionRule[]>
   private readonly denyRules: Map<string, PermissionRule[]>
   private readonly askRules: Map<string, PermissionRule[]>

@@ -9,6 +9,7 @@
  */
 
 import { redactSecrets } from '../shared/sanitize'
+import { isRecord } from '../shared/guards'
 import type { ToolLogger } from '../shared/contracts'
 
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error'
@@ -113,9 +114,9 @@ function redactValue(value: unknown, depth = 0): unknown {
   if (depth > 6) return '[deep]'
   if (typeof value === 'string') return redactSecrets(value).text
   if (Array.isArray(value)) return value.map((v) => redactValue(v, depth + 1))
-  if (typeof value === 'object' && value !== null) {
+  if (isRecord(value)) {
     const out: Record<string, unknown> = {}
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    for (const [k, v] of Object.entries(value)) {
       out[k] = redactValue(v, depth + 1)
     }
     return out

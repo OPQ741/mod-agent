@@ -19,13 +19,22 @@ import { z } from 'zod'
 
 import { resolveExecutable } from '../sandbox/executable-resolver'
 import { stripInvisibleCharacters } from '../shared/sanitize'
+import { isRecord, stringField } from '../shared/guards'
 import type { AgentTool } from '../shared/contracts'
 import type { JsonSchemaObject } from '../shared/json-schema'
 import { postMcpHttp, type McpHttpResponse } from './http-security'
 
+/**
+ * stdio 的 `transport` 在配置里是 Zod `.optional()`，解析结果的类型就是
+ * `'stdio' | undefined`。用别名收在这里，正文保持 `transport?: StdioTransport`
+ * 的写法；不要为了"看起来干净"把它改成 `'stdio'`，那会让"配置 → 客户端"
+ * 的每次交接都要手工剔除 undefined。
+ */
+type StdioTransport = 'stdio' | undefined
+
 export interface McpStdioConfig {
   /** 省略时按 stdio，兼容已有配置。 */
-  transport?: 'stdio'
+  transport?: StdioTransport
   command: string
   args?: readonly string[]
   env?: Readonly<Record<string, string>>
@@ -326,18 +335,19 @@ export class McpClient implements McpConnection {
     } catch {
       return
     }
-    const record = parsed as {
-      id?: unknown
-      result?: unknown
-      error?: { message?: string }
-    }
-    if (typeof record.id !== 'number') return
-    const pending = this.pending.get(record.id)
+    if (!isRecord(parsed)) return
+    const id = parsed.id
+    if (typeof id !== 'number') return
+    const pending = this.pending.get(id)
     if (!pending) return
-    this.pending.delete(record.id)
+    this.pending.delete(id)
     clearTimeout(pending.timer)
-    if (record.error) pending.reject(new Error(record.error.message ?? 'MCP request failed'))
-    else pending.resolve(record.result)
+    const error = parsed.error
+    if (isRecord(error)) {
+      pending.reject(new Error(stringField(error, 'message') ?? 'MCP request failed'))
+    } else {
+      pending.resolve(parsed.result)
+    }
   }
 
   private failAll(error: Error): void {
@@ -454,10 +464,13 @@ export class McpHttpClient implements McpConnection {
     const text = await this.sendRpc({ jsonrpc: '2.0', id, method, params }, allowBeforeInit)
     if (text === undefined) throw new Error(`MCP ${method} returned an empty response`)
     const payload = parseHttpPayload(text, id)
-    const record = payload as { result?: unknown; error?: { message?: string } }
-    if (record.error) throw new Error(record.error.message ?? `MCP ${method} failed`)
-    if (!('result' in record)) throw new Error(`MCP ${method} response has no result`)
-    return record.result
+    if (!isRecord(payload)) throw new Error(`MCP ${method} response is not an object`)
+    const error = payload.error
+    if (isRecord(error)) {
+      throw new Error(stringField(error, 'message') ?? `MCP ${method} failed`)
+    }
+    if (!('result' in payload)) throw new Error(`MCP ${method} response has no result`)
+    return payload.result
   }
 
   private async notify(method: string, params: Record<string, unknown>): Promise<void> {
@@ -485,7 +498,8 @@ export class McpHttpClient implements McpConnection {
         headers['MCP-Protocol-Version'] = MCP_PROTOCOL_VERSION
         headers['Mcp-Method'] = method
         if (method === 'tools/call') {
-          const toolName = (payload.params as { name?: unknown } | undefined)?.name
+          const params = payload.params
+          const toolName = isRecord(params) ? params.name : undefined
           if (typeof toolName === 'string') headers['Mcp-Name'] = toolName
         }
       } else {
@@ -548,8 +562,7 @@ export function parseHttpPayload(text: string, id: number): unknown {
   }
   flush()
   const matched = messages.find((message) => {
-    const record = message as { id?: unknown }
-    return record.id === id
+    return isRecord(message) && message.id === id
   })
   if (!matched) throw new Error(`MCP HTTP SSE response did not contain a message for id ${id}`)
   return matched
@@ -682,6 +695,9 @@ function validateSchemaDefinition(
     if (!supportedKeywords.has(key)) return `unsupported JSON Schema keyword "${key}"`
   }
 
+  // 子 schema 的字段继续由 `validateSchemaDefinition` 自己逐项校验，
+  // 这里只把 `unknown` 送进去：函数内部第一件事就是 `isRecord` 判形状，
+  // 所以这个收窄不会让未校验的数据流过去。
   const checkChild = (child: unknown): string | undefined =>
     typeof child === 'boolean'
       ? undefined
@@ -978,9 +994,8 @@ function validateSchemaAtDepth(
     }
   }
 
-  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-    const record = value as Record<string, unknown>
-    const propertyCount = Object.keys(record).length
+  if (isRecord(value)) {
+    const propertyCount = Object.keys(value).length
     if (schema.minProperties !== undefined && propertyCount < schema.minProperties) {
       return `object must contain at least ${schema.minProperties} properties`
     }
@@ -989,18 +1004,18 @@ function validateSchemaAtDepth(
     }
     if (Array.isArray(schema.required)) {
       for (const key of schema.required) {
-        if (typeof key === 'string' && !Object.prototype.hasOwnProperty.call(record, key)) {
+        if (typeof key === 'string' && !Object.prototype.hasOwnProperty.call(value, key)) {
           return `missing required property "${key}"`
         }
       }
     }
     const properties = schema.properties ?? {}
     for (const [key, child] of Object.entries(properties)) {
-      if (!Object.prototype.hasOwnProperty.call(record, key)) continue
-      const problem = validateSchemaAtDepth(record[key], child, nextDepth, rootSchema)
+      if (!Object.prototype.hasOwnProperty.call(value, key)) continue
+      const problem = validateSchemaAtDepth(value[key], child, nextDepth, rootSchema)
       if (problem) return `${key}: ${problem}`
     }
-    for (const [key, childValue] of Object.entries(record)) {
+    for (const [key, childValue] of Object.entries(value)) {
       if (Object.prototype.hasOwnProperty.call(properties, key)) continue
       if (schema.additionalProperties === false) return `unexpected property "${key}"`
       if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {
@@ -1048,9 +1063,9 @@ function resolveLocalJsonSchemaRef(
       current = current[index]
       continue
     }
-    if (typeof current !== 'object' || current === null) return undefined
+    if (!isRecord(current)) return undefined
     if (!Object.prototype.hasOwnProperty.call(current, segment)) return undefined
-    current = (current as Record<string, unknown>)[segment]
+    current = current[segment]
   }
 
   if (typeof current === 'boolean') return current
@@ -1061,34 +1076,30 @@ function resolveLocalJsonSchemaRef(
 }
 
 function parseToolList(result: unknown): McpToolDefinition[] {
-  const record = result as { tools?: unknown } | undefined
-  if (!Array.isArray(record?.tools)) return []
+  if (!isRecord(result) || !Array.isArray(result.tools)) return []
   const tools: McpToolDefinition[] = []
-  for (const item of record.tools) {
-    if (typeof item !== 'object' || item === null) continue
-    const tool = item as { name?: unknown; description?: unknown; inputSchema?: unknown }
-    if (typeof tool.name !== 'string' || tool.name.length === 0) continue
+  for (const item of result.tools) {
+    if (!isRecord(item)) continue
+    if (typeof item.name !== 'string' || item.name.length === 0) continue
     tools.push({
-      name: tool.name,
-      ...(typeof tool.description === 'string' ? { description: tool.description } : {}),
-      ...(typeof tool.inputSchema === 'object' && tool.inputSchema !== null
-        ? { inputSchema: tool.inputSchema }
-        : {}),
+      name: item.name,
+      ...(typeof item.description === 'string' ? { description: item.description } : {}),
+      ...(isRecord(item.inputSchema) ? { inputSchema: item.inputSchema } : {}),
     })
   }
   return tools
 }
 
 function parseCallResult(result: unknown): McpCallResult {
-  const record = result as { content?: unknown; isError?: unknown } | undefined
   const parts: string[] = []
-  if (Array.isArray(record?.content)) {
-    for (const item of record.content) {
-      const block = item as { type?: unknown; text?: unknown }
-      if (block.type === 'text' && typeof block.text === 'string') parts.push(block.text)
+  if (isRecord(result) && Array.isArray(result.content)) {
+    for (const item of result.content) {
+      if (isRecord(item) && item.type === 'text' && typeof item.text === 'string') {
+        parts.push(item.text)
+      }
     }
   }
-  return { text: parts.join('\n'), isError: record?.isError === true }
+  return { text: parts.join('\n'), isError: isRecord(result) && result.isError === true }
 }
 
 function slug(value: string): string {
@@ -1110,11 +1121,9 @@ function schemaValueEquals(left: unknown, right: unknown): boolean {
       left.every((value, index) => schemaValueEquals(value, right[index]))
     )
   }
-  if (typeof left !== 'object' || left === null || typeof right !== 'object' || right === null) {
-    return false
-  }
-  const leftRecord = left as Record<string, unknown>
-  const rightRecord = right as Record<string, unknown>
+  if (!isRecord(left) || !isRecord(right)) return false
+  const leftRecord = left
+  const rightRecord = right
   const leftKeys = Object.keys(leftRecord)
   const rightKeys = Object.keys(rightRecord)
   return (

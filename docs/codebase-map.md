@@ -183,6 +183,16 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 `npm run lint` 里新增 `lint:tsconfig` / `lint:types` / `lint:package` 三道守卫，CI 的 lint job 同步执行。
 
+**6b. ✅ 第二轮：`exactOptionalPropertyTypes` + 断言收敛（2026-12-11 落地）。** 上一轮的 `strict` 仍允许"把 `undefined` 显式赋给可选属性"，而那正是配置合并、DB 读回、MCP wire 数据里最常见的失真来源。
+
+- **开关与写法**：`tsconfig.json` 打开 `exactOptionalPropertyTypes`（`verify-tsconfig-guard.mjs` 的档位清单增至 15 项）。接口一律写 `?: T`，**不允许**为了通过检查而写成 `?: T | undefined`；"可能没有值"在赋值处用 `...(x !== undefined ? { x } : {})` 折叠成"没有这个键"。唯一例外是 `McpStdioConfig.transport`——它直接来自 Zod `.optional()` 的推断，用 `type StdioTransport = 'stdio' | undefined` 别名收口。
+- **判别式联合代替裸 `undefined`**：`OpenDatabaseResult` / `OpenResult` 改成 `{ db: X; reason?: undefined } | { db?: undefined; reason: string }`，`if (!opened.db)` 之后 `reason` 必为字符串；`TaskEvent.parentCallId` 改为必填 `string | null`。
+- **修出一个真 bug**：`{ ...DEFAULT_BUDGET, ...settings.budget }` 会被配置里显式的 `undefined` 抹掉默认预算。改为 `runtime/budget.ts` 的 `mergeBudget(base, ...layers)`（`BudgetLayer` 映射类型允许 `undefined`，逐字段 `??`），`tests/runtime.test.ts` 有对应回归用例。
+- **断言收敛**：新增 `shared/guards.ts`（`isRecord` / `errnoCode` / `stringField` / `numberField` / `parseEnum`），删掉 `cli/tui.ts`、`mcp/trust.ts`、`config/settings.ts`、`shared/casts.ts` 四份重复的 `isPlainObject`；`(err as NodeJS.ErrnoException).code` 全部换成 `errnoCode()`；DB 枚举列改 `parseEnum`（失败即 `INTERNAL_ERROR`，不再把脏值当枚举用）；`sqlite.ts` 的 `getTask(...) as TaskState` 改 `requireTask()`（读不回来就是内部错误，而不是让 `undefined` 流下去）；MCP wire 数据、SSE 载荷、Worker 消息、TS AST 字段全部改运行时判形状。新增 `ModelMessageSchema`，`session_messages.content_json` 读回时校验。
+- **仍然保留的 `as`（有意为之）**：`cli/render.ts` 的 `payloadOf`（19 种载荷的编译期唯一来源，集中在一处）、`mcp/client.ts` 的子 schema 递归入口、`shared/json-schema.ts` 的 Zod 返回值、`tools/registry.ts` 的逆变规则、`store/driver.ts` 的动态 import、以及 `sqlite.ts` 里"自己 schema、自己 SELECT"的行类型。前四处都在注释里写了为什么不能用守卫替代。
+
+验证：`npx tsc --noEmit` 0 错误、`npm run lint`（含 15 项档位守卫）、`npm test` 815 通过 / 4 跳过、`npm run build:all`、`npm run eval` 全绿。
+
 ### P2 · 局部重复与体验问题
 
 **6. ✅ 两个 provider 适配器的重复已消除（2026-12-10 落地）。** 抽了三个纯搬移模块，行为零变化：

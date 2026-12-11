@@ -26,6 +26,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 
 import { AppError } from '../shared/errors'
+import { isRecord } from '../shared/guards'
 import { sha256 } from '../shared/hash'
 import { shortId } from '../shared/ids'
 
@@ -54,7 +55,8 @@ export interface CreateWorktreeOptions {
 /** 执行一条 git 命令，返回 trim 后的 stdout。 */
 async function git(cwd: string, args: readonly string[]): Promise<string> {
   try {
-    const { stdout } = await execFileAsync('git', args as string[], {
+    // `execFile` 的类型要求可变数组，这里只读取参数，拷贝一份不影响调用方。
+    const { stdout } = await execFileAsync('git', [...args], {
       cwd,
       timeout: 30_000,
       maxBuffer: 4 * 1024 * 1024,
@@ -379,7 +381,8 @@ function normalizeDiffPath(marker: string, prefix: string): string | null {
   let value = marker
   if (value.startsWith('"')) {
     try {
-      value = JSON.parse(value) as string
+      const parsed: unknown = JSON.parse(value)
+      if (typeof parsed === 'string') value = parsed
     } catch {
       // Keep the original marker if Git uses an unfamiliar quoting sequence.
     }
@@ -485,8 +488,9 @@ async function diffUntracked(cwd: string, file: string): Promise<string> {
     })
     return stdout
   } catch (err) {
-    const typed = err as { code?: number; stdout?: string }
-    if (typed.code === 1 && typeof typed.stdout === 'string') return typed.stdout
+    // `git diff --no-index` 在有差异时退出码为 1，stdout 就是差异本身（不是错误）。
+    if (isRecord(err) && err['code'] === 1 && typeof err['stdout'] === 'string')
+      return err['stdout']
     throw new AppError('WORKSPACE_CONFLICT', `git diff --no-index 失败：${messageOf(err)}`, {
       cause: err,
     })
@@ -508,7 +512,7 @@ async function exists(candidate: string): Promise<boolean> {
 
 function messageOf(err: unknown): string {
   if (err instanceof Error) {
-    const stderr = (err as { stderr?: unknown }).stderr
+    const stderr = isRecord(err) ? err['stderr'] : undefined
     if (typeof stderr === 'string' && stderr.trim().length > 0) return stderr.trim()
     return err.message
   }

@@ -25,11 +25,15 @@ export interface DatabaseSyncLike {
   close(): void
 }
 
-export interface OpenDatabaseResult {
-  db?: DatabaseSyncLike
-  /** 打不开时的可读原因；调用方据此降级到内存 Store，并把它原样告诉用户。 */
-  reason?: string
-}
+/**
+ * 打开结果。
+ *
+ * 判别式联合而不是"两个都可选"：`{ db?: X; reason?: string }` 允许"既没 db 也没原因"
+ * 这种无意义状态，调用方只能靠 `!opened.db` 后再对 `reason` 兜底。现在两个分支
+ * 各自完整，`if (!opened.db)` 之后 `reason` 一定是字符串。
+ */
+export type OpenDatabaseResult =
+  { db: DatabaseSyncLike; reason?: undefined } | { db?: undefined; reason: string }
 
 /** 驱动不可用时的版本提示。和 `package.json` 的 `engines.node` 一起看。 */
 const MIN_NODE_HINT = '需要 Node >= 22.5'

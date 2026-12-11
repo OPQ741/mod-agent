@@ -110,8 +110,10 @@ export function isRetryableCode(code: ErrorCode): boolean {
   return RETRYABLE.has(code)
 }
 
+const ERROR_CODE_SET: ReadonlySet<string> = new Set<string>(ERROR_CODES)
+
 export function isErrorCode(value: unknown): value is ErrorCode {
-  return typeof value === 'string' && (ERROR_CODES as readonly string[]).includes(value)
+  return typeof value === 'string' && ERROR_CODE_SET.has(value)
 }
 
 /**
@@ -122,7 +124,13 @@ export function isErrorCode(value: unknown): value is ErrorCode {
 export class AppError extends Error {
   readonly code: ErrorCode
   readonly retryable: boolean
-  readonly details?: Record<string, unknown>
+  /**
+   * 结构化细节（工具入参摘要、上游状态码…）。
+   *
+   * 显式写成 `| undefined` 而不是可选属性：`exactOptionalPropertyTypes` 下
+   * 可选属性表示"键可以不存在"，而这里的语义是"键存在、值为空"。
+   */
+  readonly details: Record<string, unknown> | undefined
 
   constructor(
     code: ErrorCode,
@@ -159,5 +167,5 @@ export function toAppError(err: unknown, fallback: ErrorCode = 'INTERNAL_ERROR')
 
 /** 断言辅助：抛 INVALID_INPUT。 */
 export function invalidInput(message: string, details?: Record<string, unknown>): AppError {
-  return new AppError('INVALID_INPUT', message, { details })
+  return new AppError('INVALID_INPUT', message, details ? { details } : {})
 }

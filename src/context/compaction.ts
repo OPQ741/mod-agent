@@ -106,8 +106,10 @@ export async function compact(
         observations.length > 0
           ? observations.map((observation) => {
               const meta = observation.toolUseId ? toolCalls.get(observation.toolUseId) : undefined
+              const target = meta ? toolTarget(meta.input) : undefined
               return foldObservation(observation.text, {
-                ...(meta ? { toolName: meta.name, target: toolTarget(meta.input) } : {}),
+                ...(meta ? { toolName: meta.name } : {}),
+                ...(target !== undefined ? { target } : {}),
                 isError: observation.isError,
               })
             })

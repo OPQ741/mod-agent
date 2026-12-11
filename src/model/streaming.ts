@@ -13,6 +13,8 @@
  *    provider 里，这一层只负责把字节流切成 `{ event, data }`。
  */
 
+import { isRecord } from '../shared/guards'
+
 export type { ModelDelta, ModelStreamChunk } from './types'
 export { isModelStreamEnd } from './types'
 
@@ -108,9 +110,7 @@ export function parseSseJson(data: string): Record<string, unknown> | undefined 
   if (trimmed.length === 0) return undefined
   try {
     const parsed: unknown = JSON.parse(trimmed)
-    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>
-    }
+    if (isRecord(parsed)) return parsed
     return undefined
   } catch {
     return undefined

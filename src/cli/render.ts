@@ -48,6 +48,9 @@ function payloadOf<K extends TaskEventType>(event: TaskEvent, type: K): TaskEven
   if (event.type !== type) {
     throw new Error(`event payload mismatch: expected ${type}, got ${event.type}`)
   }
+  // 唯一的断言：`TaskEvent.payload` 存的是 `unknown`（事件表要能存任意载荷），
+  // 而"这个 type 的载荷是这个形状"由 `TaskEventPayloads` 在编译期保证。
+  // 若哪天需要运行时校验，应该给 19 种载荷各配一个 schema，而不是逐处加判断。
   return event.payload as TaskEventPayload<K>
 }
 

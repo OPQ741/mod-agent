@@ -44,6 +44,9 @@ const REQUIRED_OPTIONS = [
   ['allowUnreachableCode', false],
   ['allowUnusedLabels', false],
   ['noUncheckedSideEffectImports', true],
+  // 区分"可选属性缺省"与"显式 undefined"：不然 `{ ...defaults, ...partial }` 会把
+  // 默认值抹成 undefined 而类型上完全看不出来（本轮修掉的预算合并就是这一类）。
+  ['exactOptionalPropertyTypes', true],
   ['moduleDetection', ts.ModuleDetectionKind.Force],
   ['verbatimModuleSyntax', true],
   ['isolatedModules', true],

@@ -8,6 +8,7 @@
 
 import type { AppError } from '../../shared/errors'
 import { hardenUntrustedOutput } from '../../shared/sanitize'
+import { isRecord } from '../../shared/guards'
 import type { ContentBlock, ModelMessage } from '../../model/types'
 import type { ToolExecutionResult } from '../../shared/contracts'
 import type { ToolCallStatus } from '../../store/types'
@@ -101,17 +102,12 @@ export function readCompletedToolCalls(err: AppError): CompletedToolCall[] {
   if (!Array.isArray(raw)) return []
   const out: CompletedToolCall[] = []
   for (const item of raw) {
-    if (typeof item !== 'object' || item === null) continue
-    const record = item as Record<string, unknown>
-    if (typeof record.id !== 'string' || typeof record.name !== 'string') continue
-    const input = record.input
+    if (!isRecord(item)) continue
+    if (typeof item.id !== 'string' || typeof item.name !== 'string') continue
     out.push({
-      id: record.id,
-      name: record.name,
-      input:
-        typeof input === 'object' && input !== null && !Array.isArray(input)
-          ? (input as Record<string, unknown>)
-          : {},
+      id: item.id,
+      name: item.name,
+      input: isRecord(item.input) ? item.input : {},
     })
   }
   return out

@@ -24,6 +24,7 @@ import {
   type ProviderAuth,
 } from './provider'
 import { AppError } from '../shared/errors'
+import { isRecord, stringField } from '../shared/guards'
 import { formatDoctorReport } from './doctor'
 import { loadModelProfiles, useModelProfile, type ModelProfile } from '../model/profiles'
 
@@ -32,11 +33,11 @@ export interface SessionOptions {
   settings: Settings
   provider: ModelProvider
   /** 模型后端的凭证状态；只用于预检与诊断，不参与除错。 */
-  providerAuth?: ProviderAuth
+  providerAuth?: ProviderAuth | undefined
   io: CliIo
   format: OutputFormat
   /** 用户目录；用于读取和保存 MCP server 信任记录。 */
-  homeDir?: string
+  homeDir?: string | undefined
   /** 解析凭证用的环境变量；默认 `process.env`，测试可注入。 */
   env?: NodeJS.ProcessEnv
   /** 存储文件；不给则用内存 store（进程一退就没了）。 */
@@ -67,9 +68,9 @@ export class CliSession {
   private readonly format: OutputFormat
   private readonly settings: Settings
   /** `/model` 换后端时整包替换（凭证状态可能随之后端变化）。 */
-  private providerAuth?: ProviderAuth
+  private providerAuth: ProviderAuth | undefined
   private readonly env: NodeJS.ProcessEnv
-  private readonly homeDir?: string
+  private readonly homeDir: string | undefined
   /**
    * 本次任务已经流式打到 stdout 的正文。
    *
@@ -423,7 +424,5 @@ function titleFromPrompt(prompt: string): string {
 /** `agent.message_delta` 的 payload 只有 `{ turn, text }`，缺字段时按空串处理。 */
 function deltaText(event: TaskEvent): string {
   const payload = event.payload
-  if (typeof payload !== 'object' || payload === null) return ''
-  const text = (payload as { text?: unknown }).text
-  return typeof text === 'string' ? text : ''
+  return isRecord(payload) ? (stringField(payload, 'text') ?? '') : ''
 }

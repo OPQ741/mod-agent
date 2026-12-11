@@ -84,7 +84,7 @@ export interface HookManagerOptions {
  */
 export class HookManager {
   private readonly hooks: readonly HookDefinition[]
-  private readonly logger?: Logger
+  private readonly logger: Logger | undefined
 
   constructor(options: HookManagerOptions) {
     this.hooks = options.hooks

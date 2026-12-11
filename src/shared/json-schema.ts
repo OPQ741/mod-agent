@@ -58,6 +58,8 @@ export function toJsonSchema(schema: z.ZodType): JsonSchemaObject {
     if (typeof output !== 'object' || output === null || Array.isArray(output)) {
       throw new Error('Zod conversion did not return a JSON Schema object')
     }
+    // Zod 的返回值类型是它自己的 `JsonSchema`，与这里的接口形状一致但不是同一类型；
+    // 上面的非空、非数组检查已经排除了最坏情况，剩下的是纯类型层面的收窄。
     return output as JsonSchemaObject
   } catch (err) {
     const schemaName = schema.constructor?.name ?? 'unknown'

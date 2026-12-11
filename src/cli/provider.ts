@@ -147,7 +147,7 @@ export async function resolveProvider(
     }
     return {
       provider: createModelAdapter('anthropic', {
-        apiKey,
+        ...(apiKey ? { apiKey } : {}),
         pricing,
         ...(baseUrl ? { baseUrl } : {}),
       }),

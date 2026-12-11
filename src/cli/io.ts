@@ -9,6 +9,12 @@
 import readline from 'node:readline'
 import { Writable } from 'node:stream'
 import type { TaskEvent } from '../shared/contracts'
+import { isRecord } from '../shared/guards'
+
+/** `isTTY` 不在 Node 的 stream 公开类型里，只能运行时探测。 */
+function hasTty(stream: unknown): boolean {
+  return isRecord(stream) && stream['isTTY'] === true
+}
 
 export interface CliIo {
   readonly isTty: boolean
@@ -44,8 +50,8 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
   const writeOut = options.stdout ?? ((text: string) => process.stdout.write(text))
   const writeErr = options.stderr ?? ((text: string) => process.stderr.write(text))
   const input = options.input ?? process.stdin
-  const isTty = options.isTty ?? Boolean((input as { isTTY?: boolean }).isTTY)
-  const terminal = options.terminal ?? Boolean((process.stdout as { isTTY?: boolean }).isTTY)
+  const isTty = options.isTty ?? hasTty(input)
+  const terminal = options.terminal ?? hasTty(process.stdout)
 
   let rl: readline.Interface | undefined
   let secretRl: readline.Interface | undefined

@@ -12,6 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { sha256 } from '../shared/hash'
+import { errnoCode, isRecord } from '../shared/guards'
 import { resolveHttpConfig, resolveStdioConfig, type McpServerConfig } from './client'
 
 const TRUST_FILE = 'trust-store.json'
@@ -46,11 +47,11 @@ interface TrustFile {
 function stableValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stableValue)
   if (typeof value !== 'object' || value === null) return value
-  const record = value as Record<string, unknown>
+  if (!isRecord(value)) return value
   return Object.fromEntries(
-    Object.keys(record)
+    Object.keys(value)
       .sort()
-      .map((key) => [key, stableValue(record[key])]),
+      .map((key) => [key, stableValue(value[key])]),
   )
 }
 
@@ -141,12 +142,27 @@ export function createMcpServerStartupRequest(
   }
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 function emptyTrustFile(): TrustFile {
   return { version: TRUST_VERSION, workspaces: [], entries: [] }
+}
+
+/**
+ * `workspaces` 列：缺省视为空，每项必须是非空字符串。返回去重后的列表。
+ *
+ * 解析和收窄放在一处：调用方不需要先 `as unknown[]` 再 `as string[]`，
+ * 也不需要再补一遍 `typeof !== 'string'` 的检查。
+ */
+function parseWorkspaceList(value: unknown): string[] {
+  if (value === undefined) return []
+  if (!Array.isArray(value)) throw new Error('Trust store contains an invalid workspaces list')
+  const workspaces: string[] = []
+  for (const item of value) {
+    if (typeof item !== 'string' || item.length === 0) {
+      throw new Error('Trust store contains an invalid workspace entry')
+    }
+    workspaces.push(item)
+  }
+  return [...new Set(workspaces)]
 }
 
 function parseTrustFile(raw: string): TrustFile {
@@ -168,10 +184,9 @@ function parseTrustFile(raw: string): TrustFile {
   ) {
     throw new Error('Trust store has an unsupported or invalid format')
   }
-  const workspaces = (parsed.workspaces ?? []) as unknown[]
-  if (workspaces.some((workspace) => typeof workspace !== 'string' || workspace.length === 0)) {
-    throw new Error('Trust store contains an invalid workspace entry')
-  }
+  // 上面已校验 `workspaces` 是数组且每项都是非空字符串；这里再过一遍
+  // 是为了把类型收窄下来，而不是用 `as string[]` 直接宣布。
+  const workspaces = parseWorkspaceList(parsed.workspaces)
   if (parsed.entries.length + workspaces.length > MAX_TRUST_ENTRIES) {
     throw new Error('Trust store exceeds ' + MAX_TRUST_ENTRIES + ' entries')
   }
@@ -194,7 +209,7 @@ function parseTrustFile(raw: string): TrustFile {
       fingerprint: item.fingerprint,
     })
   }
-  return { version: TRUST_VERSION, workspaces: [...new Set(workspaces as string[])], entries }
+  return { version: TRUST_VERSION, workspaces, entries }
 }
 
 export class TrustStore {
@@ -420,9 +435,9 @@ export class TrustStore {
 }
 
 function isNotFound(error: unknown): boolean {
-  return isRecord(error) && error.code === 'ENOENT'
+  return errnoCode(error) === 'ENOENT'
 }
 
 function isSymlinkLoop(error: unknown): boolean {
-  return isRecord(error) && error.code === 'ELOOP'
+  return errnoCode(error) === 'ELOOP'
 }

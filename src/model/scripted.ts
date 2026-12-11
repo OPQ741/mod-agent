@@ -104,7 +104,7 @@ export class ScriptedProvider implements ModelProvider {
   private readonly steps: ScriptStep[]
   private readonly tokensPerStep: number
   private readonly modelName: string
-  private readonly onRequest?: (request: ModelRequest, stepIndex: number) => void
+  private readonly onRequest: ((request: ModelRequest, stepIndex: number) => void) | undefined
   private readonly streamChunkChars: number
   private readonly pricing: ModelPricing
 

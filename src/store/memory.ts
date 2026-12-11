@@ -78,7 +78,7 @@ export class MemoryStore implements Store {
       messages: current.messages,
     }
     this.tasks.set(taskId, next)
-    return this.getTask(taskId) as Promise<TaskState>
+    return structuredClone(next)
   }
 
   async listTasks(): Promise<TaskState[]> {
@@ -200,7 +200,7 @@ export class MemoryStore implements Store {
   async appendMessages(taskId: string, messages: readonly ModelMessage[]): Promise<void> {
     const list = this.messages.get(taskId)
     if (!list) throw new Error(`Task not found: ${taskId}`)
-    list.push(...structuredClone(messages as ModelMessage[]))
+    list.push(...structuredClone([...messages]))
   }
 
   async getMessages(taskId: string): Promise<ModelMessage[]> {
@@ -208,7 +208,7 @@ export class MemoryStore implements Store {
   }
 
   async replaceMessages(taskId: string, messages: readonly ModelMessage[]): Promise<void> {
-    this.messages.set(taskId, structuredClone(messages as ModelMessage[]))
+    this.messages.set(taskId, structuredClone([...messages]))
   }
 
   async saveCheckpoint(checkpoint: Checkpoint): Promise<void> {

@@ -7,6 +7,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
 import { HttpUrlSchema, saveUserSettings } from '../config/settings'
+import { errnoCode } from '../shared/guards'
 
 export const ModelProtocolSchema = z.enum(['anthropic', 'openai-compat'])
 const ModelBaseUrlSchema = HttpUrlSchema.refine(
@@ -84,7 +85,7 @@ export async function loadModelProfiles(
   try {
     raw = await fs.readFile(file, 'utf8')
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1, profiles: [] }
+    if (errnoCode(error) === 'ENOENT') return { version: 1, profiles: [] }
     throw new Error(
       `无法读取模型配置 ${file}: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },

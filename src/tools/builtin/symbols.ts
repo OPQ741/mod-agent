@@ -268,7 +268,7 @@ function declarationEntry(
     ts.isTypeAliasDeclaration(node) ||
     ts.isEnumDeclaration(node)
   ) {
-    const nameNode = (node as { name?: tsTypes.Node }).name
+    const nameNode = node.name
     if (!nameNode || !ts.isIdentifier(nameNode)) return undefined
     const kind: SymbolKind = ts.isFunctionDeclaration(node)
       ? 'function'
@@ -288,7 +288,7 @@ function declarationEntry(
       ts.isPropertyDeclaration(node) ||
       ts.isPropertySignature(node))
   ) {
-    const nameNode = (node as { name?: tsTypes.Node }).name
+    const nameNode = node.name
     if (!nameNode || !ts.isIdentifier(nameNode)) return undefined
     return {
       name: nameNode.text,
@@ -303,7 +303,8 @@ function declarationEntry(
 }
 
 function hasExportModifier(ts: typeof tsTypes, node: tsTypes.Node): boolean {
-  const modifiers = (node as { modifiers?: tsTypes.NodeArray<tsTypes.ModifierLike> }).modifiers
+  // `getModifiers` 只对"能带修饰符"的节点有效，用官方守卫判断而不是断言字段存在。
+  const modifiers = ts.canHaveModifiers(node) ? ts.getModifiers(node) : undefined
   return modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword) ?? false
 }
 

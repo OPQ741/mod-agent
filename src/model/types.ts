@@ -6,6 +6,7 @@
  * 不渗进业务代码。
  */
 
+import { z } from 'zod'
 import type { JsonSchemaObject } from '../shared/json-schema'
 
 export type ContentBlock =
@@ -22,6 +23,36 @@ export interface ModelMessage {
   toolCallId?: string
   name?: string
 }
+
+/**
+ * `ModelMessage` 的运行时版本。
+ *
+ * 持久化（`session_messages.content_json`）、回放与跨进程传递拿到的都是外部数据，
+ * 只有 schema 能保证形状；类型断言在这里只是把风险往后推。
+ */
+export const ContentBlockSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('text'), text: z.string() }),
+  z.object({
+    type: z.literal('tool_use'),
+    id: z.string(),
+    name: z.string(),
+    input: z.record(z.string(), z.unknown()),
+  }),
+  z.object({
+    type: z.literal('tool_result'),
+    toolUseId: z.string(),
+    content: z.string(),
+    isError: z.boolean(),
+  }),
+  z.object({ type: z.literal('thinking'), thinking: z.string() }),
+])
+
+export const ModelMessageSchema = z.object({
+  role: z.enum(['system', 'user', 'assistant', 'tool']),
+  content: z.union([z.string(), z.array(ContentBlockSchema)]),
+  toolCallId: z.string().optional(),
+  name: z.string().optional(),
+})
 
 export interface ToolSpec {
   name: string
@@ -161,8 +192,15 @@ export function estimateMessagesTokens(messages: readonly ModelMessage[]): numbe
 export interface ModelPricing {
   inputUsdPerMTok: number
   outputUsdPerMTok: number
-  cacheReadUsdPerMTok?: number
-  cacheWriteUsdPerMTok?: number
+  /**
+   * 缓存读写单价。
+   *
+   * 显式允许 `undefined`：这两个字段来自 Zod 解析后的用户配置，`.optional()` 的
+   * 推断结果就是 `number | undefined`。写成可选但不可 undefined 会让每个
+   * "配置 → 定价"的交接点都要手工剔除 undefined，得不偿失。
+   */
+  cacheReadUsdPerMTok?: number | undefined
+  cacheWriteUsdPerMTok?: number | undefined
 }
 
 export function estimateCost(usage: ModelUsage, pricing: ModelPricing): number {

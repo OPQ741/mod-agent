@@ -96,7 +96,7 @@ export class ModelGateway {
   private readonly baseBackoffMs: number
   private readonly random: () => number
   private readonly sleepFn: (ms: number, signal?: AbortSignal) => Promise<void>
-  private readonly onRetry?: (event: RetryEvent) => void
+  private readonly onRetry: ((event: RetryEvent) => void) | undefined
   private readonly streamingEnabled: boolean
   private totals: UsageTotals = { ...EMPTY_USAGE }
 
@@ -307,12 +307,13 @@ export class ModelGateway {
     const wait =
       retryAfter !== undefined ? Math.min(retryAfter, this.maxBackoffMs) : exponentialWait
     this.totals.retries += 1
+    const errorStatus = extractStatus(err)
     const event: RetryEvent = {
       attempt: attempt + 1,
       maxRetries: this.maxRetries,
       retryDelayMs: wait,
       error: err.code,
-      ...(extractStatus(err) !== undefined ? { errorStatus: extractStatus(err) } : {}),
+      ...(errorStatus !== undefined ? { errorStatus } : {}),
     }
     return { delayMs: Math.min(delayMs * 2, this.maxBackoffMs), event }
   }

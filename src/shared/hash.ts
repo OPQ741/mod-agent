@@ -9,6 +9,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { isRecord } from './guards'
 
 /**
  * 递归排序对象键后序列化。数组的顺序是有语义的（命令参数、补丁行），保留原序。
@@ -26,7 +27,7 @@ function sortValue(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map((item) => sortValue(item))
   }
-  const record = value as Record<string, unknown>
+  const record = isRecord(value) ? value : {}
   const out: Record<string, unknown> = {}
   for (const key of Object.keys(record).sort()) {
     const v = sortValue(record[key])

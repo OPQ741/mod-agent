@@ -288,11 +288,12 @@ function parseSkillFile(
     if (pair?.[1]) fields.set(pair[1].toLowerCase(), unquote(pair[2] ?? ''))
   }
   const name = fields.get('name')?.trim() || fallbackName
+  const when = fields.get('when')?.trim()
   return {
     name,
     slug: slugify(name),
     description: fields.get('description')?.trim() || firstMeaningfulLine(match[2] ?? '') || name,
-    ...(fields.get('when')?.trim() ? { when: fields.get('when')?.trim() } : {}),
+    ...(when ? { when } : {}),
     body: (match[2] ?? '').trim(),
   }
 }

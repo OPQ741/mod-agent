@@ -1,5 +1,6 @@
 import type { Command } from 'commander'
 import { EXIT_ERROR } from '../runtime/driver'
+import { isRecord, stringField } from '../shared/guards'
 import {
   ModelProfileSchema,
   loadModelProfiles,
@@ -61,7 +62,7 @@ async function testProfile(
   }
   const headers: Record<string, string> = { accept: 'application/json' }
   if (profile.provider === 'anthropic') {
-    headers['x-api-key'] = key as string
+    if (key !== undefined) headers['x-api-key'] = key
     headers['anthropic-version'] = '2023-06-01'
   } else if (key) headers.authorization = `Bearer ${key}`
 
@@ -86,16 +87,14 @@ async function testProfile(
     let models: string[] | undefined
     try {
       const body: unknown = JSON.parse(response.text)
-      // 先取到 `unknown` 再判，避免 `in` 把 `body.data` 拓宽成 `any`：
-      // `any` 会顺着 flatMap 一路回流，最终把整段模型名校验变成无类型操作。
-      const data =
-        typeof body === 'object' && body !== null ? (body as { data?: unknown }).data : undefined
+      // 先落到 `unknown` 再逐层判形状，避免 `in` 把 `body.data` 拓宽成 `any`
+      // 后顺着 flatMap 一路回流，让整段模型名校验失去类型约束。
+      const data = isRecord(body) ? body['data'] : undefined
       if (Array.isArray(data)) {
-        models = (data as unknown[]).flatMap((item) =>
-          typeof item === 'object' && item !== null && 'id' in item && typeof item.id === 'string'
-            ? [item.id]
-            : [],
-        )
+        models = data.flatMap((item) => {
+          const id = isRecord(item) ? stringField(item, 'id') : undefined
+          return id === undefined ? [] : [id]
+        })
       }
     } catch {
       // 连接成功但没有可解析列表也不等同于模型推理成功。

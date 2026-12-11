@@ -29,6 +29,7 @@ import {
 import { stringifyBlocks } from './message-blocks'
 import { postJson } from './provider-http'
 import { parseSseJson, readSseEvents } from './streaming'
+import { isRecord } from '../shared/guards'
 
 export interface OpenAICompatOptions {
   baseUrl: string
@@ -525,8 +526,8 @@ export function parseArgsSafely(
   if (raw.trim().length === 0) return { ok: true, value: {} }
   try {
     const parsed: unknown = JSON.parse(raw)
-    if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) {
-      return { ok: true, value: parsed as Record<string, unknown> }
+    if (isRecord(parsed)) {
+      return { ok: true, value: parsed }
     }
     return { ok: false, error: `Tool arguments must be a JSON object, received ${typeof parsed}` }
   } catch (err) {

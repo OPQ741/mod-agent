@@ -15,6 +15,7 @@
 
 import { z } from 'zod'
 import { OutputStyleSchema } from '../shared/contracts'
+import { isRecord } from '../shared/guards'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -377,7 +378,7 @@ function applyInto(target: Record<string, unknown>, ordered: readonly SettingsLa
     const values = ordered
       .map((layer) => ({
         layer,
-        value: readPath(layer.values as Record<string, unknown>, pathParts),
+        value: readPath(layer.values, pathParts),
       }))
       .filter(
         (entry): entry is { layer: SettingsLayer; value: unknown } => entry.value !== undefined,
@@ -404,16 +405,16 @@ function applyInto(target: Record<string, unknown>, ordered: readonly SettingsLa
     // 标量：取最 specific 层（ordered 已按优先级排序）
     const winner = values[0]
     if (winner === undefined) continue
-    if (isPlainObject(winner.value)) {
+    if (isRecord(winner.value)) {
       // 嵌套对象：递归进一层，继续按标量/数组语义合并
       const current = readPath(target, pathParts)
-      const base = isPlainObject(current) ? current : {}
+      const base = isRecord(current) ? current : {}
       for (const nested of collectNestedKeys(ordered, pathParts)) {
         const nestedPath = [...pathParts, nested]
         const nestedValues = ordered
           .map((layer) => ({
             layer,
-            value: readPath(layer.values as Record<string, unknown>, nestedPath),
+            value: readPath(layer.values, nestedPath),
           }))
           .filter((e): e is { layer: SettingsLayer; value: unknown } => e.value !== undefined)
         if (nestedValues.length === 0) continue
@@ -457,16 +458,16 @@ function collectNestedKeys(
   const keys = new Set<string>()
   for (const layer of ordered) {
     const node = readPath(layer.values, basePath)
-    if (!isPlainObject(node)) continue
+    if (!isRecord(node)) continue
     for (const key of Object.keys(node)) keys.add(key)
   }
   return [...keys]
 }
 
-function readPath(root: Record<string, unknown>, parts: readonly string[]): unknown {
+function readPath(root: unknown, parts: readonly string[]): unknown {
   let current: unknown = root
   for (const part of parts) {
-    if (!isPlainObject(current)) return undefined
+    if (!isRecord(current)) return undefined
     current = current[part]
   }
   return current
@@ -479,7 +480,7 @@ function writePath(root: Record<string, unknown>, parts: readonly string[], valu
     const key = parts[i]
     if (key === undefined) return
     const next = current[key]
-    if (!isPlainObject(next)) {
+    if (!isRecord(next)) {
       const created: Record<string, unknown> = {}
       current[key] = created
       current = created
@@ -489,10 +490,6 @@ function writePath(root: Record<string, unknown>, parts: readonly string[], valu
   }
   const last = parts[parts.length - 1]
   if (last !== undefined) current[last] = value
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 /* ------------------------------------------------------------------ *
@@ -525,13 +522,13 @@ export interface LoadedSettings {
 const CREDENTIAL_LIKE_KEY = /^(api[-_]?key|apikey|token|secret|password|credential|credentials)$/i
 
 function unknownSettingsKeys(values: SettingsInput): string[] {
-  if (!isPlainObject(values)) return []
+  if (!isRecord(values)) return []
   const known = new Set(Object.keys(SettingsSchema.shape))
   return Object.keys(values).filter((key) => !known.has(key) && !CREDENTIAL_LIKE_KEY.test(key))
 }
 
 function credentialLikeKeys(values: SettingsInput): string[] {
-  if (!isPlainObject(values)) return []
+  if (!isRecord(values)) return []
   return Object.keys(values).filter((key) => CREDENTIAL_LIKE_KEY.test(key))
 }
 
@@ -637,7 +634,7 @@ export async function saveUserSettings(
   if (existsSync(file)) {
     const parsed = await readSettingsFile(file)
     if (!parsed.ok) throw new Error(`无法解析现有 ${file}：${parsed.error}`)
-    base = { ...(parsed.value as Record<string, unknown>) }
+    base = { ...parsed.value }
   }
 
   const merged = deepMergeObjects(base, patch)
@@ -681,8 +678,7 @@ function deepMergeObjects(
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue
     const current = out[key]
-    out[key] =
-      isPlainObject(current) && isPlainObject(value) ? deepMergeObjects(current, value) : value
+    out[key] = isRecord(current) && isRecord(value) ? deepMergeObjects(current, value) : value
   }
   return out
 }
@@ -713,7 +709,7 @@ function parseSettingsJson(
 ): { ok: true; value: SettingsInput } | { ok: false; error: string } {
   try {
     const json: unknown = JSON.parse(raw)
-    if (!isPlainObject(json)) return { ok: false, error: 'settings must be a JSON object' }
+    if (!isRecord(json)) return { ok: false, error: 'settings must be a JSON object' }
     /**
      * 逐层校验，坏层整层丢弃。
      *

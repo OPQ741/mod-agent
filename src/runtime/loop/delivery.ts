@@ -11,6 +11,7 @@
 import type { ValidationReport } from '../../shared/contracts'
 import { diffText, summarize } from '../../patch/diff'
 import type { TaskAnchors } from '../../context/system-prompt'
+import type { ChangeScopeLimits } from '../change-scope'
 import { evaluateChangeScope, parseNumstatChangedLines } from '../change-scope'
 import type { LoopDeps } from './index'
 
@@ -69,14 +70,17 @@ export async function inspectChangeScope(
   workspaceRoot: string,
   fileCount: number,
 ): Promise<string | undefined> {
-  const limits = {
-    maxChangedFiles: deps.settings.limits.maxChangedFiles,
-    maxChangedLines: deps.settings.limits.maxChangedLines,
+  const maxChangedFiles = deps.settings.limits.maxChangedFiles
+  const maxChangedLines = deps.settings.limits.maxChangedLines
+  if (maxChangedFiles === undefined && maxChangedLines === undefined) return undefined
+  const limits: ChangeScopeLimits = {
+    // 阈值是可选配置项；`?: number` 不接受显式 undefined，只传真配了的。
+    ...(maxChangedFiles !== undefined ? { maxChangedFiles } : {}),
+    ...(maxChangedLines !== undefined ? { maxChangedLines } : {}),
   }
-  if (limits.maxChangedFiles === undefined && limits.maxChangedLines === undefined) return undefined
 
   let changedLines: number | undefined
-  if (limits.maxChangedLines !== undefined) {
+  if (maxChangedLines !== undefined) {
     try {
       const result = await deps.runCommand({
         executable: 'git',

@@ -308,7 +308,8 @@ describe('shared/json-schema', () => {
   it('循环 Zod schema 显式拒绝，不生成未验证的递归工具 schema', () => {
     interface RecursiveInput {
       name: string
-      child?: RecursiveInput
+      /** 显式 `| undefined`：Zod `.optional()` 的输出类型就是它，否则 `z.ZodType<T>` 不成立。 */
+      child?: RecursiveInput | undefined
     }
     const recursive: z.ZodType<RecursiveInput> = z.object({
       name: z.string(),

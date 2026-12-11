@@ -82,6 +82,7 @@ import {
 } from '../tools/builtin/subagent'
 import { selectSandbox, type SandboxBackend } from '../sandbox/index'
 import type { SandboxSelection } from '../sandbox/index'
+import { mergeBudget } from './budget'
 import { ModelGateway } from '../model/gateway'
 import type { ModelMessage, ModelProvider } from '../model/types'
 import { createStore } from '../store/sqlite'
@@ -277,7 +278,8 @@ export class AgentRuntime {
   private mcpLoading: Promise<void> | undefined
   private readonly mcpClients: McpConnection[] = []
   private readonly mcpServerStatus: McpServerStatus[] = []
-  private readonly approveMcpServer?: (request: McpServerStartupRequest) => Promise<boolean>
+  private readonly approveMcpServer:
+    ((request: McpServerStartupRequest) => Promise<boolean>) | undefined
   /**
    * 正在运行的任务集合（单飞锁）。
    *
@@ -320,7 +322,10 @@ export class AgentRuntime {
 
     this.pathGuard = new PathGuard({
       workspaceRoot: this.workspaceRoot,
-      respectGitignore: this.settings.respectGitignore,
+      // 配置项可能没有值；`?: boolean` 不接受显式 undefined，所以只传"真配了"的键。
+      ...(this.settings.respectGitignore !== undefined
+        ? { respectGitignore: this.settings.respectGitignore }
+        : {}),
     })
     /**
      * 这里**不再**建一个 runtime 级的 EditEngine。
@@ -374,9 +379,11 @@ export class AgentRuntime {
 
   static async create(options: RuntimeOptions): Promise<AgentRuntime> {
     const settings = options.settings ?? structuredClone(DEFAULT_SETTINGS)
-    const storeResult = options.store
-      ? { store: options.store, degradedReason: undefined as string | undefined }
-      : await createStore({ sqliteFile: options.sqliteFile })
+    // 显式标注形状：`createStore` 在降级时会带回 `degradedReason`，
+    // 注入 store 时没有——写成可选属性，两边的分支才不用 `undefined as string`。
+    const storeResult: { store: Store; degradedReason?: string } = options.store
+      ? { store: options.store }
+      : await createStore(options.sqliteFile ? { sqliteFile: options.sqliteFile } : {})
     const sandboxSelection = await selectSandbox({
       settings,
       workspaceRoot: path.resolve(options.workspaceRoot),
@@ -858,7 +865,7 @@ export class AgentRuntime {
       // 三层来源，后者覆盖前者：schema 默认值 → 配置文件 budget → 调用方显式预算。
       // 之前只合并了后两者，`settings.budget`（配置文件里写的 maxRounds / maxCostUsd）
       // 从来没被读过，等于一份沉默的配置。
-      budget: { ...DEFAULT_BUDGET, ...this.settings.budget, ...input.budget },
+      budget: mergeBudget(DEFAULT_BUDGET, this.settings.budget, input.budget),
       usage: createUsage(this.now().getTime()),
     })
     this.logger.info('task.created', { taskId, mode: input.mode })
@@ -1697,8 +1704,8 @@ export class AgentRuntime {
       mcpServers: [...this.mcpServerStatus],
       discoveredChecks: discoverChecks(packageJson).map((c) => ({ id: c.id, command: c.command })),
       settingsLayers: {
-        mode: this.settings.mode,
-        permissionMode: this.settings.permissionMode,
+        ...(this.settings.mode ? { mode: this.settings.mode } : {}),
+        ...(this.settings.permissionMode ? { permissionMode: this.settings.permissionMode } : {}),
         allowRules: this.settings.permissions.allow.length,
         denyRules: this.settings.permissions.deny.length,
         askRules: this.settings.permissions.ask.length,
@@ -1877,7 +1884,9 @@ async function inferRuleTarget(
     }
   }
   if (dirs.length === 0) return undefined
-  let common = dirs[0] as string
+  const first = dirs[0]
+  if (first === undefined) return undefined
+  let common = first
   for (const dir of dirs.slice(1)) common = commonAncestor(common, dir)
   return sameWorkspaceOrInside(common, root) ? common : undefined
 }
@@ -1896,7 +1905,9 @@ function commonAncestor(left: string, right: string): string {
     const segmentA = process.platform === 'win32' ? a[i]?.toLowerCase() : a[i]
     const segmentB = process.platform === 'win32' ? b[i]?.toLowerCase() : b[i]
     if (segmentA !== segmentB) break
-    shared.push(a[i] as string)
+    const segment = a[i]
+    if (segment === undefined) break
+    shared.push(segment)
   }
   const joined = shared.join(path.sep)
   return joined.length > 0 ? joined : path.parse(left).root
@@ -1937,7 +1948,9 @@ function normalize(
 async function readPackageJson(cwd: string): Promise<unknown> {
   try {
     const raw = await fs.readFile(path.join(cwd, 'package.json'), 'utf8')
-    return JSON.parse(raw) as unknown
+    // `JSON.parse` 返回 `any`；这里直接落到 `unknown`，让下游必须自己判断形状。
+    const parsed: unknown = JSON.parse(raw)
+    return parsed
   } catch {
     return {}
   }

@@ -29,6 +29,7 @@ import { parseArgsSafely } from './openai-compat'
 import { stringifyBlocks } from './message-blocks'
 import { postJson } from './provider-http'
 import { parseSseJson, readSseEvents } from './streaming'
+import { isRecord } from '../shared/guards'
 
 export interface AnthropicOptions {
   baseUrl?: string
@@ -235,10 +236,7 @@ export function parseAnthropicResponse(
         toolCalls.push({
           id: typeof block.id === 'string' ? block.id : `call_${toolCalls.length}`,
           name: typeof block.name === 'string' ? block.name : '',
-          args:
-            typeof input === 'object' && input !== null && !Array.isArray(input)
-              ? (input as Record<string, unknown>)
-              : {},
+          args: isRecord(input) ? input : {},
         })
         break
       }

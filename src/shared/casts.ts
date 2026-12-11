@@ -7,11 +7,11 @@
  * 也不会把某一家的协议实现牵进来。
  */
 
+import { isRecord } from './guards'
+
 /** 把 `unknown` 收窄成普通对象；数组与 null 都当空对象处理，调用方不必再判一遍。 */
 export function asRecord(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {}
+  return isRecord(value) ? value : {}
 }
 
 /** 取有限数字，否则回退。`NaN` / `Infinity` / 字符串数字一律不算数字。 */

@@ -216,9 +216,19 @@ describe('tools/registry: 三层装配', () => {
   it('fail-closed 元数据：未声明即最保守值', async () => {
     await withWorkspace(async (ws) => {
       const { registry } = makeToolRuntime({ workspace: ws })
-      registry.register(
-        echoTool({ name: 'quiet.tool', isConcurrencySafe: undefined, isReadOnly: undefined }),
-      )
+      // 直接给一个"什么都没声明"的工具：`echoTool` 的默认值里带 `isReadOnly: true`，
+      // 而 `exactOptionalPropertyTypes` 下也不能再靠显式 `undefined` 把它抹掉。
+      registry.register({
+        name: 'quiet.tool',
+        description: 'echo back',
+        inputSchema: EchoInput,
+        risk: 'read',
+        idempotency: 'safe',
+        timeoutMs: 5_000,
+        async execute() {
+          return 'ok'
+        },
+      })
       const tool = registry.get('quiet.tool')!
       expect(ToolRegistry.isConcurrencySafe(tool, {})).toBe(false)
       expect(ToolRegistry.isReadOnly(tool)).toBe(false)

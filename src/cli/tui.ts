@@ -22,6 +22,7 @@
 
 import type { CliIo } from './io'
 import type { TaskEvent } from '../shared/contracts'
+import { isRecord } from '../shared/guards'
 
 export interface TuiOptions {
   workspace: string
@@ -754,10 +755,6 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       base.close()
     },
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function stripAnsi(text: string): string {

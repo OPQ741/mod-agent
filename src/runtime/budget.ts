@@ -114,3 +114,34 @@ export function budgetPressure(
   ]
   return Math.min(1, Math.max(...ratios))
 }
+
+/**
+ * 一层预算覆盖。每个维度都允许显式 `undefined`：配置层是 Zod `.optional()`
+ * 推断出来的，键存在、值为 `undefined`，用 `Partial<Budget>` 装不下。
+ */
+export type BudgetLayer = { [K in keyof Budget]?: Budget[K] | undefined }
+
+/**
+ * 逐层合并预算：`base` 打底，后面的层依次覆盖，**但只覆盖真正给了值的键**。
+ *
+ * 不能用 `{ ...base, ...layer }`：配置里的 `settings.budget` 是 Zod `.optional()`
+ * 推断出来的，键存在、值为 `undefined`。展开会把 base 里的默认值一起抹成
+ * `undefined`，表现为"配置文件少写一个 maxRounds，整份预算就失效"。
+ * 逐字段 `??` 既保证默认值不被抹掉，也不依赖键是否存在。
+ */
+export function mergeBudget(base: Budget, ...layers: readonly (BudgetLayer | undefined)[]): Budget {
+  let merged = base
+  for (const layer of layers) {
+    if (!layer) continue
+    merged = {
+      maxRounds: layer.maxRounds ?? merged.maxRounds,
+      maxToolCalls: layer.maxToolCalls ?? merged.maxToolCalls,
+      maxCostUsd: layer.maxCostUsd ?? merged.maxCostUsd,
+      maxWallClockMs: layer.maxWallClockMs ?? merged.maxWallClockMs,
+      maxInputTokens: layer.maxInputTokens ?? merged.maxInputTokens,
+      maxRepairRounds: layer.maxRepairRounds ?? merged.maxRepairRounds,
+      maxNoProgressRounds: layer.maxNoProgressRounds ?? merged.maxNoProgressRounds,
+    }
+  }
+  return merged
+}

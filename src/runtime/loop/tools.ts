@@ -17,6 +17,8 @@ import type { ExecutionOutcome } from '../../tools/executor'
 import { ToolRegistry } from '../../tools/registry'
 import { parameterHash, sha256, stableStringify } from '../../shared/hash'
 import { normalizeCommandRequest } from '../../shared/contracts'
+import { ExecutionPlanSchema } from '../../shared/contracts'
+import { isRecord, numberField, stringField } from '../../shared/guards'
 import { AppError, toAppError } from '../../shared/errors'
 import { fingerprintResult } from '../progress'
 import { buildToolContext, saveCheckpoint } from './plumbing'
@@ -291,7 +293,7 @@ export async function* runToolBatch(
           tool: result.toolName,
           status: result.status,
           durationMs: result.durationMs,
-          errorCode: result.error?.code,
+          ...(result.error ? { errorCode: result.error.code } : {}),
           truncated: result.truncated,
         })
         rt.deps.metrics.recordTiming('tool.duration_ms', result.durationMs)
@@ -708,7 +710,7 @@ export async function* runToolBatch(
       tool: result.toolName,
       status: result.status,
       durationMs: result.durationMs,
-      errorCode: result.error?.code,
+      ...(result.error ? { errorCode: result.error.code } : {}),
       truncated: result.truncated,
     })
     rt.deps.metrics.recordTiming('tool.duration_ms', result.durationMs)
@@ -764,20 +766,9 @@ export async function* runToolBatch(
 
     // 计划提交/修订成功 → 对外发一条可审计事件
     if (call.toolName === 'plan.exit_plan_mode' && result.status === 'succeeded') {
-      const submitted = result.output as
-        | {
-            status?: 'submitted' | 'revised'
-            revision?: number
-            steps?: number
-            done?: number
-            blocked?: number
-            plan?: unknown
-            planFilePath?: string
-          }
-        | undefined
+      const submitted = planSubmissionOf(result.output)
       // 计划必须交回主循环：它要进检查点、进下一轮锚点与动态上下文。
-      const plan = submitted?.plan as ExecutionPlan | undefined
-      if (plan) rt.s.activePlan = plan
+      if (submitted.plan) rt.s.activePlan = submitted.plan
       /**
        * 首次提交与后续修订走两种事件：消费端（CLI、审计、看板）关心的是
        * "计划范围变了" 还是 "同一份计划在推进"，混成一个类型就把这两件事抹平了。
@@ -787,15 +778,15 @@ export async function* runToolBatch(
        * 动态拼接会让新事件绕过这道守卫。
        */
       const payload = {
-        revision: submitted?.revision ?? plan?.revision ?? 0,
-        steps: submitted?.steps ?? 0,
-        done: submitted?.done ?? 0,
-        blocked: submitted?.blocked ?? 0,
-        plan: submitted?.plan ?? null,
+        revision: submitted.revision ?? submitted.plan?.revision ?? 0,
+        steps: submitted.steps ?? 0,
+        done: submitted.done ?? 0,
+        blocked: submitted.blocked ?? 0,
+        plan: submitted.plan ?? null,
         // 计划文件是给人看的落点；事件里带上它，CLI 才能直接指路。
-        planFilePath: submitted?.planFilePath ?? null,
+        planFilePath: submitted.planFilePath ?? null,
       }
-      if (submitted?.status === 'revised') {
+      if (submitted.revised) {
         yield await rt.sink.emit('task.plan_updated', payload)
       } else {
         yield await rt.sink.emit('task.plan_ready', payload)
@@ -873,4 +864,32 @@ export async function* runToolBatch(
   await flushBatch()
 
   return { kind: 'continue' }
+}
+
+/**
+ * 计划工具的返回体。
+ *
+ * `result.output` 是工具自报的结构（`unknown`）。逐个字段读取、嵌套计划交给
+ * `ExecutionPlanSchema` 校验，而不是整块 `as`：工具改了字段名时这里会退回默认值，
+ * 而不是把半份计划塞进检查点和下一轮上下文。
+ */
+function planSubmissionOf(output: unknown): {
+  revised: boolean
+  revision: number | undefined
+  steps: number | undefined
+  done: number | undefined
+  blocked: number | undefined
+  plan: ExecutionPlan | undefined
+  planFilePath: string | undefined
+} {
+  const parsedPlan = ExecutionPlanSchema.safeParse(isRecord(output) ? output.plan : undefined)
+  return {
+    revised: isRecord(output) && output.status === 'revised',
+    revision: numberField(output, 'revision'),
+    steps: numberField(output, 'steps'),
+    done: numberField(output, 'done'),
+    blocked: numberField(output, 'blocked'),
+    plan: parsedPlan.success ? parsedPlan.data : undefined,
+    planFilePath: stringField(output, 'planFilePath'),
+  }
 }

@@ -18,6 +18,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { z } from 'zod'
 import { HttpUrlSchema } from '../config/settings'
+import { errnoCode } from '../shared/guards'
 
 export type StoredProviderId = 'anthropic' | 'openai-compat'
 
@@ -80,7 +81,7 @@ export async function loadCredentials(homeDir: string = os.homedir()): Promise<L
   try {
     raw = await fs.readFile(file, 'utf8')
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { path: file }
+    if (errnoCode(err) === 'ENOENT') return { path: file }
     return { path: file, error: err instanceof Error ? err.message : String(err) }
   }
 

@@ -12,6 +12,7 @@ import { promises as fs, realpathSync } from 'node:fs'
 import path from 'node:path'
 import os from 'node:os'
 import { AppError } from '../shared/errors'
+import { errnoCode } from '../shared/guards'
 import { matchesBypassImmunePath } from './rules'
 
 export interface PathGuardOptions {
@@ -373,11 +374,6 @@ export function defaultHome(): string {
 
 /** 符号链接解析的最大深度，防 `a → b → a` 这类环把判定挂死。 */
 const MAX_LINK_DEPTH = 8
-
-function errnoCode(err: unknown): string | undefined {
-  const code = (err as NodeJS.ErrnoException | null | undefined)?.code
-  return typeof code === 'string' ? code : undefined
-}
 
 /**
  * 同步 realpath：只在"目标确实不存在"时返回 undefined。

@@ -470,8 +470,13 @@ export interface TaskEvent<T = unknown> {
   type: string
   timestamp: string
   payload: T
-  /** 谁发起我：主会话为 null，子代理指向派生它的 tool_use_id（data-and-events.md §1.2）。 */
-  parentCallId?: string | null
+  /**
+   * 谁发起我：主会话为 null，子代理指向派生它的 tool_use_id（data-and-events.md §1.2）。
+   *
+   * 必填且可为 null，而不是可选：事件落库后这一列永远有值（NULL 表示主会话），
+   * 用 `string | null` 表达能避免"缺失"与"空值"两种状态在消费端被混为一谈。
+   */
+  parentCallId: string | null
 }
 
 export const TaskEventSchema: z.ZodType<TaskEvent> = z.object({
@@ -481,7 +486,7 @@ export const TaskEventSchema: z.ZodType<TaskEvent> = z.object({
   type: z.string(),
   timestamp: z.string(),
   payload: z.unknown(),
-  parentCallId: z.string().nullable().optional(),
+  parentCallId: z.string().nullable(),
 })
 
 /**

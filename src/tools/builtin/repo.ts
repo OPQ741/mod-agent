@@ -15,6 +15,7 @@ import { Worker } from 'node:worker_threads'
 import { z } from 'zod'
 import type { AgentTool, ToolExecutionContext } from '../../shared/contracts'
 import { AppError } from '../../shared/errors'
+import { isRecord, numberField, stringField } from '../../shared/guards'
 import { contentHash } from '../../shared/hash'
 import { clipLines, estimateTokens } from '../../shared/tokens'
 import { EMPTY_OUTPUT_NOTICE, withEmptyNotice } from '../executor'
@@ -321,6 +322,30 @@ interface SearchWorkerResponse {
 }
 
 /**
+ * Worker 是本仓库自己的代码，但消息一旦跨线程就是 `unknown`。
+ * 逐字段校验一遍，比写一句 "形状由 worker 保证" 的断言更经得起以后改动。
+ */
+function toSearchResponse(message: unknown): SearchWorkerResponse | undefined {
+  if (!isRecord(message)) return undefined
+  const error = stringField(message, 'error')
+  if (error !== undefined) return { hits: [], capped: false, error }
+  const capped = message['capped']
+  const rawHits = message['hits']
+  if (typeof capped !== 'boolean' || !Array.isArray(rawHits)) return undefined
+  const hits: SearchHit[] = []
+  for (const raw of rawHits) {
+    if (!isRecord(raw)) return undefined
+    const file = stringField(raw, 'file')
+    const count = numberField(raw, 'count')
+    const lines = raw['lines']
+    if (file === undefined || count === undefined || !Array.isArray(lines)) return undefined
+    if (!lines.every((line): line is string => typeof line === 'string')) return undefined
+    hits.push({ file, count, lines })
+  }
+  return { hits, capped }
+}
+
+/**
  * RegExp 执行放到独立 Worker：Promise timeout 无法中断主线程里的同步正则匹配。
  * Pattern 通过 workerData 传递，不拼进 Worker 源码，避免代码注入。
  */
@@ -388,13 +413,13 @@ function searchInWorker(
     }
 
     worker.once('message', (message: unknown) => {
-      if (typeof message !== 'object' || message === null) {
+      const response = toSearchResponse(message)
+      if (!response) {
         finish(() =>
           reject(new AppError('TOOL_FAILED', 'Search worker returned an invalid result')),
         )
         return
       }
-      const response = message as SearchWorkerResponse
       if (response.error) {
         finish(() =>
           reject(new AppError('INVALID_INPUT', `Invalid search pattern: ${response.error}`)),

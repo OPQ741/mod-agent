@@ -382,11 +382,20 @@ describe('MCP · stdio 客户端', () => {
           params?: { name?: string; arguments?: { text?: string } }
         }
         const method = message.method ?? ''
+        // 请求头值是 `string | string[] | undefined`：只认单值字符串，其余当没传，
+        // 不靠 `as` 断言把它们说成 string。
+        const header = (key: string): string | undefined => {
+          const value = req.headers[key]
+          return typeof value === 'string' ? value : undefined
+        }
+        const protocol = header('mcp-protocol-version')
+        const name = header('mcp-name')
+        const session = header('mcp-session-id')
         seen.push({
           method,
-          protocol: req.headers['mcp-protocol-version'] as string | undefined,
-          name: req.headers['mcp-name'] as string | undefined,
-          session: req.headers['mcp-session-id'] as string | undefined,
+          ...(protocol !== undefined ? { protocol } : {}),
+          ...(name !== undefined ? { name } : {}),
+          ...(session !== undefined ? { session } : {}),
         })
         const reply = (result: unknown, headers: Record<string, string> = {}) => {
           res.writeHead(200, { 'content-type': 'application/json', ...headers })

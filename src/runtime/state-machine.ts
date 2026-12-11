@@ -7,6 +7,7 @@
  */
 
 import type { TaskStatus } from '../shared/contracts'
+import { TERMINAL_STATUSES } from '../shared/contracts'
 
 /**
  * 合法转换表。
@@ -83,9 +84,8 @@ export function isPausable(status: TaskStatus): boolean {
 
 /** 可取消的状态。 */
 export function isCancellable(status: TaskStatus): boolean {
-  return !(['completed', 'failed', 'cancelled', 'expired', 'cancelling'] as TaskStatus[]).includes(
-    status,
-  )
+  // `cancelling` 本身就表示"已经在取消"，再发一次没有意义；终态都不可取消。
+  return status !== 'cancelling' && !TERMINAL_STATUSES.has(status)
 }
 
 /** 可恢复的状态（paused → queued → 继续跑）。 */

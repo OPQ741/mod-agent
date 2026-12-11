@@ -10,7 +10,9 @@
  * 它不做渲染，也不做输出格式，那些属于前端。
  */
 
-import type { BudgetUsage, TaskEvent, TaskEventPayload } from '../shared/contracts'
+import type { BudgetUsage, TaskEvent } from '../shared/contracts'
+import { AppError } from '../shared/errors'
+import { isRecord, stringField } from '../shared/guards'
 import type { MetricSnapshot } from '../observability/logger'
 import type { ValidationCheck } from '../validation/runner'
 import type { LoopOutcome } from './loop/index'
@@ -179,13 +181,23 @@ export async function driveTask(
 }
 
 function toPendingApproval(event: TaskEvent): PendingApproval {
-  // 审批事件只有一个发送方（`loop/tools.ts`），载荷形状由契约固定，
-  // 收窄一次即可，不必对每个字段再 `String()` 兜底。
-  const payload = event.payload as TaskEventPayload<'approval.required'>
-  return {
-    approvalId: payload.approvalId,
-    tool: payload.tool,
-    parameterHash: payload.parameterHash,
-    reason: payload.reason,
+  // 审批事件只有一个发送方（`loop/tools.ts`），载荷形状由契约固定；
+  // 这里逐字段取值，契约漂移时直接报错而不是把 `undefined` 当成审批参数带出去。
+  const payload = event.payload
+  if (!isRecord(payload)) {
+    throw new AppError('INTERNAL_ERROR', '审批事件载荷不是对象')
   }
+  const approvalId = stringField(payload, 'approvalId')
+  const tool = stringField(payload, 'tool')
+  const parameterHash = stringField(payload, 'parameterHash')
+  const reason = stringField(payload, 'reason')
+  if (
+    approvalId === undefined ||
+    tool === undefined ||
+    parameterHash === undefined ||
+    reason === undefined
+  ) {
+    throw new AppError('INTERNAL_ERROR', '审批事件载荷字段缺失')
+  }
+  return { approvalId, tool, parameterHash, reason }
 }
