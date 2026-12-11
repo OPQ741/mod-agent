@@ -1,6 +1,6 @@
 # Codebase Map · 代码库地图与结构体检
 
-> 基线：`master` @ `04022d2`（行数按工作区实测，计非空行）。`src/` 共 96 个 TS 文件、27,007 行；`tests/` 41 个文件、15,816 行、787 条用例（`npm run test:coverage`：783 通过 / 4 跳过 / 0 失败，114 s，行覆盖 86.12%）。
+> 基线：`master` @ `04022d2` + 2026-12-10 的 ADR 落地（行数按工作区实测，计非空行）。`src/` 共 98 个 TS 文件、27,354 行；`tests/` 43 个测试文件（另有 3 个 fixture）、16,476 行、804 条用例（`npm run test:coverage`：800 通过 / 4 跳过 / 0 失败，84 s，行覆盖 86.31%）。
 >
 > 目录、行数、依赖边都是脚本扫 `src/` 得出的，不是照抄文档。§1–§4 是"地图"，随代码更新；§5 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](./audit/CURRENT_REVIEW_2026-12-01.md)。
 
@@ -13,7 +13,7 @@
 | 目录             | 作用                                                               | 说明                                                                  |
 | ---------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
 | `src/`           | 全部实现，96 文件 / 27.0k 行                                       | 见 §3 逐个目录                                                        |
-| `tests/`         | 41 文件 / 15.8k 行 / 787 条用例                                    | 离线：模型侧用 `ScriptedProvider` 回放，命令侧只跑跨平台命令          |
+| `tests/`         | 43 测试文件 + 3 fixture / 16.5k 行 / 804 条用例                    | 离线：模型侧用 `ScriptedProvider` 回放，命令侧只跑跨平台命令          |
 | `docs/`          | VitePress 文档站（25 篇）+ `audit/`（9 份带日期的评审）+ `public/` | 站点头部、侧栏、导航表三处需与新增文档同步                            |
 | `evals/`         | `cases.json`（39 个端到端场景）+ `run.mjs` + `math/`               | 每个场景在独立临时工作区真跑一次 CLI，失败退出码 1                    |
 | `scripts/`       | 4 个校验/压测脚本                                                  | 文档锚点校验、AGENTS.md 命令校验、TUI 与全链路压测                    |
@@ -161,7 +161,7 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 **5. ✅ 覆盖率基线已建立（2026-12-10 落地）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`，`coverage` 段暂时**不设阈值**（先有基线再谈门槛）。
 
-当前基线：语句 83.28%、分支 71.08%、函数 86.99%、行 86.12%。
+当前基线（2026-12-10 复测）：语句 83.45%、分支 71.29%、函数 87.34%、行 86.31%。
 
 | 层              | 行覆盖 | 层        | 行覆盖 |
 | --------------- | ------ | --------- | ------ |
@@ -210,6 +210,7 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 5. ✅ **同步 `architecture.md` §5 与 `docs/index.md`**（已完成）：§5 改成实际结构并列出「设计稿里有、代码里没有」的 `planner/` / `tui/` / `plugins/` / `infra/` / `.agent/`，§4 技术选型改回代码里真实在用的（`node:sqlite`、自研 MCP、自研日志、无向量库）；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](./audit/CURRENT_REVIEW_2026-12-01.md)，并修掉「monorepo 结构」这句过时描述。→ `npm run lint:links && npm run lint`。
 6. ✅ **词法检索加探测式 ripgrep**（已完成，见 §6.10 / [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 2）→ `npm test`（`tests/repo-search-ripgrep.test.ts`）。
 7. ✅ **`store/driver.ts` 把 `node:sqlite` 收在一层后面**（已完成，见 [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 1）：`sqlite.ts` 不再 `import("node:sqlite")`，只调 `openDatabase()`；驱动不可用仍返回可读原因并降级到内存 Store。→ `npm test`（`tests/store-driver.test.ts`）。
-8. **待做**：MCP 对端契约测试（ADR 决策 4）；是否把 `test:coverage` 接进 CI。
+8. ✅ **MCP 对端契约测试**（已完成，见 [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 4）：`tests/fixtures/mcp-sdk-server.mjs` / `mcp-sdk-http-server.mjs` 用官方 SDK 起 stdio 与 Streamable HTTP 两个对端，tap 传输把两个方向的 JSON-RPC 记进探针文件；`tests/mcp-conformance.test.ts` 4 条锁握手参数、请求形状、工具级错误语义 → `npm test`。
+9. **待做**：是否把 `test:coverage` 接进 CI。
 
 第 3 步之后才动 `loop.ts`：先把重复的 HTTP 层收掉，拆主循环时才不会两边同时改。第 4 步是纯体力活，建议单独开 PR，改动动机与影响面写清楚，避免和功能改动混在一起。第一阶段的模块边界已经换了位置（`runtime/loop/*`），外部只经 `loop/index.ts` 的导出面访问，深路径导入一律改成了 `loop/index.js`。

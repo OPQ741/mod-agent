@@ -90,6 +90,14 @@
 
 代价：协议演进要自己跟，且没有"官方实现作为对照"。**处置：加一条对端契约测试**——用官方 SDK 起一个 stdio server 和一个 Streamable HTTP server，让自研 Client 连上去跑完 initialize / tools/list / tools/call，锁住线格式。
 
+**已落地（2026-12-10）**：
+
+- `tests/fixtures/mcp-sdk-server.mjs` / `mcp-sdk-http-server.mjs`：用 `@modelcontextprotocol/sdk`（devDependency）起 server，`registerTool` 声明工具，外面套一层**透明 tap 传输**把两个方向的 JSON-RPC 逐条写进 JSONL 探针文件——测的是"我们实际发出去的线格式"，不是最终返回值。
+- `tests/mcp-conformance.test.ts`（4 条）：握手参数（`protocolVersion: "2024-11-05"` + `clientInfo.name: "mod-agent"`）、`notifications/initialized` 必发、`tools/list` 的 params 为 `{}`、`tools/call` 为 `{name, arguments}`、多 block 正文按序拼接、工具级错误落到 `isError`。
+- 顺带确认了两条**对端语义**，比断言返回值更有价值：官方 SDK 的工具 schema 带 `$schema` 与 `execution: { taskSupport }`，本地 `validateAgainstSchema` 必须容忍未知注解键；官方 SDK 把"未知工具"包装成 `isError: true` 的结果而非 JSON-RPC error，client 不能把它当正常输出。
+- HTTP 分支用 `StreamableHTTPServerTransport`（`enableJsonResponse`、随机端口、`sessionIdGenerator` 发 session id），验证 `McpHttpClient` 能拿到并复用 session id；私网守卫需显式 `allowPrivateNetwork` 才连 127.0.0.1——这是**预期行为**，不是测试绕过。
+- 未覆盖且本就无法用官方 SDK 覆盖的：`server/discover` 无状态路径（`2026-07-28` 草案，SDK 尚未实现），仍由 `tests/mcp.test.ts` 的手写对端守着。官方 SDK 当对端能防协议漂移，防不了我们**先于** spec 的扩展。
+
 复核触发：MCP 协议发生破坏性变更，或自研 Client 连续两个版本无法跟上 spec。
 
 ## 决策 5：观测继续自研，但脱敏必须在出口
