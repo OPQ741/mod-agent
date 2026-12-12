@@ -159,21 +159,21 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 **4. ✅ 分层约束已进 CI（2026-12-10 落地）。** 规则表在 `eslint.boundaries.mjs`，`eslint.config.mjs` 只做 `...boundaryConfigs()` 展开（不然根配置要从 67 行涨到 430 行）。表里按目录声明"不能依赖谁"：`shared` 禁一切跨层 + 禁 fs/child_process/http/net（它是纯函数层）；`store`、`model`、`policy`、`context`、`tools`、`sandbox`、`validation`、`mcp`、`sdk` 各自禁掉不该依赖的上层；`runtime` 禁 `node:child_process`、禁直连厂商适配器、禁反向依赖 `cli`/`sdk`。规则只覆盖"今天成立"的边，留白的就是 §5 表里那 4 条借道——把它们消除后再收紧。`runtime` 的 `node:fs` 单列成一条针对 `loop/artifacts.ts`、`runtime.ts` 的例外记录，其他 runtime 文件新增读盘会直接红（产物落盘原来散在 `loop.ts`，现在只在这一个文件里）。
 最新一次全量 `npm run lint:eslint` 零告警；用临时违规文件验证过三类规则（跨层、`node:child_process`、`node:fs/promises`）都会拦，且同一行只报一次（探针已删）。
 
-**5. ✅ 覆盖率基线已建立（2026-12-10 落地），并已升级为门禁（2026-12-12 落地，P0；同日 P1 再 ratchet）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`；`coverage.thresholds` 已按实测基线 ratchet 为 **语句 86.5 / 分支 76 / 函数 88.8 / 行 89.5**（比 2026-12-12 P1 实测值低 0.4–0.9pp 以吸收平台差异，但四项都高于 P0 基线，回退到补测试之前会直接红）。阈值只允许往上抬，不开 `autoUpdate`（它会改写配置文件、把门槛变化混进业务 diff）。CI 自 2026-12-12 起只在 ubuntu 腿采集并上传 `coverage-lcov`（门槛失败也上传，便于定位），windows 腿保持普通测试（§7 第 10 条）。
+**5. ✅ 覆盖率基线已建立（2026-12-10 落地），并已升级为门禁（2026-12-12 落地，P0；同日 P1、P2 连续 ratchet）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`；`coverage.thresholds` 已按实测基线 ratchet 为 **语句 87.7 / 分支 77.15 / 函数 89.3 / 行 90.55**（比最新实测值低约 0.5pp 以吸收平台差异，四项都高于上一轮门槛，回退到补测试之前会直接红）。阈值只允许往上抬，不开 `autoUpdate`（它会改写配置文件、把门槛变化混进业务 diff）。CI 自 2026-12-12 起只在 ubuntu 腿采集并上传 `coverage-lcov`（门槛失败也上传，便于定位），windows 腿保持普通测试（§7 第 10 条）。
 
-当前基线（2026-12-12 P1 复测，本机 `--testTimeout=120000`）：语句 87.37%、分支 76.78%、函数 89.44%、行 90.23%（1,128 通过 / 5 跳过 / 0 失败，共 1,133 条）。P0 时为 85.89% / 75.06% / 88.97% / 88.87%（999 通过 / 4 跳过）。本轮增量来自 6 个新测试文件共 130 条（`tools-builtin-edges` 46 含 1 条 POSIX 跳过、`mcp-trust` 25、`worktree-execute` 16、`settings` 20、`sandbox-selection` 13、`set-key` 10）：repo / command 的失败与预算分支、MCP 信任存储的损坏/超限/脱敏、worktree 执行体的 0/多匹配与 clean 跳过、分层配置合并与写入失败、沙箱选择的 fail-closed、`set-key` 的拒绝与写盘失败分支。
+当前基线（2026-12-12 P2 复测，本机 `--testTimeout=120000`）：语句 88.19%、分支 77.65%、函数 89.78%、行 91.04%（1,167 通过 / 5 跳过 / 0 失败，共 1,172 条）。P0 时为 85.89% / 75.06% / 88.97% / 88.87%（999 通过 / 4 跳过）；P1 时为 87.66% / 77.1% / 89.44% / 90.52%（1,138 通过 / 5 跳过）。P1 增量来自 6 个新测试文件共 130 条（`tools-builtin-edges` 46 含 1 条 POSIX 跳过、`mcp-trust` 25、`worktree-execute` 16、`settings` 20、`sandbox-selection` 13、`set-key` 10），另在 `tests/loop.test.ts` 补 10 条批处理边界：repo / command 的失败与预算分支、MCP 信任存储的损坏/超限/脱敏、worktree 执行体的 0/多匹配与 clean 跳过、分层配置合并与写入失败、沙箱选择的 fail-closed、`set-key` 的拒绝与写盘失败、并行只读组封顶与累计拒绝收口。同一轮还修了 `runtime/loop/index.ts` 的一个真实缺陷：执行器抛异常时会穿出生成器、把任务留在 `executing`；现在统一收口成 `failed` / `cancelled` 终态。P2 继续补低收益区共 27 条：`message-blocks` 3 条（块拼接与空行占位）、`cli/setup.ts` 16 条（首次引导的取消、非法输入、写盘失败与后端不一致）、`tests/model.test.ts` 8 条（两个适配器的消息块映射、无 Key、流式无 body）；没有为数字造浅用例，`main()` 这类进程入口仍未硬测。
 
 | 层              | 行覆盖 | 层        | 行覆盖 |
 | --------------- | ------ | --------- | ------ |
-| `observability` | 100%   | `runtime` | 87.0%  |
-| `config`        | 94.7%  | `tools`   | 90.8%  |
-| `cli`           | 90.0%  | `mcp`     | 88.4%  |
-| `skills`        | 87.6%  | `model`   | 89.8%  |
+| `observability` | 100%   | `runtime` | 88.8%  |
+| `config`        | 95.2%  | `tools`   | 90.8%  |
+| `cli`           | 91.1%  | `mcp`     | 88.4%  |
+| `skills`        | 87.6%  | `model`   | 92.9%  |
 | `sandbox`       | 87.9%  | `store`   | 90.1%  |
 
-`policy` 91.8%、`context` 93.7%、`patch` 96.1%、`validation` 98.2%、`worktree` 90.7%，安全与上下文这两块仍然最扎实。目前最薄的是**入口装配与少数重型模块**：`cli/main.ts` 0%（1 行入口，不可测）、`cli/index.ts` 47.5%、`model/message-blocks.ts` 60%、`cli/setup.ts` 72.6%、`model/anthropic.ts` 83.7%、`cli/tui.ts` 84.1%、`policy/pathguard.ts` 84.5%、`model/openai-compat.ts` 85.0%。
+`policy` 91.8%、`context` 93.7%、`patch` 96.1%、`validation` 98.2%、`worktree` 90.7%，安全与上下文这两块仍然最扎实。目前最薄的是**入口装配与少数重型模块**：`cli/main.ts` 0%（1 行入口，不可测）、`cli/index.ts` 47.5%（剩下的主要是 `main()` 的进程级逻辑）、`cli/tui.ts` 84.1%、`policy/pathguard.ts` 84.5%；`model/anthropic.ts` 已从 83.7% 抬到 87.8%，`model/openai-compat.ts` 从 85.0% 抬到 92.8%，`message-blocks.ts` 与 `cli/setup.ts` 已到 100%。
 
-分支 76.78% 仍是比行覆盖更值得看的口径——剩下的大头在防御性分支（超时、断流、并发冲突的 `catch` 路径）与重型模块：`runtime/loop/tools.ts`（71 个未命中分支，64.1%）、`tools/builtin/repo.ts`（36 / 78.8%）、`mcp/trust.ts`（28 / 77.8%）、`mcp/http-security.ts`（25.2% 未命中）与两个模型适配器。P1 已把 `tools/builtin/command.ts` 抬到 93.8%、`cli/execute/worktree.ts` 86.3%、`cli/set-key.ts` 94.4%；下一轮要抬就抬 `loop/tools.ts` 的审批/守卫 `catch` 路径，别用行覆盖刷数字。
+分支 77.65% 仍是比行覆盖更值得看的口径——剩下的大头在防御性分支（超时、断流、并发冲突的 `catch` 路径）与重型模块：`runtime/loop/tools.ts`（54 个未命中分支，72.7%）、`tools/builtin/repo.ts`（36 / 78.8%）、`mcp/trust.ts`（28 / 77.8%）、`mcp/http-security.ts`（25.2% 未命中）与 `policy/pathguard.ts`。P1 已把 `tools/builtin/command.ts` 抬到 93.8%、`cli/execute/worktree.ts` 86.3%、`cli/set-key.ts` 94.4%；P2 补了模型适配器的消息映射与构造期错误分支。下一轮要抬就抬 `loop/tools.ts` 的并行审批与 `policyDomains` 分支，别用行覆盖刷数字。
 
 **6. ✅ 类型检查强度已收口（2026-12-11 落地）。** 三件事一起做，缺一件都不算"类型安全"：
 

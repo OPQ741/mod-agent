@@ -28,7 +28,9 @@ import { ask, final, parallelToolUse, toolUse } from '../src/model/scripted'
 import { driveTask, exitCodeFor, EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from '../src/runtime/driver'
 import { nextEventSeq, renderToolResultForModel, type LoopOutcome } from '../src/runtime/loop/index'
 import { failedResult, okResult } from '../src/tools/executor'
-import type { ModelRequest } from '../src/model/types'
+import type { ExecutionOutcome } from '../src/tools/executor'
+import { AppError } from '../src/shared/errors'
+import type { ModelRequest, ModelResponse } from '../src/model/types'
 import type { Settings } from '../src/config/settings'
 import type { ScriptStep } from '../src/model/scripted'
 import type { HookDefinition } from '../src/tools/hooks'
@@ -1585,5 +1587,310 @@ describe('主循环 · 压缩真的落到 LLM 摘要', () => {
     )
     expect(compacted).toBeDefined()
     expect(runtime.metrics.snapshot().counters['context.summarized']).toBeGreaterThanOrEqual(1)
+  })
+})
+
+/* ------------------------------------------------------------------ *
+ * 工具批处理的边角：并发上限、非法参数、不可用工具、并行拒绝收口
+ * ------------------------------------------------------------------ */
+
+describe('主循环 · 工具批处理边界', () => {
+  it('并行只读组封顶 6 条：第 7 条起退回串行，结果一条不少', async () => {
+    const files = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`f${i}.txt`, `${i}\n`]))
+    const ws = await workspace(files)
+    let active = 0
+    let maxActive = 0
+    const delayReadHook: HookDefinition = {
+      name: 'delay-reads',
+      kind: 'observer',
+      matches: (toolName) => toolName === 'repo.read_file',
+      preToolUse: async () => {
+        active += 1
+        maxActive = Math.max(maxActive, active)
+        await new Promise((resolve) => setTimeout(resolve, 60))
+        active -= 1
+      },
+    }
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        parallelToolUse(
+          ...Array.from({ length: 8 }, (_, i) => ({
+            toolName: 'repo.read_file',
+            args: { path: ws.abs(`f${i}.txt`) },
+          })),
+        ),
+        final('done'),
+      ],
+      hooks: [delayReadHook],
+      settings: settingsWith({ mode: 'edit' }),
+    })
+
+    const { events, outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe('completed')
+    // 上限是 6：既不能只有 2（串行）也不能到 8（无上限）
+    expect(maxActive).toBe(6)
+
+    const reads = events.filter(
+      (event) =>
+        event.type === 'tool.completed' &&
+        (event.payload as { tool?: string }).tool === 'repo.read_file',
+    )
+    expect(reads).toHaveLength(8)
+    const started = events.filter(
+      (event) =>
+        event.type === 'tool.started' &&
+        (event.payload as { tool?: string }).tool === 'repo.read_file',
+    )
+    // 前 6 条在并行组里连续 started，后 2 条各自串行 started
+    expect(started).toHaveLength(8)
+    await runtime.close()
+  })
+
+  it('参数 JSON 非法：不执行、不回 started，只回一条可读错误', async () => {
+    const ws = await workspace({ 'a.txt': 'A\n' })
+    const requests: ModelRequest[] = []
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [final('done')],
+      onRequest: (request) => requests.push(request),
+    })
+
+    const originalGenerate = runtime.provider.generate.bind(runtime.provider)
+    let injected = false
+    runtime.provider.generate = async (input, signal) => {
+      if (injected) return originalGenerate(input, signal)
+      injected = true
+      const invalid: ModelResponse = {
+        text: '',
+        toolCalls: [
+          {
+            id: 'bad-args',
+            name: 'repo.read_file',
+            args: {},
+            argsParseError: 'Expected double-quoted property name in JSON at position 1',
+          },
+        ],
+        stopReason: 'tool_use',
+        usage: { inputTokens: 1, outputTokens: 1, totalTokens: 2 },
+        model: 'scripted',
+        costUsd: 0,
+      }
+      return invalid
+    }
+
+    const { events, outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe('completed')
+    expect(injected).toBe(true)
+    expect(
+      events.some(
+        (event) =>
+          event.type === 'tool.started' &&
+          (event.payload as { callId?: string }).callId === 'bad-args',
+      ),
+    ).toBe(false)
+    const latest = messageText(requests.at(-1)?.messages)
+    expect(latest).toContain('not valid JSON')
+    expect(latest).toContain('Nothing was executed')
+    expect(runtime.metrics.snapshot().counters['tool.invalid_args']).toBe(1)
+    await runtime.close()
+  })
+
+  it('延迟工具未激活：拒绝执行并提示先 tool_search，不计入权限拒绝', async () => {
+    const ws = await workspace()
+    const requests: ModelRequest[] = []
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        toolUse('plan.exit_plan_mode', { plan: { summary: 'x', steps: [] } }),
+        final('done'),
+      ],
+      settings: settingsWith({ mode: 'edit' }),
+      onRequest: (request) => requests.push(request),
+    })
+
+    const { events, outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe('completed')
+    expect(outcome.permissionDenials).toHaveLength(0)
+    const latest = messageText(requests.at(-1)?.messages)
+    expect(latest).toContain('is deferred and has not been activated')
+    expect(latest).toContain('tool_search')
+    expect(
+      events.some(
+        (event) =>
+          event.type === 'tool.started' &&
+          (event.payload as { tool?: string }).tool === 'plan.exit_plan_mode',
+      ),
+    ).toBe(false)
+    await runtime.close()
+  })
+
+  it('任务模式过滤掉的写工具：拒绝执行并计入一次策略拒绝', async () => {
+    const ws = await workspace()
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        toolUse('repo.write_file', { path: ws.abs('x.txt'), content: 'x\n' }),
+        final('done'),
+      ],
+      settings: settingsWith({ mode: 'plan' }),
+    })
+
+    const { outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe('completed')
+    expect(outcome.permissionDenials).toHaveLength(1)
+    expect(outcome.permissionDenials[0]?.toolName).toBe('repo.write_file')
+    expect(await ws.exists('x.txt')).toBe(false)
+    await runtime.close()
+  })
+
+  it('并行只读组内的拒绝达到累计上限：先到的控制点收口，后面的不再执行', async () => {
+    const ws = await workspace({ 'a.txt': 'A\n', 'b.txt': 'B\n' })
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        parallelToolUse(
+          { toolName: 'repo.read_file', args: { path: ws.abs('a.txt') } },
+          { toolName: 'repo.read_file', args: { path: ws.abs('b.txt') } },
+        ),
+        final('should not reach here'),
+      ],
+      settings: settingsWith({
+        mode: 'edit',
+        permissions: { allow: [], ask: [], deny: ['repo.read_file'] },
+      }),
+    })
+    // 预置 19 次累计拒绝（上限 20）：第一条只读调用即触发上限，
+    // 第二条落在"已有控制点"的组内分支，用来验证它不会再被当成正常结果记一次 allow。
+    const policy = runtime.policy as unknown as { cumulativeDenials: number }
+    policy.cumulativeDenials = 19
+
+    const { events, outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe('failed')
+    expect(outcome.permissionDenials).toHaveLength(2)
+    expect(
+      events.some(
+        (event) =>
+          event.type === 'task.warning' &&
+          (event.payload as { reason?: string }).reason === 'denial_limit_reached',
+      ),
+    ).toBe(true)
+    await runtime.close()
+  })
+
+  it('串行调用达到累计拒绝上限：同样在结果回灌后收口并终止任务', async () => {
+    const ws = await workspace({ 'a.txt': 'A\n' })
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        toolUse('repo.read_file', { path: ws.abs('a.txt') }),
+        final('should not reach here'),
+      ],
+      settings: settingsWith({
+        mode: 'edit',
+        permissions: { allow: [], ask: [], deny: ['repo.read_file'] },
+      }),
+    })
+    const policy = runtime.policy as unknown as { cumulativeDenials: number }
+    policy.cumulativeDenials = 19
+
+    const { events, outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe('failed')
+    expect(outcome.permissionDenials).toHaveLength(1)
+    expect(
+      events.some(
+        (event) =>
+          event.type === 'task.warning' &&
+          (event.payload as { reason?: string }).reason === 'denial_limit_reached',
+      ),
+    ).toBe(true)
+    await runtime.close()
+  })
+
+  it('auto 档下只读调用退回串行：审批可能落到每一条，不能先执行再弹窗', async () => {
+    const ws = await workspace({ 'a.txt': 'A\n', 'b.txt': 'B\n' })
+    let active = 0
+    let maxActive = 0
+    const delayReadHook: HookDefinition = {
+      name: 'delay-reads',
+      kind: 'observer',
+      matches: (toolName) => toolName === 'repo.read_file',
+      preToolUse: async () => {
+        active += 1
+        maxActive = Math.max(maxActive, active)
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        active -= 1
+      },
+    }
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        parallelToolUse(
+          { toolName: 'repo.read_file', args: { path: ws.abs('a.txt') } },
+          { toolName: 'repo.read_file', args: { path: ws.abs('b.txt') } },
+        ),
+        final('done'),
+      ],
+      hooks: [delayReadHook],
+      settings: settingsWith({ mode: 'edit', permissionMode: 'auto' }),
+    })
+
+    const { outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe('completed')
+    expect(maxActive).toBe(1)
+    await runtime.close()
+  })
+
+  it('执行器抛异常：收口成 failed + task.failed，不让任务停在 executing', async () => {
+    const ws = await workspace({ 'a.txt': 'A\n' })
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [toolUse('repo.read_file', { path: ws.abs('a.txt') }), final('done')],
+      settings: settingsWith({ mode: 'edit' }),
+    })
+    runtime.executor.execute = async () => {
+      throw new Error('executor exploded')
+    }
+
+    const { events, outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe('failed')
+    const failed = events.find((event) => event.type === 'task.failed')
+    expect(failed?.payload).toMatchObject({ code: 'INTERNAL_ERROR' })
+    expect(JSON.stringify(failed?.payload)).toContain('executor exploded')
+    expect((await runtime.store.getTask(taskId))?.status).toBe('failed')
+    await runtime.close()
+  })
+
+  it('执行器抛取消异常：收口成 cancelled，不按普通失败处理', async () => {
+    const ws = await workspace({ 'a.txt': 'A\n' })
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [toolUse('repo.read_file', { path: ws.abs('a.txt') }), final('done')],
+      settings: settingsWith({ mode: 'edit' }),
+    })
+    runtime.executor.execute = async () => {
+      throw new AppError('TOOL_CANCELLED', 'cancelled mid-tool')
+    }
+
+    const { outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe('cancelled')
+    await runtime.close()
+  })
+
+  it('执行器既不返回也不抛：按 TOOL_FAILED 收口，不给"空结果"留活口', async () => {
+    const ws = await workspace({ 'a.txt': 'A\n' })
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [toolUse('repo.read_file', { path: ws.abs('a.txt') }), final('done')],
+      settings: settingsWith({ mode: 'edit' }),
+    })
+    runtime.executor.execute = async () => undefined as unknown as ExecutionOutcome
+
+    const { events, outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe('failed')
+    const failed = events.find((event) => event.type === 'task.failed')
+    expect(JSON.stringify(failed?.payload)).toContain('finished without returning a result')
+    expect((await runtime.store.getTask(taskId))?.status).toBe('failed')
+    await runtime.close()
   })
 })

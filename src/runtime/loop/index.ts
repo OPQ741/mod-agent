@@ -57,7 +57,7 @@ import { EventSink, nextEventSeq } from './events'
 import { MAX_TRUNCATION_RECOVERIES, OUTPUT_TRUNCATED_CONTINUE } from './stream'
 import { closeDanglingToolUses, seedMessages } from './messages'
 import { assertSafeTransition, saveCheckpoint } from './plumbing'
-import type { LoopRuntime, LoopState } from './state'
+import type { LoopRuntime, LoopState, StageResult } from './state'
 import { assembleTurn } from './context'
 import { callModel } from './model-call'
 import { validateAndDeliver } from './verify'
@@ -710,7 +710,32 @@ export async function* runTask(
     }
 
     /* ---- ⑦ 工具执行：本轮所有 tool_use 按序执行 ---- */
-    const tools = yield* runToolBatch(rt, batch, turn.availableToolNames)
+    /**
+     * 执行器抛出的异常**不能穿出生成器**。
+     *
+     * 工具自身的失败是数据（`ExecutionOutcome.result.status`），但执行器内部 bug、
+     * 沙箱崩溃这类异常会抛穿 `runToolBatch`。以前它会一路抛给 driver，任务停在
+     * `executing`，事后只能靠 `resume` 猜发生了什么；这里统一收口成终态：
+     * 取消类异常 → `cancelled`，其余 → `failed` + `task.failed` 事件。
+     */
+    let tools: StageResult
+    try {
+      tools = yield* runToolBatch(rt, batch, turn.availableToolNames)
+    } catch (error) {
+      const appError = toAppError(error, 'TOOL_FAILED')
+      if (appError.code === 'TOOL_CANCELLED' || appError.code === 'CANCELLED') {
+        const settled = await finish('cancelled', 'cancelled', appError.message)
+        if (settled.event) yield settled.event
+        return settled.outcome
+      }
+      yield await sink.emit('task.failed', {
+        code: appError.code,
+        message: appError.message,
+      })
+      const settled = await finish('failed', 'error_during_execution', appError.message)
+      if (settled.event) yield settled.event
+      return settled.outcome
+    }
     if (tools.kind === 'finished') return tools.outcome
 
     /* ---- ⑩ 检查点 ---- */

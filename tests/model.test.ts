@@ -757,3 +757,122 @@ describe('model/types: 通用工具', () => {
     expect(cost).toBeCloseTo(22.05, 6)
   })
 })
+
+describe('model: 消息映射的边角形状', () => {
+  it('OpenAI assistant 的纯文本块合并成 content，thinking 不参与', () => {
+    const mapped = toOpenAIMessages({
+      role: 'assistant',
+      content: [
+        { type: 'text', text: 'a' },
+        { type: 'thinking', thinking: 'hidden' },
+        { type: 'text', text: 'b' },
+      ],
+    } as never)
+    expect(mapped[0]).toMatchObject({ role: 'assistant', content: 'ab' })
+    expect((mapped[0] as { tool_calls?: unknown }).tool_calls).toBeUndefined()
+  })
+
+  it('OpenAI assistant 只有 thinking → content 为空串，不留 undefined', () => {
+    const mapped = toOpenAIMessages({
+      role: 'assistant',
+      content: [{ type: 'thinking', thinking: 'hidden' }],
+    } as never)
+    expect(mapped[0]).toEqual({ role: 'assistant', content: '' })
+  })
+
+  it('OpenAI user 的 tool_result 拆成 role:tool，其余块合成一条 user', () => {
+    const mapped = toOpenAIMessages({
+      role: 'user',
+      content: [
+        { type: 'tool_result', toolUseId: 'c1', content: 'file content', isError: false },
+        { type: 'text', text: 'now edit it' },
+        { type: 'thinking', thinking: 'ignore me' },
+      ],
+    } as never)
+    expect(mapped).toHaveLength(2)
+    expect(mapped[0]).toEqual({ role: 'tool', tool_call_id: 'c1', content: 'file content' })
+    expect(mapped[1]).toEqual({ role: 'user', content: 'now edit it' })
+  })
+
+  it('OpenAI user 只有 tool_result → 不再额外发一条空 user 消息', () => {
+    const mapped = toOpenAIMessages({
+      role: 'user',
+      content: [{ type: 'tool_result', toolUseId: 'c1', content: 'x', isError: false }],
+    } as never)
+    expect(mapped).toHaveLength(1)
+  })
+
+  it('OpenAI system 仍走普通消息，字符串内容原样保留', () => {
+    const mapped = toOpenAIMessages({ role: 'system', content: 'rules' } as never)
+    expect(mapped[0]).toEqual({ role: 'system', content: 'rules' })
+  })
+
+  it('OpenAI tool 的块数组内容同样被压成文本', () => {
+    const mapped = toOpenAIMessages({
+      role: 'tool',
+      toolCallId: 'c1',
+      content: [
+        { type: 'tool_result', toolUseId: 'c1', content: 'out', isError: false },
+        { type: 'text', text: 'extra' },
+      ],
+    } as never)
+    expect(mapped[0]).toEqual({ role: 'tool', tool_call_id: 'c1', content: 'out\nextra' })
+  })
+
+  it('Anthropic assistant 的 text / tool_result 块各自保留形状', () => {
+    const mapped = toAnthropicMessage({
+      role: 'assistant',
+      content: [
+        { type: 'text', text: 'plain' },
+        {
+          type: 'tool_result',
+          toolUseId: 'c1',
+          content: 'failed',
+          isError: true,
+        },
+        { type: 'unknown' as never },
+      ],
+    } as never)
+    const blocks = mapped.content as Array<Record<string, unknown>>
+    expect(blocks).toHaveLength(2)
+    expect(blocks[0]).toEqual({ type: 'text', text: 'plain' })
+    expect(blocks[1]).toEqual({
+      type: 'tool_result',
+      tool_use_id: 'c1',
+      content: 'failed',
+      is_error: true,
+    })
+  })
+
+  it('Anthropic tool 的 name=error 也标 is_error，哪怕内容块没标', () => {
+    const mapped = toAnthropicMessage({
+      role: 'tool',
+      name: 'error',
+      toolCallId: 'c1',
+      content: 'boom',
+    } as never)
+    expect((mapped.content as Array<Record<string, unknown>>)[0]).toMatchObject({
+      is_error: true,
+    })
+  })
+})
+
+describe('model: provider 的构造期错误', () => {
+  it('Anthropic 没有 apiKey → MODEL_AUTH_FAILED，不发出请求', async () => {
+    const fetchImpl = vi.fn(async () => okResponse({}))
+    const provider = new AnthropicProvider({ fetchImpl })
+    await expect(provider.generate(baseRequest(), undefined)).rejects.toMatchObject({
+      code: 'MODEL_AUTH_FAILED',
+    })
+    expect(fetchImpl).not.toHaveBeenCalled()
+  })
+
+  it('Anthropic 流式响应没有 body → MODEL_INVALID_OUTPUT，而不是空流', async () => {
+    const provider = new AnthropicProvider({
+      apiKey: 'k',
+      fetchImpl: async () => new Response(null, { status: 200 }),
+    })
+    const stream = provider.generateStream(baseRequest())
+    await expect(stream.next()).rejects.toMatchObject({ code: 'MODEL_INVALID_OUTPUT' })
+  })
+})
