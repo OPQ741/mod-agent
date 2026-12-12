@@ -161,19 +161,19 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 **5. ✅ 覆盖率基线已建立（2026-12-10 落地）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`，`coverage` 段暂时**不设阈值**（先有基线再谈门槛）。CI 自 2026-12-12 起只在 ubuntu 腿采集并上传 `coverage-lcov`，windows 腿保持普通测试（§7 第 10 条）。
 
-当前基线（2026-12-11 复测）：语句 83.6%、分支 71.38%、函数 87.57%、行 86.47%（本机负载高时 `cli` / `worktree` 两个重型文件会撞 30 s 单测超时，复测数字用 `--testTimeout=120000` 跑出来；这是测量参数，不是仓库配置）。
+当前基线（2026-12-12 复测，本机 `--testTimeout=120000`）：语句 85.88%、分支 75.05%、函数 88.96%、行 88.87%（997 通过 / 4 跳过 / 0 失败，共 1,001 条）。上一版（2026-12-11）为 83.6% / 71.38% / 87.57% / 86.47%（817 条）。提升来自 7 个新的单元测试文件（`cli-render` / `cli-repl` / `cli-args` / `cli-approval` / `models-command` / `logger` / `runtime-delivery`，共 182 条）：把 `cli/` 的表现层与 `observability` 从"只被端到端间接覆盖"改成逐分支直测。
 
 | 层              | 行覆盖 | 层        | 行覆盖 |
 | --------------- | ------ | --------- | ------ |
-| `observability` | 68.4%  | `mcp`     | 85.9%  |
-| `cli`           | 78.9%  | `runtime` | 86.6%  |
-| `skills`        | 82.5%  | `sandbox` | 87.2%  |
-| `config`        | 84.0%  | `model`   | 89.2%  |
-| `tools`         | 84.0%  | `store`   | 90.2%  |
+| `observability` | 100%   | `runtime` | 87.0%  |
+| `cli`           | 88.2%  | `tools`   | 86.1%  |
+| `skills`        | 87.6%  | `mcp`     | 86.4%  |
+| `config`        | 84.0%  | `model`   | 89.8%  |
+| `sandbox`       | 87.2%  | `store`   | 90.1%  |
 
-`policy` 91.9%、`context` 93.6%、`patch` 96.1%、`validation` 98.2%，安全与上下文这两块反而最扎实。真正薄的是**前端交互**：`cli/render.ts` 56.9%、`cli/models-command.ts` 61.4%、`cli/repl.ts` 63.4%，而 `cli/` 恰好是改动最频繁的层。0 覆盖只有两个文件：`cli/main.ts`（1 行入口）与 `sandbox/types.ts`（纯类型，无可执行行）。
+`policy` 91.8%、`context` 93.7%、`patch` 96.1%、`validation` 98.2%，安全与上下文这两块仍然最扎实。目前最薄的是**入口装配与少数重型工具**：`cli/main.ts` 0%（1 行入口，不可测）、`cli/index.ts` 47.5%、`cli/set-key.ts` 72.2%、`cli/setup.ts` 72.6%、`sandbox/index.ts` 72.3%、`tools/builtin/command.ts` 73.8%、`cli/execute/worktree.ts` 74.3%。
 
-分支 71% 是比行覆盖更值得看的口径——差在防御性分支（超时、断流、并发冲突的 `catch` 路径）。要抬就抬分支：先盯 `cli/repl`、`render` 与 `tools/builtin`，别用行覆盖刷数字。
+分支 75.05% 仍是比行覆盖更值得看的口径——剩下的大头在防御性分支（超时、断流、并发冲突的 `catch` 路径）与重型工具：`runtime/loop/tools.ts`（71 个未命中分支，64.1%）、`tools/builtin/repo.ts`（71 / 58.2%）、`mcp/trust.ts`（42 / 66.7%）、`tools/builtin/command.ts`（32 / 60.5%）、`cli/execute/worktree.ts`（31 / 57.5%）。要抬就抬这些，别用行覆盖刷数字。
 
 **6. ✅ 类型检查强度已收口（2026-12-11 落地）。** 三件事一起做，缺一件都不算"类型安全"：
 
