@@ -193,6 +193,9 @@ flowchart TB
 src/
   cli/                  # Commander 命令注册与执行、REPL、TUI 渲染、审批交互、
                         # 凭证与首启引导、doctor / worktree-review / models 子命令
+    commands/           #   命令注册：main / doctor / trust / config / worktree
+    execute/            #   执行体：main / diagnostics / worktree
+    args.ts             #   全局选项、参数解析、错误分流
   sdk/                  # query()：与 CLI 共用内核的编程接口
   runtime/              # 任务生命周期、状态机、驱动器、预算、进度守卫、变更范围
     loop/               # 唯一主循环

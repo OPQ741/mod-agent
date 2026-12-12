@@ -31,13 +31,13 @@
 
 ### 3.1 入口与前端
 
-| 目录 / 文件 | 文件 | 行数  | 职责                                                          |
-| ----------- | ---- | ----- | ------------------------------------------------------------- |
-| `cli/`      | 16   | 5,040 | Commander 命令、REPL、TUI、审批交互、凭证与首启引导、输出渲染 |
-| `sdk/`      | 1    | 117   | `query()`：与 CLI 同一内核，只换入参与出参形状（ADR-10）      |
-| `index.ts`  | 1    | 123   | 包的公共导出面，分层 re-export                                |
+| 目录 / 文件 | 文件 | 行数  | 职责                                                                                         |
+| ----------- | ---- | ----- | -------------------------------------------------------------------------------------------- |
+| `cli/`      | 27   | 5,343 | 命令注册（`commands/`）、执行体（`execute/`）、REPL、TUI、审批交互、凭证与首启引导、输出渲染 |
+| `sdk/`      | 1    | 117   | `query()`：与 CLI 同一内核，只换入参与出参形状（ADR-10）                                     |
+| `index.ts`  | 1    | 123   | 包的公共导出面，分层 re-export                                                               |
 
-`cli/` 里的分工值得记住：`index.ts` 是**命令注册 + 执行**（1,327 行，最大单文件）；`session.ts` 把 runtime 与 `driveTask` 组装成一次会话；`repl.ts` 是交互壳；`tui.ts` 是备用屏幕滚动渲染（765 行）；`approval.ts`、`io.ts`、`render.ts` 分别是审批、I/O 抽象、输出格式；`provider.ts`、`credentials.ts`、`setup.ts`、`config-migration.ts`、`set-key.ts` 是"第一次怎么跑起来"这条链；`doctor.ts`、`worktree-review.ts`、`models-command.ts` 是三个独立子命令。`main.ts` 只有 9 行，`process` 相关都收在这一层。
+`cli/` 里的分工值得记住：`index.ts` 只做**装配与解析**（122 行）；`commands/` 按根命令 / doctor / trust / config / worktree 分五个注册模块，`execute/` 放对应的执行体（`main.ts` 355 行、`diagnostics.ts` 294 行、`worktree.ts` 226 行），`args.ts` 收全局选项、参数解析与错误分流；`session.ts` 把 runtime 与 `driveTask` 组装成一次会话；`repl.ts` 是交互壳；`tui.ts` 是备用屏幕滚动渲染（765 行）；`approval.ts`、`io.ts`、`render.ts` 分别是审批、I/O 抽象、输出格式；`provider.ts`、`credentials.ts`、`setup.ts`、`config-migration.ts`、`set-key.ts` 是"第一次怎么跑起来"这条链；`doctor.ts`、`worktree-review.ts`、`models-command.ts` 是三个独立子命令。`main.ts` 只有 9 行，`process` 相关都收在这一层。
 
 ### 3.2 内核
 
@@ -81,7 +81,7 @@
 
 ```mermaid
 flowchart TD
-    A["cli/main.ts"] --> B["cli/index.ts · runCli<br/>Commander 解析"]
+    A["cli/main.ts"] --> B["cli/index.ts · runCli<br/>commands/* 注册 → parseAsync"]
     B --> C["AgentRuntime.create<br/>settings / store / sandbox / pathGuard / 过期审批"]
     C --> D["createTask<br/>写任务 + 种子消息"]
     D --> E["driveTask<br/>跑到终态或审批点"]
@@ -154,12 +154,12 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 **2. `createTask` 549 行、构造期注册 90 行工具。** `runtime.ts:736-1284` 与 `380-470`。任务创建混了预算归一、模式校验、MCP 启动审批、worktree 决策、种子消息写入。建议按"任务创建"与"运行装配"分两个模块，`registerBuiltinTools` 移到 `tools/assembly.ts`。
 
-**3. `cli/index.ts` 1,327 行同时做命令注册与业务执行。** `runCli` 340 行、`executeMain` 306 行，另有 9 个 `execute*`。`models-command.ts` 已经证明"一个子命令一个文件"可行，可以照此推进。
+**3. ✅ `cli/index.ts` 的命令注册与执行已分离（2026-12-12 落地）。** 原文件 1,402 行同时做注册与业务执行；现在 `index.ts` 只剩 122 行的装配、`parseAsync` 与退出码分流，注册按根命令 / doctor / trust / config / worktree 拆到 `cli/commands/*`，执行体按 `main` / `diagnostics` / `worktree` 拆到 `cli/execute/*`，`resolveCwd`、`applyModelOverrides`、`reportFailure` 等参数与错误分流集中到 `cli/args.ts`。`CliContext` 挪到 `cli/context.ts`，避免注册模块反向 import 入口。对外仍只导出 `runCli` / `CliContext`，`tests/cli.test.ts` 76 条与 `tests/sdk.test.ts` 11 条未改一行。校验：`npm run typecheck`、`npm run lint:eslint`、`npm test`（815 通过 / 4 跳过）、`npm run build` + `node dist/cli/main.js --version` 全绿。
 
 **4. ✅ 分层约束已进 CI（2026-12-10 落地）。** 规则表在 `eslint.boundaries.mjs`，`eslint.config.mjs` 只做 `...boundaryConfigs()` 展开（不然根配置要从 67 行涨到 430 行）。表里按目录声明"不能依赖谁"：`shared` 禁一切跨层 + 禁 fs/child_process/http/net（它是纯函数层）；`store`、`model`、`policy`、`context`、`tools`、`sandbox`、`validation`、`mcp`、`sdk` 各自禁掉不该依赖的上层；`runtime` 禁 `node:child_process`、禁直连厂商适配器、禁反向依赖 `cli`/`sdk`。规则只覆盖"今天成立"的边，留白的就是 §5 表里那 4 条借道——把它们消除后再收紧。`runtime` 的 `node:fs` 单列成一条针对 `loop/artifacts.ts`、`runtime.ts` 的例外记录，其他 runtime 文件新增读盘会直接红（产物落盘原来散在 `loop.ts`，现在只在这一个文件里）。
 最新一次全量 `npm run lint:eslint` 零告警；用临时违规文件验证过三类规则（跨层、`node:child_process`、`node:fs/promises`）都会拦，且同一行只报一次（探针已删）。
 
-**5. ✅ 覆盖率基线已建立（2026-12-10 落地）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`，`coverage` 段暂时**不设阈值**（先有基线再谈门槛）。
+**5. ✅ 覆盖率基线已建立（2026-12-10 落地）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`，`coverage` 段暂时**不设阈值**（先有基线再谈门槛）。CI 自 2026-12-12 起只在 ubuntu 腿采集并上传 `coverage-lcov`，windows 腿保持普通测试（§7 第 10 条）。
 
 当前基线（2026-12-11 复测）：语句 83.6%、分支 71.38%、函数 87.57%、行 86.47%（本机负载高时 `cli` / `worktree` 两个重型文件会撞 30 s 单测超时，复测数字用 `--testTimeout=120000` 跑出来；这是测量参数，不是仓库配置）。
 
@@ -236,6 +236,6 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
    - 插件 bundle：`src/plugins/manifest.ts` + `discovery.ts`，只扩展 skills 与 mcpServers，MCP 冲突只补空 → `tests/plugins.test.ts`；
    - 沙箱镜像与发布：`infra/docker/Dockerfile` + `.github/workflows/docker-image.yml`，**本机无 Docker，未做真实构建**；
    - 技能多根 + 指纹：`skills/loader.ts` 四根优先级与 sha256 指纹，`.mod/` 继续 gitignore → `tests/skills.test.ts`。
-10. **待做**：是否把 `test:coverage` 接进 CI。
+10. ✅ **`test:coverage` 接进 CI 的 ubuntu 腿**（2026-12-12 落地）：windows 腿仍跑 `npm test`，ubuntu 腿跑 `npm run test:coverage` 并上传 `coverage-lcov`；不设阈值，先看报告。→ 推送后看 Actions。
 
 第 3 步之后才动 `loop.ts`：先把重复的 HTTP 层收掉，拆主循环时才不会两边同时改。第 4 步是纯体力活，建议单独开 PR，改动动机与影响面写清楚，避免和功能改动混在一起。第一阶段的模块边界已经换了位置（`runtime/loop/*`），外部只经 `loop/index.ts` 的导出面访问，深路径导入一律改成了 `loop/index.js`。

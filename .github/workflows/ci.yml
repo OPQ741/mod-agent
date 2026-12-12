@@ -81,8 +81,26 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run tests
+      - name: Run tests (ubuntu, with coverage)
+        # 覆盖率只在一个平台上采集：插桩本身有开销，双 OS 再各跑一遍等于把
+        # 全量测试跑两次。windows 腿负责平台差异回归，ubuntu 腿顺带出报告。
+        if: matrix.os == 'ubuntu-latest'
+        run: npm run test:coverage
+
+      - name: Run tests (windows)
+        if: matrix.os != 'ubuntu-latest'
         run: npm test
+
+      - name: Upload coverage report
+        # 先出报告、不设阈值：基线见 docs/codebase-map.md §6.5，等口径稳定后再
+        # 钉门槛。lcov 供 PR 里下载查看，text-summary 已经打在 job 日志里。
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-lcov
+          path: coverage/lcov.info
+          if-no-files-found: error
+          retention-days: 7
 
   docker-sandbox:
     name: Docker Sandbox Integration
