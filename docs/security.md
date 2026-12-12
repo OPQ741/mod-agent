@@ -79,7 +79,7 @@ flowchart TB
 
 将该配置放在用户级或 managed 层，可以避免项目配置降低用户设置的隔离要求。默认不强制开启，是为了不让没有 Docker 的现有用户突然无法启动；对于不可信仓库、自动化批量处理和 CI runner，建议由组织策略统一开启。
 
-当前 Docker 后端已启用只读镜像根文件系统，并仅为 `/tmp`、`/var/tmp`、`/run` 提供有容量上限的 tmpfs；授权工作区仍以读写方式挂载，这是代码修改所必需的。rootless daemon 检查可由 `requireRootless` 强制，但为兼容 Docker Desktop / rootful daemon，默认不强制。即使启用 rootless，也仍需结合最小挂载、凭证隔离和宿主机策略评估，不能将其单独视为完整的生产级强隔离。不要挂载 Docker Socket、宿主机 home、SSH agent 或云凭证目录；升级镜像或更改临时目录策略后，必须执行真实 Docker 集成验收。
+当前 Docker 后端已启用只读镜像根文件系统，并仅为 `/tmp`、`/var/tmp`、`/run` 提供有容量上限的 tmpfs；授权工作区仍以读写方式挂载，这是代码修改所必需的。容器环境变量按**名字**转发（`-e NAME`，值由 docker CLI 进程继承，不进 argv）：固定只带 `NODE_ENV` / `CI` / `LANG` / `LC_ALL` / `TERM` / `COLORTERM`，加上 `settings.envAllowlist` 里的非敏感项；`HOME` 固定为 `/tmp`（只读根下唯一可写的家目录），`--init` 负责收割被遗弃的子进程。宿主机专属路径变量（`PATH`、`APPDATA` 等）与 docker 连接变量（`DOCKER_*`、`COMPOSE_*`）永不转发。rootless daemon 检查可由 `requireRootless` 强制，但为兼容 Docker Desktop / rootful daemon，默认不强制。即使启用 rootless，也仍需结合最小挂载、凭证隔离和宿主机策略评估，不能将其单独视为完整的生产级强隔离。不要挂载 Docker Socket、宿主机 home、SSH agent 或云凭证目录；升级镜像或更改临时目录策略后，必须执行真实 Docker 集成验收。
 
 参考镜像在 `infra/docker/Dockerfile`（node + git + ripgrep + 编译工具链），由 `.github/workflows/docker-image.yml` 在 tag 时构建并推 GHCR，推完跑一次 smoke test。**换镜像不改变隔离保证**：隔离来自 `--network none`、只读根、最小挂载与工作区属主，不来自镜像内容；镜像只决定"命令能不能跑起来"（缺 git 会让 `repo.git_status` 失效，缺 rg 会让 `repo.search_text` 退回内置 walk）。
 

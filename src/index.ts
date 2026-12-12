@@ -70,6 +70,7 @@ export {
   createSearchTextTool,
   createGitStatusTool,
   createReadDiffTool,
+  createGitStageTool,
 } from './tools/builtin/repo'
 export { createEditFileTool, createWriteFileTool } from './tools/builtin/edit'
 export { createCommandRunTool, createTestRunTool, discoverChecks } from './tools/builtin/command'

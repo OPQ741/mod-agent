@@ -714,44 +714,157 @@ export function createReadDiffTool(deps: RepoToolContext): AgentTool<ReadDiffInp
     policyPaths: (input) => [input.path, ...(input.files ?? [])],
     async execute(input, ctx: ToolExecutionContext) {
       const resolved = await deps.pathGuard.assertReadable(input.path)
-      const args = ['diff', '--no-color', '--stat=200']
+      /**
+       * 一次调用同时要 stat 与 patch。
+       *
+       * 容器档里每条命令都是一次 `docker run` 冷启动，拆成两条等于把
+       * "看一眼 diff"的成本翻倍。`git diff --stat -p` 的输出顺序是
+       * stat 块、空行、patch 块，按 `diff --git` 行切开即可（见 splitStatAndPatch）。
+       */
+      const args = ['diff', '--no-color', '--stat=200', '--unified=3']
       if (input.staged) args.push('--cached')
-      if (input.files && input.files.length > 0)
+      if (input.files && input.files.length > 0) {
         args.push('--', ...input.files.map((f) => path.relative(resolved, f)))
+      }
 
-      const statResult = await ctx.runCommand({
+      const result = await ctx.runCommand({
         executable: 'git',
         args,
         cwd: resolved,
         timeoutMs: 10_000,
         reason: 'Review the diff before delivery',
       })
-      if (statResult.exitCode !== 0) {
+      if (result.exitCode !== 0) {
         throw new AppError(
           'COMMAND_EXIT_NONZERO',
-          `git diff failed (exit ${statResult.exitCode}): ${statResult.stderr || statResult.stdout}`,
+          `git diff failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`,
         )
       }
 
-      const fullArgs = ['diff', '--no-color', '--unified=3']
-      if (input.staged) fullArgs.push('--cached')
-      if (input.files && input.files.length > 0) {
-        fullArgs.push('--', ...input.files.map((f) => path.relative(resolved, f)))
-      }
-      const fullResult = await ctx.runCommand({
-        executable: 'git',
-        args: fullArgs,
-        cwd: resolved,
-        timeoutMs: 10_000,
-        reason: 'Review the diff before delivery',
-      })
-
+      const { stat, diff } = splitStatAndPatch(result.stdout)
       return {
         cwd: resolved,
-        stat: withEmptyNotice(statResult.stdout),
-        diff: fullResult.stdout,
-        truncated: fullResult.truncated,
-        empty: fullResult.stdout.trim().length === 0,
+        stat: withEmptyNotice(stat),
+        diff,
+        truncated: result.truncated,
+        empty: diff.trim().length === 0,
+      }
+    },
+  }
+}
+
+/**
+ * 把 `git diff --stat -p` 的合并输出切成 stat 与 patch 两段。
+ *
+ * 切分点是行首的 `diff --git `：git 先打 stat 块、再空一行、然后是 patch。
+ * 没有 patch 段（空 diff 或只有 stat）时 diff 为空，调用方据此判 `empty`。
+ * 先归一化 CRLF，避免 Windows 宿主上 `\r` 让切分点匹配不到。
+ */
+function splitStatAndPatch(stdout: string): { stat: string; diff: string } {
+  const normalized = stdout.replace(/\r\n/g, '\n')
+  const at = normalized.indexOf('\ndiff --git ')
+  if (at < 0) return { stat: normalized.trim(), diff: '' }
+  return { stat: normalized.slice(0, at).trim(), diff: normalized.slice(at + 1) }
+}
+
+/* ------------------------------------------------------------------ *
+ * repo.git_stage
+ * ------------------------------------------------------------------ */
+
+const GitStageInputSchema = z.object({
+  path: AbsolutePath,
+  /**
+   * 要暂存的**具体文件**（绝对路径）。
+   *
+   * 刻意不接受仓库根、通配符或 pathspec 魔法：暂存范围必须可枚举、一一对应，
+   * 审批才等于"批准 A、执行 A"。整仓暂存等于把 git_commit 的边界一起放开。
+   */
+  files: z.array(AbsolutePath).min(1).max(200),
+})
+export type GitStageInput = z.infer<typeof GitStageInputSchema>
+
+/**
+ * 把绝对文件路径转成 `git add -- <pathspec>` 的相对形式。
+ *
+ * 拒绝三类输入：仓库根本身（`. `）、逃出仓库（`..`）、以及 pathspec 魔法/通配
+ * （`:(exclude)`、`*`、`?`、`[...]`）。后一类在 `--` 之后**依然是**路径规格，
+ * 不是普通文件名字符 —— `git add -- '*'` 会把整仓加进去。
+ * 空格不拒绝：文件名里带空格是合法的。
+ */
+function toStagePathspec(repoPath: string, file: string): string {
+  const rel = path.relative(repoPath, file)
+  if (rel === '' || rel === '.') {
+    throw new AppError('PATH_POLICY_VIOLATION', `Refusing to stage the whole repository: ${file}`)
+  }
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
+    throw new AppError(
+      'PATH_POLICY_VIOLATION',
+      `Refusing to stage a path outside the repository: ${file}`,
+    )
+  }
+  const posix = rel.split(path.sep).join('/')
+  if (posix.startsWith(':') || /[*?[]/u.test(posix)) {
+    throw new AppError(
+      'PATH_POLICY_VIOLATION',
+      `Refusing to stage a glob or pathspec expression: ${posix}. List explicit files instead.`,
+    )
+  }
+  return posix
+}
+
+export function createGitStageTool(deps: RepoToolContext): AgentTool<GitStageInput> {
+  return {
+    name: 'repo.git_stage',
+    description:
+      'Stage specific, explicitly listed files into the git index of a repository inside the authorized workspace. ' +
+      'Never stages the whole repository, never expands globs, never commits or pushes. ' +
+      'Use it when the change set must be exactly the files the user approved.',
+    inputSchema: GitStageInputSchema,
+    risk: 'command',
+    idempotency: 'safe',
+    timeoutMs: 30_000,
+    isReadOnly: false,
+    isConcurrencySafe: () => false,
+    policyPaths: (input) => [input.path, ...input.files],
+    /**
+     * 审批绑定的是**具体文件列表**：`git add -- <a> <b>`。
+     * 不是"任意 git add"——这是这个工具存在的全部理由。
+     */
+    policyCommand: (input) => ({
+      executable: 'git',
+      args: ['add', '--', ...input.files.map((file) => toStagePathspec(input.path, file))],
+      cwd: input.path,
+      timeoutMs: 30_000,
+      networkProfile: 'none',
+      reason: `Stage files: ${input.files.length} file(s)`,
+    }),
+    async execute(input, ctx: ToolExecutionContext) {
+      const resolved = await deps.pathGuard.assertReadable(input.path)
+      const specs: string[] = []
+      for (const file of input.files) {
+        // 逐个过 PathGuard：工作区外、gitignore 屏蔽、高危路径在这里就拒绝
+        await deps.pathGuard.assertReadable(file)
+        specs.push(toStagePathspec(input.path, file))
+      }
+
+      const result = await ctx.runCommand({
+        executable: 'git',
+        args: ['add', '--', ...specs],
+        cwd: resolved,
+        timeoutMs: 25_000,
+        networkProfile: 'none',
+        reason: `Stage files: ${input.files.length} file(s)`,
+      })
+      if (result.exitCode !== 0) {
+        throw new AppError(
+          'COMMAND_EXIT_NONZERO',
+          `git add failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`,
+        )
+      }
+      return {
+        cwd: resolved,
+        staged: specs,
+        output: result.stdout.trim(),
       }
     },
   }
@@ -851,6 +964,24 @@ export function createGitCommitTool(deps: RepoToolContext): AgentTool<GitCommitI
         reason: `Commit staged changes: ${input.message.split('\n')[0] ?? ''}`,
       })
       if (result.exitCode !== 0) {
+        const output = `${result.stderr}\n${result.stdout}`
+        /**
+         * 容器档最容易踩的坑：容器里没有 `~/.gitconfig`，也没有全局身份，
+         * git 报 "Author identity unknown"。原样抛出去用户不知道能做什么，
+         * 这里换成"改哪里"。
+         */
+        if (
+          /author identity unknown|unable to auto-detect email address|empty ident name|please tell me who you are/iu.test(
+            output,
+          )
+        ) {
+          throw new AppError(
+            'COMMAND_EXIT_NONZERO',
+            'git commit failed: no author identity inside the sandbox. ' +
+              'Set it in this repository (`git config user.name "…"`, `git config user.email "…"`), ' +
+              'or add GIT_AUTHOR_NAME / GIT_AUTHOR_EMAIL to settings.envAllowlist so they reach the container.',
+          )
+        }
         throw new AppError(
           'COMMAND_EXIT_NONZERO',
           `git commit failed (exit ${result.exitCode}): ${result.stderr || result.stdout}`,

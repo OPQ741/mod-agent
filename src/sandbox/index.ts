@@ -19,6 +19,7 @@ import {
   type NetworkProfile,
 } from '../shared/contracts'
 import { AppError } from '../shared/errors'
+import { isSensitiveEnvName } from '../shared/sanitize'
 import type { Settings } from '../config/settings'
 import { runProcess, OutputBudget, type RunProcessResult } from './process-runner'
 import { TieredSandboxBackend } from './tiered'
@@ -199,6 +200,83 @@ function networkIntentGuard(request: { executable: string; args?: string[] }): b
  */
 export const SANDBOX_CONTAINER_PREFIX = 'mod-sbx-'
 
+/**
+ * 容器内值得从宿主继承的变量（必须是默认白名单里也有的名字，否则 docker CLI
+ * 本身拿不到值，`-e NAME` 转发过去只会是空字符串）。
+ */
+const CONTAINER_ENV_INHERIT: ReadonlySet<string> = new Set([
+  'NODE_ENV',
+  'CI',
+  'LANG',
+  'LC_ALL',
+  'TERM',
+  'COLORTERM',
+])
+
+/**
+ * 永不转发进容器的变量。
+ *
+ * 两类：**宿主专属**的路径/命令解析（容器里是 Linux，转发 Windows 的 `PATH`
+ * 会把所有命令解析打碎）与 **docker 自身**的连接信息（容器内没有 docker CLI，
+ * 转发 `DOCKER_HOST` 只会误导脚本）。
+ */
+const CONTAINER_ENV_DENY: ReadonlySet<string> = new Set([
+  'PATH',
+  'HOME',
+  'USER',
+  'USERPROFILE',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'SHELL',
+  'SYSTEMROOT',
+  'COMSPEC',
+  'PATHEXT',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'PROGRAMFILES',
+  'PROGRAMFILES(X86)',
+  'DOCKER_HOST',
+  'DOCKER_CONFIG',
+  'DOCKER_CONTEXT',
+  'DOCKER_TLS_VERIFY',
+  'DOCKER_CERT_PATH',
+  'DOCKER_API_VERSION',
+  'COMPOSE_FILE',
+  'COMPOSE_PROJECT_NAME',
+  'COMPOSE_PROFILES',
+])
+
+const ENV_NAME_SHAPE = /^[A-Za-z_][A-Za-z0-9_]*$/u
+
+/**
+ * 决定哪些环境变量以 `-e NAME`（**只给名字**）的方式进容器。
+ *
+ * 只转发名字、值由 docker CLI 自己继承，所以值不会出现在 argv 里，
+ * `docker ps --no-trunc` 与本地进程列表都看不到内容。这让
+ * `settings.envAllowlist` 里的 registry token、代理配置、`NODE_OPTIONS`
+ * 终于能到达容器内的命令，同时不把密钥写进命令行。
+ */
+export function resolveContainerEnvNames(extra?: readonly string[]): string[] {
+  const extras = new Set<string>()
+  for (const name of extra ?? []) {
+    if (!ENV_NAME_SHAPE.test(name)) continue
+    const upper = name.toUpperCase()
+    if (CONTAINER_ENV_DENY.has(upper)) continue
+    if (upper.startsWith('DOCKER_') || upper.startsWith('COMPOSE_')) continue
+    if (isSensitiveEnvName(name)) continue
+    extras.add(upper)
+  }
+
+  const names = new Set<string>()
+  for (const [key, value] of Object.entries(process.env)) {
+    if (value === undefined) continue
+    const upper = key.toUpperCase()
+    if (CONTAINER_ENV_INHERIT.has(upper) || extras.has(upper)) names.add(upper)
+  }
+  return [...names].sort()
+}
+
 export class DockerBackend implements SandboxBackend {
   readonly id = 'docker'
 
@@ -215,6 +293,8 @@ export class DockerBackend implements SandboxBackend {
    * 这段逻辑恰恰只在超时/取消时触发，不注入就只能等真 Docker 的集成任务。
    */
   private readonly runner: typeof runProcess
+  /** 以 `-e NAME`（只给名字）形式进容器的变量；构造期算一次，不随命令变化。 */
+  private readonly containerEnvNames: readonly string[]
 
   constructor(
     private readonly options: {
@@ -228,6 +308,7 @@ export class DockerBackend implements SandboxBackend {
   ) {
     this.image = options.image ?? 'node:22-alpine'
     this.runner = options.runProcess ?? runProcess
+    this.containerEnvNames = resolveContainerEnvNames(options.envAllowlist)
   }
 
   async isAvailable(): Promise<boolean> {
@@ -285,6 +366,7 @@ export class DockerBackend implements SandboxBackend {
       executable: req.executable,
       args: req.args,
       name: containerName,
+      envNames: this.containerEnvNames,
       ...(workspaceOwner ? { user: workspaceOwner } : {}),
     })
     let result: RunProcessResult
@@ -400,12 +482,19 @@ export function buildDockerRunArgs(spec: {
   user?: { uid: number; gid: number }
   /** 容器名。给了才能在被超时打断后 `docker rm -f` 找回来（见 DockerBackend.exec）。 */
   name?: string
+  /** 以 `-e NAME` 形式转发进容器的变量名（值不经过 argv，见 resolveContainerEnvNames）。 */
+  envNames?: readonly string[]
 }): string[] {
   return [
     'run',
     '--rm',
     ...(spec.name ? ['--name', spec.name] : []),
     '-i',
+    /**
+     * PID 1 不是 init 时，npm/jest fork 出来的子进程被杀死后无人收割，
+     * 僵尸会一直占着 `--pids-limit` 的名额，表现为"跑着跑着 fork 失败"。
+     */
+    '--init',
     '--network',
     spec.networkProfile === 'none' ? 'none' : 'bridge',
     '--cap-drop=ALL',
@@ -423,7 +512,15 @@ export function buildDockerRunArgs(spec: {
     '2g',
     '--cpus',
     '1',
-    ...(spec.user ? ['--user', `${spec.user.uid}:${spec.user.gid}`, '-e', 'HOME=/tmp'] : []),
+    ...(spec.user ? ['--user', `${spec.user.uid}:${spec.user.gid}`] : []),
+    /**
+     * HOME 无条件设置：`--read-only` 下 `/root` 不可写，npm 把缓存写进 HOME
+     * 会直接失败。Windows 宿主拿不到 uid/gid（没有 `--user`），容器内是 root
+     * 而 `/root` 同样不可写 —— 这条不是可选项。
+     */
+    '-e',
+    'HOME=/tmp',
+    ...(spec.envNames ?? []).flatMap((name) => ['-e', name]),
     '-v',
     `${spec.workspaceRoot}:/workspace:rw`,
     '-w',

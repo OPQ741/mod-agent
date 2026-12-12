@@ -25,6 +25,7 @@ import {
   applyWorkspaceSandboxPolicy,
   buildDockerRunArgs,
   isRootlessDockerInfo,
+  resolveContainerEnvNames,
   selectSandbox,
 } from '../src/sandbox/index'
 import { MemoryStore } from '../src/store/memory'
@@ -642,6 +643,63 @@ describe('sandbox/docker: 加固参数不依赖镜像默认值', () => {
       args: ['-e', '0'],
     })
     expect(args).not.toContain('--name')
+  })
+
+  it('--init 与 HOME=/tmp 无条件存在：不依赖是否注入 --user', () => {
+    const args = buildDockerRunArgs({
+      workspaceRoot: 'workspace',
+      cwd: 'workspace',
+      image: 'node:22-alpine',
+      networkProfile: 'none',
+      executable: 'npm',
+      args: ['test'],
+    })
+    // 没有 user 的路径（Windows 宿主就是这条）
+    expect(args).toContain('--init')
+    const envAt = args.indexOf('-e')
+    expect(args.slice(envAt, envAt + 2)).toEqual(['-e', 'HOME=/tmp'])
+  })
+
+  it('envNames 只以名字转发，值不进入 argv', () => {
+    const args = buildDockerRunArgs({
+      workspaceRoot: 'workspace',
+      cwd: 'workspace',
+      image: 'node:22-alpine',
+      networkProfile: 'none',
+      executable: 'npm',
+      args: ['ci'],
+      envNames: ['NODE_OPTIONS', 'NPM_CONFIG_REGISTRY'],
+    })
+    const forwarded: string[] = []
+    for (let index = 0; index < args.length; index += 1) {
+      if (args[index] === '-e') forwarded.push(args[index + 1] ?? '')
+    }
+    expect(forwarded).toEqual(['HOME=/tmp', 'NODE_OPTIONS', 'NPM_CONFIG_REGISTRY'])
+    // 没有任何 `NAME=value` 形式（值只经 docker CLI 的进程环境继承）
+    expect(forwarded.filter((item) => item.includes('='))).toEqual(['HOME=/tmp'])
+  })
+
+  it('resolveContainerEnvNames：敏感变量、宿主专属路径与 docker 连接信息都不转发', () => {
+    const previous = process.env.NODE_OPTIONS
+    process.env.NODE_OPTIONS = '--max-old-space-size=4096'
+    try {
+      const names = resolveContainerEnvNames([
+        'NODE_OPTIONS',
+        'HTTPS_PROXY',
+        'NPM_TOKEN',
+        'PATH',
+        'DOCKER_HOST',
+        'not a valid name',
+      ])
+      expect(names).toContain('NODE_OPTIONS')
+      expect(names).not.toContain('HTTPS_PROXY')
+      expect(names).not.toContain('NPM_TOKEN')
+      expect(names).not.toContain('PATH')
+      expect(names).not.toContain('DOCKER_HOST')
+    } finally {
+      if (previous === undefined) delete process.env.NODE_OPTIONS
+      else process.env.NODE_OPTIONS = previous
+    }
   })
 
   it('用户提供的镜像名不能注入 docker run 选项', () => {

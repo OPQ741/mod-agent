@@ -17,6 +17,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import { EMPTY_OUTPUT_NOTICE } from '../src/tools/executor'
 import {
   createGitCommitTool,
+  createGitStageTool,
   createGitStatusTool,
   createListFilesTool,
   createReadDiffTool,
@@ -378,10 +379,20 @@ describe('repo.git_status / read_diff', () => {
     )
   })
 
-  it('--staged 与 files 同时进 stat / full 两条命令，且路径转成相对仓库', async () => {
+  it('一条 git diff 同时给出 stat 与 patch，--staged 与 files 都进同一条命令', async () => {
     await ws.write('src/a.ts', 'x')
-    const runner = fakeCommandRunner((req) => ({
-      stdout: (req.args ?? []).includes('--stat=200') ? ' src/a.ts | 2 +' : 'diff --git a/src/a.ts',
+    const runner = fakeCommandRunner(() => ({
+      stdout: [
+        ' src/a.ts | 2 +',
+        '',
+        'diff --git a/src/a.ts b/src/a.ts',
+        '--- a/src/a.ts',
+        '+++ b/src/a.ts',
+        '@@ -1 +1 @@',
+        '-x',
+        '+y',
+        '',
+      ].join('\n'),
     }))
     const ctx = makeToolContext({ workspace: ws, runCommand: runner })
     const result = (await call(
@@ -391,13 +402,28 @@ describe('repo.git_status / read_diff', () => {
     )) as { stat: string; diff: string; empty: boolean }
 
     expect(result.stat).toContain('src/a.ts | 2 +')
-    expect(result.diff).toContain('diff --git')
+    expect(result.diff.startsWith('diff --git a/src/a.ts')).toBe(true)
     expect(result.empty).toBe(false)
-    for (const call of runner.calls) {
-      expect(call.args).toContain('--cached')
-      expect(call.args).toContain('--')
-      expect(call.args).toContain(path.join('src', 'a.ts'))
+    expect(runner.calls).toHaveLength(1)
+    const args = runner.calls[0]?.args ?? []
+    expect(args).toContain('--cached')
+    expect(args).toContain('--stat=200')
+    expect(args).toContain('--unified=3')
+    expect(args).toContain('--')
+    expect(args).toContain(path.join('src', 'a.ts'))
+  })
+
+  it('只有 stat 没有 patch 段时 diff 为空，empty=true', async () => {
+    const runner = fakeCommandRunner(() => ({ stdout: ' src/a.ts | 0\n' }))
+    const ctx = makeToolContext({ workspace: ws, runCommand: runner })
+    const result = (await call(createReadDiffTool(repoDeps()), { path: ws.root }, ctx)) as {
+      stat: string
+      diff: string
+      empty: boolean
     }
+    expect(result.stat).toContain('src/a.ts | 0')
+    expect(result.diff).toBe('')
+    expect(result.empty).toBe(true)
   })
 
   it('空 diff：empty=true，stat 仍给固定空文案', async () => {
@@ -408,6 +434,73 @@ describe('repo.git_status / read_diff', () => {
     }
     expect(result.stat).toBe(EMPTY_OUTPUT_NOTICE)
     expect(result.empty).toBe(true)
+  })
+})
+
+describe('repo.git_stage · 审批绑定到具体文件', () => {
+  it('policyCommand 只绑定显式文件列表：git add -- <a> <b>', async () => {
+    await ws.write('src/a.ts', 'x')
+    const tool = createGitStageTool(repoDeps())
+    const command = tool.policyCommand?.({ path: ws.root, files: [ws.abs('src/a.ts')] })
+    expect(command?.executable).toBe('git')
+    expect(command?.args).toEqual(['add', '--', path.join('src', 'a.ts').split(path.sep).join('/')])
+  })
+
+  it('拒绝整仓暂存与通配表达式（`--` 之后依然按 pathspec 解释）', async () => {
+    const tool = createGitStageTool(repoDeps())
+    expect(() => tool.policyCommand?.({ path: ws.root, files: [ws.root] })).toThrow(
+      /whole repository/u,
+    )
+    expect(() =>
+      tool.policyCommand?.({ path: ws.root, files: [path.join(ws.root, 'src', '*.ts')] }),
+    ).toThrow(/glob or pathspec/u)
+    expect(() =>
+      tool.policyCommand?.({ path: ws.root, files: [path.join(ws.root, ':(exclude)*')] }),
+    ).toThrow(/glob or pathspec/u)
+  })
+
+  it('execute 只用一条 git add，且路径逐个过 PathGuard', async () => {
+    await ws.write('src/a.ts', 'x')
+    await ws.write('src/b.ts', 'y')
+    const runner = fakeCommandRunner({ exitCode: 0, stdout: '' })
+    const ctx = makeToolContext({ workspace: ws, runCommand: runner })
+    const result = (await call(
+      createGitStageTool(repoDeps()),
+      { path: ws.root, files: [ws.abs('src/a.ts'), ws.abs('src/b.ts')] },
+      ctx,
+    )) as { staged: string[] }
+
+    expect(result.staged).toEqual(['src/a.ts', 'src/b.ts'])
+    expect(runner.calls).toHaveLength(1)
+    expect(runner.calls[0]?.args).toEqual(['add', '--', 'src/a.ts', 'src/b.ts'])
+  })
+
+  it('工作区外的文件在 PathGuard 处就被拒绝，不会进入 git add', async () => {
+    const runner = fakeCommandRunner({ exitCode: 0 })
+    const ctx = makeToolContext({ workspace: ws, runCommand: runner })
+    await expectFailure(
+      call(
+        createGitStageTool(repoDeps()),
+        { path: ws.root, files: [path.resolve(ws.root, '..', 'outside.ts')] },
+        ctx,
+      ),
+      'PATH_POLICY_VIOLATION',
+      /outside the workspace/u,
+    )
+    expect(runner.calls).toHaveLength(0)
+  })
+
+  it('git add 非零退出把 stderr 带出来', async () => {
+    await ws.write('src/a.ts', 'x')
+    const ctx = makeToolContext({
+      workspace: ws,
+      runCommand: fakeCommandRunner({ exitCode: 128, stderr: 'fatal: not a git repository' }),
+    })
+    await expectFailure(
+      call(createGitStageTool(repoDeps()), { path: ws.root, files: [ws.abs('src/a.ts')] }, ctx),
+      'COMMAND_EXIT_NONZERO',
+      /fatal: not a git repository/u,
+    )
   })
 })
 
@@ -423,6 +516,29 @@ describe('repo.git_commit · 暂存区契约', () => {
       call(createGitCommitTool(repoDeps()), { path: ws.root, message: 'm' }, ctx),
       'TOOL_FAILED',
       /Nothing is staged/u,
+    )
+  })
+
+  it('容器里缺 git 身份时给出可操作提示，而不是原样抛 Author identity unknown', async () => {
+    await ws.write('src/a.ts', 'x')
+    const ctx = makeToolContext({
+      workspace: ws,
+      runCommand: fakeCommandRunner((req) => {
+        const args = req.args ?? []
+        if (args.includes('--quiet')) return { exitCode: 1 }
+        if (args[0] === 'commit') {
+          return {
+            exitCode: 128,
+            stderr: 'Author identity unknown\n\n*** Please tell me who you are.',
+          }
+        }
+        return { exitCode: 0, stdout: 'abc123\n' }
+      }),
+    })
+    await expectFailure(
+      call(createGitCommitTool(repoDeps()), { path: ws.root, message: 'm' }, ctx),
+      'COMMAND_EXIT_NONZERO',
+      /settings\.envAllowlist/u,
     )
   })
 

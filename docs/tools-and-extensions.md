@@ -10,7 +10,7 @@
 
 - `repo.list_files` / `repo.read_file` / `repo.search_text` / `repo.impact`
 - `repo.find_symbol` / `repo.find_references`
-- `repo.git_status` / `repo.read_diff` / `repo.apply_patch`
+- `repo.git_status` / `repo.read_diff` / `repo.git_stage` / `repo.git_commit` / `repo.apply_patch`
 - `command.run` / `test.run`
 - `browser.open_page` / `browser.screenshot`（后期）
 

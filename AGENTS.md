@@ -123,7 +123,7 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - 核心模块不得直接 import 具体模型 SDK，只能经统一的模型适配接口调用。
 - 所有外部工具入参必须校验、返回必须处理错误与超时；有副作用的操作走权限分级。
 - 高风险操作（写文件、执行 Shell、Git 推送）需要显式审批，不允许只靠 Prompt 约束模型。
-- Git 写能力只开 `repo.git_commit` 一个口子：只提交暂存区，不自动 `git add`、不 push、不 amend；扩展它必须先补审批绑定与回归测试。
+- Git 写能力只开 `repo.git_stage` / `repo.git_commit` 两个口子：stage 只接受显式文件列表（拒绝整仓与通配），commit 只提交暂存区；不 push、不 amend；扩展它们必须先补审批绑定与回归测试。
 - 策略判定必须发生在 PreToolUse 钩子**之后**：钩子能改写入参，先判定后执行会让"批准 A、执行 B"。
 - 路径判定用 realpath，且目标不存在时也要解析最近存在的祖先 —— 否则符号链接父目录会变成写路径逃逸。
 - 能力声明必须与实现一致：声明 `streaming: true` 就必须真的提供 `generateStream()`，且流式与非流式的最终 `ModelResponse` 逐字段一致（流式只负责拼回同形状的原始响应，复用同一段解析）。

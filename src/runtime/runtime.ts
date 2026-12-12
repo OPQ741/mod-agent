@@ -57,6 +57,7 @@ import { resolveMcpServers } from '../mcp/presets'
 import { createMcpServerStartupRequest, type McpServerStartupRequest } from '../mcp/trust'
 import {
   createGitCommitTool,
+  createGitStageTool,
   createGitStatusTool,
   createListFilesTool,
   createReadDiffTool,
@@ -436,6 +437,7 @@ export class AgentRuntime {
     )
     this.registry.register(createGitStatusTool(repoCtx))
     this.registry.register(createReadDiffTool(repoCtx))
+    this.registry.register(createGitStageTool(repoCtx))
     this.registry.register(createGitCommitTool(repoCtx))
 
     /**
