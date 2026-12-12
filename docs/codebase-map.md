@@ -159,21 +159,21 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 **4. ✅ 分层约束已进 CI（2026-12-10 落地）。** 规则表在 `eslint.boundaries.mjs`，`eslint.config.mjs` 只做 `...boundaryConfigs()` 展开（不然根配置要从 67 行涨到 430 行）。表里按目录声明"不能依赖谁"：`shared` 禁一切跨层 + 禁 fs/child_process/http/net（它是纯函数层）；`store`、`model`、`policy`、`context`、`tools`、`sandbox`、`validation`、`mcp`、`sdk` 各自禁掉不该依赖的上层；`runtime` 禁 `node:child_process`、禁直连厂商适配器、禁反向依赖 `cli`/`sdk`。规则只覆盖"今天成立"的边，留白的就是 §5 表里那 4 条借道——把它们消除后再收紧。`runtime` 的 `node:fs` 单列成一条针对 `loop/artifacts.ts`、`runtime.ts` 的例外记录，其他 runtime 文件新增读盘会直接红（产物落盘原来散在 `loop.ts`，现在只在这一个文件里）。
 最新一次全量 `npm run lint:eslint` 零告警；用临时违规文件验证过三类规则（跨层、`node:child_process`、`node:fs/promises`）都会拦，且同一行只报一次（探针已删）。
 
-**5. ✅ 覆盖率基线已建立（2026-12-10 落地），并已升级为门禁（2026-12-12 落地，P0）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`；`coverage.thresholds` 已按实测基线 ratchet 为 **语句 85 / 分支 74 / 函数 88 / 行 87.5**（比 2026-12-12 实测值低 0.5–1.4pp 以吸收平台差异，但四项都高于改造前基线，回退到旧水平会直接红）。阈值只允许往上抬，不开 `autoUpdate`（它会改写配置文件、把门槛变化混进业务 diff）。CI 自 2026-12-12 起只在 ubuntu 腿采集并上传 `coverage-lcov`（门槛失败也上传，便于定位），windows 腿保持普通测试（§7 第 10 条）。
+**5. ✅ 覆盖率基线已建立（2026-12-10 落地），并已升级为门禁（2026-12-12 落地，P0；同日 P1 再 ratchet）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`；`coverage.thresholds` 已按实测基线 ratchet 为 **语句 86.5 / 分支 76 / 函数 88.8 / 行 89.5**（比 2026-12-12 P1 实测值低 0.4–0.9pp 以吸收平台差异，但四项都高于 P0 基线，回退到补测试之前会直接红）。阈值只允许往上抬，不开 `autoUpdate`（它会改写配置文件、把门槛变化混进业务 diff）。CI 自 2026-12-12 起只在 ubuntu 腿采集并上传 `coverage-lcov`（门槛失败也上传，便于定位），windows 腿保持普通测试（§7 第 10 条）。
 
-当前基线（2026-12-12 复测，本机 `--testTimeout=120000`）：语句 85.88%、分支 75.05%、函数 88.96%、行 88.87%（997 通过 / 4 跳过 / 0 失败，共 1,001 条）。上一版（2026-12-11）为 83.6% / 71.38% / 87.57% / 86.47%（817 条）。提升来自 7 个新的单元测试文件（`cli-render` / `cli-repl` / `cli-args` / `cli-approval` / `models-command` / `logger` / `runtime-delivery`，共 182 条）：把 `cli/` 的表现层与 `observability` 从"只被端到端间接覆盖"改成逐分支直测。
+当前基线（2026-12-12 P1 复测，本机 `--testTimeout=120000`）：语句 87.37%、分支 76.78%、函数 89.44%、行 90.23%（1,128 通过 / 5 跳过 / 0 失败，共 1,133 条）。P0 时为 85.89% / 75.06% / 88.97% / 88.87%（999 通过 / 4 跳过）。本轮增量来自 6 个新测试文件共 130 条（`tools-builtin-edges` 46 含 1 条 POSIX 跳过、`mcp-trust` 25、`worktree-execute` 16、`settings` 20、`sandbox-selection` 13、`set-key` 10）：repo / command 的失败与预算分支、MCP 信任存储的损坏/超限/脱敏、worktree 执行体的 0/多匹配与 clean 跳过、分层配置合并与写入失败、沙箱选择的 fail-closed、`set-key` 的拒绝与写盘失败分支。
 
 | 层              | 行覆盖 | 层        | 行覆盖 |
 | --------------- | ------ | --------- | ------ |
 | `observability` | 100%   | `runtime` | 87.0%  |
-| `cli`           | 88.2%  | `tools`   | 86.1%  |
-| `skills`        | 87.6%  | `mcp`     | 86.4%  |
-| `config`        | 84.0%  | `model`   | 89.8%  |
-| `sandbox`       | 87.2%  | `store`   | 90.1%  |
+| `config`        | 94.7%  | `tools`   | 90.8%  |
+| `cli`           | 90.0%  | `mcp`     | 88.4%  |
+| `skills`        | 87.6%  | `model`   | 89.8%  |
+| `sandbox`       | 87.9%  | `store`   | 90.1%  |
 
-`policy` 91.8%、`context` 93.7%、`patch` 96.1%、`validation` 98.2%，安全与上下文这两块仍然最扎实。目前最薄的是**入口装配与少数重型工具**：`cli/main.ts` 0%（1 行入口，不可测）、`cli/index.ts` 47.5%、`cli/set-key.ts` 72.2%、`cli/setup.ts` 72.6%、`sandbox/index.ts` 72.3%、`tools/builtin/command.ts` 73.8%、`cli/execute/worktree.ts` 74.3%。
+`policy` 91.8%、`context` 93.7%、`patch` 96.1%、`validation` 98.2%、`worktree` 90.7%，安全与上下文这两块仍然最扎实。目前最薄的是**入口装配与少数重型模块**：`cli/main.ts` 0%（1 行入口，不可测）、`cli/index.ts` 47.5%、`model/message-blocks.ts` 60%、`cli/setup.ts` 72.6%、`model/anthropic.ts` 83.7%、`cli/tui.ts` 84.1%、`policy/pathguard.ts` 84.5%、`model/openai-compat.ts` 85.0%。
 
-分支 75.05% 仍是比行覆盖更值得看的口径——剩下的大头在防御性分支（超时、断流、并发冲突的 `catch` 路径）与重型工具：`runtime/loop/tools.ts`（71 个未命中分支，64.1%）、`tools/builtin/repo.ts`（71 / 58.2%）、`mcp/trust.ts`（42 / 66.7%）、`tools/builtin/command.ts`（32 / 60.5%）、`cli/execute/worktree.ts`（31 / 57.5%）。要抬就抬这些，别用行覆盖刷数字。
+分支 76.78% 仍是比行覆盖更值得看的口径——剩下的大头在防御性分支（超时、断流、并发冲突的 `catch` 路径）与重型模块：`runtime/loop/tools.ts`（71 个未命中分支，64.1%）、`tools/builtin/repo.ts`（36 / 78.8%）、`mcp/trust.ts`（28 / 77.8%）、`mcp/http-security.ts`（25.2% 未命中）与两个模型适配器。P1 已把 `tools/builtin/command.ts` 抬到 93.8%、`cli/execute/worktree.ts` 86.3%、`cli/set-key.ts` 94.4%；下一轮要抬就抬 `loop/tools.ts` 的审批/守卫 `catch` 路径，别用行覆盖刷数字。
 
 **6. ✅ 类型检查强度已收口（2026-12-11 落地）。** 三件事一起做，缺一件都不算"类型安全"：
 
@@ -236,6 +236,6 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
    - 插件 bundle：`src/plugins/manifest.ts` + `discovery.ts`，只扩展 skills 与 mcpServers，MCP 冲突只补空 → `tests/plugins.test.ts`；
    - 沙箱镜像与发布：`infra/docker/Dockerfile` + `.github/workflows/docker-image.yml`，**本机无 Docker，未做真实构建**；
    - 技能多根 + 指纹：`skills/loader.ts` 四根优先级与 sha256 指纹，`.mod/` 继续 gitignore → `tests/skills.test.ts`。
-10. ✅ **`test:coverage` 接进 CI 的 ubuntu 腿**（2026-12-12 落地）：windows 腿仍跑 `npm test`，ubuntu 腿跑 `npm run test:coverage` 并上传 `coverage-lcov`；不设阈值，先看报告。→ 推送后看 Actions。
+10. ✅ **`test:coverage` 接进 CI 的 ubuntu 腿**（2026-12-12 落地）：windows 腿仍跑 `npm test`，ubuntu 腿跑 `npm run test:coverage`、按 `coverage.thresholds` 卡门禁并上传 `coverage-lcov`（门槛失败也上传，便于定位）。→ 推送后看 Actions。
 
 第 3 步之后才动 `loop.ts`：先把重复的 HTTP 层收掉，拆主循环时才不会两边同时改。第 4 步是纯体力活，建议单独开 PR，改动动机与影响面写清楚，避免和功能改动混在一起。第一阶段的模块边界已经换了位置（`runtime/loop/*`），外部只经 `loop/index.ts` 的导出面访问，深路径导入一律改成了 `loop/index.js`。
