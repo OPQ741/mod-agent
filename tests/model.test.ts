@@ -398,6 +398,129 @@ describe('model/anthropic: 请求与响应映射', () => {
     expect(typeof anthropicHeaders?.['anthropic-version']).toBe('string')
   })
 
+  it('按 cacheToolBreakpoint 在工具末尾打断点，MCP 追加工具落在断点之外', async () => {
+    const tools: ToolSpec[] = [
+      ...TOOLS,
+      {
+        name: 'mcp.dynamic',
+        description: 'appended by an MCP server',
+        inputSchema: { type: 'object', properties: {} },
+      },
+    ]
+    const fetchImpl = vi.fn(async () =>
+      okResponse({
+        id: 'm',
+        model: 'claude',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'hi' }],
+        stop_reason: 'end_turn',
+        usage: {},
+      }),
+    )
+    const provider = new AnthropicProvider({ apiKey: 'k', fetchImpl })
+    await provider.generate(baseRequest({ tools, cacheToolBreakpoint: 1 }))
+
+    const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit] | undefined)?.[1]
+    const body = requestBody(init)
+    const sentTools = body.tools as Array<Record<string, unknown>>
+
+    // 断点在第 1 条（内置工具）上：前缀 = tools[0] + system，缓存命中不受 MCP 追加影响
+    expect(sentTools[0]?.cache_control).toEqual({ type: 'ephemeral' })
+    expect(sentTools[1]).not.toHaveProperty('cache_control')
+
+    // 末条消息也要有断点，否则整段会话历史每轮按全价重付
+    const messages = body.messages as Array<{ content: Array<Record<string, unknown>> }>
+    expect(messages.at(-1)?.content.at(-1)?.cache_control).toEqual({ type: 'ephemeral' })
+    // system 仍是字符串：它已被第一个断点覆盖，不需要改成 block 数组
+    expect(body.system).toBe('You are an agent')
+  })
+
+  it('末条消息的断点落在最后一个 text/tool_result 块上，thinking 块不承接', async () => {
+    const fetchImpl = vi.fn(async () =>
+      okResponse({
+        id: 'm',
+        model: 'claude',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'hi' }],
+        stop_reason: 'end_turn',
+        usage: {},
+      }),
+    )
+    const provider = new AnthropicProvider({ apiKey: 'k', fetchImpl })
+    await provider.generate(
+      baseRequest({
+        messages: [
+          { role: 'user', content: 'hello' },
+          {
+            role: 'assistant',
+            content: [
+              { type: 'thinking', thinking: 'reasoning' },
+              { type: 'text', text: 'answer' },
+            ],
+          },
+        ],
+      }),
+    )
+
+    const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit] | undefined)?.[1]
+    const messages = requestBody(init).messages as Array<{
+      content: Array<Record<string, unknown>>
+    }>
+    const last = messages.at(-1)
+    expect(last?.content.at(-1)).toMatchObject({
+      type: 'text',
+      cache_control: { type: 'ephemeral' },
+    })
+    expect(last?.content[0]).not.toHaveProperty('cache_control')
+  })
+
+  it('最后一条消息没有可缓存块（只有 thinking）时不留空断点', async () => {
+    const fetchImpl = vi.fn(async () =>
+      okResponse({
+        id: 'm',
+        model: 'claude',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'hi' }],
+        stop_reason: 'end_turn',
+        usage: {},
+      }),
+    )
+    const provider = new AnthropicProvider({ apiKey: 'k', fetchImpl })
+    await provider.generate(
+      baseRequest({
+        messages: [
+          { role: 'user', content: 'hello' },
+          { role: 'assistant', content: [{ type: 'thinking', thinking: 'reasoning' }] },
+        ],
+      }),
+    )
+
+    const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit] | undefined)?.[1]
+    const messages = requestBody(init).messages as Array<{
+      content: Array<Record<string, unknown>>
+    }>
+    expect(messages.at(-1)?.content.at(-1)).not.toHaveProperty('cache_control')
+  })
+
+  it('promptCache=false 时不发任何 cache_control（代理不透传时的逃生阀）', async () => {
+    const fetchImpl = vi.fn(async () =>
+      okResponse({
+        id: 'm',
+        model: 'claude',
+        role: 'assistant',
+        content: [{ type: 'text', text: 'hi' }],
+        stop_reason: 'end_turn',
+        usage: {},
+      }),
+    )
+    const provider = new AnthropicProvider({ apiKey: 'k', fetchImpl, promptCache: false })
+    await provider.generate(baseRequest())
+
+    const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit] | undefined)?.[1]
+    const body = requestBody(init)
+    expect(JSON.stringify(body)).not.toContain('cache_control')
+  })
+
   it('HTTP 错误分类与 OpenAI 侧保持一致的错误码语义', async () => {
     const provider = new AnthropicProvider({
       apiKey: 'k',

@@ -7,15 +7,41 @@
  */
 
 import { promises as fs } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import os from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 
-import { selectSandbox } from '../src/sandbox/index'
+import { SANDBOX_CONTAINER_PREFIX, selectSandbox } from '../src/sandbox/index'
 import { PathGuard } from '../src/policy/pathguard'
 import { createTempWorkspace, settingsWith } from './helpers'
 
 const enabled = process.env.MOD_AGENT_DOCKER_INTEGRATION === '1'
+const execFileAsync = promisify(execFile)
+
+/** 按前缀列出本进程起的沙箱容器 id。 */
+async function sandboxContainers(): Promise<string[]> {
+  const { stdout } = await execFileAsync('docker', [
+    'ps',
+    '-q',
+    '--filter',
+    `name=${SANDBOX_CONTAINER_PREFIX}`,
+  ])
+  return stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0)
+}
+
+async function waitFor(predicate: () => Promise<boolean>, timeoutMs: number): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await predicate()) return true
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+  return predicate()
+}
 
 // Keep the integration scenario's inline shell probes readable as authored.
 // prettier-ignore
@@ -118,6 +144,52 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       })
     } finally {
       await fs.rm(hostMarker, { force: true })
+      await workspace.cleanup()
+    }
+  })
+
+  it("cancelling a command removes the container instead of orphaning it", async () => {
+    const workspace = await createTempWorkspace()
+
+    try {
+      const selection = await selectSandbox({
+        settings: settingsWith({
+          sandbox: {
+            enabled: true,
+            requireIsolation: true,
+            image: "node:22-alpine",
+          },
+        }),
+        workspaceRoot: workspace.root,
+        assertCwd: (cwd) => new PathGuard({ workspaceRoot: workspace.root }).assertCwd(cwd),
+      })
+      expect(selection.backend.id).toBe("docker")
+
+      const controller = new AbortController()
+      const running = selection.backend.exec(
+        {
+          executable: "node",
+          args: ["-e", "setInterval(() => {}, 1000)"],
+          cwd: workspace.root,
+          timeoutMs: 60_000,
+          networkProfile: "none",
+          reason: "container cleanup integration test",
+        },
+        controller.signal,
+      )
+
+      // 先确认容器真的起来了，否则这条测试会在"根本没启动"的情况下通过
+      const started = await waitFor(async () => (await sandboxContainers()).length > 0, 15_000)
+      expect(started, "sandbox container never appeared in docker ps").toBe(true)
+
+      controller.abort()
+      const cancelled = await running
+      expect(cancelled.cancelled).toBe(true)
+
+      // rm -f 是 await 过的，正常不需要轮询；留一点余量给 daemon 回收
+      const cleaned = await waitFor(async () => (await sandboxContainers()).length === 0, 10_000)
+      expect(cleaned, `orphaned containers: ${(await sandboxContainers()).join(",")}`).toBe(true)
+    } finally {
       await workspace.cleanup()
     }
   })

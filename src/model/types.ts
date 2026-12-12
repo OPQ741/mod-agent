@@ -110,6 +110,17 @@ export interface ModelRequest {
   stopSequences?: string[]
   /** 思考预算（模型内部推理深度，与"快慢档"是两个正交轴）。 */
   effort?: 'low' | 'medium' | 'high'
+  /**
+   * 内置工具数量 —— 前缀缓存断点。
+   *
+   * `ToolRegistry.assemble()` 把内置工具按字母序排在前面、MCP 工具追加在后。
+   * 断点打在**内置工具的最后一条**上，追加的 MCP 工具就落在缓存前缀之外：
+   * MCP server 抖动只会让尾部重新计费，不会把整段工具 schema 的缓存作废。
+   *
+   * 不传时按"全部工具都可缓存"处理（没有 MCP 追加的调用点都是这种情形）。
+   * 只对支持显式断点的后端（Anthropic）有效；OpenAI 兼容端点自动缓存，忽略此字段。
+   */
+  cacheToolBreakpoint?: number
 }
 
 export interface ModelCapabilities {

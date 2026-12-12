@@ -9,6 +9,7 @@
  */
 
 import path from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { stat } from 'node:fs/promises'
 import {
   normalizeCommandRequest,
@@ -189,6 +190,15 @@ function networkIntentGuard(request: { executable: string; args?: string[] }): b
  * 只有在 Docker 真的可用时才启用；不可用时按 `failIfUnavailable` 决定
  * 是拒绝执行还是回落到受限子进程，默认**拒绝**。
  */
+/**
+ * 容器名前缀。
+ *
+ * 存在的唯一目的是**事后能找回容器**：`docker run --rm -i` 被超时杀掉时，
+ * CLI 进程死了、容器还活着，没有名字就只能靠 `docker ps` 人工翻。
+ * 集成测试也按这个前缀断言"没有残留"。
+ */
+export const SANDBOX_CONTAINER_PREFIX = 'mod-sbx-'
+
 export class DockerBackend implements SandboxBackend {
   readonly id = 'docker'
 
@@ -200,6 +210,11 @@ export class DockerBackend implements SandboxBackend {
 
   /** 实际使用的镜像（探测结果或显式配置），供 doctor 与测试断言。 */
   readonly image: string
+  /**
+   * 进程执行器。默认就是 `runProcess`；注入点只为让"容器清理"能离线单测 ——
+   * 这段逻辑恰恰只在超时/取消时触发，不注入就只能等真 Docker 的集成任务。
+   */
+  private readonly runner: typeof runProcess
 
   constructor(
     private readonly options: {
@@ -208,13 +223,15 @@ export class DockerBackend implements SandboxBackend {
       maxTotalOutputBytes: number
       image?: string
       envAllowlist?: readonly string[]
+      runProcess?: typeof runProcess
     },
   ) {
     this.image = options.image ?? 'node:22-alpine'
+    this.runner = options.runProcess ?? runProcess
   }
 
   async isAvailable(): Promise<boolean> {
-    const probe = await runProcess(
+    const probe = await this.runner(
       normalizeCommandRequest({
         executable: 'docker',
         args: ['info'],
@@ -229,7 +246,7 @@ export class DockerBackend implements SandboxBackend {
   }
 
   async isRootless(): Promise<boolean> {
-    const probe = await runProcess(
+    const probe = await this.runner(
       normalizeCommandRequest({
         executable: 'docker',
         args: ['info', '--format', '{{json .SecurityOptions}}'],
@@ -252,6 +269,14 @@ export class DockerBackend implements SandboxBackend {
     // 与受限子进程后端同理：默认网络档位在这里补齐（Docker 的默认是 `none`）。
     const req = normalizeCommandRequest(request, { networkProfile: this.defaultNetworkProfile })
     const workspaceOwner = await resolveWorkspaceOwner(this.options.workspaceRoot)
+    /**
+     * 每条命令一个唯一容器名。
+     *
+     * 不能省：`docker run -i` 被父进程的 SIGTERM/SIGKILL 打断时，容器本身收不到信号，
+     * 会继续跑（还挂着 rw 的工作区）——`--rm` 只在容器**退出**时生效。
+     * 有名字，才能在 `finally` 里 `docker rm -f` 把它找回来。
+     */
+    const containerName = `${SANDBOX_CONTAINER_PREFIX}${randomUUID()}`
     const args = buildDockerRunArgs({
       workspaceRoot: this.options.workspaceRoot,
       cwd: req.cwd,
@@ -259,27 +284,43 @@ export class DockerBackend implements SandboxBackend {
       networkProfile: req.networkProfile,
       executable: req.executable,
       args: req.args,
+      name: containerName,
       ...(workspaceOwner ? { user: workspaceOwner } : {}),
     })
-    const result = await runProcess(
-      normalizeCommandRequest({
-        executable: 'docker',
-        args,
-        cwd: this.options.workspaceRoot,
-        timeoutMs: req.timeoutMs,
-        networkProfile: req.networkProfile,
-        reason: req.reason,
-      }),
-      {
-        maxOutputChars: this.options.maxOutputChars,
-        maxTotalOutputBytes: this.options.maxTotalOutputBytes,
-        ...(signal ? { signal } : {}),
-        ...(options?.onOutput ? { onOutput: options.onOutput } : {}),
-        ...(this.options.envAllowlist ? { envAllowlist: this.options.envAllowlist } : {}),
-      },
-    )
+    let result: RunProcessResult
+    try {
+      result = await this.runner(
+        normalizeCommandRequest({
+          executable: 'docker',
+          args,
+          cwd: this.options.workspaceRoot,
+          timeoutMs: req.timeoutMs,
+          networkProfile: req.networkProfile,
+          reason: req.reason,
+        }),
+        {
+          maxOutputChars: this.options.maxOutputChars,
+          maxTotalOutputBytes: this.options.maxTotalOutputBytes,
+          ...(signal ? { signal } : {}),
+          ...(options?.onOutput ? { onOutput: options.onOutput } : {}),
+          ...(this.options.envAllowlist ? { envAllowlist: this.options.envAllowlist } : {}),
+        },
+      )
+    } catch (err) {
+      // 起不来或执行器自己抛错时同样可能留下容器
+      await this.forceRemoveContainer(containerName)
+      throw err
+    }
     if (result.spawnError) {
+      await this.forceRemoveContainer(containerName)
       throw new AppError('SANDBOX_FAILURE', `Docker sandbox failed to start: ${result.spawnError}`)
+    }
+    /**
+     * 只有"被我们打断"的路径需要善后：正常退出时容器已被 `--rm` 删掉，
+     * 再补一次 `docker rm -f` 只会多付一次进程启动。
+     */
+    if (result.killed) {
+      await this.forceRemoveContainer(containerName)
     }
     return {
       exitCode: result.exitCode,
@@ -290,6 +331,30 @@ export class DockerBackend implements SandboxBackend {
       cancelled: result.cancelled,
       truncated: result.truncated,
       outputLimitExceeded: result.outputLimitExceeded,
+    }
+  }
+
+  /**
+   * 强制删除容器。
+   *
+   * 语义上必须**永不抛错**：这是错误路径上的清理，清理失败不该盖掉真正的原因
+   * （超时/取消）。`rm -f` 对已退出的容器也能用，对不存在的容器返回非零——忽略即可。
+   */
+  private async forceRemoveContainer(name: string): Promise<void> {
+    try {
+      await this.runner(
+        normalizeCommandRequest({
+          executable: 'docker',
+          args: ['rm', '-f', name],
+          cwd: this.options.workspaceRoot,
+          timeoutMs: 15_000,
+          networkProfile: 'none',
+          reason: `clean up sandbox container ${name}`,
+        }),
+        { maxOutputChars: 4096, maxTotalOutputBytes: 4096 },
+      )
+    } catch {
+      /* 清理失败不覆盖原始错误；容器名可在 docker ps 里按前缀找到 */
     }
   }
 }
@@ -333,10 +398,13 @@ export function buildDockerRunArgs(spec: {
   executable: string
   args: readonly string[]
   user?: { uid: number; gid: number }
+  /** 容器名。给了才能在被超时打断后 `docker rm -f` 找回来（见 DockerBackend.exec）。 */
+  name?: string
 }): string[] {
   return [
     'run',
     '--rm',
+    ...(spec.name ? ['--name', spec.name] : []),
     '-i',
     '--network',
     spec.networkProfile === 'none' ? 'none' : 'bridge',

@@ -43,8 +43,19 @@ export type ModelStreamEvent =
 
 export interface GatewayOptions {
   provider: ModelProvider
-  /** 单次请求超时（毫秒）。 */
+  /** 单次非流式请求超时（毫秒）。 */
   timeoutMs?: number
+  /**
+   * 流式请求的**空闲**超时（毫秒）：多久没有收到任何增量就判定断流。
+   *
+   * 流式不能复用 `timeoutMs` 当总时长：一个带思考 + 多轮工具调用的长回合，
+   * 正文一直在动，总时长的定时器却会在第 5 分钟把整轮砍掉，而且因为已经吐过
+   * 增量不能重试 —— 用户看到的是"说了半小时，然后失败"。默认取
+   * `min(timeoutMs, 120s)`：不改变"交互式默认尽快失败"的既有口径。
+   */
+  streamIdleTimeoutMs?: number
+  /** 流式请求的硬上限（毫秒），防止"每 89 秒吐一个字"永远拖住一轮。 */
+  streamMaxDurationMs?: number
   maxRetries?: number
   /** 退避上限（毫秒）。 */
   maxBackoffMs?: number
@@ -88,9 +99,16 @@ const EMPTY_USAGE: UsageTotals = {
   retries: 0,
 }
 
+/** 流式空闲超时的默认上限：再慢的模型也不该两分钟一个增量都没有（ping 不算增量）。 */
+const STREAM_IDLE_CAP_MS = 120_000
+/** 流式单次请求的默认硬上限，防止"很久才吐一个字"无限拖住一轮。 */
+const STREAM_MAX_DURATION_MS = 1_800_000
+
 export class ModelGateway {
   private readonly provider: ModelProvider
   private readonly timeoutMs: number
+  private readonly streamIdleTimeoutMs: number
+  private readonly streamMaxDurationMs: number
   private readonly maxRetries: number
   private readonly maxBackoffMs: number
   private readonly baseBackoffMs: number
@@ -104,6 +122,10 @@ export class ModelGateway {
     this.provider = options.provider
     // Interactive defaults fail promptly; users can raise either limit in settings.
     this.timeoutMs = options.timeoutMs ?? 300_000
+    this.streamIdleTimeoutMs =
+      options.streamIdleTimeoutMs ?? Math.min(this.timeoutMs, STREAM_IDLE_CAP_MS)
+    this.streamMaxDurationMs =
+      options.streamMaxDurationMs ?? Math.max(this.timeoutMs, STREAM_MAX_DURATION_MS)
     this.maxRetries = Math.min(options.maxRetries ?? 2, 15)
     this.maxBackoffMs = options.maxBackoffMs ?? 30_000
     this.baseBackoffMs = options.baseBackoffMs ?? 500
@@ -227,10 +249,29 @@ export class ModelGateway {
 
       let sawDelta = false
       const controller = new AbortController()
-      const timer = setTimeout(() => controller.abort(new Error('model timeout')), this.timeoutMs)
+      /**
+       * 两条计时器分工：**空闲**计时器在每个增量后重置，**硬上限**只兜底。
+       *
+       * 这里刻意不沿用 `timeoutMs` 做总时长：那会让"活得好好的长回合"在第 5 分钟
+       * 被砍，而且因 `sawDelta` 已经为 true 不允许重试，整轮白跑。
+       */
+      let timeoutKind: 'idle' | 'max' | undefined
+      let idleTimer: NodeJS.Timeout | undefined
+      const armIdle = (): void => {
+        if (idleTimer) clearTimeout(idleTimer)
+        idleTimer = setTimeout(() => {
+          timeoutKind = 'idle'
+          controller.abort(new Error('model stream idle timeout'))
+        }, this.streamIdleTimeoutMs)
+      }
+      const maxTimer = setTimeout(() => {
+        timeoutKind = 'max'
+        controller.abort(new Error('model stream max duration exceeded'))
+      }, this.streamMaxDurationMs)
       const onOuterAbort = (): void => controller.abort(signal?.reason)
       signal?.addEventListener('abort', onOuterAbort, { once: true })
       if (signal?.aborted) onOuterAbort()
+      armIdle()
 
       let iterator: AsyncIterator<ModelStreamChunk> | undefined
       try {
@@ -247,6 +288,7 @@ export class ModelGateway {
             return
           }
           sawDelta = true
+          armIdle()
           yield { type: 'delta', delta: chunk }
         }
         throw new AppError(
@@ -258,7 +300,9 @@ export class ModelGateway {
         if (controller.signal.aborted && !signal?.aborted) {
           lastError = new AppError(
             'MODEL_TIMEOUT',
-            `Model request timed out after ${this.timeoutMs}ms (streaming)`,
+            timeoutKind === 'max'
+              ? `Model stream exceeded the ${this.streamMaxDurationMs}ms hard cap`
+              : `Model stream stalled: no output for ${this.streamIdleTimeoutMs}ms`,
             { cause: err },
           )
         } else {
@@ -280,7 +324,8 @@ export class ModelGateway {
         yield { type: 'retry', event: backoff.event }
         await this.sleepFn(backoff.event.retryDelayMs, signal)
       } finally {
-        clearTimeout(timer)
+        if (idleTimer) clearTimeout(idleTimer)
+        clearTimeout(maxTimer)
         signal?.removeEventListener('abort', onOuterAbort)
         if (controller.signal.aborted && iterator?.return) {
           // Do not await provider cleanup: a broken iterator may ignore both abort and return().

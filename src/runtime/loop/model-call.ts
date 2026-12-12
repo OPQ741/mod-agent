@@ -60,6 +60,11 @@ export async function* callModel(
           : rt.options.systemPrompt,
       messages: turn.sentMessages.filter((m) => m.role !== 'system'),
       tools: turn.assembled.specs,
+      /**
+       * 装配阶段算好的断点位置，交给适配器决定要不要用。
+       * 传 0 没有意义（等于"没有内置工具"），适配器会按"全部可缓存"处理。
+       */
+      cacheToolBreakpoint: turn.assembled.cacheBreakpoint,
       maxTokens: 8_192,
     }
 

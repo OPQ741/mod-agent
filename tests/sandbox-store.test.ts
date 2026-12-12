@@ -17,8 +17,10 @@ import {
   describeSpawnFailure,
   killTree,
   runProcess,
+  type RunProcessResult,
 } from '../src/sandbox/process-runner'
 import {
+  DockerBackend,
   RestrictedSubprocessBackend,
   applyWorkspaceSandboxPolicy,
   buildDockerRunArgs,
@@ -614,6 +616,34 @@ describe('sandbox/docker: 加固参数不依赖镜像默认值', () => {
     expect(args.slice(args.indexOf('-e'), args.indexOf('-e') + 2)).toEqual(['-e', 'HOME=/tmp'])
   })
 
+  it('给了容器名就放在 docker 选项区，且仍以 `--` 结束选项解析', () => {
+    const args = buildDockerRunArgs({
+      workspaceRoot: 'workspace',
+      cwd: 'workspace',
+      image: 'node:22-alpine',
+      networkProfile: 'none',
+      executable: 'node',
+      args: ['-e', '0'],
+      name: 'mod-sbx-test',
+    })
+    const nameAt = args.indexOf('--name')
+    expect(args.slice(nameAt, nameAt + 2)).toEqual(['--name', 'mod-sbx-test'])
+    // 容器名必须在 `--` 之前，否则会被当成镜像后的命令
+    expect(nameAt).toBeLessThan(args.indexOf('--'))
+  })
+
+  it('没给容器名时不生成 --name（保持旧行为）', () => {
+    const args = buildDockerRunArgs({
+      workspaceRoot: 'workspace',
+      cwd: 'workspace',
+      image: 'node:22-alpine',
+      networkProfile: 'none',
+      executable: 'node',
+      args: ['-e', '0'],
+    })
+    expect(args).not.toContain('--name')
+  })
+
   it('用户提供的镜像名不能注入 docker run 选项', () => {
     const args = buildDockerRunArgs({
       workspaceRoot: 'workspace',
@@ -639,6 +669,135 @@ describe('sandbox/docker: 加固参数不依赖镜像默认值', () => {
     })
     const networkAt = args.indexOf('--network')
     expect(args[networkAt + 1]).toBe('bridge')
+  })
+})
+
+/* ------------------------------------------------------------------ *
+ * Docker 后端：超时/取消时的容器清理
+ *
+ * 这段逻辑只在"容器已经被 docker run 起起来、然后我们打断 CLI"时触发，
+ * 真 Docker 集成任务不跑就永远没有断言。用注入的进程执行器把分支覆盖掉。
+ * ------------------------------------------------------------------ */
+
+function fakeDockerResult(overrides: Partial<RunProcessResult> = {}): RunProcessResult {
+  return {
+    exitCode: 0,
+    stdout: '',
+    stderr: '',
+    durationMs: 1,
+    timedOut: false,
+    cancelled: false,
+    truncated: false,
+    outputLimitExceeded: false,
+    killed: false,
+    ...overrides,
+  }
+}
+
+describe('sandbox/docker: 超时与取消时清理容器', () => {
+  const workspaceRoot = process.cwd()
+  const command = {
+    executable: 'node',
+    args: ['-e', 'setInterval(() => {}, 1000)'],
+    cwd: workspaceRoot,
+    timeoutMs: 1_000,
+    networkProfile: 'none' as const,
+    reason: 'container cleanup unit test',
+  }
+
+  function backendWith(handler: typeof runProcess): DockerBackend {
+    return new DockerBackend({
+      workspaceRoot,
+      maxOutputChars: 4096,
+      maxTotalOutputBytes: 4096,
+      runProcess: handler,
+    })
+  }
+
+  it('正常退出不补第二次 rm —— 容器已由 --rm 删除', async () => {
+    const calls: string[][] = []
+    const backend = backendWith(async (request) => {
+      calls.push([...request.args])
+      return fakeDockerResult()
+    })
+
+    const result = await backend.exec(command)
+
+    expect(result.exitCode).toBe(0)
+    expect(calls).toHaveLength(1)
+    expect(calls[0]).toContain('--name')
+  })
+
+  it('被超时打断时按容器名 docker rm -f，容器不会留下来', async () => {
+    const calls: Array<{ executable: string; args: string[] }> = []
+    const backend = backendWith(async (request) => {
+      calls.push({ executable: request.executable, args: [...request.args] })
+      if (request.args[0] === 'run') {
+        return fakeDockerResult({ timedOut: true, killed: true, exitCode: 128 })
+      }
+      return fakeDockerResult()
+    })
+
+    const result = await backend.exec(command)
+
+    expect(result.timedOut).toBe(true)
+    expect(calls).toHaveLength(2)
+    const run = calls[0]
+    expect(run).toBeDefined()
+    const nameAt = run?.args.indexOf('--name') ?? -1
+    const name = run?.args[nameAt + 1]
+    expect(name).toMatch(/^mod-sbx-/u)
+    expect(calls[1]).toEqual({ executable: 'docker', args: ['rm', '-f', name] })
+  })
+
+  it('spawn 失败时先清理再抛 SANDBOX_FAILURE', async () => {
+    const removals: string[] = []
+    const backend = backendWith(async (request) => {
+      if (request.args[0] === 'run') return fakeDockerResult({ spawnError: 'ENOENT', exitCode: 1 })
+      removals.push(request.args.join(' '))
+      return fakeDockerResult()
+    })
+
+    await expect(backend.exec(command)).rejects.toMatchObject({ code: 'SANDBOX_FAILURE' })
+    expect(removals).toHaveLength(1)
+    expect(removals[0]).toContain('rm -f mod-sbx-')
+  })
+
+  it('执行器自己抛错时也先清理，再抛出原始错误', async () => {
+    const removals: string[] = []
+    const backend = backendWith(async (request) => {
+      if (request.args[0] === 'run') throw new Error('spawn boom')
+      removals.push(request.args.join(' '))
+      return fakeDockerResult()
+    })
+
+    await expect(backend.exec(command)).rejects.toThrow('spawn boom')
+    expect(removals).toHaveLength(1)
+  })
+
+  it('清理失败不覆盖原始结果：取消仍然如实返回', async () => {
+    const backend = backendWith(async (request) => {
+      if (request.args[0] === 'run') {
+        return fakeDockerResult({ cancelled: true, killed: true, exitCode: 128 })
+      }
+      throw new Error('docker rm failed')
+    })
+
+    const result = await backend.exec(command)
+
+    expect(result.cancelled).toBe(true)
+  })
+
+  it('可用性与 rootless 探测读取 docker info 输出', async () => {
+    const backend = backendWith(async (request) => {
+      if (request.args.includes('{{json .SecurityOptions}}')) {
+        return fakeDockerResult({ stdout: '["name=rootless"]' })
+      }
+      return fakeDockerResult()
+    })
+
+    await expect(backend.isAvailable()).resolves.toBe(true)
+    await expect(backend.isRootless()).resolves.toBe(true)
   })
 })
 

@@ -443,6 +443,79 @@ describe('model/gateway: 流式重试语义', () => {
     expect(Date.now() - startedAt).toBeLessThan(500)
   })
 
+  it('持续吐增量的长回合不会被总时长砍断（空闲计时器随增量重置）', async () => {
+    const provider = new FakeStreamProvider(async function* () {
+      for (let index = 0; index < 10; index += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 40))
+        yield { type: 'text', text: `chunk-${index} ` }
+      }
+      yield { type: 'end', response: emptyResponse({ text: 'done' }) }
+    })
+    /**
+     * `timeoutMs: 50` 但整轮超过 50ms —— 旧实现会在这里抛 MODEL_TIMEOUT。
+     * 空闲超时给 200ms，每个增量的间隔（40ms）远小于它，所以这一轮必须跑完。
+     */
+    const gateway = new ModelGateway({
+      provider,
+      timeoutMs: 50,
+      streamIdleTimeoutMs: 200,
+      maxRetries: 0,
+    })
+    const startedAt = Date.now()
+    const events: string[] = []
+    for await (const event of gateway.stream(baseRequest())) events.push(event.type)
+
+    expect(Date.now() - startedAt).toBeGreaterThan(50)
+    expect(events.at(-1)).toBe('done')
+  })
+
+  it('增量停止后按空闲超时失败，并说明是 stalled 而不是总时长', async () => {
+    const provider = new FakeStreamProvider(async function* () {
+      yield { type: 'text', text: 'first' }
+      await new Promise<void>(() => {})
+    })
+    const gateway = new ModelGateway({
+      provider,
+      timeoutMs: 10_000,
+      streamIdleTimeoutMs: 40,
+      maxRetries: 0,
+    })
+    const received: string[] = []
+
+    await expect(async () => {
+      for await (const event of gateway.stream(baseRequest())) received.push(event.type)
+    }).rejects.toMatchObject({
+      code: 'MODEL_TIMEOUT',
+      message: 'Model stream stalled: no output for 40ms',
+    })
+    expect(received).toEqual(['delta'])
+  })
+
+  it('慢速流超过硬上限时按 max duration 失败，而不是无限拖住', async () => {
+    const provider = new FakeStreamProvider(async function* () {
+      for (let index = 0; index < 20; index += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        yield { type: 'text', text: 'x' }
+      }
+    })
+    const gateway = new ModelGateway({
+      provider,
+      timeoutMs: 10_000,
+      streamIdleTimeoutMs: 1_000,
+      streamMaxDurationMs: 60,
+      maxRetries: 0,
+    })
+
+    await expect(async () => {
+      for await (const _event of gateway.stream(baseRequest())) {
+        // 每个增量都在空闲窗口内，唯一能终止它的是硬上限
+      }
+    }).rejects.toMatchObject({
+      code: 'MODEL_TIMEOUT',
+      message: 'Model stream exceeded the 60ms hard cap',
+    })
+  })
+
   it('provider 忽略 AbortSignal 时，用户取消仍会及时结束', async () => {
     const controller = new AbortController()
     const provider = new FakeStreamProvider(async function* () {

@@ -38,6 +38,13 @@ export interface AnthropicOptions {
   fetchImpl?: typeof fetch
   /** 费用估算单价；不传则用内置默认价（见 `model/catalog.ts`）。 */
   pricing?: ModelPricing
+  /**
+   * 是否发送显式缓存断点（默认开）。
+   *
+   * 关掉是一种逃生阀：代理/网关如果不透传 `cache_control`，会以 400 拒绝整个请求，
+   * 用户至少还有"关掉缓存、先跑起来"这一条路，而不是换后端。
+   */
+  promptCache?: boolean
 }
 
 export class AnthropicProvider implements ModelProvider {
@@ -58,6 +65,7 @@ export class AnthropicProvider implements ModelProvider {
   private readonly version: string
   private readonly doFetch: typeof fetch
   private readonly pricing: ModelPricing
+  private readonly promptCache: boolean
 
   constructor(options: AnthropicOptions = {}) {
     this.baseUrl = (options.baseUrl ?? 'https://api.anthropic.com').replace(/\/+$/, '')
@@ -65,10 +73,11 @@ export class AnthropicProvider implements ModelProvider {
     this.version = options.anthropicVersion ?? '2023-06-01'
     this.doFetch = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
     this.pricing = options.pricing ?? DEFAULT_PRICING
+    this.promptCache = options.promptCache ?? true
   }
 
   async generate(input: ModelRequest, signal?: AbortSignal): Promise<ModelResponse> {
-    const response = await this.post(buildAnthropicBody(input, false), signal)
+    const response = await this.post(buildAnthropicBody(input, false, this.promptCache), signal)
     const json: unknown = await response.json()
     return parseAnthropicResponse(json, input.model, this.pricing)
   }
@@ -84,7 +93,7 @@ export class AnthropicProvider implements ModelProvider {
     input: ModelRequest,
     signal?: AbortSignal,
   ): AsyncGenerator<ModelStreamChunk, void, void> {
-    const response = await this.post(buildAnthropicBody(input, true), signal)
+    const response = await this.post(buildAnthropicBody(input, true, this.promptCache), signal)
     if (!response.body) {
       throw new AppError(
         'MODEL_INVALID_OUTPUT',
@@ -115,10 +124,27 @@ export class AnthropicProvider implements ModelProvider {
 }
 
 /** 请求体：非流式与流式只差一个 `stream` 开关，其余字段必须完全一致。 */
-function buildAnthropicBody(input: ModelRequest, stream: boolean): Record<string, unknown> {
+function buildAnthropicBody(
+  input: ModelRequest,
+  stream: boolean,
+  promptCache: boolean,
+): Record<string, unknown> {
   const messages = input.messages
     .filter((m) => m.role !== 'system')
     .map((m) => toAnthropicMessage(m))
+
+  /**
+   * 缓存断点按 Anthropic 的前缀层级（`tools` → `system` → `messages`）打两处：
+   *
+   * 1. **内置工具的最后一条**：前缀里 tools 在最前，打在这里等于把
+   *    tools + system 一起缓存；MCP 追加工具落在断点之后，不影响命中。
+   * 2. **最后一条消息的最后一个可缓存块**：把不断增长的会话历史也纳入缓存，
+   *    否则每一轮都要为整段历史按全价重付一次输入。
+   *
+   * system 保持字符串形态：它已经落在第 1 个断点覆盖的前缀里，不需要单独
+   * 改成 block 数组（少一处形状变更，也少一处和既有断言的摩擦）。
+   */
+  if (promptCache) markMessageCacheTail(messages)
 
   const body: Record<string, unknown> = {
     model: input.model,
@@ -130,13 +156,61 @@ function buildAnthropicBody(input: ModelRequest, stream: boolean): Record<string
     ...(stream ? { stream: true } : {}),
   }
   if (input.tools.length > 0) {
-    body.tools = input.tools.map((tool) => ({
+    const tools: Array<Record<string, unknown>> = input.tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
       input_schema: tool.inputSchema,
     }))
+    if (promptCache) applyToolCacheBreakpoint(tools, input.cacheToolBreakpoint)
+    body.tools = tools
   }
   return body
+}
+
+/** Anthropic 显式断点标记；TTL 由服务端决定（默认 5 分钟）。 */
+const EPHEMERAL_CACHE = { type: 'ephemeral' } as const
+
+/**
+ * 在工具列表的断点位置写 `cache_control`。
+ *
+ * 不传断点时按"全部工具都可缓存"处理：没有 MCP 追加的调用点（压缩、子任务）
+ * 都是这种形状，把断点落在最后一条才不浪费。
+ */
+function applyToolCacheBreakpoint(
+  tools: Array<Record<string, unknown>>,
+  breakpoint: number | undefined,
+): void {
+  const requested = breakpoint !== undefined && breakpoint > 0 ? breakpoint : tools.length
+  const index = Math.min(Math.max(requested, 1), tools.length) - 1
+  const target = tools[index]
+  if (!target) return
+  tools[index] = { ...target, cache_control: { ...EPHEMERAL_CACHE } }
+}
+
+/**
+ * 给最后一条消息打缓存断点。
+ *
+ * 只认 `text` / `tool_result`：`thinking` 块对 `cache_control` 的支持在不同版本上
+ * 不一致，打在它上面可能换回一个 400，而收益只是"最后一段思考也进缓存" ——
+ * 不值得用请求合法性去换。
+ */
+function markMessageCacheTail(messages: Array<Record<string, unknown>>): void {
+  const last = messages.at(-1)
+  if (!last) return
+  const content = last.content
+  if (typeof content === 'string') {
+    if (content.length === 0) return
+    last.content = [{ type: 'text', text: content, cache_control: { ...EPHEMERAL_CACHE } }]
+    return
+  }
+  if (!Array.isArray(content)) return
+  for (let index = content.length - 1; index >= 0; index -= 1) {
+    const block = content[index] as Record<string, unknown> | undefined
+    if (!block) continue
+    if (block.type !== 'text' && block.type !== 'tool_result') continue
+    content[index] = { ...block, cache_control: { ...EPHEMERAL_CACHE } }
+    return
+  }
 }
 
 /**
