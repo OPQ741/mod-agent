@@ -10,7 +10,19 @@ import {
 } from '../model/profiles'
 import { loadCredentials, saveProfileCredential } from './credentials'
 import type { CliIo } from './io'
+import { normalizeProviderId } from './provider'
 import { getMcpHttp } from '../mcp/http-security'
+
+/**
+ * 根命令的 `--provider` 与子命令共用同一套别名（`openai` / `claude` / `compat`）。
+ * 不归一化会让 `mod --provider openai models add` 直接撞上 Zod 枚举，
+ * 报成"档案无效"而不是"provider 非法"——所以这里统一收口一次。
+ */
+function requireProvider(raw: string): 'anthropic' | 'openai-compat' {
+  const provider = normalizeProviderId(raw)
+  if (!provider) throw new Error(`--provider 非法：${raw}（可选 anthropic | openai-compat）`)
+  return provider
+}
 
 export interface ModelCommandContext {
   io: CliIo
@@ -184,11 +196,12 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
             model?: string
             baseUrl?: string
           }>()
-          const provider = options.provider ?? globalOptions.provider
+          const rawProvider = options.provider ?? globalOptions.provider
           const model = options.model ?? globalOptions.model
           const baseUrl = options.baseUrl ?? globalOptions.baseUrl
-          if (!provider || !model || !baseUrl)
+          if (!rawProvider || !model || !baseUrl)
             throw new Error('必须提供 --provider、--model 和 --base-url')
+          const provider = requireProvider(rawProvider)
           if ((options.inputPrice === undefined) !== (options.outputPrice === undefined)) {
             throw new Error('--input-price 与 --output-price 必须同时提供；未知价格请不要伪填为 0')
           }
@@ -320,7 +333,8 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
             model?: string
             baseUrl?: string
           }>()
-          const provider = options.provider ?? globalOptions.provider
+          const rawProvider = options.provider ?? globalOptions.provider
+          const provider = rawProvider === undefined ? undefined : requireProvider(rawProvider)
           const model = options.model ?? globalOptions.model
           const baseUrl = options.baseUrl ?? globalOptions.baseUrl
           const file = await loadModelProfiles(context.homeDir)

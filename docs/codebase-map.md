@@ -159,7 +159,7 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 **4. ✅ 分层约束已进 CI（2026-12-10 落地）。** 规则表在 `eslint.boundaries.mjs`，`eslint.config.mjs` 只做 `...boundaryConfigs()` 展开（不然根配置要从 67 行涨到 430 行）。表里按目录声明"不能依赖谁"：`shared` 禁一切跨层 + 禁 fs/child_process/http/net（它是纯函数层）；`store`、`model`、`policy`、`context`、`tools`、`sandbox`、`validation`、`mcp`、`sdk` 各自禁掉不该依赖的上层；`runtime` 禁 `node:child_process`、禁直连厂商适配器、禁反向依赖 `cli`/`sdk`。规则只覆盖"今天成立"的边，留白的就是 §5 表里那 4 条借道——把它们消除后再收紧。`runtime` 的 `node:fs` 单列成一条针对 `loop/artifacts.ts`、`runtime.ts` 的例外记录，其他 runtime 文件新增读盘会直接红（产物落盘原来散在 `loop.ts`，现在只在这一个文件里）。
 最新一次全量 `npm run lint:eslint` 零告警；用临时违规文件验证过三类规则（跨层、`node:child_process`、`node:fs/promises`）都会拦，且同一行只报一次（探针已删）。
 
-**5. ✅ 覆盖率基线已建立（2026-12-10 落地）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`，`coverage` 段暂时**不设阈值**（先有基线再谈门槛）。CI 自 2026-12-12 起只在 ubuntu 腿采集并上传 `coverage-lcov`，windows 腿保持普通测试（§7 第 10 条）。
+**5. ✅ 覆盖率基线已建立（2026-12-10 落地），并已升级为门禁（2026-12-12 落地，P0）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`；`coverage.thresholds` 已按实测基线 ratchet 为 **语句 85 / 分支 74 / 函数 88 / 行 87.5**（比 2026-12-12 实测值低 0.5–1.4pp 以吸收平台差异，但四项都高于改造前基线，回退到旧水平会直接红）。阈值只允许往上抬，不开 `autoUpdate`（它会改写配置文件、把门槛变化混进业务 diff）。CI 自 2026-12-12 起只在 ubuntu 腿采集并上传 `coverage-lcov`（门槛失败也上传，便于定位），windows 腿保持普通测试（§7 第 10 条）。
 
 当前基线（2026-12-12 复测，本机 `--testTimeout=120000`）：语句 85.88%、分支 75.05%、函数 88.96%、行 88.87%（997 通过 / 4 跳过 / 0 失败，共 1,001 条）。上一版（2026-12-11）为 83.6% / 71.38% / 87.57% / 86.47%（817 条）。提升来自 7 个新的单元测试文件（`cli-render` / `cli-repl` / `cli-args` / `cli-approval` / `models-command` / `logger` / `runtime-delivery`，共 182 条）：把 `cli/` 的表现层与 `observability` 从"只被端到端间接覆盖"改成逐分支直测。
 

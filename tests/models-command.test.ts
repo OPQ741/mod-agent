@@ -188,11 +188,11 @@ describe('models · add', () => {
     expect(file.profiles[0]?.authRequired).toBe(true)
   })
 
-  it('provider / model / base-url 可来自根命令的全局选项', async () => {
+  it('provider / model / base-url 可来自根命令的全局选项，且方括号别名被归一化', async () => {
     const { io } = await run(['models', 'add', '--id', 'global'], {
       rootOptions: [
         '--provider',
-        'openai-compat',
+        'openai',
         '--model',
         'gpt-4o-mini',
         '--base-url',
@@ -201,7 +201,20 @@ describe('models · add', () => {
     })
     expect(io.stdoutText()).toContain('已保存模型档案 global')
     const file = await loadModelProfiles(home.root)
+    // `openai` 是根命令的别名，落盘必须是协议名 `openai-compat`；
+    // 否则下一次 `models test` 会按错误分支拼端点。
     expect(file.profiles[0]).toMatchObject({ provider: 'openai-compat', model: 'gpt-4o-mini' })
+  })
+
+  it('全局 provider 非法时给 --provider 的明确提示，而不是笼统的"档案无效"', async () => {
+    const { io, exitCodes } = await run(['models', 'add', '--id', 'bad'], {
+      rootOptions: ['--provider', 'gemini', '--model', 'm', '--base-url', 'https://g.example.com'],
+    })
+    expect(io.stderrText()).toContain('--provider 非法：gemini（可选 anthropic | openai-compat）')
+    // 不能退化成 Zod 的 "Invalid enum value" —— 用户看不懂，也定位不到是哪个参数
+    expect(io.stderrText()).not.toContain('Invalid enum')
+    expect(exitCodes).toEqual([1])
+    await expect(loadModelProfiles(home.root)).resolves.toEqual({ version: 1, profiles: [] })
   })
 
   it('非法 baseUrl（带 query 或非 http）由 schema 拦下，档案不落盘', async () => {
@@ -335,6 +348,17 @@ describe('models · edit', () => {
     await run(['models', 'edit', 'gw', '--provider', 'anthropic'])
     const file = await loadModelProfiles(home.root)
     expect(file.profiles[0]?.authRequired).toBe(true)
+  })
+
+  it('edit 的 provider 也接受全局选项别名（claude → anthropic）', async () => {
+    await addProfile()
+    await run(['models', 'edit', 'gw'], {
+      rootOptions: ['--provider', 'claude'],
+    })
+    const file = await loadModelProfiles(home.root)
+    expect(file.profiles[0]).toMatchObject({ id: 'gw', provider: 'anthropic', authRequired: true })
+    // 只改 provider 时其余字段保持不变
+    expect(file.profiles[0]?.model).toBe('gpt-4o')
   })
 })
 

@@ -30,11 +30,16 @@ export default defineConfig({
     pool: 'forks',
     restoreMocks: true,
     /**
-     * 覆盖率只统计 `src/`，且**暂时不设阈值**。
+     * 覆盖率只统计 `src/`，阈值自 2026-12-12 起生效（P0：把基线变成门禁）。
      *
-     * 先有基线，再谈门槛：一上来定 80% 只会逼出"为了数字而写"的断言，反而稀释
-     * 真正的回归用例。基线数字记在 `docs/codebase-map.md` §6；要设门槛时用
-     * `thresholds.autoUpdate` 或手工 ratchet，只允许往上抬。
+     * 门槛按**实测基线**向下留 0.5–1.4pp 余量，而不是拍一个 80%：
+     * - 2026-12-12 本机基线：语句 85.88% / 分支 75.05% / 函数 88.96% / 行 88.87%；
+     * - 余量用来吸收平台差异（符号链接类用例只在 Linux 跑，`win32` 分支只在 Windows 命中）；
+     * - 但门槛必须高于上一版基线（语句 83.6% / 分支 71.38% / 函数 87.57% / 行 86.47%），
+     *   否则"覆盖率回退到改造前"也能通过。
+     *
+     * 只允许往上抬：补完一批用例后，把四个数字抬到新的实测值下方 0.5pp 以内。
+     * 不要开 `autoUpdate`——它会在每次跑测试时改写本文件，让门槛变化混进业务 diff。
      */
     coverage: {
       provider: 'v8',
@@ -42,6 +47,12 @@ export default defineConfig({
       include: ['src/**/*.ts'],
       // 纯 re-export 的门面文件没有可执行逻辑，计入分母只会让数字好看
       exclude: ['src/index.ts'],
+      thresholds: {
+        statements: 85,
+        branches: 74,
+        functions: 88,
+        lines: 87.5,
+      },
     },
   },
 })

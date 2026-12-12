@@ -92,14 +92,15 @@ jobs:
         run: npm test
 
       - name: Upload coverage report
-        # 先出报告、不设阈值：基线见 docs/codebase-map.md §6.5，等口径稳定后再
-        # 钉门槛。lcov 供 PR 里下载查看，text-summary 已经打在 job 日志里。
-        if: matrix.os == 'ubuntu-latest'
+        # 阈值已进 `vitest.config.ts`（2026-12-12 起按实测基线 ratchet，只升不降），
+        # 所以这一步不再负责"拦"，只负责留证据：`always()` 保证门槛失败时也能
+        # 下载 lcov 定位是哪一层掉的。text-summary 已经打在 job 日志里。
+        if: always() && matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@v4
         with:
           name: coverage-lcov
           path: coverage/lcov.info
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 7
 
   docker-sandbox:
