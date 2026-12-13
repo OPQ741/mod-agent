@@ -25,7 +25,7 @@ import {
   type ModelPricing,
   type StopReason,
 } from './types'
-import { parseArgsSafely } from './openai-compat'
+import { parseArgsSafely } from './json-args'
 import { stringifyBlocks } from './message-blocks'
 import { postJson } from './provider-http'
 import { parseSseJson, readSseEvents } from './streaming'

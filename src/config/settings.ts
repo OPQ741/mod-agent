@@ -233,6 +233,24 @@ export const SettingsSchema = z.object({
        * 探测不出退回 `node:22-alpine`。
        */
       image: z.string().optional(),
+      /**
+       * 容器 CPU 上限（`docker run --cpus`）。默认 1。
+       * CI / 大仓库上 `vitest`、`cargo build` 并行会被 1 核卡住，可按机器上调。
+       */
+      cpus: z.number().positive().max(64).optional(),
+      /**
+       * 容器内存上限（`docker run --memory`），Docker 语义的容量字符串，
+       * 例如 `2g`、`512m`。默认 `2g`。
+       */
+      memory: z
+        .string()
+        .regex(/^\d+(?:[bkmg])?$/iu, { message: 'memory must look like 512m or 2g' })
+        .optional(),
+      /**
+       * 容器内进程数上限（`docker run --pids-limit`），防 fork 炸弹。
+       * 默认 256；重型工具链（TypeScript + 并行测试）可上调。
+       */
+      pidsLimit: z.number().int().positive().max(100_000).optional(),
     })
     .strict()
     .prefault({}),

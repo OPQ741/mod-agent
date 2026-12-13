@@ -304,6 +304,10 @@ export class DockerBackend implements SandboxBackend {
       image?: string
       envAllowlist?: readonly string[]
       runProcess?: typeof runProcess
+      /** 容器资源上限；省略时用 1 CPU / 2g / 256 进程。 */
+      cpus?: number
+      memory?: string
+      pidsLimit?: number
     },
   ) {
     this.image = options.image ?? 'node:22-alpine'
@@ -367,6 +371,9 @@ export class DockerBackend implements SandboxBackend {
       args: req.args,
       name: containerName,
       envNames: this.containerEnvNames,
+      ...(this.options.cpus !== undefined ? { cpus: this.options.cpus } : {}),
+      ...(this.options.memory !== undefined ? { memory: this.options.memory } : {}),
+      ...(this.options.pidsLimit !== undefined ? { pidsLimit: this.options.pidsLimit } : {}),
       ...(workspaceOwner ? { user: workspaceOwner } : {}),
     })
     let result: RunProcessResult
@@ -484,6 +491,10 @@ export function buildDockerRunArgs(spec: {
   name?: string
   /** 以 `-e NAME` 形式转发进容器的变量名（值不经过 argv，见 resolveContainerEnvNames）。 */
   envNames?: readonly string[]
+  /** 容器资源上限；省略时使用 1 CPU / 2g / 256 进程的保守基线。 */
+  cpus?: number
+  memory?: string
+  pidsLimit?: number
 }): string[] {
   return [
     'run',
@@ -507,11 +518,11 @@ export function buildDockerRunArgs(spec: {
     '--tmpfs',
     '/run:rw,nosuid,nodev,size=64m',
     '--pids-limit',
-    '256',
+    String(spec.pidsLimit ?? 256),
     '--memory',
-    '2g',
+    spec.memory ?? '2g',
     '--cpus',
-    '1',
+    String(spec.cpus ?? 1),
     ...(spec.user ? ['--user', `${spec.user.uid}:${spec.user.gid}`] : []),
     /**
      * HOME 无条件设置：`--read-only` 下 `/root` 不可写，npm 把缓存写进 HOME
@@ -637,6 +648,9 @@ export async function selectSandbox(options: {
     maxTotalOutputBytes: settings.limits.commandMaxTotalOutputBytes,
     envAllowlist: settings.envAllowlist,
     image: imageChoice.image,
+    ...(settings.sandbox.cpus !== undefined ? { cpus: settings.sandbox.cpus } : {}),
+    ...(settings.sandbox.memory !== undefined ? { memory: settings.sandbox.memory } : {}),
+    ...(settings.sandbox.pidsLimit !== undefined ? { pidsLimit: settings.sandbox.pidsLimit } : {}),
   })
   const available = options.probeDocker ? await options.probeDocker() : await docker.isAvailable()
   let rootless = true
@@ -653,7 +667,7 @@ export async function selectSandbox(options: {
           ...(settings.sandbox.requireRootless ? ['rootless Docker daemon verified'] : []),
           `container image: ${imageChoice.image} (${imageChoice.reason})`,
           'mount: only the authorized workspace',
-          'pids / memory / cpu limits',
+          'pids / memory / cpu limits (configurable: sandbox.pidsLimit / memory / cpus)',
           'process lifecycle and output limits',
         ],
         degraded: false,
@@ -671,7 +685,7 @@ export async function selectSandbox(options: {
         'all other commands run in the container: network off by default, all capabilities dropped, no-new-privileges',
         `container image: ${imageChoice.image} (${imageChoice.reason})`,
         'mount: only the authorized workspace (container tier); dependencies already installed in the workspace stay visible',
-        'pids / memory / cpu limits (container tier)',
+        'pids / memory / cpu limits (container tier; configurable: sandbox.pidsLimit / memory / cpus)',
         'process lifecycle and output limits (both tiers)',
         'NOT covered: the light tier has no network or filesystem isolation; explicit networkProfile=none always routes to the container tier',
       ],

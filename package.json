@@ -81,6 +81,7 @@
     "bench:agent": "npm run build && node scripts/bench-agent.mjs"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@commitlint/cli": "^21.2.3",
     "@commitlint/config-conventional": "^21.2.3",
     "@eslint/js": "^10.0.1",

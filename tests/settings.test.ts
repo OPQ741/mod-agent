@@ -249,6 +249,19 @@ describe('saveUserSettings / applyScalarSettingsPatch', () => {
     })
   })
 
+  it('sandbox 资源上限走同一份 schema：memory 容量串与 cpus 上界会被校验', async () => {
+    await expect(saveUserSettings({ sandbox: { memory: '2 GB' } }, home)).rejects.toThrow(
+      /校验失败/u,
+    )
+    await expect(saveUserSettings({ sandbox: { cpus: 0 } }, home)).rejects.toThrow(/校验失败/u)
+    await saveUserSettings({ sandbox: { cpus: 4, memory: '8g', pidsLimit: 2048 } }, home)
+    const parsed = await readSettingsFile(userSettingsPath(home))
+    expect(parsed).toMatchObject({
+      ok: true,
+      value: { sandbox: { cpus: 4, memory: '8g', pidsLimit: 2048 } },
+    })
+  })
+
   it('写入前用同一份 schema 校验：坏补丁直接拒绝，不留下半份文件', async () => {
     await expect(saveUserSettings({ baseUrl: 'ftp://bad' }, home)).rejects.toThrow(/校验失败/u)
     await expect(fs.stat(userSettingsPath(home))).rejects.toMatchObject({ code: 'ENOENT' })

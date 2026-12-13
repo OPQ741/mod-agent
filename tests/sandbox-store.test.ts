@@ -702,6 +702,51 @@ describe('sandbox/docker: 加固参数不依赖镜像默认值', () => {
     }
   })
 
+  it('资源上限可配置：默认 1 CPU / 2g / 256 进程，配置项覆盖默认', () => {
+    const defaults = buildDockerRunArgs({
+      workspaceRoot: 'workspace',
+      cwd: 'workspace',
+      image: 'node:22-alpine',
+      networkProfile: 'none',
+      executable: 'npm',
+      args: ['test'],
+    })
+    expect(defaults.slice(defaults.indexOf('--cpus'), defaults.indexOf('--cpus') + 2)).toEqual([
+      '--cpus',
+      '1',
+    ])
+    expect(defaults.slice(defaults.indexOf('--memory'), defaults.indexOf('--memory') + 2)).toEqual([
+      '--memory',
+      '2g',
+    ])
+    expect(
+      defaults.slice(defaults.indexOf('--pids-limit'), defaults.indexOf('--pids-limit') + 2),
+    ).toEqual(['--pids-limit', '256'])
+
+    const custom = buildDockerRunArgs({
+      workspaceRoot: 'workspace',
+      cwd: 'workspace',
+      image: 'node:22-alpine',
+      networkProfile: 'none',
+      executable: 'npm',
+      args: ['test'],
+      cpus: 4,
+      memory: '8g',
+      pidsLimit: 2048,
+    })
+    expect(custom.slice(custom.indexOf('--cpus'), custom.indexOf('--cpus') + 2)).toEqual([
+      '--cpus',
+      '4',
+    ])
+    expect(custom.slice(custom.indexOf('--memory'), custom.indexOf('--memory') + 2)).toEqual([
+      '--memory',
+      '8g',
+    ])
+    expect(
+      custom.slice(custom.indexOf('--pids-limit'), custom.indexOf('--pids-limit') + 2),
+    ).toEqual(['--pids-limit', '2048'])
+  })
+
   it('用户提供的镜像名不能注入 docker run 选项', () => {
     const args = buildDockerRunArgs({
       workspaceRoot: 'workspace',

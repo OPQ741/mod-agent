@@ -27,9 +27,12 @@ import {
   type StopReason,
 } from './types'
 import { stringifyBlocks } from './message-blocks'
+import { parseArgsSafely } from './json-args'
 import { postJson } from './provider-http'
 import { parseSseJson, readSseEvents } from './streaming'
-import { isRecord } from '../shared/guards'
+
+/** 兼容旧入口：曾经从本模块能拿到这个函数，外部引用不断。 */
+export { parseArgsSafely }
 
 export interface OpenAICompatOptions {
   baseUrl: string
@@ -517,21 +520,6 @@ export function mapFinishReason(reason: string | undefined): StopReason {
       return 'max_tokens'
     default:
       return 'unknown'
-  }
-}
-
-export function parseArgsSafely(
-  raw: string,
-): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
-  if (raw.trim().length === 0) return { ok: true, value: {} }
-  try {
-    const parsed: unknown = JSON.parse(raw)
-    if (isRecord(parsed)) {
-      return { ok: true, value: parsed }
-    }
-    return { ok: false, error: `Tool arguments must be a JSON object, received ${typeof parsed}` }
-  } catch (err) {
-    return { ok: false, error: `Invalid JSON in tool arguments: ${String(err)}` }
   }
 }
 
