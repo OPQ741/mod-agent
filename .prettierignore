@@ -17,8 +17,9 @@ docs/.vitepress/dist/
 temp/
 tmp/
 
-# 锁文件
+# 锁文件（由包管理器生成，重排会与 pnpm 自己的写入格式打架）
 package-lock.json
+pnpm-lock.yaml
 
 # 自动生成的文件
 *.min.js
