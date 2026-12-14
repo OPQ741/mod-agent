@@ -169,3 +169,74 @@ describe('selectSandbox · Docker 不可用', () => {
     ).rejects.toMatchObject({ message: /Required rootless Docker isolation is unavailable/u })
   })
 })
+
+/**
+ * 事实描述只做"读现成配置"，不启容器；这里断言的是"doctor 看到的那五个字段
+ * 与 exec 拼 argv 用的是同一批值"——限额基线、挂载拼法、容器用户都要同源。
+ */
+describe('describeIsolation · 后端自述隔离事实', () => {
+  async function factsFor(settings: ReturnType<typeof settingsWith>) {
+    const workspace: TempWorkspace = await createTempWorkspace('mod-sandbox-facts-')
+    try {
+      const selection = await selectSandbox({
+        settings,
+        workspaceRoot: workspace.root,
+        assertCwd: (cwd) => cwd,
+        probeDocker: async () => true,
+      })
+      return { facts: await selection.backend.describeIsolation?.(), root: workspace.root }
+    } finally {
+      await workspace.cleanup()
+    }
+  }
+
+  it('受限子进程自述：宿主执行、无网络隔离、无容器限额', async () => {
+    const { facts, root } = await factsFor(base({}))
+    expect(facts).toMatchObject({
+      backend: 'restricted-subprocess',
+      mount: root,
+      network: 'inherit',
+      containerUser: { kind: 'host' },
+    })
+    expect(facts?.image).toBeUndefined()
+    expect(facts?.limits).toBeUndefined()
+  })
+
+  it('Docker 自述五项，且容器用户与 --user 的判断一致', async () => {
+    const { facts, root } = await factsFor(
+      base({
+        sandbox: {
+          enabled: true,
+          requireIsolation: true,
+          cpus: 0.5,
+          memory: '512m',
+          pidsLimit: 128,
+        },
+      }),
+    )
+    expect(facts).toMatchObject({
+      backend: 'docker',
+      image: 'node:22-alpine',
+      mount: `${root}:/workspace:rw`,
+      network: 'none',
+      limits: { cpus: 0.5, memory: '512m', pids: 128 },
+    })
+    // win32 拿不到工作区属主，因此没有 --user：事实必须报 root，不能假装按属主运行
+    expect(facts?.containerUser.kind).toBe(process.platform === 'win32' ? 'root' : 'uid')
+  })
+
+  it('限额未配置时自述保守基线 1 CPU / 2g / 256', async () => {
+    const { facts } = await factsFor(base({ sandbox: { enabled: true, requireIsolation: true } }))
+    expect(facts?.limits).toEqual({ cpus: 1, memory: '2g', pids: 256 })
+  })
+
+  it('分层档按重档自述，并把宿主 Git 轻档写进 note', async () => {
+    const { facts } = await factsFor(base({ sandbox: { enabled: true } }))
+    expect(facts).toMatchObject({
+      backend: 'tiered-light-isolated',
+      image: 'node:22-alpine',
+      network: 'none',
+    })
+    expect(facts?.note).toContain('只读 Git 检查仍在宿主执行')
+  })
+})

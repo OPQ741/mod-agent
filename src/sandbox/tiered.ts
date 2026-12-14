@@ -22,7 +22,7 @@ import type {
   CommandResult,
   NetworkProfile,
 } from '../shared/contracts'
-import type { SandboxBackend } from './types'
+import type { SandboxBackend, SandboxIsolationFacts } from './types'
 import { parseCommandLine } from '../policy/command'
 import path from 'node:path'
 
@@ -131,6 +131,27 @@ export class TieredSandboxBackend implements SandboxBackend {
 
   async isAvailable(): Promise<boolean> {
     return this.options.isolated.isAvailable()
+  }
+
+  /**
+   * 事实按**重档**报，混档差异用 note 说清。
+   *
+   * 不做"两套事实"是因为 doctor 只需要回答五个问题；真正逐命令的判断仍由
+   * `routeSandboxTier` 做，这里多摊开一份只会让两个来源漂移。
+   */
+  async describeIsolation(): Promise<SandboxIsolationFacts> {
+    const isolated = await this.options.isolated.describeIsolation?.()
+    return {
+      ...(isolated ?? {
+        backend: this.id,
+        mount: '(容器后端未自述)',
+        // 事实只说"能不能断网"，不把 package_registry / approved_domains 这类意图档位当成结果
+        network: this.options.isolated.capabilities.networkIsolation ? 'none' : 'inherit',
+        containerUser: { kind: 'host' as const },
+      }),
+      backend: this.id,
+      note: '只读 Git 检查仍在宿主执行：那部分没有文件系统 / 网络隔离',
+    }
   }
 
   async exec(

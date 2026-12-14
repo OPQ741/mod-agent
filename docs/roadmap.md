@@ -46,6 +46,8 @@ flowchart TB
 
 **P0-2 · 隔离声明可读化（2026-12-14 增补）**：`doctor` 从 `sandbox.backend` / `degraded` / `coverage` 扩到五项可读字段（镜像 / 挂载 / 网络档 / uid / 限额）；`rg` 探测失败时给"回退内置索引，大仓库会慢"的可行动提示，**不打包 ripgrep 二进制**（依据 [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 2）。逐项验收清单见 [tech-stack.md](./tech-stack.md#batches)。
 
+**状态（2026-12-14）**：P0-2 已落地——`SandboxIsolationFacts` + `describeIsolation()` 三档实现、`doctor` 五项输出、`rg` 检索行、以及"沙箱选择失败时仍出诊断"（`formatSandboxUnavailableReport`）；本机 `mod doctor` 实跑通过。P0-1 的容器内 cgroup 限额断言已写进 `tests/sandbox-docker.integration.test.ts`（v2 优先、v1 回退），待在 `docker-sandbox` job 复跑确认；交付报告的 facts 字段与 §3 勾选仍待办。
+
 验收：在模型超时、工具超时、崩溃、重复投递、审批过期等故障注入下，任务状态与文件变更一致且可追踪；压缩只在 turn boundary 触发、不破坏工具调用配对；缓存命中率可观测；重试过程可回放（`retry.api` 事件齐全）；`--resume` 跨高危模式（bypass / root / `--restricted`）不静默继承；**沙箱证据**：Linux CI 上容器内 `memory.max` / `cpu.max` / `pids.max` 读数与 `--memory` / `--cpus` / `--pids-limit` 一致，网络档 `none` 时容器内出不去，非 Linux 宿主启用 Docker 时 `doctor` 与交付报告都明确写"容器内 root、无 uid 映射"，`mod doctor` 打出镜像 / 挂载 / 网络档 / uid / 限额五项（[tech-stack.md](./tech-stack.md#p0-doctor)）。
 
 ### Phase 3 · 代码理解增强

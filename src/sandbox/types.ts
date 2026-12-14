@@ -26,6 +26,46 @@ export interface SandboxCapabilities {
   filesystemIsolation: boolean
 }
 
+/**
+ * 命令在容器/宿主里以谁的身份运行。
+ *
+ * `root` 单独成一支而不是并进 `uid`：Windows 宿主拿不到工作区属主，`--user` 缺失时
+ * 容器内就是 root。这是**已知且可接受**的降级（文件系统隔离、掉能力、no-new-privileges
+ * 仍然生效），但它必须能被 doctor 与交付报告直接读出来，不能只写在代码注释里。
+ */
+export type SandboxContainerUser =
+  | { kind: 'uid'; uid: number; gid: number }
+  | { kind: 'root'; reason: 'no-uid-mapping' }
+  | { kind: 'host' }
+
+/** 容器资源上限。宿主后端没有这一项 —— 省略即"无容器限额"，不要用 0 表示。 */
+export interface SandboxResourceLimits {
+  cpus: number
+  memory: string
+  pids: number
+}
+
+/**
+ * 这一档**实际**隔离了什么（security.md §3.3 覆盖率声明的结构化版本）。
+ *
+ * 纪律：只描述事实，不描述意图。宿主执行就报 `network: inherit`、`containerUser: host`，
+ * 不许因为"配置里想隔离"就写成 none —— 那正是这条声明要防的自我安慰。
+ */
+export interface SandboxIsolationFacts {
+  /** 与 `SandboxBackend.id` 一致。 */
+  backend: string
+  /** 容器镜像；宿主/轻档没有这一项。 */
+  image?: string
+  /** 工作区在容器里的挂载（`宿主路径:/workspace:rw`）；宿主档报工作区根。 */
+  mount: string
+  network: 'none' | 'bridge' | 'inherit'
+  containerUser: SandboxContainerUser
+  /** 容器资源上限；宿主后端省略。 */
+  limits?: SandboxResourceLimits
+  /** 这一档的补充说明（例如分层沙箱的宿主 Git 轻档）。 */
+  note?: string
+}
+
 export interface SandboxBackend {
   readonly id: string
   readonly capabilities: SandboxCapabilities
@@ -33,6 +73,14 @@ export interface SandboxBackend {
   readonly defaultNetworkProfile: NetworkProfile
   /** 后端是否真的可用（Docker 在不在、bubblewrap 装没装）。 */
   isAvailable(): Promise<boolean>
+  /**
+   * 这一档"实际隔离了什么"的纯数据描述：**不探测 daemon、不启容器**。
+   *
+   * doctor 与交付报告要回答"我到底被隔离了没有"，为此起一个容器去自证是不可接受的
+   * （慢、还可能在无 Docker 的机器上把自检变成失败）。省略表示该后端无法自述，
+   * 此时调用方只能回落到 `coverage` 文本。
+   */
+  describeIsolation?(): Promise<SandboxIsolationFacts>
   /**
    * 执行命令。后端不可用时必须抛 SANDBOX_UNAVAILABLE，由调用方决定是否 fail-closed。
    *

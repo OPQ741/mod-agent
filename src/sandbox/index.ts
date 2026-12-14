@@ -24,9 +24,22 @@ import type { Settings } from '../config/settings'
 import { runProcess, OutputBudget, type RunProcessResult } from './process-runner'
 import { TieredSandboxBackend } from './tiered'
 import { selectSandboxImage } from './image'
-import type { SandboxBackend, SandboxProbeResult } from './types'
+import type {
+  SandboxBackend,
+  SandboxIsolationFacts,
+  SandboxProbeResult,
+  SandboxResourceLimits,
+} from './types'
 
-export type { SandboxBackend, SandboxProbeResult }
+export type { SandboxBackend, SandboxIsolationFacts, SandboxProbeResult }
+
+/** 容器资源上限的保守基线：`buildDockerRunArgs` 与 doctor 的事实描述共用一个来源。 */
+const DEFAULT_DOCKER_LIMITS: SandboxResourceLimits = { cpus: 1, memory: '2g', pids: 256 }
+
+/** 工作区挂载的唯一拼法：argv 与 doctor 展示必须读到同一个字符串。 */
+function workspaceMount(workspaceRoot: string): string {
+  return `${workspaceRoot}:/workspace:rw`
+}
 
 /**
  * Apply the user-level trust policy before constructing a runtime. An explicit
@@ -93,6 +106,16 @@ export class RestrictedSubprocessBackend implements SandboxBackend {
 
   async isAvailable(): Promise<boolean> {
     return true
+  }
+
+  /** 宿主后端的事实：没有网络/文件系统隔离，也没有容器限额。 */
+  async describeIsolation(): Promise<SandboxIsolationFacts> {
+    return {
+      backend: this.id,
+      mount: this.options.workspaceRoot,
+      network: this.defaultNetworkProfile,
+      containerUser: { kind: 'host' },
+    }
   }
 
   async exec(
@@ -345,6 +368,30 @@ export class DockerBackend implements SandboxBackend {
     return !probe.spawnError && probe.exitCode === 0 && isRootlessDockerInfo(probe.stdout)
   }
 
+  /**
+   * 容器档的事实：镜像、挂载、网络档、容器用户、限额。
+   *
+   * 不跑容器也能给出：这五项都由构造参数与 `resolveWorkspaceOwner` 决定，
+   * 和 `exec` 拼 argv 用的是同一批值（限额与挂载点各有唯一来源）。
+   */
+  async describeIsolation(): Promise<SandboxIsolationFacts> {
+    const owner = await resolveWorkspaceOwner(this.options.workspaceRoot)
+    return {
+      backend: this.id,
+      image: this.image,
+      mount: workspaceMount(this.options.workspaceRoot),
+      network: this.defaultNetworkProfile,
+      containerUser: owner
+        ? { kind: 'uid', uid: owner.uid, gid: owner.gid }
+        : { kind: 'root', reason: 'no-uid-mapping' },
+      limits: {
+        cpus: this.options.cpus ?? DEFAULT_DOCKER_LIMITS.cpus,
+        memory: this.options.memory ?? DEFAULT_DOCKER_LIMITS.memory,
+        pids: this.options.pidsLimit ?? DEFAULT_DOCKER_LIMITS.pids,
+      },
+    }
+  }
+
   async exec(
     request: CommandRequestInput,
     signal?: AbortSignal,
@@ -518,11 +565,11 @@ export function buildDockerRunArgs(spec: {
     '--tmpfs',
     '/run:rw,nosuid,nodev,size=64m',
     '--pids-limit',
-    String(spec.pidsLimit ?? 256),
+    String(spec.pidsLimit ?? DEFAULT_DOCKER_LIMITS.pids),
     '--memory',
-    spec.memory ?? '2g',
+    spec.memory ?? DEFAULT_DOCKER_LIMITS.memory,
     '--cpus',
-    String(spec.cpus ?? 1),
+    String(spec.cpus ?? DEFAULT_DOCKER_LIMITS.cpus),
     ...(spec.user ? ['--user', `${spec.user.uid}:${spec.user.gid}`] : []),
     /**
      * HOME 无条件设置：`--read-only` 下 `/root` 不可写，npm 把缓存写进 HOME
@@ -533,7 +580,7 @@ export function buildDockerRunArgs(spec: {
     'HOME=/tmp',
     ...(spec.envNames ?? []).flatMap((name) => ['-e', name]),
     '-v',
-    `${spec.workspaceRoot}:/workspace:rw`,
+    workspaceMount(spec.workspaceRoot),
     '-w',
     `/workspace/${toPosixRelative(spec.workspaceRoot, spec.cwd)}`,
     // End Docker option parsing before the image, which may come from project settings.

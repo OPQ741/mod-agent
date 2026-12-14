@@ -63,6 +63,10 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
             enabled: true,
             requireIsolation: true,
             image: "node:22-alpine",
+            // 显式设上限：默认值也能断言，但固定值让「容器里真的生效了没有」可复现
+            cpus: 0.5,
+            memory: "512m",
+            pidsLimit: 128,
           },
         }),
         workspaceRoot: workspace.root,
@@ -74,6 +78,17 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
         networkIsolation: true,
         filesystemIsolation: true,
       })
+
+      // 自述五项必须与 exec 拼的 argv 同源，否则 doctor 会展示一个假配置
+      const facts = await selection.backend.describeIsolation?.()
+      expect(facts).toMatchObject({
+        backend: "docker",
+        image: "node:22-alpine",
+        mount: `${workspace.root}:/workspace:rw`,
+        network: "none",
+        limits: { cpus: 0.5, memory: "512m", pids: 128 },
+      })
+      expect(facts?.containerUser.kind).toBe("uid")
 
       const execute = (script: string) =>
         selection.backend.exec({
@@ -142,6 +157,38 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
         cap: "0000000000000000",
         nnp: "1",
       })
+
+      /**
+       * `--memory` / `--cpus` / `--pids-limit` 写进 argv 不等于容器里生效：
+       * 只断言参数，Docker 版本或 cgroup 模式变化时上限可能静默落空。
+       * 这里读容器内 cgroup 的实际限额；v2 优先，老内核回退 v1 路径。
+       */
+      const cgroupScript = [
+        'const fs=require("node:fs")',
+        'const read=(p)=>fs.existsSync(p)?fs.readFileSync(p,"utf8").trim():null',
+        'process.stdout.write(JSON.stringify({v2:{memory:read("/sys/fs/cgroup/memory.max"),cpu:read("/sys/fs/cgroup/cpu.max"),pids:read("/sys/fs/cgroup/pids.max")},v1:{memory:read("/sys/fs/cgroup/memory/memory.limit_in_bytes"),quota:read("/sys/fs/cgroup/cpu/cpu.cfs_quota_us"),period:read("/sys/fs/cgroup/cpu/cpu.cfs_period_us"),pids:read("/sys/fs/cgroup/pids/pids.max")}}))',
+      ].join("; ")
+      const cgroup = await execute(cgroupScript)
+      expect(cgroup.exitCode, `stdout=${cgroup.stdout} stderr=${cgroup.stderr}`).toBe(0)
+      const limits = JSON.parse(cgroup.stdout) as {
+        v2: { memory: string | null; cpu: string | null; pids: string | null }
+        v1: {
+          memory: string | null
+          quota: string | null
+          period: string | null
+          pids: string | null
+        }
+      }
+      if (limits.v2.memory !== null) {
+        expect(limits.v2.memory).toBe("536870912")
+        expect(limits.v2.cpu).toBe("50000 100000")
+        expect(limits.v2.pids).toBe("128")
+      } else {
+        expect(limits.v1.memory).toBe("536870912")
+        expect(limits.v1.quota).toBe("50000")
+        expect(limits.v1.period).toBe("100000")
+        expect(limits.v1.pids).toBe("128")
+      }
     } finally {
       await fs.rm(hostMarker, { force: true })
       await workspace.cleanup()

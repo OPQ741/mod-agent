@@ -65,10 +65,11 @@
 
 **验收**：
 
-- [ ] Linux CI 上，容器内 `memory.max` / `cpu.max` / `pids.max` 的读数与 `--memory` / `--cpus` / `--pids-limit` 一致
-- [ ] 网络档 `none` 时容器内连 127.0.0.1 之外的地址失败（已有用例，补一句断言到报告）
-- [ ] Windows 宿主跑 Docker 后端时，`mod doctor` 输出 `sandbox.user=root(no-uid-mapping)`，交付报告同字段
-- [ ] `roadmap.md` §3 安全项勾选，注脚写明"非 root 仅 Linux 宿主"
+- [ ] Linux CI 上，容器内 `memory.max` / `cpu.max` / `pids.max` 的读数与 `--memory` / `--cpus` / `--pids-limit` 一致。断言已写进 `tests/sandbox-docker.integration.test.ts`（v2 路径优先、cgroup v1 回退）；本机无 Docker，待 `docker-sandbox` job 复跑
+- [ ] 网络档 `none` 时容器内连 127.0.0.1 之外的地址失败（既有用例；本次未复跑，同上）
+- [x] Windows 宿主跑 Docker 后端时，`mod doctor` 输出 `容器用户    root(no-uid-mapping)`。`describeIsolation` 按 `win32` 分支报 `{ kind: 'root' }` 已被单测覆盖；Docker 档真机仍待跑
+- [ ] 交付报告同字段 —— 未做：`buildDeliverySummary` 还没接 `facts`
+- [ ] `roadmap.md` §3 安全项勾选 —— 等上面两项 CI 结果
 
 ### P0 · 隔离声明可读化（挂到 roadmap Phase 2 验收）{#p0-doctor}
 
@@ -78,9 +79,10 @@
 
 **验收**：
 
-- [ ] `tests/doctor.test.ts` 断言上述五个字段存在且随配置变化
-- [ ] 未装 Docker 的机器上 `doctor` 不崩，给出 fail-closed 结论与补救命令
-- [ ] `rg` 缺失时 `repo.search_text` 响应 `engine: "builtin"`，`doctor` 同步提示
+- [x] `tests/doctor.test.ts` 断言五个字段，并覆盖两条边界：宿主后端不假装有容器限额、容器内 root 必须触发警告
+- [x] 未装 Docker 的机器上 `doctor` 不崩：沙箱选择失败转成 `formatSandboxUnavailableReport`（报原因 / 结论 / 两条修复路径），`exit=1` 表示环境不达标而不是解析崩
+- [x] `rg` 缺失时 `repo.search_text` 响应 `engine: "builtin"`，`doctor` 的 `检索` 行同步提示"安装 ripgrep 后自动切回"
+- [x] 本机实跑 `mod doctor` 输出五项（restricted 档显示"宿主执行，无容器镜像 / 限额"，rg 15.2.0 显示版本）
 
 ### P1 · FTS5 本地索引（Phase 3 前置）{#p1}
 

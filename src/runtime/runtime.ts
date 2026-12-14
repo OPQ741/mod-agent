@@ -83,6 +83,7 @@ import {
 } from '../tools/builtin/subagent'
 import { selectSandbox, type SandboxBackend } from '../sandbox/index'
 import type { SandboxSelection } from '../sandbox/index'
+import type { SandboxIsolationFacts } from '../sandbox/types'
 import { mergeBudget } from './budget'
 import { ModelGateway } from '../model/gateway'
 import type { ModelMessage, ModelProvider } from '../model/types'
@@ -1686,11 +1687,39 @@ export class AgentRuntime {
     }))
   }
 
+  /**
+   * 探测文本搜索引擎，**走沙箱后端**而不是在宿主上直接 `spawn('rg')`。
+   *
+   * 为什么必须走后端：容器档里 `rg` 装没装是容器的事，宿主有没有 rg 说明不了任何问题。
+   * 探测失败一律按"回退内置索引"报告 —— 这是 `repo.search_text` 的真实行为，不是猜测。
+   */
+  private async probeSearchEngine(): Promise<NonNullable<DoctorReport['search']>> {
+    try {
+      const result = await this.sandbox.exec({
+        executable: 'rg',
+        args: ['--version'],
+        cwd: this.workspaceRoot,
+        timeoutMs: 5_000,
+        networkProfile: 'none',
+        reason: 'probe ripgrep availability for doctor',
+      })
+      const version = /^ripgrep\s+(\S+)/u.exec(result.stdout.trim())?.[1]
+      return result.exitCode === 0 && version
+        ? { engine: 'ripgrep', version }
+        : { engine: 'builtin' }
+    } catch {
+      return { engine: 'builtin' }
+    }
+  }
+
   /** 环境自检（CLI 的 `doctor` 子命令）。 */
   async doctor(): Promise<DoctorReport> {
     const packageJson = await readPackageJson(this.workspaceRoot)
     // 诊断要看到真实连接状态：连不上也要给出原因，而不是"配置里写了就算有"
     await this.loadMcpServers()
+    // 后端自述只读现成事实，不在这条路径上启容器；没有自述能力就只给 coverage 文本
+    const sandboxFacts = await this.sandbox.describeIsolation?.()
+    const search = await this.probeSearchEngine()
     return {
       workspaceRoot: this.workspaceRoot,
       node: process.version,
@@ -1701,7 +1730,9 @@ export class AgentRuntime {
         backend: this.sandbox.id,
         degraded: this.sandboxSelection.degraded,
         coverage: this.sandboxSelection.coverage,
+        ...(sandboxFacts ? { facts: sandboxFacts } : {}),
       },
+      search,
       tools: this.registry.names(),
       mcpServers: [...this.mcpServerStatus],
       discoveredChecks: discoverChecks(packageJson).map((c) => ({ id: c.id, command: c.command })),
@@ -1757,7 +1788,18 @@ export interface DoctorReport {
   platform: NodeJS.Platform
   storeKind: 'memory' | 'sqlite'
   storeDegradedReason?: string
-  sandbox: { backend: string; degraded: boolean; coverage: string[] }
+  sandbox: {
+    backend: string
+    degraded: boolean
+    coverage: string[]
+    /** 后端的结构化自述；没有自述能力时省略，读取方必须能只靠 coverage 工作。 */
+    facts?: SandboxIsolationFacts
+  }
+  /**
+   * 文本搜索引擎的实际状态：`ripgrep` 表示走 ADR 决策 2 的探测式加速，
+   * `builtin` 表示回退到内置 walk + Worker（大仓库明显更慢，doctor 要提示换 rg）。
+   */
+  search?: { engine: 'ripgrep' | 'builtin'; version?: string }
   tools: string[]
   mcpServers: McpServerStatus[]
   discoveredChecks: Array<{ id: string; command: string[] }>

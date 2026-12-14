@@ -11,9 +11,10 @@ import { promises as fs } from 'node:fs'
 import { loadSettings } from '../../config/settings'
 import { EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from '../../runtime/driver'
 import type { CliIo } from '../io'
-import { formatDoctorReport } from '../doctor'
+import { formatDoctorReport, formatSandboxUnavailableReport } from '../doctor'
 import { CliSession } from '../session'
 import { applyWorkspaceSandboxPolicy } from '../../sandbox/index'
+import { AppError } from '../../shared/errors'
 import { resolveWorkspaceTrust } from '../approval'
 import { resolveProvider } from '../provider'
 import { resolveContextWindowTokens, resolveModelProfile } from '../../model/catalog'
@@ -117,18 +118,59 @@ export async function executeDoctor(input: {
     env,
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
-  const session = await CliSession.open({
-    workspaceRoot,
-    settings,
-    provider: resolution.provider,
-    providerAuth: resolution,
-    env,
-    io,
-    format: 'text',
-    // doctor 要报告**真实**会用到的存储，所以指向与正式运行同一个状态文件
-    sqliteFile: defaultStateFile(workspaceRoot, env, input.homeDir),
-    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
-  })
+  let session: CliSession | undefined
+  try {
+    session = await CliSession.open({
+      workspaceRoot,
+      settings,
+      provider: resolution.provider,
+      providerAuth: resolution,
+      env,
+      io,
+      format: 'text',
+      // doctor 要报告**真实**会用到的存储，所以指向与正式运行同一个状态文件
+      sqliteFile: defaultStateFile(workspaceRoot, env, input.homeDir),
+      ...(input.homeDir ? { homeDir: input.homeDir } : {}),
+    })
+  } catch (error) {
+    /**
+     * `requireIsolation=true` + Docker 不可用时，Runtime 构造会 fail-closed 抛错。
+     * 但"沙箱起不来"恰恰是用户跑 doctor 的理由，所以这里转成一份不依赖后端的诊断，
+     * 而不是把同一句话再抛一遍让用户自己去猜。
+     */
+    if (error instanceof AppError && error.code === 'SANDBOX_UNAVAILABLE') {
+      if (input.asJson) {
+        io.out(
+          `${JSON.stringify(
+            {
+              workspaceRoot,
+              error: { code: error.code, message: error.message },
+              sandbox: {
+                backend: 'unavailable',
+                requireIsolation: settings.sandbox.requireIsolation,
+              },
+            },
+            null,
+            2,
+          )}\n`,
+        )
+      } else {
+        io.out(
+          formatSandboxUnavailableReport({
+            workspaceRoot,
+            node: process.version,
+            platform: process.platform,
+            settings,
+            message: error.message,
+          }),
+        )
+      }
+      return EXIT_ERROR
+    }
+    throw error
+  }
+  // 上面的 catch 分支全部 return / throw，走到这里必然已开出会话；这道判断只为类型收窄。
+  if (!session) return EXIT_ERROR
   try {
     const report = await session.doctor()
     const credentials = {
