@@ -26,6 +26,7 @@ import { TieredSandboxBackend } from './tiered'
 import { selectSandboxImage } from './image'
 import type {
   SandboxBackend,
+  SandboxContainerUser,
   SandboxIsolationFacts,
   SandboxProbeResult,
   SandboxResourceLimits,
@@ -451,9 +452,7 @@ export class DockerBackend implements SandboxBackend {
       image: this.image,
       mount: workspaceMount(this.mountSource),
       network: this.defaultNetworkProfile,
-      containerUser: owner
-        ? { kind: 'uid', uid: owner.uid, gid: owner.gid }
-        : { kind: 'root', reason: 'no-uid-mapping' },
+      containerUser: containerUserFor(owner),
       limits: {
         cpus: this.options.cpus ?? DEFAULT_DOCKER_LIMITS.cpus,
         memory: this.options.memory ?? DEFAULT_DOCKER_LIMITS.memory,
@@ -665,6 +664,21 @@ export function buildDockerRunArgs(spec: {
     spec.executable,
     ...spec.args,
   ]
+}
+
+/**
+ * 工作区属主 → "容器内以谁的身份跑"的事实。
+ *
+ * `uid === 0` 说明宿主本身是 root（工作区也归 root）：此时 `--user 0:0` 与不传
+ * 完全等价，容器内仍是 root。必须照实报成 root，否则 doctor 只看到
+ * `workspace-owner(0:0)`，会漏掉「这条其实没有降权」。
+ */
+export function containerUserFor(
+  owner: { uid: number; gid: number } | undefined,
+): SandboxContainerUser {
+  if (!owner) return { kind: 'root', reason: 'no-uid-mapping' }
+  if (owner.uid === 0) return { kind: 'root', reason: 'workspace-owned-by-root' }
+  return { kind: 'uid', uid: owner.uid, gid: owner.gid }
 }
 
 async function resolveWorkspaceOwner(

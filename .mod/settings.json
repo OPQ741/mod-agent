@@ -1,0 +1,5 @@
+{
+  "search": {
+    "priorityDirs": ["src", "tests", "docs"]
+  }
+}

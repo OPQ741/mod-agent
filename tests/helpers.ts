@@ -57,6 +57,18 @@ export interface TempWorkspace {
   abs(relPath: string): string
 }
 
+/**
+ * 删除临时目录/工作树。
+ *
+ * Windows 上 `fs.rm` 会偶发 `EBUSY: resource busy or locked`：刚刚退出的 git 子进程、
+ * 或杀毒扫描还握着句柄。这不是被测代码的问题，但会让全量测试在 62 worker 并行时随机变红
+ * （2026-12-14 实测 8 条用例因此失败，单独重跑即全绿）。Node 的 `maxRetries` 只在
+ * EBUSY/EPERM/ENOTEMPTY 上重试，正对这个场景。
+ */
+export async function removeTempDir(target: string): Promise<void> {
+  await fs.rm(target, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 })
+}
+
 export async function createTempWorkspace(prefix = 'mod-test-'): Promise<TempWorkspace> {
   // 先 realpath 一次：macOS 的 /var → /private/var 会让后面的路径断言随机失败
   const raw = await fs.mkdtemp(path.join(os.tmpdir(), prefix))
@@ -65,7 +77,7 @@ export async function createTempWorkspace(prefix = 'mod-test-'): Promise<TempWor
   return {
     root,
     async cleanup() {
-      await fs.rm(root, { recursive: true, force: true })
+      await removeTempDir(root)
     },
     async write(relPath, content) {
       const target = path.join(root, relPath)

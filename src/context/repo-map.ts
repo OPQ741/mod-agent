@@ -61,6 +61,21 @@ export interface RepoMapFile {
   path: string
   symbols: string[]
   imports: string[]
+  /** 调用边：本文件直接调用了另一份索引内文件里的符号（标识符 / 命名空间成员）。 */
+  calls: string[]
+}
+
+/** 导入绑定：本地名 → 模块说明符。 */
+interface Binding {
+  local: string
+  specifier: string
+  kind: 'named' | 'namespace' | 'default'
+}
+
+/** 调用点：`foo(...)` 或 `ns.foo(...)`。 */
+interface CallSite {
+  local: string
+  member?: string
 }
 
 export interface RepoMapStats {
@@ -85,6 +100,12 @@ interface CachedFile {
   symbols: string[]
   /** 原始（未解析）导入字符串；解析推迟到每次 refresh（文件可能新增/删除）。 */
   rawImports: string[]
+  /** 导入绑定；TypeScript 缺失或解析失败时为空数组（只有导入边，没有调用边）。 */
+  bindings: Binding[]
+  /** 调用点；同上，可能为空。 */
+  callSites: CallSite[]
+  /** `import type` 的模块说明符；纯类型使用者不产生依赖边。 */
+  typeOnlySpecs: string[]
 }
 
 interface CacheEntry {
@@ -130,15 +151,27 @@ export class RepoMapIndex {
         size: file.size,
         symbols: parsed.symbols,
         rawImports: parsed.rawImports,
+        bindings: parsed.bindings,
+        callSites: parsed.callSites,
+        typeOnlySpecs: parsed.typeOnlySpecs,
       })
     }
 
     const files: RepoMapFile[] = []
     for (const [rel, entry] of this.cache.files) {
+      const resolve = (specifier: string) =>
+        resolveSpecifier(rel, specifier, this.cache.files, resolveTsModule)
+      const typeOnly = new Set(entry.typeOnlySpecs)
+      const imports = entry.rawImports
+        .filter((specifier) => !typeOnly.has(specifier))
+        .map(resolve)
+        .filter((v): v is string => v !== undefined)
+      const calls = resolveCalls(entry, resolve)
       files.push({
         path: rel,
         symbols: entry.symbols,
-        imports: resolveImports(rel, entry.rawImports, this.cache.files, resolveTsModule),
+        imports: [...new Set(imports)],
+        calls: [...new Set(calls)],
       })
     }
     files.sort((a, b) => comparePath(a.path, b.path))
@@ -264,12 +297,18 @@ async function walk(
 async function parseFile(
   abs: string,
   signal: AbortSignal | undefined,
-): Promise<{ symbols: string[]; rawImports: string[] }> {
+): Promise<{
+  symbols: string[]
+  rawImports: string[]
+  bindings: Binding[]
+  callSites: CallSite[]
+  typeOnlySpecs: string[]
+}> {
   let text: string
   try {
     text = await fs.readFile(abs, 'utf8')
   } catch {
-    return { symbols: [], rawImports: [] }
+    return { symbols: [], rawImports: [], bindings: [], callSites: [], typeOnlySpecs: [] }
   }
   signal?.throwIfAborted()
 
@@ -298,7 +337,82 @@ async function parseFile(
       if (spec) rawImports.push(spec)
     }
   }
-  return { symbols: [...symbols], rawImports }
+
+  // 调用边依赖 AST 解析；TypeScript 不可用时静默降级为"只有导入边"，不抛错。
+  let bindings: Binding[] = []
+  let callSites: CallSite[] = []
+  let typeOnlySpecs: string[] = []
+  try {
+    const ts = await import('typescript')
+    const source = ts.createSourceFile(abs, text, ts.ScriptTarget.Latest, true)
+    analyzeFile(ts, source, bindings, callSites, typeOnlySpecs)
+  } catch {
+    bindings = []
+    callSites = []
+    typeOnlySpecs = []
+  }
+  return { symbols: [...symbols], rawImports, bindings, callSites, typeOnlySpecs }
+}
+
+/** 遍历 AST：收集导入绑定（跳过 `import type` / 类型仅命名项）与直接调用点。 */
+function analyzeFile(
+  ts: typeof tsTypes,
+  source: tsTypes.SourceFile,
+  bindings: Binding[],
+  callSites: CallSite[],
+  typeOnlySpecs: string[],
+): void {
+  const visit = (node: tsTypes.Node): void => {
+    if (ts.isImportDeclaration(node)) {
+      const clause = node.importClause
+      const specifier = ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : ''
+      if (clause?.isTypeOnly) {
+        typeOnlySpecs.push(specifier)
+        return
+      }
+      if (clause) {
+        const named = clause.namedBindings
+        if (named && ts.isNamedImports(named)) {
+          for (const spec of named.elements) {
+            if (spec.isTypeOnly) continue
+            bindings.push({ local: spec.name.text, specifier, kind: 'named' })
+          }
+        } else if (named && ts.isNamespaceImport(named)) {
+          bindings.push({ local: named.name.text, specifier, kind: 'namespace' })
+        }
+        if (clause.name) bindings.push({ local: clause.name.text, specifier, kind: 'default' })
+      }
+    }
+    if (ts.isCallExpression(node)) {
+      const expr = node.expression
+      if (ts.isIdentifier(expr)) {
+        callSites.push({ local: expr.text })
+      } else if (ts.isPropertyAccessExpression(expr) && ts.isIdentifier(expr.expression)) {
+        callSites.push({ local: expr.expression.text, member: expr.name.text })
+      }
+    }
+    node.forEachChild(visit)
+  }
+  visit(source)
+}
+
+/** 把导入绑定解析成被调文件；命名空间成员调用与直接调用都算一条调用边。 */
+function resolveCalls(
+  entry: CachedFile,
+  resolve: (specifier: string) => string | undefined,
+): string[] {
+  const calls = new Set<string>()
+  for (const binding of entry.bindings) {
+    const resolved = resolve(binding.specifier)
+    if (!resolved) continue
+    for (const site of entry.callSites) {
+      if (site.local !== binding.local) continue
+      // 具名/默认绑定上的 `obj.method(...)` 同样算调用：v1 不做实例类型解析，
+      // 但对象名能对上导入绑定就先把边建上，漏掉比错建更难排查。
+      calls.add(resolved)
+    }
+  }
+  return [...calls]
 }
 
 /** 把相对导入解析成索引内存在的文件；解析不到就当没有这条边。 */
@@ -375,30 +489,23 @@ async function createTsModuleResolver(root: string): Promise<TsModuleResolver | 
   }
 }
 
-/** Resolve relative imports directly, then use tsconfig for non-relative aliases. */
-function resolveImports(
+/** Resolve one specifier to an indexed file; relative candidates first, then tsconfig aliases. */
+function resolveSpecifier(
   fromRel: string,
-  rawImports: readonly string[],
+  specifier: string,
   files: ReadonlyMap<string, CachedFile>,
   resolveTsModule?: TsModuleResolver,
-): string[] {
-  const out = new Set<string>()
-  for (const spec of rawImports) {
-    if (spec.startsWith('./') || spec.startsWith('../')) {
-      const dir = path.posix.dirname(fromRel)
-      const joined = normalizePosix(path.posix.join(dir, spec))
-      for (const candidate of candidatesOf(joined)) {
-        if (files.has(candidate)) {
-          out.add(candidate)
-          break
-        }
-      }
-      continue
+): string | undefined {
+  if (specifier.startsWith('./') || specifier.startsWith('../')) {
+    const dir = path.posix.dirname(fromRel)
+    const joined = normalizePosix(path.posix.join(dir, specifier))
+    for (const candidate of candidatesOf(joined)) {
+      if (files.has(candidate)) return candidate
     }
-    const resolved = resolveTsModule?.(fromRel, spec)
-    if (resolved && files.has(resolved)) out.add(resolved)
+    return undefined
   }
-  return [...out]
+  const resolved = resolveTsModule?.(fromRel, specifier)
+  return resolved && files.has(resolved) ? resolved : undefined
 }
 
 function candidatesOf(base: string): string[] {

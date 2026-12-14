@@ -14,6 +14,7 @@ import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { sha256 } from '../src/shared/hash'
+import { removeTempDir } from './helpers'
 
 import {
   createWorktree,
@@ -35,7 +36,7 @@ afterEach(async () => {
   }
   while (temps.length > 0) {
     const dir = temps.pop()
-    if (dir) await fs.rm(dir, { recursive: true, force: true })
+    if (dir) await removeTempDir(dir)
   }
 })
 

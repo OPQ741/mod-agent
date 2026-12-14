@@ -26,14 +26,14 @@ import { SqliteStore } from '../src/store/sqlite'
 import { TrustStore } from '../src/mcp/trust'
 import { ModelProfileSchema, saveModelProfiles } from '../src/model/profiles'
 import { saveProfileCredential } from '../src/cli/credentials'
-import { type TempWorkspace } from './helpers'
+import { removeTempDir, type TempWorkspace } from './helpers'
 
 const temps: string[] = []
 
 afterEach(async () => {
   while (temps.length > 0) {
     const dir = temps.pop()
-    if (dir) await fs.rm(dir, { recursive: true, force: true })
+    if (dir) await removeTempDir(dir)
   }
 })
 
@@ -359,7 +359,7 @@ describe('CLI · 元命令', () => {
  * worktree 管理
  * ------------------------------------------------------------------ */
 
-describe('CLI · worktree 管理', () => {
+describe('CLI · worktree 管理', { timeout: 60_000 }, () => {
   it('list 能看到托管检出；clean 在干净时删除它', async () => {
     const { cwd, homeDir } = await setup()
     await initGitRepo(cwd)

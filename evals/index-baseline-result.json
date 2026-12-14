@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T07:06:12.065Z",
+  "generatedAt": "2026-12-14T09:35:52.346Z",
   "rgVersion": "15.2.0 (rev e89fff89ac)",
   "iterations": 5,
   "queries": 20,
@@ -7,29 +7,29 @@
     "recallAt3": 0.8,
     "recallAt5": 0.9,
     "recallAt10": 0.9,
-    "mrr": 0.6331168831168832
+    "mrr": 0.6327380952380953
   },
   "variantB": {
     "recallAt3": 0.9,
     "recallAt5": 0.95,
-    "recallAt10": 1,
-    "mrr": 0.7758333333333333
+    "recallAt10": 0.95,
+    "mrr": 0.7753787878787879
   },
   "variantC": {
     "recallAt3": 0.25,
     "recallAt5": 0.35,
-    "recallAt10": 0.45,
-    "mrr": 0.20953897681838857
+    "recallAt10": 0.4,
+    "mrr": 0.20863441841383015
   },
   "variantD": {
     "recallAt3": 0.95,
     "recallAt5": 0.95,
     "recallAt10": 1,
-    "mrr": 0.8154761904761905
+    "mrr": 0.8145833333333332
   },
   "latency": {
-    "medianMs": 1049.4,
-    "p95Ms": 1551.9
+    "medianMs": 1045.6,
+    "p95Ms": 1406.6
   },
   "thresholds": {
     "recallAt5": 0.85,
@@ -63,7 +63,7 @@
       "rankB": 1,
       "rankC": 4,
       "rankD": 1,
-      "medianMs": 1069.6,
+      "medianMs": 1014.9,
       "top3A": [
         "src/model/gateway.ts",
         "tests/model.test.ts",
@@ -88,7 +88,7 @@
       "rankB": 1,
       "rankC": 21,
       "rankD": 1,
-      "medianMs": 1033.5,
+      "medianMs": 950,
       "top3A": [
         "src/runtime/budget.ts",
         "tests/runtime.test.ts",
@@ -113,7 +113,7 @@
       "rankB": 1,
       "rankC": 2,
       "rankD": 1,
-      "medianMs": 1049.4,
+      "medianMs": 961.1,
       "top3A": [
         "tests/loop.test.ts",
         "src/context/compaction.ts",
@@ -138,7 +138,7 @@
       "rankB": 1,
       "rankC": 2,
       "rankD": 1,
-      "medianMs": 1002.9,
+      "medianMs": 1153.7,
       "top3A": [
         "docs/audit/SECURITY_AUDIT.md",
         "tests/regression.test.ts",
@@ -162,7 +162,7 @@
       "rankB": 1,
       "rankC": 3,
       "rankD": 1,
-      "medianMs": 595.3,
+      "medianMs": 803.5,
       "top3A": [
         "src/store/sqlite.ts",
         "tests/sandbox-store.test.ts",
@@ -182,12 +182,12 @@
         "scope"
       ],
       "expected": "src/runtime/change-scope.ts",
-      "candidates": 22,
+      "candidates": 21,
       "rankA": 4,
       "rankB": 3,
       "rankC": 11,
       "rankD": 3,
-      "medianMs": 1226.8,
+      "medianMs": 1116.3,
       "top3A": [
         "tests/runtime-delivery.test.ts",
         "src/runtime/loop/delivery.ts",
@@ -211,7 +211,7 @@
       "rankB": 1,
       "rankC": 28,
       "rankD": 1,
-      "medianMs": 647,
+      "medianMs": 738.9,
       "top3A": [
         "docs/coding-agents.md",
         "src/store/sqlite.ts",
@@ -236,7 +236,7 @@
       "rankB": 3,
       "rankC": 21,
       "rankD": 3,
-      "medianMs": 1551.9,
+      "medianMs": 1373.1,
       "top3A": [
         "src/runtime/runtime.ts",
         "src/store/sqlite.ts",
@@ -261,7 +261,7 @@
       "rankB": 1,
       "rankC": 11,
       "rankD": 1,
-      "medianMs": 1575.8,
+      "medianMs": 1406.6,
       "top3A": [
         "src/tools/builtin/symbols.ts",
         "src/context/repo-map.ts",
@@ -281,12 +281,12 @@
         "map"
       ],
       "expected": "src/context/repo-map.ts",
-      "candidates": 65,
+      "candidates": 67,
       "rankA": 2,
       "rankB": 1,
       "rankC": 27,
       "rankD": 1,
-      "medianMs": 1391.5,
+      "medianMs": 1098.8,
       "top3A": [
         "tests/loop.test.ts",
         "src/context/repo-map.ts",
@@ -311,7 +311,7 @@
       "rankB": 1,
       "rankC": 1,
       "rankD": 1,
-      "medianMs": 1099.1,
+      "medianMs": 1047.2,
       "top3A": [
         "src/mcp/client.ts"
       ],
@@ -332,7 +332,7 @@
       "rankB": 2,
       "rankC": 8,
       "rankD": 2,
-      "medianMs": 1298.8,
+      "medianMs": 1147.5,
       "top3A": [
         "src/runtime/runtime.ts",
         "tests/subagent-concurrency.test.ts",
@@ -352,21 +352,21 @@
         "limit"
       ],
       "expected": "src/sandbox/index.ts",
-      "candidates": 18,
+      "candidates": 20,
       "rankA": 1,
       "rankB": 1,
-      "rankC": 10,
+      "rankC": 11,
       "rankD": 1,
-      "medianMs": 1456.4,
+      "medianMs": 1018.8,
       "top3A": [
         "src/sandbox/index.ts",
         "tests/sandbox-docker.integration.test.ts",
-        "tests/sandbox-store.test.ts"
+        "tests/runtime-delivery.test.ts"
       ],
       "top3B": [
         "src/sandbox/index.ts",
         "tests/sandbox-docker.integration.test.ts",
-        "tests/sandbox-store.test.ts"
+        "tests/runtime-delivery.test.ts"
       ]
     },
     {
@@ -377,12 +377,12 @@
         "挂载"
       ],
       "expected": "src/sandbox/index.ts",
-      "candidates": 16,
+      "candidates": 17,
       "rankA": 3,
       "rankB": 2,
-      "rankC": 11,
+      "rankC": 12,
       "rankD": 1,
-      "medianMs": 1519.9,
+      "medianMs": 1136.1,
       "top3A": [
         "docs/coding-agents.md",
         "docs/security.md",
@@ -406,7 +406,7 @@
       "rankB": 4,
       "rankC": 17,
       "rankD": 2,
-      "medianMs": 753.6,
+      "medianMs": 542.3,
       "top3A": [
         "docs/autonomy.md",
         "docs/architecture.md",
@@ -430,7 +430,7 @@
       "rankB": 2,
       "rankC": 2,
       "rankD": 2,
-      "medianMs": 743.1,
+      "medianMs": 589.9,
       "top3A": [
         "docs/audit/ADR_2026-12-10_TECH_SELECTION.md",
         "docs/tech-stack.md"
@@ -452,7 +452,7 @@
       "rankB": 1,
       "rankC": 4,
       "rankD": 1,
-      "medianMs": 652.7,
+      "medianMs": 651.5,
       "top3A": [
         "src/sandbox/index.ts",
         "docs/roadmap.md",
@@ -472,12 +472,12 @@
         "parse"
       ],
       "expected": "src/model/streaming.ts",
-      "candidates": 50,
-      "rankA": 11,
-      "rankB": 10,
-      "rankC": 26,
-      "rankD": 7,
-      "medianMs": 1224.1,
+      "candidates": 51,
+      "rankA": 12,
+      "rankB": 11,
+      "rankC": 27,
+      "rankD": 8,
+      "medianMs": 3542.2,
       "top3A": [
         "tests/cli.test.ts",
         "tests/streaming.test.ts",
@@ -501,7 +501,7 @@
       "rankB": 1,
       "rankC": 36,
       "rankD": 1,
-      "medianMs": 614.2,
+      "medianMs": 1174.5,
       "top3A": [
         "src/tools/hooks.ts",
         "docs/claude-code-guide.md",
@@ -525,7 +525,7 @@
       "rankB": 1,
       "rankC": 15,
       "rankD": 1,
-      "medianMs": 621.8,
+      "medianMs": 1045.6,
       "top3A": [
         "src/shared/sanitize.ts",
         "tests/shared.test.ts",

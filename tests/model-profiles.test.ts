@@ -9,6 +9,7 @@ import {
   saveModelProfiles,
   useModelProfile,
 } from '../src/model/profiles'
+import { removeTempDir } from './helpers'
 
 const tempDirs: string[] = []
 async function tempHome(): Promise<string> {
@@ -19,7 +20,7 @@ async function tempHome(): Promise<string> {
 afterEach(async () => {
   while (tempDirs.length) {
     const dir = tempDirs.pop()
-    if (dir) await fs.rm(dir, { recursive: true, force: true })
+    if (dir) await removeTempDir(dir)
   }
 })
 

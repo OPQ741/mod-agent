@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { SANDBOX_IMAGE_DEFAULTS, selectSandboxImage } from '../src/sandbox/image'
+import { removeTempDir } from './helpers'
 
 let root: string
 
@@ -11,7 +12,7 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
-  await fs.rm(root, { recursive: true, force: true })
+  await removeTempDir(root)
 })
 
 const touch = async (rel: string): Promise<void> => {

@@ -17,14 +17,20 @@ import { AgentRuntime } from '../src/runtime/runtime'
 import { MemoryStore } from '../src/store/memory'
 import { Metrics, noopLogger } from '../src/observability/logger'
 import { AppError } from '../src/shared/errors'
-import { collect, createTempWorkspace, createTestRuntime, settingsWith } from './helpers'
+import {
+  collect,
+  createTempWorkspace,
+  createTestRuntime,
+  removeTempDir,
+  settingsWith,
+} from './helpers'
 
 const temps: string[] = []
 
 afterEach(async () => {
   while (temps.length > 0) {
     const dir = temps.pop()
-    if (dir) await fs.rm(dir, { recursive: true, force: true })
+    if (dir) await removeTempDir(dir)
   }
 })
 

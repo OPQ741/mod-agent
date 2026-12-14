@@ -67,11 +67,12 @@
 
 **验收**：
 
-- [x] 容器内 `memory.max` / `cpu.max` / `pids.max` 与 `--memory` / `--cpus` / `--pids-limit` 一致。本机 Windows + WSL2（cgroup v2）实跑通过：`536870912` / `50000 100000` / `128`；Linux 分支待 `docker-sandbox` job 复跑
+- [x] 容器内 `memory.max` / `cpu.max` / `pids.max` 与 `--memory` / `--cpus` / `--pids-limit` 一致。本机 Windows + WSL2（cgroup v2）实跑通过：`536870912` / `50000 100000` / `128`；Linux 分支另在 WSL2 Ubuntu 22.04 以 uid 1000 实跑通过（同一组读数）
 - [x] 网络档 `none` 时容器内连 127.0.0.1 之外的地址失败（本机实跑，`connect` 以 42 退出）
 - [x] Windows 宿主跑 Docker 后端时 `mod doctor` 输出 `容器用户    root(no-uid-mapping)`，且 `挂载` 显示 `/mnt/c/…:/workspace:rw`（本机 Docker 档实跑）
 - [x] 交付报告写同一份事实：`buildDeliverySummary` 接收 `sandboxFacts`，输出 `## Sandbox isolation`（Backend / Image / Mount / Network / Container user / Limits），取不到事实时明写 "Not reported — no sandbox backend was selected"，不留空让人默认有隔离。本机 Docker 档实跑产物 `delivery-report-*.txt` 已核对（见下）
-- [ ] `roadmap.md` §3 安全项勾选 —— 只差"非 root"一条：Windows 无 uid 映射，非 root 由该测试的 Linux 分支覆盖，等 CI 复跑
+- [x] **非 root 容器用户**：Linux 宿主实跑 `--user <uid>:<gid>`，容器内 `process.getuid()` 等于工作区属主（见下方"非 root 宿主复跑"）
+- [x] `roadmap.md` §3 安全项已勾选（2026-12-14）
 
 **产品级验证（2026-12-14，真实 Docker，走 CLI 而非测试夹具）**：临时工作区写 `.mod/settings.json`（`sandbox.enabled` + `requireIsolation` + `search.priorityDirs`），用 `--script` 回放跑两个任务，读 `task_events` 与交付报告产物核对：
 
@@ -85,6 +86,15 @@
 | `node -e …`                     | `TOOL_PERMISSION_DENIED` | 内联求值被策略拦下，策略层在沙箱之外仍然生效                |
 
 **一个容易踩的坑**：镜像自带的 entrypoint 会改写"不存在的命令"。`node:22-alpine` 的 `docker-entrypoint.sh` 在首个参数不是已知命令时，会 `set -- node "$@"`，于是执行 `rg --version` 得到的是 `MODULE_NOT_FOUND: /workspace/rg`，而不是 `command not found`。排查"容器里为什么没有某个工具"时先看这条，别误判成我们拼错了 argv。
+
+**非 root 宿主复跑（2026-12-14，WSL2 Ubuntu 22.04 + Docker 29.10.2）**：Windows 宿主没有 uid 映射，`resolveWorkspaceOwner()` 直接返回 `undefined`，所以"容器内非 root"这条只能换 Linux 宿主证。做法是在本机 WSL 里下一份临时 Linux node（`/opt/mod-verify/node22`，不装进系统）、把仓库复制到 ext4（`/mnt/c` 上跑不了：`node_modules` 里的 esbuild 是 win32 版）、`npm ci --ignore-scripts`，然后以 `uid 1000` 用 `setpriv` 换身份（不创建系统账号，Docker 走 daemon 已监听的 `tcp://127.0.0.1:2375`）跑同一个测试文件：
+
+| 宿主身份                       | 工作区属主  | 事实里的 `containerUser`        | 容器内 `getuid:getgid` | 结果     |
+| ------------------------------ | ----------- | ------------------------------- | ---------------------- | -------- |
+| root（WSL 默认 `wsl -e bash`） | `0:0`       | `root(workspace-owned-by-root)` | `0:0`                  | 2/2 通过 |
+| uid 1000                       | `1000:1000` | `uid 1000:1000`                 | `1000:1000`            | 2/2 通过 |
+
+**这轮暴露并修掉的声明漏洞**：宿主以 root 运行时，工作区属主是 0，`--user 0:0` 与不传等价、容器内仍是 root，但原实现按 `owner` 存在就写成 `{kind:'uid', uid:0}`，`doctor` 会显示 `workspace-owner(0:0)` 且 root 警告不触发 —— 事实声明与真实隔离水平相反。修法是抽出纯函数 `containerUserFor(owner)`：`uid === 0` 归到 `root`，原因细分 `no-uid-mapping`（win32）与 `workspace-owned-by-root`（宿主自己是 root），`doctor` 与交付报告都按原因给出不同措辞。集成测试的断言也从"平台三元"改成"与真实属主一致"，因此 root 宿主这一跑不是白跑，而是把新分支也压住了。
 
 ### P0 · 隔离声明可读化（挂到 roadmap Phase 2 验收）{#p0-doctor}
 
@@ -135,6 +145,15 @@
 **复核触发**：索引体积超过仓库本身的 3 倍，或建索引耗时超过每千文件 5 秒。
 
 **延迟备注**：基线 20 条里每查询中位 760–850ms，但这是 Windows 上一次查询要起 2 个 rg 进程的代价（进程启动占大头），不是搜索本身慢；真实工具一次调用只起 1 个进程。**延迟不能当作上索引的理由**。
+
+**调用边增量（2026-12-14，`repo.impact` 升级）**：原先 `repo.impact` 只做反向导入图——谁 import 了变更文件。本轮在 Repo Map 索引里加 AST 解析：导入绑定（具名 / 命名空间 / 默认，跳过 `import type` 与类型仅命名项）+ 调用点（`foo(...)`、`ns.foo(...)`、`obj.method(...)`），解析到导入绑定后建调用边。impact 的 BFS 同时走导入边与调用边，受影响文件带 `invoked`：`true` 表示真的调用了变更模块，`false` 表示只是 import / 引用。
+
+- [x] 三种调用点（直接标识符、命名空间成员、具名对象方法）都建边，`tests/repo-impact.test.ts` 覆盖
+- [x] `import type` 不产生依赖边；纯类型使用者不出现在 `affected`
+- [x] 传递调用链到达：`A → B → C` 变更时，C 的调用方也被标出（depth 递增）
+- [ ] 符号级回溯（未开工）：barrel `export { x } from './core'` 上的调用，沿符号定义追到 `core` 定义文件；依赖符号索引的增量缓存，排到下一增量
+
+**当前边界（不做声明外的事）**：v1 不做实例类型解析，`this.method`、原型方法、工厂返回对象上的方法不在调用边里；跨模块重导出尚未沿符号定义回溯；调用边只解析"对象名能对上导入绑定"的情况，对不上就漏掉而不是猜一个目标。
 
 ### P2 · 按需触发的能力 {#p2}
 

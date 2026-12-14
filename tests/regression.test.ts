@@ -26,6 +26,7 @@ import {
   makeToolContext,
   makeToolRuntime,
   noopLogger,
+  removeTempDir,
   settingsWith,
   type TempWorkspace,
 } from './helpers'
@@ -704,7 +705,7 @@ describe('回归 · 写路径不能借符号链接父目录逃逸', () => {
       await fs.symlink(outside, link, process.platform === 'win32' ? 'junction' : 'dir')
     } catch {
       // Windows 未开启开发者模式 / 非管理员时建不了链接：明确跳过，不假装通过
-      await fs.rm(outside, { recursive: true, force: true })
+      await removeTempDir(outside)
       context.skip()
       return
     }
@@ -720,7 +721,7 @@ describe('回归 · 写路径不能借符号链接父目录逃逸', () => {
         .catch(() => false)
       expect(leaked).toBe(false)
     } finally {
-      await fs.rm(outside, { recursive: true, force: true })
+      await removeTempDir(outside)
     }
   })
 
@@ -731,7 +732,7 @@ describe('回归 · 写路径不能借符号链接父目录逃逸', () => {
     try {
       await fs.symlink(outside, link, process.platform === 'win32' ? 'junction' : 'dir')
     } catch {
-      await fs.rm(outside, { recursive: true, force: true })
+      await removeTempDir(outside)
       context.skip()
       return
     }
@@ -760,7 +761,7 @@ describe('回归 · 写路径不能借符号链接父目录逃逸', () => {
           .catch(() => false),
       ).toBe(false)
     } finally {
-      await fs.rm(outside, { recursive: true, force: true })
+      await removeTempDir(outside)
     }
   })
 })

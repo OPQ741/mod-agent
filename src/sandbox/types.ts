@@ -33,9 +33,16 @@ export interface SandboxCapabilities {
  * 容器内就是 root。这是**已知且可接受**的降级（文件系统隔离、掉能力、no-new-privileges
  * 仍然生效），但它必须能被 doctor 与交付报告直接读出来，不能只写在代码注释里。
  */
+/**
+ * 容器里实际以哪个用户身份跑。
+ *
+ * 两种 `root` 原因必须分开：`no-uid-mapping` 是宿主平台拿不到属主（win32），
+ * `workspace-owned-by-root` 是工作区本身就归 root（宿主以 root 运行）。后者配置
+ * 上"看起来"做了 uid 映射，但容器里依然是 root —— 合并成一种会让 doctor 漏报警。
+ */
 export type SandboxContainerUser =
   | { kind: 'uid'; uid: number; gid: number }
-  | { kind: 'root'; reason: 'no-uid-mapping' }
+  | { kind: 'root'; reason: 'no-uid-mapping' | 'workspace-owned-by-root' }
   | { kind: 'host' }
 
 /** 容器资源上限。宿主后端没有这一项 —— 省略即"无容器限额"，不要用 0 表示。 */

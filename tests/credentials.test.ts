@@ -12,13 +12,14 @@ import {
 import { migrateLegacyCredentials } from '../src/cli/config-migration'
 import { resolveProvider } from '../src/cli/provider'
 import { DEFAULT_SETTINGS, userSettingsPath } from '../src/config/settings'
+import { removeTempDir } from './helpers'
 
 const temps: string[] = []
 
 afterEach(async () => {
   while (temps.length > 0) {
     const dir = temps.pop()
-    if (dir) await fs.rm(dir, { recursive: true, force: true })
+    if (dir) await removeTempDir(dir)
   }
 })
 

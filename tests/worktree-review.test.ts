@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { createMemoryIo } from '../src/cli/io'
 import { runWorktreeReview, safeTerminalText } from '../src/cli/worktree-review'
 import { createWorktree, removeWorktree, type WorktreeInfo } from '../src/worktree/index'
+import { removeTempDir } from './helpers'
 
 const execFileAsync = promisify(execFile)
 const roots: string[] = []
@@ -21,7 +22,7 @@ afterEach(async () => {
   }
   while (roots.length > 0) {
     const root = roots.pop()
-    if (root) await fs.rm(root, { recursive: true, force: true })
+    if (root) await removeTempDir(root)
   }
 })
 

@@ -15,7 +15,7 @@
  * 工具到底有没有执行、第二个循环有没有被拒绝。
  */
 
-import { mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -28,6 +28,7 @@ import {
   MemoryStore,
   Metrics,
   noopLogger,
+  removeTempDir,
   ScriptedProvider,
   type TempWorkspace,
 } from './helpers'
@@ -312,7 +313,7 @@ describe('Runtime · 动态项目规则刷新', () => {
       expect(seen).toHaveLength(1)
       expect(seen[0]).not.toContain('OUTSIDE_SYMLINK_RULE')
     } finally {
-      rmSync(outside, { recursive: true, force: true })
+      await removeTempDir(outside)
     }
   })
 })

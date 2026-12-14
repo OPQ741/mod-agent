@@ -77,7 +77,7 @@ function sandboxLines(sandbox: SandboxIsolationFacts | undefined): string[] {
     sandbox.containerUser.kind === 'uid'
       ? `workspace-owner(${sandbox.containerUser.uid}:${sandbox.containerUser.gid})`
       : sandbox.containerUser.kind === 'root'
-        ? 'root (no uid mapping)'
+        ? `root (${sandbox.containerUser.reason})`
         : 'host (no container)'
   return [
     `Backend: ${sandbox.backend}`,

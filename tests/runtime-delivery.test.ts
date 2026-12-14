@@ -131,8 +131,8 @@ describe('delivery · buildDeliverySummary', () => {
     expect(text).toContain('Image: node:22-alpine')
     expect(text).toContain('Mount: /mnt/c/work:/workspace:rw')
     expect(text).toContain('Network: none')
-    // Windows 宿主没有 uid 映射，必须写成 root，而不是"看起来隔离了"
-    expect(text).toContain('Container user: root (no uid mapping)')
+    // Windows 宿主没有 uid 映射，必须写成 root，而不是"看起来隔离了"；原因原样透出
+    expect(text).toContain('Container user: root (no-uid-mapping)')
     expect(text).toContain('Limits: cpus=0.5 · memory=512m · pids=128')
     expect(text).toContain('Note: 只读 Git 检查仍在宿主执行')
   })

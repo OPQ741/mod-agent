@@ -15,6 +15,7 @@ import path from 'node:path'
 import { resolveExecutable } from '../src/sandbox/executable-resolver'
 import { runProcess } from '../src/sandbox/process-runner'
 import { normalizeCommandRequest } from '../src/shared/contracts'
+import { removeTempDir } from './helpers'
 
 const isWindows = process.platform === 'win32'
 const temps: string[] = []
@@ -22,7 +23,7 @@ const temps: string[] = []
 afterEach(async () => {
   while (temps.length > 0) {
     const dir = temps.pop()
-    if (dir) await fs.rm(dir, { recursive: true, force: true })
+    if (dir) await removeTempDir(dir)
   }
 })
 

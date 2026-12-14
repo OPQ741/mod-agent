@@ -16,7 +16,7 @@ import type { ProviderAuth } from './provider'
 
 function formatContainerUser(user: SandboxContainerUser): string {
   if (user.kind === 'uid') return `workspace-owner(${user.uid}:${user.gid})`
-  if (user.kind === 'root') return 'root(no-uid-mapping)'
+  if (user.kind === 'root') return `root(${user.reason})`
   return 'host（未使用容器）'
 }
 
@@ -127,9 +127,14 @@ export function formatDoctorReport(
     lines.push('安全警告  沙箱已降级到非 OS 隔离后端；不要将本次执行视为受隔离环境保护。')
   }
   // 只写在代码注释里等于没写：root 是已知降级，但必须出现在用户看得见的那一屏。
-  if (report.sandbox.facts?.containerUser.kind === 'root') {
+  const containerUser = report.sandbox.facts?.containerUser
+  if (containerUser?.kind === 'root') {
+    const why =
+      containerUser.reason === 'workspace-owned-by-root'
+        ? '工作区属主就是 root（当前以 root 身份运行），容器内跟着是 root'
+        : '宿主平台没有 uid 映射（win32）'
     lines.push(
-      '安全警告  容器内以 root 运行：宿主平台没有 uid 映射（win32）。文件系统隔离、掉能力与 no-new-privileges 仍生效，不要把「容器内 root」读成「没有隔离」。',
+      `安全警告  容器内以 root 运行：${why}。文件系统隔离、掉能力与 no-new-privileges 仍生效，不要把「容器内 root」读成「没有隔离」。`,
     )
   }
 

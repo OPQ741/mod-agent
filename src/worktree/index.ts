@@ -137,8 +137,11 @@ export async function removeWorktree(
   options: { removeBranch?: boolean } = {},
 ): Promise<void> {
   await git(info.repoRoot, ['worktree', 'remove', '--force', info.path])
-  // git 偶尔会留下空目录（比如被外部进程占用过），补一次清理
-  await fs.rm(info.path, { recursive: true, force: true }).catch(() => undefined)
+  // git 偶尔会留下空目录（比如被外部进程占用过），补一次清理；
+  // EBUSY 重试窗口覆盖并行 worker 下句柄延迟释放的情况。
+  await fs
+    .rm(info.path, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 })
+    .catch(() => undefined)
   if (options.removeBranch) {
     await git(info.repoRoot, ['branch', '-D', info.branch]).catch(() => undefined)
   }

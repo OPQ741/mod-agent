@@ -55,4 +55,6 @@ docs/.vitepress/dist/
 .workbuddy-ai/
 
 # mod-agent 运行时产物（会话产物、交付报告落在这里）
-.mod/
+.mod/*
+# 团队共享的检索排序约定随仓库提交，运行时产物仍忽略
+!.mod/settings.json

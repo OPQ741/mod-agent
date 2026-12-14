@@ -53,7 +53,7 @@
 
 `runtime/` 是整个仓库的重心。主循环收在 `loop/` 一个目录里，两阶段拆完：`index.ts`（719 行，`runTask` 剩 551 行）只做编排与状态迁移，其余按职责分文件——无状态辅助是 `events.ts`、`stream.ts`（77）、`messages.ts`（183）、`delivery.ts`（107）、`plumbing.ts`（119）、`artifacts.ts`（38）；带状态的阶段是 `state.ts`（107，`LoopState` / `LoopRuntime` / `StageResult`）、`context.ts`（117，上下文装配）、`model-call.ts`（198，模型调用与流式恢复）、`verify.ts`（167，验证与交付）、`tools.ts`（795，工具批处理与审批）。另一个大文件是 `runtime.ts`（1,710 行，`createTask` 占 549 行）。其余是"小而专"的：`state-machine.ts`（97 行）是 14 个状态的转换表，`budget.ts` 是四维预算，`progress.ts` 是"NoProgressRounds"守卫，`task-write.ts` 是带乐观锁重试的事务写入，`driver.ts` 是"跑到终态"的续跑器。
 
-`tools/builtin/` 的 7 组工具：`repo.ts`（list/read/search/git status/diff/commit，6 个工具 730 行）、`edit.ts`、`command.ts`（run + test_run + 检查发现）、`plan.ts`（enter/exit plan mode + tool_search）、`symbols.ts`、`impact.ts`（反向导入图）、`subagent.ts`。
+`tools/builtin/` 的 7 组工具：`repo.ts`（list/read/search/git status/diff/commit，6 个工具 730 行）、`edit.ts`、`command.ts`（run + test_run + 检查发现）、`plan.ts`（enter/exit plan mode + tool_search）、`symbols.ts`、`impact.ts`（反向导入图 + 调用检测，`invoked` 标记）、`subagent.ts`。
 
 ### 3.3 上下文与模型
 

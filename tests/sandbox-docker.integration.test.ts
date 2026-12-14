@@ -80,6 +80,7 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       })
 
       // 自述五项必须与 exec 拼的 argv 同源，否则 doctor 会展示一个假配置
+      const workspaceOwner = await fs.stat(workspace.root)
       const facts = await selection.backend.describeIsolation?.()
       expect(facts).toMatchObject({
         backend: "docker",
@@ -89,8 +90,18 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       })
       // 挂载源按守护进程映射（Windows + WSL 是 /mnt/c/…），目标固定为 /workspace
       expect(facts?.mount).toMatch(/:\/workspace:rw$/u)
-      // win32 宿主没有 uid/gid 映射：容器内就是 root，事实必须与 --user 的判断一致
-      expect(facts?.containerUser.kind).toBe(process.platform === "win32" ? "root" : "uid")
+      /**
+       * 容器用户必须与「真正决定 argv 的那份属主」一致：win32 拿不到 uid，
+       * 宿主以 root 跑时属主就是 0（`--user 0:0` 等于没降权）。两种都不是 uid 映射，
+       * 事实里必须照实报成 root，否则 doctor 的降权警告会漏报。
+       */
+      expect(facts?.containerUser).toEqual(
+        process.platform === "win32"
+          ? { kind: "root", reason: "no-uid-mapping" }
+          : workspaceOwner.uid === 0
+            ? { kind: "root", reason: "workspace-owned-by-root" }
+            : { kind: "uid", uid: workspaceOwner.uid, gid: workspaceOwner.gid },
+      )
 
       const execute = (script: string) =>
         selection.backend.exec({
@@ -102,7 +113,6 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
           reason: "real Docker sandbox integration test",
         })
 
-      const workspaceOwner = await fs.stat(workspace.root)
       const identity = await execute(
         'process.stdout.write(`${process.getuid()}:${process.getgid()}:${process.env.HOME}`)',
       )

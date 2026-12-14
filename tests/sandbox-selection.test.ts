@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { applyWorkspaceSandboxPolicy, selectSandbox } from '../src/sandbox/index'
+import { applyWorkspaceSandboxPolicy, containerUserFor, selectSandbox } from '../src/sandbox/index'
 import { createTempWorkspace, settingsWith, type TempWorkspace } from './helpers'
 
 const base = (overrides: Parameters<typeof settingsWith>[0]) =>
@@ -56,6 +56,29 @@ describe('applyWorkspaceSandboxPolicy', () => {
     })
     // 不修改传入对象
     expect(settings.sandbox.requireIsolation).toBe(false)
+  })
+})
+
+describe('containerUserFor', () => {
+  it('拿不到属主时报 root(no-uid-mapping)', () => {
+    expect(containerUserFor(undefined)).toEqual({ kind: 'root', reason: 'no-uid-mapping' })
+  })
+
+  it('属主是 root 时报 root(workspace-owned-by-root)，不冒充 uid 映射', () => {
+    // 2026-12-14 在 WSL 里以 root 实跑集成测试时发现：uid 0 会被写成
+    // workspace-owner(0:0)，doctor 的 root 警告因此不触发
+    expect(containerUserFor({ uid: 0, gid: 0 })).toEqual({
+      kind: 'root',
+      reason: 'workspace-owned-by-root',
+    })
+  })
+
+  it('普通属主报 uid', () => {
+    expect(containerUserFor({ uid: 1000, gid: 1000 })).toEqual({
+      kind: 'uid',
+      uid: 1000,
+      gid: 1000,
+    })
   })
 })
 

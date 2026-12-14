@@ -1,8 +1,14 @@
 /**
- * Import-graph impact analysis for changed repository files.
+ * Impact analysis for changed repository files.
  *
- * This intentionally answers dependency impact, not semantic call-site impact:
- * it reports files that import the changed files (directly or transitively).
+ * 两层边：
+ * 1. **导入边**：谁 import 了 changed file（文件级依赖，直接或传递）；
+ * 2. **调用边**：谁在文件里调用了 changed file 绑定进来的符号（标识符 / 命名空间成员）。
+ *
+ * v1 的调用边不产生导入边之外的新文件——能调用就一定有导入绑定；它的独立价值是
+ * 标出 `invoked`：这份受影响文件是真的调用了变更模块里的符号，还是只 import / 引用了它。
+ * 不做实例类型解析：`this.method`、原型方法、工厂返回对象上的方法不在调用边里；
+ * `import type` 也不产生边（实现改动不应波及纯类型使用者）。
  */
 import path from 'node:path'
 import { z } from 'zod'
@@ -53,7 +59,7 @@ export function createRepoImpactTool(deps: RepoImpactDeps): AgentTool<RepoImpact
   return {
     name: 'repo.impact',
     description:
-      'Find files that directly or transitively import changed files using the repository import graph. Also list affected test files to help scope regression tests. This is dependency-graph analysis, not semantic function call-site analysis.',
+      'Find files that directly or transitively depend on changed files, using the import graph plus call-site detection. Each affected file is marked `invoked` when it actually calls into the changed module (identifier or namespace member); otherwise it only imports/references it. Also list affected test files. Instance-method and prototype dispatch are not type-resolved; type-only imports do not count.',
     inputSchema: RepoImpactInputSchema,
     risk: 'read',
     idempotency: 'safe',
@@ -69,17 +75,26 @@ export function createRepoImpactTool(deps: RepoImpactDeps): AgentTool<RepoImpact
       const knownPaths = new Set(index.files.map((file) => file.path))
       const missingPaths = changedPaths.filter((file) => !knownPaths.has(file))
 
+      // 反向导入边：被依赖文件 → 导入它的文件
       const importers = new Map<string, Set<string>>()
+      // 反向调用边：被调文件 → 调用它的文件
+      const callers = new Map<string, Set<string>>()
       for (const file of index.files) {
         for (const dependency of file.imports) {
           const dependents = importers.get(dependency) ?? new Set<string>()
           dependents.add(file.path)
           importers.set(dependency, dependents)
         }
+        for (const callee of file.calls) {
+          const dependents = callers.get(callee) ?? new Set<string>()
+          dependents.add(file.path)
+          callers.set(callee, dependents)
+        }
       }
 
       const changedSet = new Set(changedPaths)
       const depths = new Map<string, number>()
+      const invoked = new Set<string>()
       const queue = changedPaths
         .filter((file) => knownPaths.has(file))
         .map((file) => ({ file, depth: 0 }))
@@ -87,18 +102,29 @@ export function createRepoImpactTool(deps: RepoImpactDeps): AgentTool<RepoImpact
       for (let cursor = 0; cursor < queue.length; cursor += 1) {
         const current = queue[cursor]
         if (!current || current.depth >= input.maxDepth) continue
-        for (const dependent of importers.get(current.file) ?? []) {
-          if (changedSet.has(dependent)) continue
+        const next = [
+          ...[...(importers.get(current.file) ?? [])].map((file) => ({
+            file,
+            viaCall: false,
+          })),
+          ...[...(callers.get(current.file) ?? [])].map((file) => ({
+            file,
+            viaCall: true,
+          })),
+        ]
+        for (const edge of next) {
+          if (changedSet.has(edge.file)) continue
+          if (edge.viaCall) invoked.add(edge.file)
           const depth = current.depth + 1
-          const previous = depths.get(dependent)
+          const previous = depths.get(edge.file)
           if (previous !== undefined && previous <= depth) continue
-          depths.set(dependent, depth)
-          queue.push({ file: dependent, depth })
+          depths.set(edge.file, depth)
+          queue.push({ file: edge.file, depth })
         }
       }
 
       const ranked = [...depths.entries()]
-        .map(([file, depth]) => ({ file, depth }))
+        .map(([file, depth]) => ({ file, depth, invoked: invoked.has(file) }))
         .sort((a, b) => a.depth - b.depth || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0))
       const affectedTests = ranked.filter((entry) => isTestFile(entry.file))
       return {
