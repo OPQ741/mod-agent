@@ -23,6 +23,8 @@ package-lock.json
 # 自动生成的文件
 *.min.js
 *.min.css
+# bench:search 的输出（每次运行都会变，格式由脚本自己决定，避免 diff 噪音）
+evals/index-baseline-result.json
 
 # Prettier 无 SVG parser（显式传路径会报 No parser could be inferred），
 # docs/public 下的 SVG 图标手工维护，不纳入格式化。

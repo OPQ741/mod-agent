@@ -1,0 +1,161 @@
+{
+  "version": 1,
+  "purpose": "T3.0 基线：在引入任何索引之前，先量清楚纯词法检索（ripgrep）在本仓库的召回与排序精度。所有期望文件均已机器校验包含全部查询词。",
+  "scope": ["src", "docs", "tests"],
+  "gate": {
+    "recallAt5": 0.85,
+    "precisionAt3": 0.75,
+    "note": "召回达标、精度不达标 => 不缺\"能不能找到\"，缺\"先读哪份\"；两者都达标 => 索引收益不足，P1 改道。"
+  },
+  "queries": [
+    {
+      "id": "q01",
+      "terms": ["retry", "backoff"],
+      "expected": "src/model/gateway.ts",
+      "category": "symbol",
+      "why": "模型网关的重试退避实现"
+    },
+    {
+      "id": "q02",
+      "terms": ["token", "budget"],
+      "expected": "src/runtime/budget.ts",
+      "category": "concept",
+      "why": "上下文预算的计算与耗尽策略"
+    },
+    {
+      "id": "q03",
+      "terms": ["compaction", "threshold"],
+      "expected": "src/context/compaction.ts",
+      "category": "concept",
+      "why": "上下文压缩的触发阈值"
+    },
+    {
+      "id": "q04",
+      "terms": ["pathguard", "escape"],
+      "expected": "src/policy/pathguard.ts",
+      "category": "concept",
+      "why": "工作区路径逃逸防护"
+    },
+    {
+      "id": "q05",
+      "terms": ["migrations"],
+      "expected": "src/store/sqlite.ts",
+      "category": "symbol",
+      "why": "SQLite 迁移表与版本推进"
+    },
+    {
+      "id": "q06",
+      "terms": ["change", "scope"],
+      "expected": "src/runtime/change-scope.ts",
+      "category": "concept",
+      "why": "无关文件变更的守卫逻辑"
+    },
+    {
+      "id": "q07",
+      "terms": ["checkpoint"],
+      "expected": "src/store/sqlite.ts",
+      "category": "concept",
+      "why": "检查点持久化与恢复"
+    },
+    {
+      "id": "q08",
+      "terms": ["worktree", "create"],
+      "expected": "src/worktree/index.ts",
+      "category": "concept",
+      "why": "worktree 的创建与清理"
+    },
+    {
+      "id": "q09",
+      "terms": ["symbol", "index"],
+      "expected": "src/tools/builtin/symbols.ts",
+      "category": "symbol",
+      "why": "符号查询工具的定义"
+    },
+    {
+      "id": "q10",
+      "terms": ["repo", "map"],
+      "expected": "src/context/repo-map.ts",
+      "category": "concept",
+      "why": "仓库地图的构建方式"
+    },
+    {
+      "id": "q11",
+      "terms": ["transport", "handshake"],
+      "expected": "src/mcp/client.ts",
+      "category": "symbol",
+      "why": "MCP 传输层握手"
+    },
+    {
+      "id": "q12",
+      "terms": ["subagent", "concurrency"],
+      "expected": "src/runtime/subagent-concurrency.ts",
+      "category": "concept",
+      "why": "子 agent 并发上限"
+    },
+    {
+      "id": "q13",
+      "terms": ["pids", "limit"],
+      "expected": "src/sandbox/index.ts",
+      "category": "concept",
+      "why": "容器 pids 限额参数"
+    },
+    {
+      "id": "q14",
+      "terms": ["沙箱", "挂载"],
+      "expected": "src/sandbox/index.ts",
+      "category": "concept",
+      "why": "中文查询：沙箱挂载源"
+    },
+    {
+      "id": "q15",
+      "terms": ["脱敏"],
+      "expected": "src/observability/logger.ts",
+      "category": "hard",
+      "why": "中文查询：日志脱敏（文档大量提及，排序易被文档抢占）"
+    },
+    {
+      "id": "q16",
+      "terms": ["pino"],
+      "expected": "docs/tech-stack.md",
+      "category": "concept",
+      "why": "跨目录查询：日志库选型结论在哪份文档"
+    },
+    {
+      "id": "q17",
+      "terms": ["no-new-privileges"],
+      "expected": "src/sandbox/index.ts",
+      "category": "symbol",
+      "why": "容器加固参数"
+    },
+    {
+      "id": "q18",
+      "terms": ["sse", "parse"],
+      "expected": "src/model/streaming.ts",
+      "category": "hard",
+      "why": "SSE 事件解析（测试与文档篇幅远大于实现）"
+    },
+    {
+      "id": "q19",
+      "terms": ["hook"],
+      "expected": "src/tools/hooks.ts",
+      "category": "symbol",
+      "why": "工具钩子注册"
+    },
+    {
+      "id": "q20",
+      "terms": ["sanitize"],
+      "expected": "src/shared/sanitize.ts",
+      "category": "symbol",
+      "why": "共享脱敏工具"
+    }
+  ],
+  "controls": [
+    {
+      "id": "c01",
+      "terms": ["fts5"],
+      "expectedNull": true,
+      "category": "control",
+      "why": "负向对照：仓库尚无 FTS5 实现，期望零命中，防止检索器虚报"
+    }
+  ]
+}

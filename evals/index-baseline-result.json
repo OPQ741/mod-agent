@@ -1,0 +1,515 @@
+{
+  "generatedAt": "2026-12-14T06:51:34.658Z",
+  "rgVersion": "15.2.0 (rev e89fff89ac)",
+  "iterations": 5,
+  "queries": 20,
+  "variantA": {
+    "recallAt3": 0.8,
+    "recallAt5": 0.9,
+    "recallAt10": 0.9,
+    "mrr": 0.6331168831168832
+  },
+  "variantB": {
+    "recallAt3": 0.9,
+    "recallAt5": 0.95,
+    "recallAt10": 1,
+    "mrr": 0.7758333333333333
+  },
+  "variantC": {
+    "recallAt3": 0.25,
+    "recallAt5": 0.35,
+    "recallAt10": 0.45,
+    "mrr": 0.2096102018896136
+  },
+  "latency": {
+    "medianMs": 775.1,
+    "p95Ms": 994.8
+  },
+  "thresholds": {
+    "recallAt5": 0.85,
+    "precisionAt3": 0.75,
+    "note": "召回达标、精度不达标 => 不缺\"能不能找到\"，缺\"先读哪份\"；两者都达标 => 索引收益不足，P1 改道。"
+  },
+  "verdict": "TOOLING_SUFFICIENT",
+  "control": [
+    {
+      "id": "c01",
+      "terms": [
+        "fts5"
+      ],
+      "expected": "no hits under src/",
+      "hits": 0,
+      "passed": true,
+      "found": []
+    }
+  ],
+  "details": [
+    {
+      "id": "q01",
+      "category": "symbol",
+      "terms": [
+        "retry",
+        "backoff"
+      ],
+      "expected": "src/model/gateway.ts",
+      "candidates": 8,
+      "rankA": 1,
+      "rankB": 1,
+      "rankC": 4,
+      "medianMs": 995.1,
+      "top3A": [
+        "src/model/gateway.ts",
+        "tests/model.test.ts",
+        "src/runtime/task-write.ts"
+      ],
+      "top3B": [
+        "src/model/gateway.ts",
+        "tests/model.test.ts",
+        "src/runtime/task-write.ts"
+      ]
+    },
+    {
+      "id": "q02",
+      "category": "concept",
+      "terms": [
+        "token",
+        "budget"
+      ],
+      "expected": "src/runtime/budget.ts",
+      "candidates": 41,
+      "rankA": 1,
+      "rankB": 1,
+      "rankC": 21,
+      "medianMs": 760.3,
+      "top3A": [
+        "src/runtime/budget.ts",
+        "tests/runtime.test.ts",
+        "src/context/rules.ts"
+      ],
+      "top3B": [
+        "src/runtime/budget.ts",
+        "src/context/rules.ts",
+        "src/shared/tokens.ts"
+      ]
+    },
+    {
+      "id": "q03",
+      "category": "concept",
+      "terms": [
+        "compaction",
+        "threshold"
+      ],
+      "expected": "src/context/compaction.ts",
+      "candidates": 6,
+      "rankA": 2,
+      "rankB": 1,
+      "rankC": 2,
+      "medianMs": 768.7,
+      "top3A": [
+        "tests/loop.test.ts",
+        "src/context/compaction.ts",
+        "src/runtime/loop/context.ts"
+      ],
+      "top3B": [
+        "src/context/compaction.ts",
+        "tests/loop.test.ts",
+        "src/runtime/loop/context.ts"
+      ]
+    },
+    {
+      "id": "q04",
+      "category": "concept",
+      "terms": [
+        "pathguard",
+        "escape"
+      ],
+      "expected": "src/policy/pathguard.ts",
+      "candidates": 3,
+      "rankA": 3,
+      "rankB": 1,
+      "rankC": 2,
+      "medianMs": 843.8,
+      "top3A": [
+        "docs/audit/SECURITY_AUDIT.md",
+        "tests/regression.test.ts",
+        "src/policy/pathguard.ts"
+      ],
+      "top3B": [
+        "src/policy/pathguard.ts",
+        "tests/regression.test.ts",
+        "docs/audit/SECURITY_AUDIT.md"
+      ]
+    },
+    {
+      "id": "q05",
+      "category": "symbol",
+      "terms": [
+        "migrations"
+      ],
+      "expected": "src/store/sqlite.ts",
+      "candidates": 4,
+      "rankA": 1,
+      "rankB": 1,
+      "rankC": 3,
+      "medianMs": 421.9,
+      "top3A": [
+        "src/store/sqlite.ts",
+        "tests/sandbox-store.test.ts",
+        "docs/codebase-map.md"
+      ],
+      "top3B": [
+        "src/store/sqlite.ts",
+        "tests/sandbox-store.test.ts",
+        "docs/codebase-map.md"
+      ]
+    },
+    {
+      "id": "q06",
+      "category": "concept",
+      "terms": [
+        "change",
+        "scope"
+      ],
+      "expected": "src/runtime/change-scope.ts",
+      "candidates": 22,
+      "rankA": 4,
+      "rankB": 3,
+      "rankC": 11,
+      "medianMs": 858.9,
+      "top3A": [
+        "tests/runtime-delivery.test.ts",
+        "src/runtime/loop/delivery.ts",
+        "src/runtime/loop/tools.ts"
+      ],
+      "top3B": [
+        "src/runtime/loop/delivery.ts",
+        "src/runtime/loop/tools.ts",
+        "src/runtime/change-scope.ts"
+      ]
+    },
+    {
+      "id": "q07",
+      "category": "concept",
+      "terms": [
+        "checkpoint"
+      ],
+      "expected": "src/store/sqlite.ts",
+      "candidates": 32,
+      "rankA": 2,
+      "rankB": 1,
+      "rankC": 28,
+      "medianMs": 414.8,
+      "top3A": [
+        "docs/coding-agents.md",
+        "src/store/sqlite.ts",
+        "src/runtime/loop/plumbing.ts"
+      ],
+      "top3B": [
+        "src/store/sqlite.ts",
+        "docs/coding-agents.md",
+        "src/runtime/loop/plumbing.ts"
+      ]
+    },
+    {
+      "id": "q08",
+      "category": "concept",
+      "terms": [
+        "worktree",
+        "create"
+      ],
+      "expected": "src/worktree/index.ts",
+      "candidates": 25,
+      "rankA": 3,
+      "rankB": 3,
+      "rankC": 21,
+      "medianMs": 911.4,
+      "top3A": [
+        "src/runtime/runtime.ts",
+        "src/store/sqlite.ts",
+        "src/worktree/index.ts"
+      ],
+      "top3B": [
+        "src/runtime/runtime.ts",
+        "src/store/sqlite.ts",
+        "src/worktree/index.ts"
+      ]
+    },
+    {
+      "id": "q09",
+      "category": "symbol",
+      "terms": [
+        "symbol",
+        "index"
+      ],
+      "expected": "src/tools/builtin/symbols.ts",
+      "candidates": 13,
+      "rankA": 1,
+      "rankB": 1,
+      "rankC": 11,
+      "medianMs": 994.8,
+      "top3A": [
+        "src/tools/builtin/symbols.ts",
+        "src/context/repo-map.ts",
+        "tests/symbols.test.ts"
+      ],
+      "top3B": [
+        "src/tools/builtin/symbols.ts",
+        "src/context/repo-map.ts",
+        "tests/symbols.test.ts"
+      ]
+    },
+    {
+      "id": "q10",
+      "category": "concept",
+      "terms": [
+        "repo",
+        "map"
+      ],
+      "expected": "src/context/repo-map.ts",
+      "candidates": 64,
+      "rankA": 2,
+      "rankB": 1,
+      "rankC": 26,
+      "medianMs": 906.5,
+      "top3A": [
+        "tests/loop.test.ts",
+        "src/context/repo-map.ts",
+        "tests/model.test.ts"
+      ],
+      "top3B": [
+        "src/context/repo-map.ts",
+        "tests/loop.test.ts",
+        "src/runtime/runtime.ts"
+      ]
+    },
+    {
+      "id": "q11",
+      "category": "symbol",
+      "terms": [
+        "transport",
+        "handshake"
+      ],
+      "expected": "src/mcp/client.ts",
+      "candidates": 1,
+      "rankA": 1,
+      "rankB": 1,
+      "rankC": 1,
+      "medianMs": 966.7,
+      "top3A": [
+        "src/mcp/client.ts"
+      ],
+      "top3B": [
+        "src/mcp/client.ts"
+      ]
+    },
+    {
+      "id": "q12",
+      "category": "concept",
+      "terms": [
+        "subagent",
+        "concurrency"
+      ],
+      "expected": "src/runtime/subagent-concurrency.ts",
+      "candidates": 11,
+      "rankA": 4,
+      "rankB": 2,
+      "rankC": 8,
+      "medianMs": 821,
+      "top3A": [
+        "src/runtime/runtime.ts",
+        "tests/subagent-concurrency.test.ts",
+        "docs/verification-and-multiagent.md"
+      ],
+      "top3B": [
+        "src/runtime/runtime.ts",
+        "src/runtime/subagent-concurrency.ts",
+        "src/tools/builtin/subagent.ts"
+      ]
+    },
+    {
+      "id": "q13",
+      "category": "concept",
+      "terms": [
+        "pids",
+        "limit"
+      ],
+      "expected": "src/sandbox/index.ts",
+      "candidates": 18,
+      "rankA": 1,
+      "rankB": 1,
+      "rankC": 10,
+      "medianMs": 991.8,
+      "top3A": [
+        "src/sandbox/index.ts",
+        "tests/sandbox-docker.integration.test.ts",
+        "tests/sandbox-store.test.ts"
+      ],
+      "top3B": [
+        "src/sandbox/index.ts",
+        "tests/sandbox-docker.integration.test.ts",
+        "tests/sandbox-store.test.ts"
+      ]
+    },
+    {
+      "id": "q14",
+      "category": "concept",
+      "terms": [
+        "沙箱",
+        "挂载"
+      ],
+      "expected": "src/sandbox/index.ts",
+      "candidates": 16,
+      "rankA": 3,
+      "rankB": 2,
+      "rankC": 11,
+      "medianMs": 787,
+      "top3A": [
+        "docs/coding-agents.md",
+        "docs/security.md",
+        "src/sandbox/index.ts"
+      ],
+      "top3B": [
+        "docs/coding-agents.md",
+        "src/sandbox/index.ts",
+        "docs/security.md"
+      ]
+    },
+    {
+      "id": "q15",
+      "category": "hard",
+      "terms": [
+        "脱敏"
+      ],
+      "expected": "src/observability/logger.ts",
+      "candidates": 26,
+      "rankA": 14,
+      "rankB": 4,
+      "rankC": 17,
+      "medianMs": 384.6,
+      "top3A": [
+        "docs/autonomy.md",
+        "docs/architecture.md",
+        "docs/codebase-map.md"
+      ],
+      "top3B": [
+        "src/shared/sanitize.ts",
+        "tests/logger.test.ts",
+        "docs/autonomy.md"
+      ]
+    },
+    {
+      "id": "q16",
+      "category": "concept",
+      "terms": [
+        "pino"
+      ],
+      "expected": "docs/tech-stack.md",
+      "candidates": 2,
+      "rankA": 2,
+      "rankB": 2,
+      "rankC": 2,
+      "medianMs": 292.1,
+      "top3A": [
+        "docs/audit/ADR_2026-12-10_TECH_SELECTION.md",
+        "docs/tech-stack.md"
+      ],
+      "top3B": [
+        "docs/audit/ADR_2026-12-10_TECH_SELECTION.md",
+        "docs/tech-stack.md"
+      ]
+    },
+    {
+      "id": "q17",
+      "category": "symbol",
+      "terms": [
+        "no-new-privileges"
+      ],
+      "expected": "src/sandbox/index.ts",
+      "candidates": 6,
+      "rankA": 1,
+      "rankB": 1,
+      "rankC": 4,
+      "medianMs": 459.1,
+      "top3A": [
+        "src/sandbox/index.ts",
+        "docs/roadmap.md",
+        "docs/tech-stack.md"
+      ],
+      "top3B": [
+        "src/sandbox/index.ts",
+        "src/cli/doctor.ts",
+        "src/sandbox/types.ts"
+      ]
+    },
+    {
+      "id": "q18",
+      "category": "hard",
+      "terms": [
+        "sse",
+        "parse"
+      ],
+      "expected": "src/model/streaming.ts",
+      "candidates": 50,
+      "rankA": 11,
+      "rankB": 10,
+      "rankC": 26,
+      "medianMs": 775.1,
+      "top3A": [
+        "tests/cli.test.ts",
+        "tests/streaming.test.ts",
+        "src/store/sqlite.ts"
+      ],
+      "top3B": [
+        "src/store/sqlite.ts",
+        "tests/cli.test.ts",
+        "tests/streaming.test.ts"
+      ]
+    },
+    {
+      "id": "q19",
+      "category": "symbol",
+      "terms": [
+        "hook"
+      ],
+      "expected": "src/tools/hooks.ts",
+      "candidates": 43,
+      "rankA": 1,
+      "rankB": 1,
+      "rankC": 36,
+      "medianMs": 674.9,
+      "top3A": [
+        "src/tools/hooks.ts",
+        "docs/claude-code-guide.md",
+        "src/tools/executor.ts"
+      ],
+      "top3B": [
+        "src/tools/hooks.ts",
+        "src/tools/executor.ts",
+        "docs/claude-code-guide.md"
+      ]
+    },
+    {
+      "id": "q20",
+      "category": "symbol",
+      "terms": [
+        "sanitize"
+      ],
+      "expected": "src/shared/sanitize.ts",
+      "candidates": 18,
+      "rankA": 1,
+      "rankB": 1,
+      "rankC": 15,
+      "medianMs": 428.7,
+      "top3A": [
+        "src/shared/sanitize.ts",
+        "tests/shared.test.ts",
+        "src/runtime/runtime.ts"
+      ],
+      "top3B": [
+        "src/shared/sanitize.ts",
+        "tests/shared.test.ts",
+        "src/runtime/runtime.ts"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # 技术栈选型与落地
 
-一句话结论：外部推荐的这套栈共 22 项，其中 **14 项已经在代码里跑着**，**4 项判定为不替换**（T-06 / T-15 的官方 SDK 不当 transport、T-12 Drizzle、T-18 Pino），**2 项已定但未开工**（T-10 FTS5、T-17 Playwright），**2 项设了触发条件暂缓**（T-05 Ink、T-19 OTel）。缺口的顺序不是"先补 UI 框架和 ORM"，而是"先补沙箱证据，再补本地索引，最后才是浏览器、trace 与 PTY"。
+一句话结论：外部推荐的这套栈共 22 项，其中 **14 项已经在代码里跑着**，**4 项判定为不替换**（T-06 / T-15 的官方 SDK 不当 transport、T-12 Drizzle、T-18 Pino），**1 项已定但未开工**（T-17 Playwright），**1 项基线判定后降级为条件触发**（T-10 FTS5），**2 项设了触发条件暂缓**（T-05 Ink、T-19 OTel）。缺口的顺序不是"先补 UI 框架和 ORM"，而是"先把已有的检索排序修对，再谈索引，最后才是浏览器、trace 与 PTY"。
 
 - 基线：`master` @ `42f891a`（2026-12-14）
 - 运行时依赖事实：`package.json` 的 `dependencies` 只有 `commander`、`typescript`、`zod` 三项
@@ -33,7 +33,7 @@
 | T-07 | 流式     | AsyncIterable                | `model/streaming.ts` + `runtime/loop/model-call.ts` 增量 flush                                                               | 保持                |
 | T-08 | 代码分析 | TS Compiler API、Tree-sitter | `context/repo-map.ts`、`tools/builtin/symbols.ts` 用编译器 API                                                               | TS 保持；语法制按需 |
 | T-09 | 搜索     | ripgrep                      | `tools/builtin/ripgrep.ts` 探测式调用 + 自研 `walk()` 回退，响应带 `engine`                                                  | 保持探测式          |
-| T-10 | 本地索引 | SQLite FTS5                  | 未实现；Node 22.23 实测 `CREATE VIRTUAL TABLE … USING fts5` 可用                                                             | 新增（P1）          |
+| T-10 | 本地索引 | SQLite FTS5                  | 未实现；Node 22.23 实测 `CREATE VIRTUAL TABLE … USING fts5` 可用；T3.0 基线判定 `TOOLING_SUFFICIENT`，降级为条件触发         | 条件触发            |
 | T-11 | 持久化   | SQLite                       | `store/sqlite.ts` 928 行 + 内建 `MIGRATIONS`；`store/driver.ts` 是唯一 `import('node:sqlite')` 的地方                        | 保持                |
 | T-12 | ORM      | Drizzle（可选）              | 无                                                                                                                           | 不做                |
 | T-13 | 沙箱     | Docker + OS Sandbox          | `sandbox/index.ts` 双后端；`buildDockerArgs` 含 cap-drop / read-only / tmpfs / 限额；CI `docker-sandbox` job                 | 保持默认；补证据    |
@@ -88,20 +88,36 @@
 - [x] `rg` 缺失时 `repo.search_text` 响应 `engine: "builtin"`，`doctor` 的 `检索` 行同步提示"安装 ripgrep 后自动切回"
 - [x] 本机实跑 `mod doctor`：restricted 档显示"宿主执行，无容器镜像 / 限额"，docker 档显示镜像 / `/mnt/c/…` 挂载 / `none` 网络 / `root(no-uid-mapping)` / 限额；`检索` 行在容器档如实报"内置 walk（容器里没有 rg）"
 
-### P1 · FTS5 本地索引（Phase 3 前置）{#p1}
+### P1 · 本地索引（Phase 3 前置）{#p1}
 
-外部推荐"SQLite FTS5 做本地索引"，这条是**真缺口**，而且不需要新依赖：本机 Node 22.23.2 的 `node:sqlite` 实测支持 `CREATE VIRTUAL TABLE … USING fts5`，走现有 `store/driver.ts` 就能建虚表。
+外部推荐"SQLite FTS5 做本地索引"。结论：**能做的不是问题，值不值得做才是**——所以先跑基线再决定。本机 Node 22.23.2 的 `node:sqlite` 确实支持 `CREATE VIRTUAL TABLE … USING fts5`，技术上零新依赖。
 
-**动作**：进程内先探测 FTS5 是否可用；按 `mtime + contentHash` 增量写虚表；索引当缓存用，不当事实源。
+**T3.0 基线（2026-12-14 实测，rg 15.2.0）**：`evals/index-baseline.json` 20 条查询 + 1 条负控（期望 `src/` 零命中，防止检索器虚报）；多词 AND 取交集，排序按"命中行数"。`npm run bench:search` 可复跑，逐条明细落在 `evals/index-baseline-result.json`。
 
-**验收**：
+| 排序方式                                | @3  | @5  | @10  | MRR  |
+| --------------------------------------- | --- | --- | ---- | ---- |
+| V-C 字母序（改动前的出厂行为）          | 25% | 35% | 45%  | 0.21 |
+| V-A 命中数降序（本次已落地）            | 80% | 90% | 90%  | 0.63 |
+| V-B 命中数 × 路径权重（src>tests>docs） | 90% | 95% | 100% | 0.78 |
 
-- [ ] 探测失败时整体降级为 `LIKE` / 自研倒排，并记 `index.backend`，不静默半失败
-- [ ] `PRAGMA integrity_check` 或行数与文件数对不上时 drop 重建，且重建过程不阻塞主循环
-- [ ] 相对纯 `rg` 基线，目标文件召回率或首次命中率有可测提升（沿用 Phase 3 的验收口径）
-- [ ] 索引库可整体删除后重新生成，删除不影响任务状态库
+**判定**：召回@5 = 90%（门槛 85%）、精度@3 = 80%（门槛 75%）→ `TOOLING_SUFFICIENT`。本仓库不缺"能不能找到"，缺的是"先读哪份"；而排序问题一行规则就能拿回大头，FTS5 在这条轴上没有独立价值。
+
+**改道（D-4，2026-12-14）**：
+
+1. **已落地**：`repo.search_text` 的 rg 路径与内置扫描路径统一按"命中数降序、路径升序"返回。此前 rg 路径按路径名排序（`files.sort()`），基线 @3 只有 25% —— 这是真缺陷，不是理论推演。
+2. **暂不做路径权重**：V-B 的 `src/` 优先属于本仓库约定，硬编码会让文档型仓库排错。要做就做成 `settings.search.priorityDirs`，等第二个真实仓库出现需求再开。
+3. **FTS5 降级为条件触发**：仓库规模到 rg 不可接受（>2 万文件，或单次搜索中位 >2s）、或需要跨仓离线召回时才启动；届时用同一份 baseline 做前后对比，不改口径。
+
+**保留的验收（改道后仍有效）**：
+
+- [x] `repo.search_text` 按相关性排序而非字典序，且 rg 与内置扫描两条路形状一致（`tests/tools.test.ts`、`tests/tools-builtin-edges.test.ts` 各一例）
+- [ ] 探测失败时整体降级为 `LIKE` / 自研倒排，并记 `index.backend`，不静默半失败（仅当真的引入索引时适用）
+- [ ] `PRAGMA integrity_check` 或行数与文件数对不上时 drop 重建，且重建不阻塞主循环（同上）
+- [ ] 相对纯 `rg` 基线有可测提升（口径：同一份 20 条，V-A 之上再涨召回或精度）
 
 **复核触发**：索引体积超过仓库本身的 3 倍，或建索引耗时超过每千文件 5 秒。
+
+**延迟备注**：基线 20 条里每查询中位 ~760ms，但这是 Windows 上一次查询要起 2 个 rg 进程的代价（进程启动占大头），不是搜索本身慢；真实工具一次调用只起 1 个进程。**延迟不能当作上索引的理由**。
 
 ### P2 · 按需触发的能力 {#p2}
 
@@ -127,7 +143,7 @@
 
 **T-09 ripgrep 保持探测式，不打包二进制**。`audit/ADR_2026-12-10_TECH_SELECTION.md` 决策 2 已定：探测 `rg --version`，可用则走 rg，不可用回退自研实现，`engine` 字段标注。曾提议"打包分发 rg 二进制"——**撤回**：与"不做硬依赖"的决策冲突，改成 doctor 给提示。复核触发：发行包把 rg 预装成事实标准时，删掉自研路径。
 
-**T-10 FTS5 新增**。见 P1。与 ADR-4（混合检索而非纯向量）一致：先把词法做对，再谈向量。
+**T-10 FTS5 新增；2026-12-14 降级为条件触发**。见 P1：基线显示纯 `rg` 召回@5 已 90%，FTS5 的增量集中在排序，而排序缺陷用一行排序规则就修掉了（字母序 25% → 命中数降序 80%）。与 ADR-4（混合检索而非纯向量）一致：先把词法做对，再谈索引与向量。
 
 **T-11 SQLite 保持，风险关在一个文件里**。`node:sqlite` 仍标 experimental（启动会打 `ExperimentalWarning`），所以 `store/driver.ts` 只暴露 `openDatabase` 与两个结构类型。复核触发：Node 升到下一个 LTS 仍 experimental，或出现绕不开的 API 变更。
 
@@ -160,6 +176,6 @@
 
 ## 5. 与既有决策的关系
 
-不与 `architecture.md` 的 ADR-1…ADR-11 冲突；与 `audit/ADR_2026-12-10_TECH_SELECTION.md` 的决策 1–5 一致（本次只新增 T-10 FTS5 与 P0 证据闭环两条，未推翻任何已落地决策）。
+不与 `architecture.md` 的 ADR-1…ADR-11 冲突；与 `audit/ADR_2026-12-10_TECH_SELECTION.md` 的决策 1–5 一致（本次新增 T-10 FTS5 与 P0 证据闭环两条，均未推翻已落地决策；T-10 经 T3.0 基线后降级为条件触发，见 P1 的 D-4）。
 
 本文新增的裁决只在两种情况下改动：外部推荐的库出现**这个仓库真正缺的能力**，或复现了现有实现解决不了的问题。改动时同步三处：本文、`architecture.md` §4、`docs/index.md` 的技术栈摘要。

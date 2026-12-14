@@ -714,6 +714,29 @@ describe('tools/builtin: repo 工具（ACI 纪律）', () => {
     })
   })
 
+  it('repo.search_text 按命中数降序返回，而不是按路径字母序', async () => {
+    await withWorkspace(async (ws) => {
+      await ws.write('src/a.ts', 'needle\n')
+      await ws.write('src/z.ts', 'needle one\nneedle two\nneedle three\n')
+      const tool = createSearchTextTool({
+        pathGuard: makePathGuard(ws),
+        excludeDirs: [],
+      })
+      const out = (await tool.execute(
+        {
+          path: ws.root,
+          pattern: 'needle',
+          withLines: false,
+          maxResults: 100,
+          caseSensitive: false,
+        },
+        makeToolContext({ workspace: ws }),
+      )) as { hits: Array<{ file: string; count: number }> }
+      // 字母序会把 src/a.ts 排前面；字母序与相关性无关（基线 @3 仅 25%）
+      expect(out.hits.map((hit) => hit.file)).toEqual(['src/z.ts', 'src/a.ts'])
+    })
+  })
+
   it('repo.search_text withLines 才返回具体行', async () => {
     await withWorkspace(async (ws) => {
       await ws.write('src/a.ts', 'needle here\n')

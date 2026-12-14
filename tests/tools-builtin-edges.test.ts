@@ -256,6 +256,16 @@ describe('repo.search_text · 预算与过滤', () => {
     )
   })
 
+  it('内置扫描也按命中数降序返回，与 rg 路径形状一致', async () => {
+    await ws.write('a.ts', 'needle\n')
+    await ws.write('z.ts', 'needle one\nneedle two\nneedle three\n')
+    const result = await search({ pattern: 'needle' })
+    expect((result['hits'] as Array<{ file: string }>).map((hit) => hit.file)).toEqual([
+      'z.ts',
+      'a.ts',
+    ])
+  })
+
   it('extension 过滤在扫描阶段生效：只读 .ts，不读 .md', async () => {
     await ws.write('a.ts', 'needle here')
     await ws.write('b.md', 'needle here')

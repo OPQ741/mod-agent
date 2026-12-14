@@ -443,6 +443,19 @@ function searchInWorker(
   })
 }
 
+/**
+ * 命中按"命中行数降序、路径升序"排序。
+ *
+ * 模型只看得到前几条，而字母序与相关性无关：基线（eval(index-baseline)）里
+ * 字母序 @3 只有 25%，改成按命中数排序后是 80%。rg 路径原本按路径名排序，
+ * 内置扫描路径按遍历顺序，两条路都统一到这里排序，形状必须一致。
+ */
+function rankSearchHits<T extends { file: string; count: number }>(hits: readonly T[]): T[] {
+  return [...hits].sort(
+    (left, right) => right.count - left.count || left.file.localeCompare(right.file),
+  )
+}
+
 export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTextInput> {
   // rg 探测结果按工具实例缓存：一次任务只探一次，探测失败也不再重试。
   let ripgrepUsable: boolean | undefined
@@ -529,7 +542,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
             engine,
             matchedFiles: accelerated.hits.length,
             totalMatches: accelerated.hits.reduce((sum, hit) => sum + hit.count, 0),
-            hits: accelerated.hits,
+            hits: rankSearchHits(accelerated.hits),
             truncated: false,
             ...(ctx.budgetTokens < 1_000
               ? { note: 'Context budget is tight; only counts returned.' }
@@ -624,7 +637,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
         engine,
         matchedFiles: result.hits.length,
         totalMatches: result.hits.reduce((sum, hit) => sum + hit.count, 0),
-        hits: result.hits,
+        hits: rankSearchHits(result.hits),
         truncated,
         scannedFiles: files.length,
         scannedBytes,
