@@ -11,7 +11,13 @@
  * - 拒绝上限是唯一的"不许再试"信号，必须在组结束点收口，不能只回喂给模型。
  */
 
-import type { CommandOutputChunk, ExecutionPlan, TaskEvent } from '../../shared/contracts'
+import type {
+  CommandOutputChunk,
+  ExecutionPlan,
+  FileChangeDetail,
+  TaskEvent,
+  TaskEventPayload,
+} from '../../shared/contracts'
 import type { ContentBlock } from '../../model/types'
 import type { ExecutionOutcome } from '../../tools/executor'
 import { ToolRegistry } from '../../tools/registry'
@@ -22,6 +28,8 @@ import { isRecord, numberField, stringField } from '../../shared/guards'
 import { AppError, toAppError } from '../../shared/errors'
 import { fingerprintResult } from '../progress'
 import { buildToolContext, saveCheckpoint } from './plumbing'
+import { diffText, formatUnifiedDiffBounded } from '../../patch/diff'
+import { redactSecrets } from '../../shared/sanitize'
 import { renderToolResultForModel, toolCallStatusFor } from './messages'
 import { inspectChangeScope } from './delivery'
 import { progressTick, takeProgress } from './stream'
@@ -552,6 +560,13 @@ export async function* runToolBatch(
      */
     const callChangedFiles = new Set<string>()
     /**
+     * 本次调用改动的**前后内容**，用于给 `file.changed` 生成 diff。
+     *
+     * 只放在调用作用域里：diff 只在"这次调用刚改完"那一刻有意义，
+     * 任务级保留会让 800 行文件的内容在内存里留到任务结束。
+     */
+    const callChangeDetails = new Map<string, FileChangeDetail>()
+    /**
      * 本次命令调用的增量输出缓冲。
      *
      * 沙箱每来一块数据就往这里塞，主循环每 `PROGRESS_TICK_MS` 合并发出一次。
@@ -572,6 +587,7 @@ export async function* runToolBatch(
         },
         rt.task.workspaceRoot,
         tool?.streamsOutput ? (chunk) => progressQueue.push(chunk) : undefined,
+        (change) => callChangeDetails.set(change.path, change),
       ),
       /**
        * 策略判定的输入**必须在工具校验之后**再求值。
@@ -725,10 +741,11 @@ export async function* runToolBatch(
 
     // file.changed：事件流里必须能看到"改了哪个文件"，否则消费端只能等到最后
     // 从 outcome.changedFiles 里一次性知道，中途无法做任何增量展示或拦截。
+    // 带上增删行数与有界 diff：终端要显示改了什么，但事件表不能装完整 diff。
     for (const file of changedFiles) {
       if (rt.s.emittedChangedFiles.has(file)) continue
       rt.s.emittedChangedFiles.add(file)
-      yield await rt.sink.emit('file.changed', { path: file }, callId)
+      yield await rt.sink.emit('file.changed', fileChangePayload(file, callChangeDetails), callId)
     }
 
     /**
@@ -864,6 +881,32 @@ export async function* runToolBatch(
   await flushBatch()
 
   return { kind: 'continue' }
+}
+
+/**
+ * 组装 `file.changed` 的载荷。
+ *
+ * 只有拿到前后内容时才带 diff；拿不到（老路径、非本工具写入、跨任务恢复）就
+ * 只报路径 —— 宁可少显示，也不能在事件里写一条"看起来完整、实则缺失"的 diff。
+ *
+ * diff 文本在离开内核前先脱敏：改一个 `.env` 也会走到这条路径，
+ * 而事件表会被 `--resume` 与审计再次打印，事后擦已经晚了。
+ */
+function fileChangePayload(
+  file: string,
+  details: ReadonlyMap<string, FileChangeDetail>,
+): TaskEventPayload<'file.changed'> {
+  const detail = details.get(file)
+  if (!detail) return { path: file }
+  const diff = diffText(detail.before, detail.after, file)
+  const bounded = formatUnifiedDiffBounded(diff)
+  const text = redactSecrets(bounded).text
+  return {
+    path: file,
+    additions: diff.additions,
+    deletions: diff.deletions,
+    ...(text.length > 0 ? { diff: text } : {}),
+  }
 }
 
 /**

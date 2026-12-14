@@ -31,13 +31,13 @@
 
 ### 3.1 入口与前端
 
-| 目录 / 文件 | 文件 | 行数  | 职责                                                                                         |
-| ----------- | ---- | ----- | -------------------------------------------------------------------------------------------- |
-| `cli/`      | 27   | 5,343 | 命令注册（`commands/`）、执行体（`execute/`）、REPL、TUI、审批交互、凭证与首启引导、输出渲染 |
-| `sdk/`      | 1    | 117   | `query()`：与 CLI 同一内核，只换入参与出参形状（ADR-10）                                     |
-| `index.ts`  | 1    | 123   | 包的公共导出面，分层 re-export                                                               |
+| 目录 / 文件 | 文件 | 行数  | 职责                                                                                                               |
+| ----------- | ---- | ----- | ------------------------------------------------------------------------------------------------------------------ |
+| `cli/`      | 30   | 5,679 | 命令注册（`commands/`）、执行体（`execute/`）、REPL、TUI、审批交互、凭证与首启引导、输出渲染、终端调色与 diff 展示 |
+| `sdk/`      | 1    | 117   | `query()`：与 CLI 同一内核，只换入参与出参形状（ADR-10）                                                           |
+| `index.ts`  | 1    | 123   | 包的公共导出面，分层 re-export                                                                                     |
 
-`cli/` 里的分工值得记住：`index.ts` 只做**装配与解析**（122 行）；`commands/` 按根命令 / doctor / trust / config / worktree 分五个注册模块，`execute/` 放对应的执行体（`main.ts` 355 行、`diagnostics.ts` 294 行、`worktree.ts` 226 行），`args.ts` 收全局选项、参数解析与错误分流；`session.ts` 把 runtime 与 `driveTask` 组装成一次会话；`repl.ts` 是交互壳；`tui.ts` 是备用屏幕滚动渲染（765 行）；`approval.ts`、`io.ts`、`render.ts` 分别是审批、I/O 抽象、输出格式；`provider.ts`、`credentials.ts`、`setup.ts`、`config-migration.ts`、`set-key.ts` 是"第一次怎么跑起来"这条链；`doctor.ts`、`worktree-review.ts`、`models-command.ts` 是三个独立子命令。`main.ts` 只有 9 行，`process` 相关都收在这一层。
+`cli/` 里的分工值得记住：`index.ts` 只做**装配与解析**（122 行）；`commands/` 按根命令 / doctor / trust / config / worktree 分五个注册模块，`execute/` 放对应的执行体（`main.ts` 355 行、`diagnostics.ts` 294 行、`worktree.ts` 226 行），`args.ts` 收全局选项、参数解析与错误分流；`session.ts` 把 runtime 与 `driveTask` 组装成一次会话；`repl.ts` 是交互壳；`tui.ts` 是滚动历史 / 备用屏两套渲染（颜色走 `color.ts`、diff 块走 `diff.ts`、宽度与裁剪在 `text.ts`，三处都不依赖事件结构）；`approval.ts`、`io.ts`、`render.ts` 分别是审批、I/O 抽象、输出格式；`provider.ts`、`credentials.ts`、`setup.ts`、`config-migration.ts`、`set-key.ts` 是"第一次怎么跑起来"这条链；`doctor.ts`、`worktree-review.ts`、`models-command.ts` 是三个独立子命令。`main.ts` 只有 9 行，`process` 相关都收在这一层。
 
 ### 3.2 内核
 

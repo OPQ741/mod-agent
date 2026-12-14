@@ -27,8 +27,6 @@ const AbsolutePath = z
 
 export interface EditToolDeps {
   pathGuard: PathGuard
-  /** 记录本次改动，供最终 diff 与 file.changed 事件使用。 */
-  onFileChanged?: (absolutePath: string, before: string, after: string) => void
 }
 
 /* ------------------------------------------------------------------ *
@@ -80,7 +78,11 @@ export function createEditFileTool(deps: EditToolDeps): AgentTool<EditFileInput>
       await fs.writeFile(outcome.path, outcome.content, 'utf8')
       await ctx.editEngine.recordWrite(outcome.path, outcome.content)
       ctx.trackWrite(outcome.path)
-      deps.onFileChanged?.(outcome.path, before, outcome.content)
+      /**
+       * 前后内容交给主循环：它才是决定"事件里放多少 diff"的地方。
+       * 工具自己不持有 sink，也不该替事件表决定载荷大小。
+       */
+      ctx.trackChange?.({ path: outcome.path, before, after: outcome.content })
 
       const diff = diffText(before, outcome.content, outcome.path)
       return {
@@ -165,7 +167,7 @@ export function createWriteFileTool(deps: EditToolDeps): AgentTool<WriteFileInpu
       await fs.writeFile(guard.path, outcome.content, 'utf8')
       await ctx.editEngine.recordWrite(guard.path, outcome.content)
       ctx.trackWrite(guard.path)
-      deps.onFileChanged?.(guard.path, before, input.content)
+      ctx.trackChange?.({ path: guard.path, before, after: input.content })
 
       const diff = diffText(before, input.content, guard.path)
       return {

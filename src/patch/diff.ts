@@ -82,6 +82,45 @@ export function formatAll(diffs: readonly FileDiff[]): string {
   return diffs.map((d) => formatUnifiedDiff(d)).join('')
 }
 
+export interface DiffBudget {
+  /** 最多保留的 diff 行数（含 hunk 头与上下文行）。 */
+  maxLines?: number
+  /** 最多保留的字符数；行数没超但单行极长时仍会被截断。 */
+  maxChars?: number
+}
+
+/** 事件与终端共用的双上限：一屏能看完，事件表也不会被单个大文件撑爆。 */
+export const DEFAULT_EVENT_DIFF_BUDGET: Required<DiffBudget> = {
+  maxLines: 120,
+  maxChars: 8_000,
+}
+
+/**
+ * 生成**有界**的 unified diff 文本。
+ *
+ * 与 `formatUnifiedDiff` 的差别只有一个：超出预算时截断并显式标注省略量。
+ * 这个标注不是装饰 —— 终端与事件表的读者必须知道"这不是完整的改动"，
+ * 否则会以为 120 行就是全部。
+ */
+export function formatUnifiedDiffBounded(diff: FileDiff, budget: DiffBudget = {}): string {
+  const full = formatUnifiedDiff(diff)
+  if (full.length === 0) return ''
+
+  const maxLines = budget.maxLines ?? DEFAULT_EVENT_DIFF_BUDGET.maxLines
+  const maxChars = budget.maxChars ?? DEFAULT_EVENT_DIFF_BUDGET.maxChars
+  const lines = full.split('\n')
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+
+  const omitted = Math.max(0, lines.length - maxLines)
+  const kept = omitted > 0 ? lines.slice(0, maxLines) : lines
+  let text = kept.join('\n')
+  if (omitted > 0) text += `\n… 省略 ${omitted} 行 diff`
+  if (text.length > maxChars) {
+    text = `${text.slice(0, maxChars)}\n… diff 已截断`
+  }
+  return `${text}\n`
+}
+
 /* ------------------------------------------------------------------ *
  * LCS diff
  * ------------------------------------------------------------------ */

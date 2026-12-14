@@ -366,6 +366,17 @@ describe('主循环 · 工具执行', () => {
     expect(await ws.read('src/new.ts')).toBe('export const a = 1\n')
     expect(outcome.changedFiles.some((f) => f.includes('new.ts'))).toBe(true)
     expect(events.some((e) => e.type === 'file.changed')).toBe(true)
+    /**
+     * 事件里必须带得住"改了什么"：只有路径的话，终端与审计都只能看到一个文件名。
+     * 断言的是**用户可观察的结果**（统计 + diff 正文），不是内部实现。
+     */
+    const changed = events.find((e) => e.type === 'file.changed')
+    const payload = changed?.payload as
+      { path: string; additions?: number; deletions?: number; diff?: string } | undefined
+    expect(payload?.additions).toBe(1)
+    expect(payload?.deletions).toBe(0)
+    expect(payload?.diff).toContain('+++ b/')
+    expect(payload?.diff).toContain('+export const a = 1')
   })
 
   it('auto 档不再恒 ask：无 TTY 也能自动落盘工作区写入', async () => {

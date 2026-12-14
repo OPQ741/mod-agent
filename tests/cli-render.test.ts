@@ -174,6 +174,12 @@ describe('cli/render · 每类事件都有人读文案', () => {
 
   it('文件、验证、检查点事件', () => {
     expect(renderEventText(evt('file.changed', { path: 'src/a.ts' }))).toBe('[改动] src/a.ts')
+    // 带统计时只多一段 +N/-M；diff 正文不进 text 格式（脚本按行解析会被冲垮）
+    expect(
+      renderEventText(
+        evt('file.changed', { path: 'src/a.ts', additions: 2, deletions: 1, diff: '+x' }),
+      ),
+    ).toBe('[改动] src/a.ts · +2/-1')
     expect(renderEventText(evt('validation.started', { checks: ['typecheck', 'test'] }))).toBe(
       '[验证] 开始：typecheck, test',
     )

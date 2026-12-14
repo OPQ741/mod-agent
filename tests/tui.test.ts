@@ -657,3 +657,56 @@ describe('cli/tui', () => {
     expect(raw).not.toContain('轮次 1')
   })
 })
+
+describe('cli/tui · diff 展示', () => {
+  it('file.changed 带统计时显示 +N/-M，并逐行渲染 diff', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'edit', columns: 60 })
+    tui.event({
+      eventId: 'd1',
+      taskId: 't1',
+      type: 'file.changed',
+      timestamp: new Date().toISOString(),
+      payload: {
+        path: 'src/a.ts',
+        additions: 2,
+        deletions: 1,
+        diff: '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,3 @@\n-old\n+new\n+extra\n same\n',
+      },
+    } as never)
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain('src/a.ts · +2/-1')
+    expect(output).toContain('-old')
+    expect(output).toContain('+new')
+    expect(output).toContain('@@ -1,2 +1,3 @@')
+  })
+
+  it('没有 diff 时只报路径，不凭空造出改动内容', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'edit' })
+    tui.event({
+      eventId: 'd2',
+      taskId: 't1',
+      type: 'file.changed',
+      timestamp: new Date().toISOString(),
+      payload: { path: 'src/b.ts' },
+    } as never)
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain('src/b.ts')
+    expect(output).not.toContain('@@')
+  })
+
+  it('模型正文里的颜色码会被剥掉，不会改写终端配色', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'edit' })
+    tui.out('safe\x1b[31mred\x1b[0m text')
+    tui.close()
+
+    expect(base.stdoutText()).toContain('safered text')
+    expect(base.stdoutText()).not.toContain('\x1b[31m')
+  })
+})

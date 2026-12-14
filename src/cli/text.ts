@@ -1,0 +1,113 @@
+/**
+ * 终端文本度量与裁剪。
+ *
+ * 从 `tui.ts` 抽出来的唯一原因：diff 渲染也要按**显示宽度**裁剪（CJK 字符占两列），
+ * 宽度算法留两份必然漂移 —— 一份按字符数、一份按列数，宽字符行就会错位。
+ * 这里只做纯字符串处理，不碰 stdout，也不认识事件。
+ */
+
+/** 去掉一切 ANSI / 控制序列，用于计算显示宽度。 */
+export function stripAnsi(text: string): string {
+  /* eslint-disable no-control-regex */
+  return (
+    text
+      // OSC: title changes, hyperlinks, clipboard (OSC 52), and other operating-system commands.
+      // Support both BEL and ST terminators, plus the 8-bit C1 OSC form.
+      .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, '')
+      .replace(/\u009d[\s\S]*?(?:\x07|\u009c)/g, '')
+      // DCS / SOS / PM / APC strings, terminated by ST.
+      .replace(/\x1b[P^_X][\s\S]*?\x1b\\/g, '')
+      .replace(/[\u0090\u0098\u009e\u009f][\s\S]*?\u009c/g, '')
+      // CSI cursor, screen, and SGR controls (7-bit and 8-bit forms).
+      .replace(/(?:\x1b\[|\u009b)[0-?]*[ -/]*[@-~]/g, '')
+      // Remaining two-byte ESC controls.
+      .replace(/\x1b[@-_]/g, '')
+      // Tabs are rendered as a single space; strip remaining C0 / DEL / C1 controls.
+      .replace(/\t/g, ' ')
+      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '')
+  )
+  /* eslint-enable no-control-regex */
+}
+
+/** 单个码点的终端列宽：CJK / 全角 / emoji 占 2 列，其余 1 列。 */
+export function charWidth(char: string): number {
+  const code = char.codePointAt(0) ?? 0
+  return code >= 0x1100 &&
+    (code <= 0x115f ||
+      code === 0x2329 ||
+      code === 0x232a ||
+      (code >= 0x2e80 && code <= 0xa4cf) ||
+      (code >= 0xac00 && code <= 0xd7a3) ||
+      (code >= 0xf900 && code <= 0xfaff) ||
+      (code >= 0xfe10 && code <= 0xfe19) ||
+      (code >= 0xfe30 && code <= 0xfe6f) ||
+      (code >= 0xff00 && code <= 0xff60) ||
+      (code >= 0xffe0 && code <= 0xffe6) ||
+      (code >= 0x1f300 && code <= 0x1f64f) ||
+      (code >= 0x1f900 && code <= 0x1f9ff))
+    ? 2
+    : 1
+}
+
+export function displayWidth(text: string): number {
+  let width = 0
+  for (const char of stripAnsi(text)) width += charWidth(char)
+  return width
+}
+
+/** 补齐 / 截断到固定列宽，补空格保证整行覆盖（备用屏重绘用）。 */
+export function fit(text: string, width: number): string {
+  const plain = stripAnsi(text)
+  if (displayWidth(plain) <= width) return `${plain}${' '.repeat(width - displayWidth(plain))}`
+  let out = ''
+  let used = 0
+  const limit = Math.max(0, width - 1)
+  for (const char of plain) {
+    const w = charWidth(char)
+    if (used + w > limit) break
+    out += char
+    used += w
+  }
+  return `${out}…${' '.repeat(Math.max(0, width - used - 1))}`
+}
+
+/** 按列宽折行，不补空格（只用于"从尾部倒着收集视口"的场景）。 */
+export function wrapPlain(text: string, width: number): string[] {
+  const lines: string[] = []
+  let current = ''
+  let used = 0
+  for (const char of stripAnsi(text)) {
+    const w = charWidth(char)
+    if (used + w > width && current.length > 0) {
+      lines.push(current)
+      current = ''
+      used = 0
+    }
+    current += char
+    used += w
+  }
+  if (current.length > 0 || lines.length === 0) lines.push(current)
+  return lines
+}
+
+/**
+ * 截断到列宽并补省略号；返回**纯文本**（原有颜色一并剥掉）。
+ *
+ * 调用方必须按"先裁剪、后上色"的顺序使用，否则省略号会被算进颜色里、
+ * 宽度也不再准确。
+ */
+export function truncateToWidth(text: string, width: number): string {
+  if (width <= 0) return ''
+  const plain = stripAnsi(text)
+  if (displayWidth(plain) <= width) return plain
+  let out = ''
+  let used = 0
+  const limit = Math.max(0, width - 1)
+  for (const char of plain) {
+    const w = charWidth(char)
+    if (used + w > limit) break
+    out += char
+    used += w
+  }
+  return `${out}…`
+}

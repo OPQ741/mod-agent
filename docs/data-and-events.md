@@ -48,6 +48,8 @@ CLI 全屏 TUI 直接消费结构化 `TaskEvent`，而不是先把事件格式�
 - 单条正文上限 4000 字符，超出截断；**完整输出仍然只在 `tool.completed` 里**，进度不是结果；
 - 增量在离开内核前就脱敏（`redactSecrets`），因为这条路径直接通向终端与事件表，不经过"工具结果回灌模型"那一步的清洗。
 
+`file.changed` 带得住"改了什么"：载荷是 `{ path, additions?, deletions?, diff? }`。diff 由 `patch/diff.ts` 从**改动前后的内容**算出，来源是写文件工具经 `ToolExecutionContext.trackChange` 上报的 before/after —— 刻意不走 `tool.output`，那里会原样进模型上下文，几百行 diff 纯属浪费 token。写入事件表前再经 `formatUnifiedDiffBounded()` 按 120 行 / 8 KB 双上限截断，超出时末尾显式写 `… 省略 N 行 diff`，避免读者把它当成完整改动。两个落点：交互 TUI 按列宽折叠着色渲染；`--output-format text` 只多一段 `+N/-M` 统计、**不打印 diff 正文**（否则脚本按行解析会直接失败）。
+
 一次真实任务在流水账上长什么样（这几行合起来就是当时到底发生了什么的全部证据）：
 
 ```mermaid

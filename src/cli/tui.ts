@@ -23,6 +23,9 @@
 import type { CliIo } from './io'
 import type { TaskEvent } from '../shared/contracts'
 import { isRecord } from '../shared/guards'
+import { createPalette, detectColorSupport, type Palette } from './color'
+import { renderDiffBlock } from './diff'
+import { fit, stripAnsi, wrapPlain, displayWidth } from './text'
 
 export interface TuiOptions {
   workspace: string
@@ -69,9 +72,6 @@ export function restoreTerminal(): void {
   process.stdout.write(`${SHOW_CURSOR}${ALT_SCREEN_OFF}`)
 }
 const CLEAR = '\x1b[2J\x1b[H'
-const RESET = '\x1b[0m'
-const REVERSE = '\x1b[7m'
-const WARN = '\x1b[33m'
 const MAX_LOG_LINE_CHARS = 16_000
 const LINE_TRUNCATION_MARKER = ' …[line truncated]'
 
@@ -86,6 +86,11 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let status = '就绪'
   let mode = options.mode
   let assistantOpen = false
+  /** 颜色只在真实终端开启；测试与重定向输出拿到的是恒等函数。 */
+  const palette: Palette = createPalette(detectColorSupport(base))
+  /** diff 块的裁剪宽度；与备用屏的 `size()` 同源，但不需要 rows。 */
+  const terminalColumns = (): number =>
+    Math.max(20, options.columns ?? process.stdout.columns ?? 80)
   type ProgressState = {
     stream: 'stdout' | 'stderr'
     buffer: string
@@ -152,7 +157,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 
   const write = (text: string, error = false): void => {
     if (closed || text.length === 0) return
-    const safe = sanitizeTerminalText(text)
+    // 保留 SGR：本层自己上的颜色要能活着出去；其余控制序列一律剥掉。
+    const safe = sanitizeTerminalText(text, { keepSgr: true })
     if (error) base.err(safe)
     else base.out(safe)
   }
@@ -170,13 +176,14 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 
   return {
     isTty: base.isTty,
-    out: (text) => write(text),
-    err: (text) => write(text, true),
+    // 模型正文 / 工具输出是不可信内容：连颜色码一起剥，避免它改写终端配色。
+    out: (text) => write(stripAnsi(text)),
+    err: (text) => write(stripAnsi(text), true),
     ask: (question) => base.ask(question),
     event(item) {
       const payload = isRecord(item.payload) ? item.payload : {}
       const stringValue = (key: string, fallback = ''): string =>
-        typeof payload[key] === 'string' ? payload[key] : fallback
+        typeof payload[key] === 'string' ? stripAnsi(payload[key]) : fallback
       const numberValue = (key: string): number | undefined =>
         typeof payload[key] === 'number' ? payload[key] : undefined
 
@@ -195,7 +202,9 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           closeAssistant()
           const callId = `${item.taskId}:${stringValue('callId', item.eventId)}`
           progressByCall.delete(callId)
-          line(`▶ ${stringValue('tool', 'tool')} · 执行中`)
+          line(
+            `${palette.accent('▶')} ${palette.accent(stringValue('tool', 'tool'))} · ${palette.dim('执行中')}`,
+          )
           return
         }
         case 'tool.progress': {
@@ -210,7 +219,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           const duration = numberValue('durationMs')
           const failed = stringValue('status') !== 'succeeded'
           line(
-            `${failed ? '✗' : '✓'} ${stringValue('tool', 'tool')} · ${failed ? '失败' : '完成'}${duration === undefined ? '' : ` · ${duration}ms`}${stringValue('errorCode') ? ` · ${stringValue('errorCode')}` : ''}`,
+            `${failed ? palette.error('✗') : palette.success('✓')} ${palette.accent(stringValue('tool', 'tool'))} · ${failed ? palette.error('失败') : '完成'}${duration === undefined ? '' : palette.dim(` · ${duration}ms`)}${stringValue('errorCode') ? palette.dim(` · ${stringValue('errorCode')}`) : ''}`,
             failed,
           )
           return
@@ -218,29 +227,51 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         case 'approval.required':
           closeAssistant()
           line(
-            `⚠ 需要确认：${stringValue('tool', 'tool')} · ${stringValue('reason', '请检查操作后决定')}`,
+            `${palette.warn('⚠')} 需要确认：${palette.accent(stringValue('tool', 'tool'))} · ${stringValue('reason', '请检查操作后决定')}`,
             true,
           )
           return
-        case 'approval.decided':
+        case 'approval.decided': {
+          const allowed = stringValue('decision') === 'allowed'
           line(
-            `${stringValue('decision') === 'allowed' ? '✓' : '✗'} 审批：${stringValue('tool', 'tool')} · ${stringValue('decision', '已处理')}`,
+            `${allowed ? palette.success('✓') : palette.error('✗')} 审批：${palette.accent(stringValue('tool', 'tool'))} · ${stringValue('decision', '已处理')}`,
           )
           return
-        case 'file.changed':
-          line(`✎ ${stringValue('path', '文件已修改')}`)
+        }
+        case 'file.changed': {
+          const path = stringValue('path', '文件已修改')
+          const additions = numberValue('additions')
+          const deletions = numberValue('deletions')
+          const stat =
+            additions === undefined
+              ? ''
+              : ` · ${palette.diffAdd(`+${additions}`)}/${palette.diffRemove(`-${deletions ?? 0}`)}`
+          line(`✎ ${palette.path(path)}${stat}`)
+          // diff 是这次改动唯一可审阅的证据；没有就只报路径，不假装有内容。
+          const diff = stringValue('diff')
+          if (diff.length > 0) {
+            for (const rendered of renderDiffBlock(diff, {
+              columns: terminalColumns(),
+              palette,
+            })) {
+              line(`  ${rendered}`)
+            }
+          }
           return
+        }
         case 'validation.started':
           line(
-            `◷ 开始验证：${Array.isArray(payload.checks) ? payload.checks.join(', ') : '检查项'}`,
+            `${palette.dim('◷')} 开始验证：${Array.isArray(payload.checks) ? payload.checks.map((check) => stripAnsi(String(check))).join(', ') : '检查项'}`,
           )
           return
-        case 'validation.completed':
+        case 'validation.completed': {
+          const passed = stringValue('status') === 'passed'
           line(
-            `${stringValue('status') === 'passed' ? '✓' : '⚠'} 验证：${stringValue('status', '已完成')}`,
-            stringValue('status') !== 'passed',
+            `${passed ? palette.success('✓') : palette.warn('⚠')} 验证：${stringValue('status', '已完成')}`,
+            !passed,
           )
           return
+        }
         case 'task.plan_ready':
         case 'task.plan_updated': {
           const plan = isRecord(payload.plan) ? payload.plan : undefined
@@ -259,15 +290,15 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             .filter((part): part is string => part !== undefined)
             .join(' · ')
           line(
-            `▤ ${verb}：${truncate(summary || `${numberValue('steps') ?? steps.length} 个步骤`)}${meta ? ` · ${meta}` : ''}`,
+            `${palette.accent('▤')} ${verb}：${truncate(summary || `${numberValue('steps') ?? steps.length} 个步骤`)}${meta ? palette.dim(` · ${meta}`) : ''}`,
           )
           for (const [index, rawStep] of steps.slice(0, 20).entries()) {
             if (!isRecord(rawStep)) continue
             const objective =
               typeof rawStep.objective === 'string'
-                ? rawStep.objective
+                ? stripAnsi(rawStep.objective)
                 : typeof rawStep.id === 'string'
-                  ? rawStep.id
+                  ? stripAnsi(rawStep.id)
                   : '未命名步骤'
             const risk =
               rawStep.risk === 'high' || rawStep.risk === 'medium' || rawStep.risk === 'low'
@@ -275,13 +306,13 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
                 : 'low'
             const mark =
               rawStep.status === 'done'
-                ? '✓'
+                ? palette.success('✓')
                 : rawStep.status === 'blocked'
-                  ? '!'
+                  ? palette.error('!')
                   : rawStep.status === 'in_progress'
-                    ? '▸'
+                    ? palette.accent('▸')
                     : ' '
-            line(`  ${mark} ${index + 1}. ${truncate(objective)} · ${risk}`)
+            line(`  ${mark} ${index + 1}. ${truncate(objective)} · ${palette.dim(risk)}`)
 
             const files = Array.isArray(rawStep.filesLikelyAffected)
               ? rawStep.filesLikelyAffected.filter(
@@ -300,23 +331,31 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             const command = rawValidation.command.filter(
               (part): part is string => typeof part === 'string',
             )
-            if (command.length > 0) line(`  验证：${truncate(command.join(' '))}`)
+            if (command.length > 0) {
+              line(`  验证：${truncate(command.map((part) => stripAnsi(part)).join(' '))}`)
+            }
           }
-          if (plan?.requiresApproval === true) line('  ⚠ 该计划需要审批')
+          if (plan?.requiresApproval === true) line(`  ${palette.warn('⚠')} 该计划需要审批`)
           return
         }
         case 'retry.api':
           line(
-            `↻ API 重试：第 ${numberValue('attempt') ?? '?'}/${numberValue('maxRetries') ?? '?'} 次，等待 ${numberValue('retryDelayMs') ?? '?'}ms`,
+            `${palette.warn('↻')} API 重试：第 ${numberValue('attempt') ?? '?'}/${numberValue('maxRetries') ?? '?'} 次，等待 ${numberValue('retryDelayMs') ?? '?'}ms`,
             true,
           )
           return
         case 'task.warning':
-          line(`⚠ ${stringValue('message', stringValue('reason', '任务警告'))}`, true)
+          line(
+            `${palette.warn('⚠')} ${stringValue('message', stringValue('reason', '任务警告'))}`,
+            true,
+          )
           return
         case 'task.failed':
           closeAssistant()
-          line(`✗ 任务失败：${stringValue('message', stringValue('code', '未知错误'))}`, true)
+          line(
+            `${palette.error('✗')} 任务失败：${stringValue('message', stringValue('code', '未知错误'))}`,
+            true,
+          )
           return
         case 'task.cancelled':
           closeAssistant()
@@ -324,7 +363,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           return
         case 'task.completed':
           closeAssistant()
-          line('✓ 任务执行完成')
+          line(`${palette.success('✓')} 任务执行完成`)
           return
         default:
           return
@@ -350,15 +389,24 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   }
 }
 
-/** Remove untrusted terminal control sequences before writing transcript text. */
-function sanitizeTerminalText(text: string): string {
+/**
+ * 剥掉不可信的终端控制序列后再写盘/写屏。
+ *
+ * `keepSgr` 为 true 时保留 SGR（`ESC [ ... m`）：本层自己上的颜色要能活着出去，
+ * 而那批序列由 `color.ts` 生成，形状可控。其余控制序列（光标移动、清屏、
+ * OSC 52 改剪贴板、DCS 字符串）一律剥掉 —— 模型正文与工具输出是不可信内容。
+ */
+function sanitizeTerminalText(text: string, options: { keepSgr?: boolean } = {}): string {
+  const keepSgr = options.keepSgr === true
   /* eslint-disable no-control-regex */
   return text
     .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, '')
     .replace(/\u009d[\s\S]*?(?:\x07|\u009c)/g, '')
     .replace(/\x1b[P^_X][\s\S]*?\x1b\\/g, '')
     .replace(/[\u0090\u0098\u009e\u009f][\s\S]*?\u009c/g, '')
-    .replace(/(?:\x1b\[|\u009b)[0-?]*[ -/]*[@-~]/g, '')
+    .replace(/(?:\x1b\[|\u009b)[0-?]*[ -/]*[@-~]/g, (sequence) =>
+      keepSgr && /^[\x1b\u009b]\[[0-9;]*m$/.test(sequence) ? sequence : '',
+    )
     .replace(/\x1b[@-_]/g, '')
     .replace(/\t/g, ' ')
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '')
@@ -392,6 +440,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let reading = false
   let closed = false
   let timer: NodeJS.Timeout | undefined
+  /** 备用屏整帧重绘：颜色必须在 `fit()` 之后套，否则会被宽度计算剥掉。 */
+  const palette: Palette = createPalette(detectColorSupport(base))
   const entries: TuiEntry[] = []
   const messages = new Map<string, TuiMessage>()
   let entryOffset = 0
@@ -695,7 +745,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const body: string[] = new Array<string>(Math.max(0, bodyRows - visible.length)).fill('')
     for (const line of visible) {
       const fitted = fit(line.text, columns)
-      body.push(line.tone === 'warn' ? `${WARN}${fitted}${RESET}` : fitted)
+      body.push(line.tone === 'warn' ? palette.warn(fitted) : fitted)
     }
     // footer 不能补齐整行：光标要停在提示符末尾，补齐会让输入从下一行开始。
     // 行尾残留由 `\x1b[J` 擦掉，所以这里只需要给出提示符本身。
@@ -704,7 +754,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       footerPrompt.endsWith(' ') && displayWidth(fittedFooter) < columns
         ? `${fittedFooter} `
         : fittedFooter
-    const screen = [`${REVERSE}${header}${RESET}`, divider, ...body, divider, footer].join('\r\n')
+    const screen = [palette.badge(header), divider, ...body, divider, footer].join('\r\n')
     write(`\x1b[H${screen}\x1b[J`)
   }
 
@@ -755,84 +805,4 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       base.close()
     },
   }
-}
-
-function stripAnsi(text: string): string {
-  /* eslint-disable no-control-regex */
-  return (
-    text
-      // OSC: title changes, hyperlinks, clipboard (OSC 52), and other operating-system commands.
-      // Support both BEL and ST terminators, plus the 8-bit C1 OSC form.
-      .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, '')
-      .replace(/\u009d[\s\S]*?(?:\x07|\u009c)/g, '')
-      // DCS / SOS / PM / APC strings, terminated by ST.
-      .replace(/\x1b[P^_X][\s\S]*?\x1b\\/g, '')
-      .replace(/[\u0090\u0098\u009e\u009f][\s\S]*?\u009c/g, '')
-      // CSI cursor, screen, and SGR controls (7-bit and 8-bit forms).
-      .replace(/(?:\x1b\[|\u009b)[0-?]*[ -/]*[@-~]/g, '')
-      // Remaining two-byte ESC controls.
-      .replace(/\x1b[@-_]/g, '')
-      // Tabs are rendered as a single space; strip remaining C0 / DEL / C1 controls.
-      .replace(/\t/g, ' ')
-      .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '')
-  )
-  /* eslint-enable no-control-regex */
-}
-
-function charWidth(char: string): number {
-  const code = char.codePointAt(0) ?? 0
-  return code >= 0x1100 &&
-    (code <= 0x115f ||
-      code === 0x2329 ||
-      code === 0x232a ||
-      (code >= 0x2e80 && code <= 0xa4cf) ||
-      (code >= 0xac00 && code <= 0xd7a3) ||
-      (code >= 0xf900 && code <= 0xfaff) ||
-      (code >= 0xfe10 && code <= 0xfe19) ||
-      (code >= 0xfe30 && code <= 0xfe6f) ||
-      (code >= 0xff00 && code <= 0xff60) ||
-      (code >= 0xffe0 && code <= 0xffe6) ||
-      (code >= 0x1f300 && code <= 0x1f64f) ||
-      (code >= 0x1f900 && code <= 0x1f9ff))
-    ? 2
-    : 1
-}
-
-function displayWidth(text: string): number {
-  let width = 0
-  for (const char of stripAnsi(text)) width += charWidth(char)
-  return width
-}
-
-function fit(text: string, width: number): string {
-  const plain = stripAnsi(text)
-  if (displayWidth(plain) <= width) return `${plain}${' '.repeat(width - displayWidth(plain))}`
-  let out = ''
-  let used = 0
-  const limit = Math.max(0, width - 1)
-  for (const char of plain) {
-    const w = charWidth(char)
-    if (used + w > limit) break
-    out += char
-    used += w
-  }
-  return `${out}…${' '.repeat(Math.max(0, width - used - 1))}`
-}
-
-function wrapPlain(text: string, width: number): string[] {
-  const lines: string[] = []
-  let current = ''
-  let used = 0
-  for (const char of stripAnsi(text)) {
-    const w = charWidth(char)
-    if (used + w > width && current.length > 0) {
-      lines.push(current)
-      current = ''
-      used = 0
-    }
-    current += char
-    used += w
-  }
-  if (current.length > 0 || lines.length === 0) lines.push(current)
-  return lines
 }

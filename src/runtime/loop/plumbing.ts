@@ -9,6 +9,7 @@
 import type {
   CommandOutputChunk,
   ExecutionPlan,
+  FileChangeDetail,
   TaskEvent,
   ToolExecutionContext,
 } from '../../shared/contracts'
@@ -39,6 +40,8 @@ export function buildToolContext(
   onWrite: (file: string) => void,
   workspaceRoot: string,
   onOutput?: (chunk: CommandOutputChunk) => void,
+  /** 文件改动的前后内容（要 diff 的才传）；不传时上下文里没有 trackChange。 */
+  onChange?: (change: FileChangeDetail) => void,
 ): ToolExecutionContext {
   const controller = new AbortController()
   if (options.signal) {
@@ -70,6 +73,7 @@ export function buildToolContext(
     trackWrite: (p: string) => {
       onWrite(p)
     },
+    ...(onChange ? { trackChange: onChange } : {}),
     persistArtifact: async (content: string, kind: string) =>
       persistArtifact(deps, options.taskId, content, kind),
     editEngine: deps.editEngine,

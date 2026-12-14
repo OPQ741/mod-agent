@@ -223,6 +223,19 @@ export const DEFAULT_TOOL_LIMITS: ToolLimits = {
   maxSearchResults: 100,
 }
 
+/**
+ * 一次文件改动的前后内容。
+ *
+ * 由写文件的工具上报给主循环，用来生成 `file.changed` 事件里的 diff。
+ * **不进模型上下文**：几百行 diff 塞进 tool_result 是纯浪费 token，
+ * 模型需要时应该重新读文件，而不是读自己刚写的内容。
+ */
+export interface FileChangeDetail {
+  path: string
+  before: string
+  after: string
+}
+
 /** 工具执行的上下文：由运行时注入，工具不得自己造。 */
 export interface ToolExecutionContext {
   callId: string
@@ -268,6 +281,14 @@ export interface ToolExecutionContext {
    * 任务 B 会被误判为"已经读过"，read-before-edit 在第二个任务上直接失效。
    */
   editEngine: EditSession
+  /**
+   * 上报一次文件改动的**前后内容**，供主循环生成 diff 展示。
+   *
+   * 与 `trackWrite` 的分工：`trackWrite` 只记"改过这个路径"（用于已读表、
+   * 变更范围守卫），拿不到内容；这里要的是内容，用来算 diff。
+   * 不提供时工具照常写盘，只是终端看不到这次改动的 diff。
+   */
+  trackChange?: (change: FileChangeDetail) => void
 }
 
 /** 已读表的只读视图。 */
@@ -588,7 +609,19 @@ export interface TaskEventPayloads {
     parameterHash: string
   }
   'approval.expired': { approvalId: string; tool: string; expiresAt: string }
-  'file.changed': { path: string }
+  'file.changed': {
+    path: string
+    /** 新增 / 删除行数；由 `patch/diff.ts` 统计，缺失表示发送端没算（老记录）。 */
+    additions?: number
+    deletions?: number
+    /**
+     * 有界的 unified diff 文本，供终端渲染。
+     *
+     * 刻意**不**放完整 diff：事件表不是日志仓库。主循环按行数与字符数双重上限
+     * 截断后写入（见 `formatUnifiedDiffBounded`），完整改动仍在检查点与磁盘上。
+     */
+    diff?: string
+  }
   'validation.started': { checks: string[] }
   'validation.completed': { status: ValidationReport['status']; checks: number }
   'checkpoint.created': { checkpointId: string; version: number }

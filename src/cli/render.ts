@@ -88,7 +88,13 @@ export function renderEventText(event: TaskEvent): string | undefined {
     }
     case 'file.changed': {
       const p = payloadOf(event, 'file.changed')
-      return `[改动] ${p.path}`
+      /**
+       * 只加统计，不加 diff 正文：`--output-format text` 是给人和脚本同时看的，
+       * 一屏 diff 会把一个事件行变成几十行，脚本按行解析立刻失败。
+       * 要看 diff 走交互式 TUI（它按列宽折叠渲染）。
+       */
+      const stat = p.additions === undefined ? '' : ` · +${p.additions}/-${p.deletions ?? 0}`
+      return `[改动] ${p.path}${stat}`
     }
     case 'validation.started': {
       const p = payloadOf(event, 'validation.started')

@@ -18,7 +18,13 @@ import {
   replaceAtPositions,
   validateStructuredFile,
 } from '../src/patch/edit'
-import { diffText, formatAll, summarize } from '../src/patch/diff'
+import {
+  diffText,
+  formatAll,
+  formatUnifiedDiff,
+  formatUnifiedDiffBounded,
+  summarize,
+} from '../src/patch/diff'
 import { AppError } from '../src/shared/errors'
 import { createTempWorkspace } from './helpers'
 
@@ -328,6 +334,23 @@ describe('patch/diff', () => {
     const after = `${before}\nnew line`
     const diff = diffText(before, after, 'big.ts')
     expect(diff.additions).toBeGreaterThanOrEqual(1)
+  })
+
+  it('有界格式化：超出预算时截断并显式标注省略量', () => {
+    const before = Array.from({ length: 300 }, (_, i) => `line ${i}`).join('\n')
+    const after = before
+      .split('\n')
+      .map((line, i) => (i % 2 === 0 ? `${line} changed` : line))
+      .join('\n')
+    const text = formatUnifiedDiffBounded(diffText(before, after, 'big.ts'), { maxLines: 10 })
+    expect(text.length).toBeGreaterThan(0)
+    expect(text).toContain('省略')
+    expect(text.split('\n').length).toBeLessThan(20)
+  })
+
+  it('有界格式化：预算足够时与完整 diff 一致', () => {
+    const diff = diffText('a\nb\n', 'a\nB\n', 'x.ts')
+    expect(formatUnifiedDiffBounded(diff)).toBe(formatUnifiedDiff(diff))
   })
 
   it('纯新增行也能正确识别', () => {
