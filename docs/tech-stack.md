@@ -63,13 +63,17 @@
 
 **动作**：集成测试补一条容器内 `/sys/fs/cgroup/memory.max`、`cpu.max`、`pids.max` 读数断言；Windows 宿主启用 Docker 时，在 `doctor` 与交付报告里显式写"容器内 uid=0（宿主无 uid 映射）"；`roadmap.md` §3 该项勾选并注明适用范围。
 
+**动作**：集成测试补一条容器内 `/sys/fs/cgroup/memory.max`、`cpu.max`、`pids.max` 读数断言；Windows 宿主启用 Docker 时，在 `doctor` 与交付报告里显式写"容器内 uid=0（宿主无 uid 映射）"；`roadmap.md` §3 该项勾选并注明适用范围。
+
+**顺带修掉的真实缺陷（本机实跑才暴露）**：Windows 客户端 + WSL 里的 Linux 守护进程，`C:\…:/workspace:rw` 会被 Docker 判成 `invalid volume specification`，容器根本起不来。加了 `resolveDaemonMountSource()`：Docker Desktop 用原路径，WSL/Linux 守护进程映射成 `/mnt/<drive>/…`，认不出守护进程时 fail-closed。解析放在**构造后端**这一步，不进每条命令，也不让每条命令前多跑一次 `docker info`。
+
 **验收**：
 
-- [ ] Linux CI 上，容器内 `memory.max` / `cpu.max` / `pids.max` 的读数与 `--memory` / `--cpus` / `--pids-limit` 一致。断言已写进 `tests/sandbox-docker.integration.test.ts`（v2 路径优先、cgroup v1 回退）；本机无 Docker，待 `docker-sandbox` job 复跑
-- [ ] 网络档 `none` 时容器内连 127.0.0.1 之外的地址失败（既有用例；本次未复跑，同上）
-- [x] Windows 宿主跑 Docker 后端时，`mod doctor` 输出 `容器用户    root(no-uid-mapping)`。`describeIsolation` 按 `win32` 分支报 `{ kind: 'root' }` 已被单测覆盖；Docker 档真机仍待跑
+- [x] 容器内 `memory.max` / `cpu.max` / `pids.max` 与 `--memory` / `--cpus` / `--pids-limit` 一致。本机 Windows + WSL2（cgroup v2）实跑通过：`536870912` / `50000 100000` / `128`；Linux 分支待 `docker-sandbox` job 复跑
+- [x] 网络档 `none` 时容器内连 127.0.0.1 之外的地址失败（本机实跑，`connect` 以 42 退出）
+- [x] Windows 宿主跑 Docker 后端时 `mod doctor` 输出 `容器用户    root(no-uid-mapping)`，且 `挂载` 显示 `/mnt/c/…:/workspace:rw`（本机 Docker 档实跑）
 - [ ] 交付报告同字段 —— 未做：`buildDeliverySummary` 还没接 `facts`
-- [ ] `roadmap.md` §3 安全项勾选 —— 等上面两项 CI 结果
+- [ ] `roadmap.md` §3 安全项勾选 —— 只差"非 root"一条：Windows 无 uid 映射，非 root 由该测试的 Linux 分支覆盖，等 CI 复跑
 
 ### P0 · 隔离声明可读化（挂到 roadmap Phase 2 验收）{#p0-doctor}
 
@@ -82,7 +86,7 @@
 - [x] `tests/doctor.test.ts` 断言五个字段，并覆盖两条边界：宿主后端不假装有容器限额、容器内 root 必须触发警告
 - [x] 未装 Docker 的机器上 `doctor` 不崩：沙箱选择失败转成 `formatSandboxUnavailableReport`（报原因 / 结论 / 两条修复路径），`exit=1` 表示环境不达标而不是解析崩
 - [x] `rg` 缺失时 `repo.search_text` 响应 `engine: "builtin"`，`doctor` 的 `检索` 行同步提示"安装 ripgrep 后自动切回"
-- [x] 本机实跑 `mod doctor` 输出五项（restricted 档显示"宿主执行，无容器镜像 / 限额"，rg 15.2.0 显示版本）
+- [x] 本机实跑 `mod doctor`：restricted 档显示"宿主执行，无容器镜像 / 限额"，docker 档显示镜像 / `/mnt/c/…` 挂载 / `none` 网络 / `root(no-uid-mapping)` / 限额；`检索` 行在容器档如实报"内置 walk（容器里没有 rg）"
 
 ### P1 · FTS5 本地索引（Phase 3 前置）{#p1}
 
@@ -129,7 +133,7 @@
 
 **T-12 Drizzle 不做**。Store 是事件溯源 + 版本冲突重试（`runtime/task-write.ts`），写入密集、SQL 手写更可控；Drizzle 的 SQLite 驱动不基于 `node:sqlite`，等于把刚隔离掉的 experimental 依赖再焊死一遍。表只有五六张，查询构建的收益撑不起这个代价。
 
-**T-13 Docker 保持"默认子进程 + 显式 Docker"**。ADR 决策 3 已定，不回到"默认 Docker"：那会把首次运行门槛换成"Docker Desktop 已装且在跑"。安全诉求用 `requireIsolation` + fail-closed 表达，不靠默认值。本次只补证据（P0）。
+**T-13 Docker 保持"默认子进程 + 显式 Docker"**。ADR 决策 3 已定，不回到"默认 Docker"：那会把首次运行门槛换成"Docker Desktop 已装且在跑"。安全诉求用 `requireIsolation` + fail-closed 表达，不靠默认值。本次补证据时修掉一处平台缺陷：Windows 客户端 + WSL 里的 Linux 守护进程，挂载源必须映射成 `/mnt/<drive>/…`（`resolveDaemonMountSource()`），否则 `docker run` 直接报 invalid volume specification。
 
 **T-14 PTY 可选**。当前 `spawn(executable, args[])` 不经 shell，生命周期与输出上限都有；PTY 只对交互式命令有价值，且是原生模块。做成 optionalDependency 比做成默认依赖更符合分发形态。
 

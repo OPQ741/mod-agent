@@ -37,8 +37,36 @@ export type { SandboxBackend, SandboxIsolationFacts, SandboxProbeResult }
 const DEFAULT_DOCKER_LIMITS: SandboxResourceLimits = { cpus: 1, memory: '2g', pids: 256 }
 
 /** 工作区挂载的唯一拼法：argv 与 doctor 展示必须读到同一个字符串。 */
-function workspaceMount(workspaceRoot: string): string {
-  return `${workspaceRoot}:/workspace:rw`
+function workspaceMount(mountSource: string): string {
+  return `${mountSource}:/workspace:rw`
+}
+
+/**
+ * 挂载源在**守护进程**眼里必须存在，而 Windows 客户端的路径不等于守护进程的路径。
+ *
+ * 两种 Windows 组合完全不同：
+ * - Docker Desktop：守护进程自带路径映射，`C:\x` 原样可用；
+ * - Docker CE 跑在 WSL2（本机即此形态）：守护进程是 Linux，只能看见 `/mnt/c/x`，
+ *   原样传 `C:\x:/workspace:rw` 会直接被 Docker 判成 invalid volume specification。
+ * 这一条不修，Windows + WSL Docker 的沙箱根本起不来。
+ */
+export function resolveDaemonMountSource(
+  workspaceRoot: string,
+  daemonOs: string,
+  platform: NodeJS.Platform = process.platform,
+): string {
+  if (platform !== 'win32') return workspaceRoot
+  if (/docker desktop/iu.test(daemonOs)) return workspaceRoot
+  const match = /^([A-Za-z]):\\(.+)$/u.exec(workspaceRoot)
+  if (!match) {
+    throw new AppError(
+      'SANDBOX_UNAVAILABLE',
+      `Cannot map Windows workspace path into the Docker daemon: ${workspaceRoot}. ` +
+        'A daemon running in WSL only sees /mnt/<drive>/… paths.',
+    )
+  }
+  const [, drive = '', rest = ''] = match
+  return `/mnt/${drive.toLowerCase()}/${rest.split('\\').join('/')}`
 }
 
 /**
@@ -318,6 +346,14 @@ export class DockerBackend implements SandboxBackend {
   private readonly runner: typeof runProcess
   /** 以 `-e NAME`（只给名字）形式进容器的变量；构造期算一次，不随命令变化。 */
   private readonly containerEnvNames: readonly string[]
+  /**
+   * 传给守护进程的挂载源。
+   *
+   * 由 `selectSandbox` 在构造前解析（Windows 要问守护进程类型）；直接构造的后端
+   * 按 `workspaceRoot` 原样传。放在构造期而不是 exec 期，是因为"每条命令前先跑一次
+   * `docker info`"既慢，也会让每个注入 fake runner 的测试都要伪造一次探针。
+   */
+  private readonly mountSource: string
 
   constructor(
     private readonly options: {
@@ -327,6 +363,8 @@ export class DockerBackend implements SandboxBackend {
       image?: string
       envAllowlist?: readonly string[]
       runProcess?: typeof runProcess
+      /** 守护进程可见的挂载源；省略时用 `workspaceRoot`。 */
+      mountSource?: string
       /** 容器资源上限；省略时用 1 CPU / 2g / 256 进程。 */
       cpus?: number
       memory?: string
@@ -336,6 +374,7 @@ export class DockerBackend implements SandboxBackend {
     this.image = options.image ?? 'node:22-alpine'
     this.runner = options.runProcess ?? runProcess
     this.containerEnvNames = resolveContainerEnvNames(options.envAllowlist)
+    this.mountSource = options.mountSource ?? options.workspaceRoot
   }
 
   async isAvailable(): Promise<boolean> {
@@ -369,6 +408,37 @@ export class DockerBackend implements SandboxBackend {
   }
 
   /**
+   * 解析"守护进程看得见的"挂载源；只在 Windows 上需要问守护进程类型。
+   *
+   * 在 `selectSandbox` 构造后端**之前**调用：解析失败属于 fail-closed（容器根本起不来），
+   * 应当在开始执行任何命令前就报出来，而不是等第一条命令撞上 invalid volume specification。
+   */
+  async resolveMountSource(): Promise<string | undefined> {
+    if (process.platform !== 'win32') return undefined
+    const probe = await this.runner(
+      normalizeCommandRequest({
+        executable: 'docker',
+        args: ['info', '--format', '{{.OperatingSystem}}'],
+        cwd: this.options.workspaceRoot,
+        timeoutMs: 10_000,
+        networkProfile: 'none',
+        reason: 'probe docker daemon os for mount mapping',
+      }),
+      { maxOutputChars: 4096, maxTotalOutputBytes: 4096 },
+    )
+    const daemonOs = probe.spawnError || probe.exitCode !== 0 ? '' : probe.stdout.trim()
+    if (daemonOs === '') {
+      // 认不出守护进程就不能猜路径：猜错的表现是容器起不来，而不是明确报错
+      throw new AppError(
+        'SANDBOX_UNAVAILABLE',
+        'Cannot determine the Docker daemon OS, so the workspace path cannot be mapped safely. ' +
+          'Run `docker info` manually and retry.',
+      )
+    }
+    return resolveDaemonMountSource(this.options.workspaceRoot, daemonOs)
+  }
+
+  /**
    * 容器档的事实：镜像、挂载、网络档、容器用户、限额。
    *
    * 不跑容器也能给出：这五项都由构造参数与 `resolveWorkspaceOwner` 决定，
@@ -379,7 +449,7 @@ export class DockerBackend implements SandboxBackend {
     return {
       backend: this.id,
       image: this.image,
-      mount: workspaceMount(this.options.workspaceRoot),
+      mount: workspaceMount(this.mountSource),
       network: this.defaultNetworkProfile,
       containerUser: owner
         ? { kind: 'uid', uid: owner.uid, gid: owner.gid }
@@ -411,6 +481,7 @@ export class DockerBackend implements SandboxBackend {
     const containerName = `${SANDBOX_CONTAINER_PREFIX}${randomUUID()}`
     const args = buildDockerRunArgs({
       workspaceRoot: this.options.workspaceRoot,
+      mountSource: this.mountSource,
       cwd: req.cwd,
       image,
       networkProfile: req.networkProfile,
@@ -528,6 +599,11 @@ export function isRootlessDockerInfo(output: string): boolean {
  */
 export function buildDockerRunArgs(spec: {
   workspaceRoot: string
+  /**
+   * 传给守护进程的挂载源；省略时按 `workspaceRoot` 原样传。
+   * Windows + WSL 守护进程要走 `resolveDaemonMountSource`，否则挂载直接无效。
+   */
+  mountSource?: string
   cwd: string
   image: string
   networkProfile: NetworkProfile
@@ -580,7 +656,7 @@ export function buildDockerRunArgs(spec: {
     'HOME=/tmp',
     ...(spec.envNames ?? []).flatMap((name) => ['-e', name]),
     '-v',
-    workspaceMount(spec.workspaceRoot),
+    workspaceMount(spec.mountSource ?? spec.workspaceRoot),
     '-w',
     `/workspace/${toPosixRelative(spec.workspaceRoot, spec.cwd)}`,
     // End Docker option parsing before the image, which may come from project settings.
@@ -689,7 +765,7 @@ export async function selectSandbox(options: {
     workspaceRoot,
     ...(settings.sandbox.image ? { configured: settings.sandbox.image } : {}),
   })
-  const docker = new DockerBackend({
+  const dockerOptions = {
     workspaceRoot,
     maxOutputChars: settings.limits.commandMaxOutputChars,
     maxTotalOutputBytes: settings.limits.commandMaxTotalOutputBytes,
@@ -698,16 +774,25 @@ export async function selectSandbox(options: {
     ...(settings.sandbox.cpus !== undefined ? { cpus: settings.sandbox.cpus } : {}),
     ...(settings.sandbox.memory !== undefined ? { memory: settings.sandbox.memory } : {}),
     ...(settings.sandbox.pidsLimit !== undefined ? { pidsLimit: settings.sandbox.pidsLimit } : {}),
-  })
+  }
+  const docker = new DockerBackend(dockerOptions)
   const available = options.probeDocker ? await options.probeDocker() : await docker.isAvailable()
+  /**
+   * Windows 上的挂载源要问守护进程（Docker Desktop 用原路径，WSL/Linux 用 `/mnt/c/…`）。
+   * 解析放在"构造后端"这一步：失败属于 fail-closed，应该在启动期报出来，
+   * 而不是让第一条命令撞上 invalid volume specification。
+   */
+  const mountSource =
+    available && !options.probeDocker ? await docker.resolveMountSource() : undefined
+  const backend = mountSource ? new DockerBackend({ ...dockerOptions, mountSource }) : docker
   let rootless = true
   if (settings.sandbox.requireRootless && available) {
-    rootless = options.probeRootless ? await options.probeRootless() : await docker.isRootless()
+    rootless = options.probeRootless ? await options.probeRootless() : await backend.isRootless()
   }
   if (available && rootless) {
     if (settings.sandbox.requireIsolation) {
       return {
-        backend: docker,
+        backend,
         coverage: [
           'REQUIRED isolation: every command runs in the Docker container; no host Git light tier',
           'network off by default, all capabilities dropped, no-new-privileges',
@@ -726,7 +811,7 @@ export async function selectSandbox(options: {
        * 否则高频的 `git status` / `git diff` 每条都要付一次容器冷启动。
        * 路由与边界见 `sandbox/tiered.ts`（轻档只认只读 git、显式 `none` 永远走容器）。
        */
-      backend: new TieredSandboxBackend({ light: restricted, isolated: docker }),
+      backend: new TieredSandboxBackend({ light: restricted, isolated: backend }),
       coverage: [
         'tiered sandbox: read-only git inspection runs on the host (process limits only; no fs/network isolation)',
         'all other commands run in the container: network off by default, all capabilities dropped, no-new-privileges',

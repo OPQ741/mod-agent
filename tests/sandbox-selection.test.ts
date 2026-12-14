@@ -203,7 +203,7 @@ describe('describeIsolation · 后端自述隔离事实', () => {
   })
 
   it('Docker 自述五项，且容器用户与 --user 的判断一致', async () => {
-    const { facts, root } = await factsFor(
+    const { facts } = await factsFor(
       base({
         sandbox: {
           enabled: true,
@@ -217,10 +217,11 @@ describe('describeIsolation · 后端自述隔离事实', () => {
     expect(facts).toMatchObject({
       backend: 'docker',
       image: 'node:22-alpine',
-      mount: `${root}:/workspace:rw`,
       network: 'none',
       limits: { cpus: 0.5, memory: '512m', pids: 128 },
     })
+    // 挂载源在 Windows 上会被映射成守护进程路径（WSL 是 /mnt/c/…），这里只锁"目标固定"
+    expect(facts?.mount).toMatch(/:\/workspace:rw$/u)
     // win32 拿不到工作区属主，因此没有 --user：事实必须报 root，不能假装按属主运行
     expect(facts?.containerUser.kind).toBe(process.platform === 'win32' ? 'root' : 'uid')
   })

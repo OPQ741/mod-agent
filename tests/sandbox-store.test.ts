@@ -26,6 +26,7 @@ import {
   buildDockerRunArgs,
   isRootlessDockerInfo,
   resolveContainerEnvNames,
+  resolveDaemonMountSource,
   selectSandbox,
 } from '../src/sandbox/index'
 import { MemoryStore } from '../src/store/memory'
@@ -1624,3 +1625,38 @@ describe('store/sqlite: 版本化迁移', () => {
 
 void settingsWith
 void AppError
+
+/**
+ * 挂载源映射：Windows 客户端的路径在守护进程眼里未必存在。
+ * Docker Desktop 自带映射，WSL/Linux 守护进程只认 `/mnt/<drive>/…`；
+ * 判错的直接后果是 `docker run` 报 invalid volume specification（容器根本起不来）。
+ */
+describe('resolveDaemonMountSource', () => {
+  it('Docker Desktop 原样使用 Windows 路径', () => {
+    expect(resolveDaemonMountSource('C:\\repo\\app', 'Docker Desktop', 'win32')).toBe(
+      'C:\\repo\\app',
+    )
+  })
+
+  it('WSL 里的 Linux 守护进程映射到 /mnt/<drive>', () => {
+    expect(resolveDaemonMountSource('C:\\repo\\app', 'Ubuntu 22.04.5 LTS', 'win32')).toBe(
+      '/mnt/c/repo/app',
+    )
+    expect(resolveDaemonMountSource('D:\\work', 'Ubuntu 22.04.5 LTS', 'win32')).toBe('/mnt/d/work')
+  })
+
+  it('非 Windows 平台不做映射', () => {
+    expect(resolveDaemonMountSource('/home/dev/repo', 'Ubuntu 24.04', 'linux')).toBe(
+      '/home/dev/repo',
+    )
+    expect(resolveDaemonMountSource('/Users/dev/repo', 'Docker Desktop', 'darwin')).toBe(
+      '/Users/dev/repo',
+    )
+  })
+
+  it('Windows 路径无法映射时 fail-closed，而不是传一个守护进程看不懂的路径', () => {
+    expect(() => resolveDaemonMountSource('\\\\server\\share', 'Ubuntu 22.04', 'win32')).toThrow(
+      /Cannot map Windows workspace path/u,
+    )
+  })
+})

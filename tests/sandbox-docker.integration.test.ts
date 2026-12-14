@@ -84,11 +84,13 @@ describe.skipIf(!enabled)("sandbox/docker real runtime integration", () => {
       expect(facts).toMatchObject({
         backend: "docker",
         image: "node:22-alpine",
-        mount: `${workspace.root}:/workspace:rw`,
         network: "none",
         limits: { cpus: 0.5, memory: "512m", pids: 128 },
       })
-      expect(facts?.containerUser.kind).toBe("uid")
+      // 挂载源按守护进程映射（Windows + WSL 是 /mnt/c/…），目标固定为 /workspace
+      expect(facts?.mount).toMatch(/:\/workspace:rw$/u)
+      // win32 宿主没有 uid/gid 映射：容器内就是 root，事实必须与 --user 的判断一致
+      expect(facts?.containerUser.kind).toBe(process.platform === "win32" ? "root" : "uid")
 
       const execute = (script: string) =>
         selection.backend.exec({
