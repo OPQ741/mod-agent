@@ -522,7 +522,7 @@ fork 的安全约束：工具集受 frontmatter `allowed-tools` 白名单限制�
 
 出处：Claude Code `plugins/overview`、`plugins/components`、`plugins/manifest-reference`、`plugins/marketplace-reference`、`plugins/mods/*` 与 `anthropics/claude-code/tree/main/plugins` v2.1.300 实证。Skills / Hooks / MCP / Subagents / Output styles / Workflows 各管一段能力，但真实团队会遇到两类问题：**一个想复用的能力横跨多个组件（比如"code review 包"要同时挂 skill + hook + subagent + MCP），怎么打包？以及"给所有工具调用注入统一校验"或"改写系统提示的某一节"这类需求，frontmatter 那一层够不着，怎么办？** Claude Code 的答案分别是 Plugins 与 Mods。mod-agent 应当同样预留两层，但把它们放在**不同的信任级**。
 
-> **已落地范围（2026-12-11）**：只做了**声明式 bundle** 的 `skills` + `mcpServers` 两个字段（`src/plugins/manifest.ts` + `discovery.ts`，发现位置 `.mod/plugins/*/plugin.json` 与 `~/.mod/plugins/*/plugin.json`）。没有 marketplace、没有安装/卸载命令、没有代码签名、**没有 mods**——本节其余内容是设计对照，不要当成已有能力读。决策与理由见 [ADR 2026-12-11](./audit/ADR_2026-12-11_EXTENSION_SURFACE.md) 决策 2。
+> **已落地范围（2026-12-11）**：只做了**声明式 bundle** 的 `skills` + `mcpServers` 两个字段（`src/plugins/manifest.ts` + `discovery.ts`，发现位置 `.mod/plugins/*/plugin.json` 与 `~/.mod/plugins/*/plugin.json`）。没有 marketplace、没有安装/卸载命令、没有代码签名、**没有 mods**——本节其余内容是设计对照，不要当成已有能力读。决策与理由见 [ADR 2026-12-11](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md) 决策 2。
 
 ### 7.1 Plugin：声明式扩展的打包与分发单位
 

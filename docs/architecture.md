@@ -161,7 +161,7 @@ flowchart TB
 | Model Gateway      | Provider 适配、路由、用量统计、结构化输出校验                                                                                            | 不与任务持久化耦合成一个大类                                  |
 | Plugin Bundle      | 声明式 bundle（技能目录 + MCP server）的发现、校验与合并（`src/plugins/`，详见 [tools-and-extensions.md §7](./tools-and-extensions.md)） | 不加载进程内代码、不越 Policy 授权、不静默覆盖用户的 MCP 配置 |
 
-> 上表是**职责边界（目标态）**。已落地与否见 §5：`Planner` 没有、也**不再计划**独立的实现（计划是 `ExecutionPlan` 的状态，见 [ADR 2026-12-11](./audit/ADR_2026-12-11_EXTENSION_SURFACE.md) 决策 1）；`Plugin Loader` 收敛成 bundle（决策 2），不做函数级 mod；`Session Manager` 只是 `cli/session.ts` 的一次会话组装（不做 fork / branch / export）。
+> 上表是**职责边界（目标态）**。已落地与否见 §5：`Planner` 没有、也**不再计划**独立的实现（计划是 `ExecutionPlan` 的状态，见 [ADR 2026-12-11](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md) 决策 1）；`Plugin Loader` 收敛成 bundle（决策 2），不做函数级 mod；`Session Manager` 只是 `cli/session.ts` 的一次会话组装（不做 fork / branch / export）。
 
 ## 4. 技术选型
 
@@ -232,14 +232,14 @@ infra/                  # 部署资产：infra/docker/Dockerfile（沙箱运行�
 tests/                  # 45 个测试文件 / 817 条离线用例（ScriptedProvider 回放，另有 3 个 fixture）
 evals/                  # 39 个确定性端到端场景 + run.mjs
 scripts/                # 文档链接校验、AGENTS.md 命令校验、压测
-docs/                   # VitePress 站点（含 audit/ 下带日期的评审）
+docs/                   # VitePress 站点：docs/*.md 是正文；audit/ 是档案，已 srcExclude
 ```
 
 ### 设计稿里有、代码里没有（以及 2026-12-11 补齐的部分）
 
 早期设计稿里的 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/` 与现在的实现对应关系如下：
 
-- **`planner/`**：仍然没有独立规划器或重规划器，**以后也不建**。计划能力是 `tools/builtin/plan.ts`（`enter_plan_mode` / `exit_plan_mode`）加 runtime 的 plan 模式判定；`ExecutionPlan` 的步骤带 `status`，`exit_plan_mode` 在已有计划时即为**修订**（发 `task.plan_updated`），所以计划和执行是同一个对象的两面，不需要额外的规划器进程。决策与边界见 [ADR 2026-12-11 决策 1](./audit/ADR_2026-12-11_EXTENSION_SURFACE.md)。
+- **`planner/`**：仍然没有独立规划器或重规划器，**以后也不建**。计划能力是 `tools/builtin/plan.ts`（`enter_plan_mode` / `exit_plan_mode`）加 runtime 的 plan 模式判定；`ExecutionPlan` 的步骤带 `status`，`exit_plan_mode` 在已有计划时即为**修订**（发 `task.plan_updated`），所以计划和执行是同一个对象的两面，不需要额外的规划器进程。决策与边界见 [ADR 2026-12-11 决策 1](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md)。
 - **`tui/`**：TUI 是 `cli/tui.ts` 一个文件，不拆组件目录（已在 ADR 里明确不做，理由是不为拆而拆）。
 - **`plugins/`**：有声明式 **bundle**（`src/plugins/manifest.ts` + `discovery.ts`），但只扩展两类东西——技能目录与 MCP server。**没有** Plugin Loader、没有命令型 hook、没有函数级 mod：Node 的 `vm` 不是安全边界，进程内加载第三方代码等于把权限模型交出去。bundle 的 MCP server 只能补空，settings 里的同名 server 永远优先。
 - **`infra/`、`Dockerfile`**：现在有 `infra/docker/Dockerfile`（沙箱运行时镜像：node + git + ripgrep + 编译工具链）与 `.github/workflows/docker-image.yml`（tag 触发、构建推 GHCR、推完 smoke test）。**镜像不是 CLI 的发布物**：CLI 走 npm，容器里跑的是被调起的项目命令；默认后端仍是受限子进程，Docker 要显式启用并在 `settings.sandbox.image` 指定镜像。

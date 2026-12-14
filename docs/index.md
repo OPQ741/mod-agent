@@ -2,9 +2,11 @@
 
 mod-agent 是一个基于 TypeScript + Node.js 的 AI Coding Agent CLI。它读取仓库代码和项目约定，根据任务执行分析、计划、文件修改与验证，并提供 diff 供开发者审阅。
 
-当前代码审查记录见 [审计报告](./audit/CURRENT_REVIEW_2026-12-01.md)；`docs/audit/` 中较早的报告已标注审计基线，引用其中结论前请先核对日期和适用范围。想知道 `src/` 每个目录放什么、真实依赖怎么走、哪里还欠账，看 [codebase-map.md](./codebase-map.md)；想知道根配置文件、脚本、workflow 各自负责什么，看 [repo-map.md](./repo-map.md)。
+当前代码审查记录见 [审计报告（GitHub）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)；`docs/audit/` 中较早的报告已标注审计基线，引用其中结论前请先核对日期和适用范围。想知道 `src/` 每个目录放什么、真实依赖怎么走、哪里还欠账，看 [codebase-map.md](./codebase-map.md)；想知道根配置文件、脚本、workflow 各自负责什么，看 [repo-map.md](./repo-map.md)。
 
 > 项目处于持续开发阶段。`src/` 和 `tests/` 反映当前实现；`docs/` 同时包含架构决策、目标设计和开发说明。文档中的规划能力不代表已经上线。描述当前行为时，以源码和测试为准；实现发生变化时，同步更新对应文档。
+
+> **文档分两层。** 本站（`docs/*.md`）是随代码同步维护的正文；`docs/audit/` 是仓库档案——带日期的 ADR、架构评审、安全与测试审计，记录的是**当时**的结论，不随代码回改。档案不参与本站构建，正文里引用它们一律指向 GitHub。
 
 ## 先从这里开始
 
@@ -73,6 +75,7 @@ flowchart LR
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
 | [overview.md](./overview.md)                                       | 目标与边界、设计原则、任务模式、MVP 做 / 不做                                              |
 | [usage.md](./usage.md)                                             | 使用者视角：命令怎么敲、四种模式怎么切、审批与回滚怎么看（当前的使用体验规格）             |
+| [project-memory.md](./project-memory.md)                           | 项目记忆：`.mod/MEMORY.md` 怎么写、装进提示词的哪一层、为什么它不授予权限                  |
 | [research.md](./research.md)                                       | 领域调研：主流产品、评测基准、架构范式、失败模式与安全实证                                 |
 | [coding-agents.md](./coding-agents.md)                             | Coding Agent 全景图鉴：63 个产品 / 框架 / 协议的逐一对标画像，以及对 mod-agent 的设计启示  |
 | [claude-code-guide.md](./claude-code-guide.md)                     | 对标产品实战教程：Claude Code 今天怎么用、内部发生什么、每一处限制的数值是多少（逐页核实） |
@@ -125,6 +128,16 @@ flowchart LR
 ```
 
 先明确要做什么，再了解业界做法和本项目分层；其余专题是主干的展开，开发路线收在 roadmap。
+
+## 评审存档
+
+`docs/audit/` 里是带日期的决策与评审快照：3 份 ADR、3 份代码审查、架构 / 安全 / 测试覆盖 / 功能缺口评审各 1 份，以及 GitHub 工程配置评审。它们记录**当时的结论和当时的命令写法**，后续不回改，所以只作为仓库档案保存在 GitHub 上，不参与本站构建。
+
+- [audit/ 目录总览](https://github.com/OPQ741/mod-agent/tree/master/docs/audit)
+- [最近一次代码审查（2026-12-01）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)
+- [技术选型 ADR（2026-12-10）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md) ／ [扩展面 ADR（2026-12-11）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md) ／ [沙箱容器复用 ADR（2026-12-12）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-12_SANDBOX_CONTAINER_REUSE.md)
+
+引用其中任何数字前，先核对文件头的基线日期；历史页里出现的 `npm run` 是存档写法，当前命令面以 [AGENTS.md](https://github.com/OPQ741/mod-agent/blob/master/AGENTS.md) 与 [repo-map.md](./repo-map.md) 为准。
 
 ## 设计原则（速览）
 

@@ -2,7 +2,7 @@
 
 > 基线：`master` @ `7e7b49b` + 2026-12-11 的扩展面收敛（行数按工作区实测，计非空行）。`src/` 共 100 个 TS 文件、28,029 行；`tests/` 45 个测试文件（另有 3 个 fixture）、16,908 行、817 条用例（`npm run test:coverage`：813 通过 / 4 跳过 / 0 失败，行覆盖 86.47%）。
 >
-> 目录、行数、依赖边都是脚本扫 `src/` 得出的，不是照抄文档。§1–§4 是"地图"，随代码更新；§5 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](./audit/CURRENT_REVIEW_2026-12-01.md)。
+> 目录、行数、依赖边都是脚本扫 `src/` 得出的，不是照抄文档。§1–§4 是"地图"，随代码更新；§5 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。
 
 ## 1. 一句话形状
 
@@ -10,20 +10,20 @@
 
 ## 2. 顶层目录
 
-| 目录             | 作用                                                               | 说明                                                                  |
-| ---------------- | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
-| `src/`           | 全部实现，96 文件 / 27.0k 行                                       | 见 §3 逐个目录                                                        |
-| `tests/`         | 45 测试文件 + 3 fixture / 16.9k 行 / 817 条用例                    | 离线：模型侧用 `ScriptedProvider` 回放，命令侧只跑跨平台命令          |
-| `docs/`          | VitePress 文档站（25 篇）+ `audit/`（9 份带日期的评审）+ `public/` | 站点头部、侧栏、导航表三处需与新增文档同步                            |
-| `evals/`         | `cases.json`（39 个端到端场景）+ `run.mjs` + `math/`               | 每个场景在独立临时工作区真跑一次 CLI，失败退出码 1                    |
-| `scripts/`       | 4 个校验/压测脚本                                                  | 文档锚点校验、AGENTS.md 命令校验、TUI 与全链路压测                    |
-| `.github/`       | 10 个 workflow + Issue/PR 模板 + CODEOWNERS                        | lint / test（Linux+Windows）/ Docker 集成 / build / eval / docs build |
-| `.husky/`        | pre-commit（lint-staged）、commit-msg（commitlint）                | 与 `lint-staged.config.mjs` 配合                                      |
-| `.devcontainer/` | Codespaces / 容器开发环境                                          | 与 README 的 Codespaces 徽章对应                                      |
-| `.vscode/`       | 团队共享的 settings/extensions                                     | 个人 workspace 不入库                                                 |
-| `dist/` `tmp/`   | 构建产物与临时文件                                                 | 均已 gitignore                                                        |
-| `.mod/`          | 运行时产物（`artifacts/` 里的交付报告），gitignore                 | 不是源码，排查任务时应看这里而不是 `src/`                             |
-| `.workbuddy-ai/` | 外部工具的项目记忆（`memory/*.md`），gitignore                     | 与 mod-agent 自身无关                                                 |
+| 目录             | 作用                                                                  | 说明                                                                  |
+| ---------------- | --------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `src/`           | 全部实现，96 文件 / 27.0k 行                                          | 见 §3 逐个目录                                                        |
+| `tests/`         | 45 测试文件 + 3 fixture / 16.9k 行 / 817 条用例                       | 离线：模型侧用 `ScriptedProvider` 回放，命令侧只跑跨平台命令          |
+| `docs/`          | VitePress 文档站（29 篇）+ `audit/`（13 份档案，不进构建）+ `public/` | 站点头部、侧栏、导航表三处需与新增正文同步；档案只需放进 `audit/`     |
+| `evals/`         | `cases.json`（39 个端到端场景）+ `run.mjs` + `math/`                  | 每个场景在独立临时工作区真跑一次 CLI，失败退出码 1                    |
+| `scripts/`       | 4 个校验/压测脚本                                                     | 文档锚点校验、AGENTS.md 命令校验、TUI 与全链路压测                    |
+| `.github/`       | 10 个 workflow + Issue/PR 模板 + CODEOWNERS                           | lint / test（Linux+Windows）/ Docker 集成 / build / eval / docs build |
+| `.husky/`        | pre-commit（lint-staged）、commit-msg（commitlint）                   | 与 `lint-staged.config.mjs` 配合                                      |
+| `.devcontainer/` | Codespaces / 容器开发环境                                             | 与 README 的 Codespaces 徽章对应                                      |
+| `.vscode/`       | 团队共享的 settings/extensions                                        | 个人 workspace 不入库                                                 |
+| `dist/` `tmp/`   | 构建产物与临时文件                                                    | 均已 gitignore                                                        |
+| `.mod/`          | 运行时产物（`artifacts/` 里的交付报告），gitignore                    | 不是源码，排查任务时应看这里而不是 `src/`                             |
+| `.workbuddy-ai/` | 外部工具的项目记忆（`memory/*.md`），gitignore                        | 与 mod-agent 自身无关                                                 |
 
 ## 3. `src/` 逐个目录
 
@@ -209,11 +209,11 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 > 顺带一条环境教训：早期在旧 `node_modules`（vitest 3.2.7，而 lockfile 是 5.1.2）上跑全量时，`worktree-review.test.ts` 有一条会撞 30 s 超时；`npm install` 把依赖对齐 lockfile 后，同一套用例在 vitest 5.1.2 下 **0 失败**。遇到"数字不对劲"先确认 `npm ls vitest` 与 lockfile 一致，再去怀疑用例本身。
 
-**8. ✅ 文档与代码的漂移（2026-12-10 已修）。** `docs/architecture.md` §5 原列 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/`，`src/` 下都不存在。现在 §5 是实际结构 + 单列"设计稿里有、代码里没有"（TUI 在 `cli/tui.ts`，计划逻辑在 `tools/builtin/plan.ts` + plan 模式，Skills 在 `.mod/skills`），§4 技术选型逐行改成代码里真在用的值；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](./audit/CURRENT_REVIEW_2026-12-01.md)。取舍过程记在 [ADR_2026-12-10_TECH_SELECTION.md](./audit/ADR_2026-12-10_TECH_SELECTION.md)。
+**8. ✅ 文档与代码的漂移（2026-12-10 已修）。** `docs/architecture.md` §5 原列 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/`，`src/` 下都不存在。现在 §5 是实际结构 + 单列"设计稿里有、代码里没有"（TUI 在 `cli/tui.ts`，计划逻辑在 `tools/builtin/plan.ts` + plan 模式，Skills 在 `.mod/skills`），§4 技术选型逐行改成代码里真在用的值；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。取舍过程记在 [ADR_2026-12-10_TECH_SELECTION.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md)。
 
 **10. ✅ 词法检索加探测式 ripgrep（2026-12-10 落地，ADR 决策 2）。** 内置 `walk()` 只按目录名过滤、不读 `.gitignore`、有 10,000 文件上限，大仓库会把预算花在产物目录上。现在 `repo.search_text` 先探 `rg --version`：可用就走 rg（`-c` 取精确计数 + `-n` 取正文，两轮），不可用或输出不可解析就回退内置实现，两条路结果形状一致，响应里用 `engine` 标注走的哪条。逃生阀是 `MOD_AGENT_DISABLE_RIPGREP=1`。回归证据：`tests/repo-search-ripgrep.test.ts` 11 条（fake runner 回放 rg 输出，不依赖机器装没装 rg）。
 
-**11. ✅ 扩展面收敛（2026-12-11 落地，[ADR](./audit/ADR_2026-12-11_EXTENSION_SURFACE.md) 决策 1–4）。** 四件事一起做，因为它们是同一类问题：设计稿里的东西要么换个位置存在、要么不该做，但一直只写在文档里。现在：`ExecutionPlan` 的步骤带 `status`，`exit_plan_mode` 在已有计划时即修订并发 `task.plan_updated`（修订号随检查点持久化）；`src/plugins/` 用声明式 bundle 扩展 skills 与 mcpServers（settings 同名 server 优先，bundle 不能覆盖）；`infra/docker/Dockerfile` 与 `docker-image.yml` 补上沙箱镜像的构建与发布（**本机无 Docker，未做真实构建**）；`skills/loader.ts` 支持四根优先级与 sha256 指纹，`.mod/` 继续 gitignore。回归证据：`tests/skills.test.ts`、`tests/plugins.test.ts`，以及 `tests/loop.test.ts` / `tests/tools.test.ts` 里的计划修订与 bundle 集成用例。
+**11. ✅ 扩展面收敛（2026-12-11 落地，[ADR](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md) 决策 1–4）。** 四件事一起做，因为它们是同一类问题：设计稿里的东西要么换个位置存在、要么不该做，但一直只写在文档里。现在：`ExecutionPlan` 的步骤带 `status`，`exit_plan_mode` 在已有计划时即修订并发 `task.plan_updated`（修订号随检查点持久化）；`src/plugins/` 用声明式 bundle 扩展 skills 与 mcpServers（settings 同名 server 优先，bundle 不能覆盖）；`infra/docker/Dockerfile` 与 `docker-image.yml` 补上沙箱镜像的构建与发布（**本机无 Docker，未做真实构建**）；`skills/loader.ts` 支持四根优先级与 sha256 指纹，`.mod/` 继续 gitignore。回归证据：`tests/skills.test.ts`、`tests/plugins.test.ts`，以及 `tests/loop.test.ts` / `tests/tools.test.ts` 里的计划修订与 bundle 集成用例。
 
 **9. 可选：三个偏胖的模块。** `tools/builtin/repo.ts` 730 行 6 个工具、`policy/engine.ts` 的 `evaluateValidation` 369 行、`tools/executor.ts` 的 `execute` 273 行。都属于"读得下去但再长就难受"，建议按改动频率决定，不必为拆而拆。
 
@@ -227,11 +227,11 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 2. ✅ **覆盖率基线**（已完成，见 §6.5）→ `npm run test:coverage`。
 3. ✅ **抽 `provider-http.ts` + `shared/casts.ts`**（已完成，见 §6.6；纯搬移、行为不变）→ `npm run typecheck && npm run test`。
 4. ✅ **拆 `loop.ts`**：第一阶段（无状态辅助进 `runtime/loop/`）与第二阶段（从 `runTask` 抽带状态阶段，`runTask` 1,731 → 551 行）都已完成，见 §6.1；每步都跑了 `npm test` 与 `npm run eval`。
-5. ✅ **同步 `architecture.md` §5 与 `docs/index.md`**（已完成）：§5 改成实际结构并列出「设计稿里有、代码里没有」的 `planner/` / `tui/` / `plugins/` / `infra/` / `.agent/`，§4 技术选型改回代码里真实在用的（`node:sqlite`、自研 MCP、自研日志、无向量库）；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](./audit/CURRENT_REVIEW_2026-12-01.md)，并修掉「monorepo 结构」这句过时描述。→ `npm run lint:links && npm run lint`。
-6. ✅ **词法检索加探测式 ripgrep**（已完成，见 §6.10 / [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 2）→ `npm test`（`tests/repo-search-ripgrep.test.ts`）。
-7. ✅ **`store/driver.ts` 把 `node:sqlite` 收在一层后面**（已完成，见 [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 1）：`sqlite.ts` 不再 `import("node:sqlite")`，只调 `openDatabase()`；驱动不可用仍返回可读原因并降级到内存 Store。→ `npm test`（`tests/store-driver.test.ts`）。
-8. ✅ **MCP 对端契约测试**（已完成，见 [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 4）：`tests/fixtures/mcp-sdk-server.mjs` / `mcp-sdk-http-server.mjs` 用官方 SDK 起 stdio 与 Streamable HTTP 两个对端，tap 传输把两个方向的 JSON-RPC 记进探针文件；`tests/mcp-conformance.test.ts` 4 条锁握手参数、请求形状、工具级错误语义 → `npm test`。
-9. ✅ **扩展面收敛四项**（已完成，见 [ADR 2026-12-11](./audit/ADR_2026-12-11_EXTENSION_SURFACE.md)）：
+5. ✅ **同步 `architecture.md` §5 与 `docs/index.md`**（已完成）：§5 改成实际结构并列出「设计稿里有、代码里没有」的 `planner/` / `tui/` / `plugins/` / `infra/` / `.agent/`，§4 技术选型改回代码里真实在用的（`node:sqlite`、自研 MCP、自研日志、无向量库）；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)，并修掉「monorepo 结构」这句过时描述。→ `npm run lint:links && npm run lint`。
+6. ✅ **词法检索加探测式 ripgrep**（已完成，见 §6.10 / [ADR](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 2）→ `npm test`（`tests/repo-search-ripgrep.test.ts`）。
+7. ✅ **`store/driver.ts` 把 `node:sqlite` 收在一层后面**（已完成，见 [ADR](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 1）：`sqlite.ts` 不再 `import("node:sqlite")`，只调 `openDatabase()`；驱动不可用仍返回可读原因并降级到内存 Store。→ `npm test`（`tests/store-driver.test.ts`）。
+8. ✅ **MCP 对端契约测试**（已完成，见 [ADR](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 4）：`tests/fixtures/mcp-sdk-server.mjs` / `mcp-sdk-http-server.mjs` 用官方 SDK 起 stdio 与 Streamable HTTP 两个对端，tap 传输把两个方向的 JSON-RPC 记进探针文件；`tests/mcp-conformance.test.ts` 4 条锁握手参数、请求形状、工具级错误语义 → `npm test`。
+9. ✅ **扩展面收敛四项**（已完成，见 [ADR 2026-12-11](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md)）：
    - 计划变成可执行状态：步骤带 `status`、`exit_plan_mode` 支持修订（`task.plan_updated`）、修订号随检查点走 → `npm test`（`tests/loop.test.ts`、`tests/tools.test.ts`）；
    - 插件 bundle：`src/plugins/manifest.ts` + `discovery.ts`，只扩展 skills 与 mcpServers，MCP 冲突只补空 → `tests/plugins.test.ts`；
    - 沙箱镜像与发布：`infra/docker/Dockerfile` + `.github/workflows/docker-image.yml`，**本机无 Docker，未做真实构建**；
