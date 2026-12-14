@@ -115,6 +115,45 @@ describe('delivery · buildDeliverySummary', () => {
     expect(text).toContain('- [passed] test: npm test')
     expect(text).not.toContain('test: npm test (exit')
   })
+
+  it('容器档：交付报告如实写镜像/挂载/网络/容器用户/限额', () => {
+    const text = buildDeliverySummary('改了 add', undefined, [], {
+      backend: 'docker',
+      image: 'node:22-alpine',
+      mount: '/mnt/c/work:/workspace:rw',
+      network: 'none',
+      containerUser: { kind: 'root', reason: 'no-uid-mapping' },
+      limits: { cpus: 0.5, memory: '512m', pids: 128 },
+      note: '只读 Git 检查仍在宿主执行',
+    })
+    expect(text).toContain('## Sandbox isolation')
+    expect(text).toContain('Backend: docker')
+    expect(text).toContain('Image: node:22-alpine')
+    expect(text).toContain('Mount: /mnt/c/work:/workspace:rw')
+    expect(text).toContain('Network: none')
+    // Windows 宿主没有 uid 映射，必须写成 root，而不是"看起来隔离了"
+    expect(text).toContain('Container user: root (no uid mapping)')
+    expect(text).toContain('Limits: cpus=0.5 · memory=512m · pids=128')
+    expect(text).toContain('Note: 只读 Git 检查仍在宿主执行')
+  })
+
+  it('受限子进程档：写明宿主执行、无容器与无限额，不假装隔离', () => {
+    const text = buildDeliverySummary('改了 add', undefined, [], {
+      backend: 'restricted-subprocess',
+      mount: '(宿主工作区，未挂载)',
+      network: 'inherit',
+      containerUser: { kind: 'host' },
+    })
+    expect(text).toContain('Backend: restricted-subprocess')
+    expect(text).toContain('Container user: host (no container)')
+    expect(text).toContain('Limits: none (runs on host)')
+  })
+
+  it('没有隔离事实时明写"未报告"，而不是留空让人默认有隔离', () => {
+    const text = buildDeliverySummary('改了 add', undefined, [])
+    expect(text).toContain('## Sandbox isolation')
+    expect(text).toContain('Not reported')
+  })
 })
 
 describe('delivery · inspectChangeScope', () => {

@@ -1273,6 +1273,14 @@ export class AgentRuntime {
      */
     const editEngine = new EditEngine()
 
+    /**
+     * 交付报告里的隔离声明取一次真事实。
+     *
+     * `describeIsolation()` 不跑容器（五项都由构造参数决定），所以这里不额外
+     * 付探测成本；取不到（后端没实现）就不传，报告里会写"未报告"而不是假装有隔离。
+     */
+    const sandboxFacts = await this.sandbox.describeIsolation?.()
+
     const deps: LoopDeps = {
       store: this.store,
       registry: this.registry,
@@ -1284,6 +1292,7 @@ export class AgentRuntime {
       settings: this.settings,
       logger: this.logger,
       metrics: this.metrics,
+      ...(sandboxFacts ? { sandboxFacts } : {}),
       runCommand: (req, runOptions) =>
         this.sandbox.exec(
           /**

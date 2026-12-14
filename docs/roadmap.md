@@ -46,7 +46,7 @@ flowchart TB
 
 **P0-2 · 隔离声明可读化（2026-12-14 增补）**：`doctor` 从 `sandbox.backend` / `degraded` / `coverage` 扩到五项可读字段（镜像 / 挂载 / 网络档 / uid / 限额）；`rg` 探测失败时给"回退内置索引，大仓库会慢"的可行动提示，**不打包 ripgrep 二进制**（依据 [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 2）。逐项验收清单见 [tech-stack.md](./tech-stack.md#batches)。
 
-**状态（2026-12-14 更新）**：P0-2 已落地并复核——`SandboxIsolationFacts` + `describeIsolation()` 三档实现、`doctor` 五项输出、`rg` 检索行、"沙箱选择失败时仍出诊断"（`formatSandboxUnavailableReport`）。P0-1 已在本机 **Windows + WSL2（cgroup v2）真实 Docker** 上实跑通过：`tests/sandbox-docker.integration.test.ts` 两条全绿（文件系统只读、断网、掉能力、cgroup 限额读数 512m / 0.5 CPU / 128、取消回收容器），并顺带修掉 Windows + WSL 守护进程的挂载源映射（`C:\…` → `/mnt/c/…`，修前 docker run 直接报 invalid volume specification）。剩余两件：非 root 分支由该测试的 Linux 分支覆盖、需 CI 复跑；交付报告尚未接 `facts`。
+**状态（2026-12-14 更新）**：P0-2 已落地并复核——`SandboxIsolationFacts` + `describeIsolation()` 三档实现、`doctor` 五项输出、`rg` 检索行、"沙箱选择失败时仍出诊断"（`formatSandboxUnavailableReport`）。P0-1 已在本机 **Windows + WSL2（cgroup v2）真实 Docker** 上实跑通过：`tests/sandbox-docker.integration.test.ts` 两条全绿（文件系统只读、断网、掉能力、cgroup 限额读数 512m / 0.5 CPU / 128、取消回收容器），并顺带修掉 Windows + WSL 守护进程的挂载源映射（`C:\…` → `/mnt/c/…`，修前 docker run 直接报 invalid volume specification）。交付报告也已接上同一份事实（`## Sandbox isolation` 段），并用 `--script` 回放做了产品级验证：容器内 `uname -s -m` = `Linux x86_64`、`id -u` = `0`、`nslookup` 报 Network unreachable、`memory.max` = 2147483648。剩余一件：非 root 分支由该测试的 Linux 分支覆盖、需 CI 复跑。
 
 验收：在模型超时、工具超时、崩溃、重复投递、审批过期等故障注入下，任务状态与文件变更一致且可追踪；压缩只在 turn boundary 触发、不破坏工具调用配对；缓存命中率可观测；重试过程可回放（`retry.api` 事件齐全）；`--resume` 跨高危模式（bypass / root / `--restricted`）不静默继承；**沙箱证据**：Linux CI 上容器内 `memory.max` / `cpu.max` / `pids.max` 读数与 `--memory` / `--cpus` / `--pids-limit` 一致，网络档 `none` 时容器内出不去，非 Linux 宿主启用 Docker 时 `doctor` 与交付报告都明确写"容器内 root、无 uid 映射"，`mod doctor` 打出镜像 / 挂载 / 网络档 / uid / 限额五项（[tech-stack.md](./tech-stack.md#p0-doctor)）。
 
@@ -55,7 +55,7 @@ flowchart TB
 实现：TS 符号索引、依赖关系、测试映射、影响分析、增量索引；按评测收益再补 Embedding/混合检索；长期记忆的四类型分类、语义召回（sideQuery）与异步预取（[context-engineering.md §5.4](./context-engineering.md#_5-4-长期记忆-记什么、怎么召回)）。
 验收：相比只用 `rg` 的基线，目标文件召回率、上下文相关性或成功率有可测提升；索引失效不导致错误结论；记忆召回零额外等待、命中条目相关且可判定时效。
 
-**状态（2026-12-14）**：P1 的前置基线已跑完（`npm run bench:search`，20 条查询 + 1 条负控，数据集 `evals/index-baseline.json`），判定 `TOOLING_SUFFICIENT`——纯 `rg` 召回@5 = 90%，不缺召回，缺排序。据此改道（[tech-stack.md](./tech-stack.md#p1) 的 D-4）：先修排序，`repo.search_text` 两条引擎路径统一按"命中数降序"返回（字母序 @3 只有 25%，修后 80%）；FTS5 全文索引降级为条件触发（>2 万文件或单次搜索中位 >2s），不再排进本期。符号索引、依赖关系、影响分析仍未开工。
+**状态（2026-12-14）**：P1 的前置基线已跑完（`npm run bench:search`，20 条查询 + 1 条负控，数据集 `evals/index-baseline.json`），判定 `TOOLING_SUFFICIENT`——纯 `rg` 召回@5 = 90%，不缺召回，缺排序。据此改道（[tech-stack.md](./tech-stack.md#p1) 的 D-4）：`repo.search_text` 两条引擎路径统一按"目录分档 → 命中数 → 路径"返回，字母序 @3 只有 25%，修后 80%，再由 `settings.search.priorityDirs`（默认空）声明 `src > tests > docs` 拉到 95%。FTS5 全文索引降级为条件触发（>2 万文件或单次搜索中位 >2s），不再排进本期。符号索引、依赖关系、影响分析仍未开工。
 
 ### Phase 4 · Skills、MCP 与浏览器验证
 
@@ -168,4 +168,4 @@ flowchart LR
 - [x] Prompt、模型、工具或检索更改后自动跑关键回归集；
 - [x] 有 Task Success、First-pass Validation、Cost per Successful Task 等指标。
 
-未勾选的两项不是漏写。沙箱那条：本机 Windows + WSL2 已实跑 `tests/sandbox-docker.integration.test.ts`（只读根、断网、掉能力、cgroup 限额、取消回收容器全绿），Docker 隔离不再是"未验证"；只剩「非 root」——Windows 宿主 `resolveWorkspaceOwner` 返回 `undefined`，没有 `--user`，容器内是 root，非 root 路径由同一测试的 Linux 分支覆盖，等 CI `docker-sandbox` job 复跑后再勾。验收口径见 [tech-stack.md](./tech-stack.md#p0)。「无关文件变更」目前只有 `maxChangedFiles` / `maxChangedLines` 阈值守卫，没有按计划语义判定哪些文件无关，所以对应条目仍留空。离线评测已扩到 39 条。其余条目以 `src/` 实现与 `tests/` 离线用例为准。
+未勾选的两项不是漏写。沙箱那条：本机 Windows + WSL2 已实跑 `tests/sandbox-docker.integration.test.ts`（只读根、断网、掉能力、cgroup 限额、取消回收容器全绿），并且用 `--script` 回放跑了产品级探针（容器内 `uname` = Linux、`id -u` = 0、`nslookup` 报 Network unreachable、`memory.max` = 2g、`ls /workspace` 可见挂载），交付报告与 `doctor` 都写出同一份五项事实，Docker 隔离不再是"未验证"；只剩「非 root」——Windows 宿主 `resolveWorkspaceOwner` 返回 `undefined`，没有 `--user`，容器内是 root，非 root 路径由同一测试的 Linux 分支覆盖，等 CI `docker-sandbox` job 复跑后再勾。验收口径见 [tech-stack.md](./tech-stack.md#p0)。「无关文件变更」目前只有 `maxChangedFiles` / `maxChangedLines` 阈值守卫，没有按计划语义判定哪些文件无关，所以对应条目仍留空。离线评测已扩到 39 条。其余条目以 `src/` 实现与 `tests/` 离线用例为准。

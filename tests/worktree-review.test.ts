@@ -56,7 +56,11 @@ async function fixture(): Promise<{ root: string; info: WorktreeInfo }> {
   return { root, info }
 }
 
-describe('worktree review CLI', () => {
+/**
+ * 这一组要真建 git 仓库、真开 PTY 读按键，单例实测 5–11s；全量并行（62 个 worker）
+ * 时会撞上 30s 的全局 testTimeout，出现与代码无关的偶发失败。单独放宽到 60s。
+ */
+describe('worktree review CLI', { timeout: 60_000 }, () => {
   it('strips terminal control sequences with a linear scan', () => {
     const input = '\u001b]title\u0007safe\u001b[31mred\u001b[0m\u001bPignored\u001b\\end\u0085'
     expect(safeTerminalText(input)).toBe('saferedend')

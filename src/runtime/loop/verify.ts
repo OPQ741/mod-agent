@@ -156,7 +156,12 @@ export async function* validateAndDeliver(
     }
   }
 
-  const report = buildDeliverySummary(decided.summary, validation, [...changedFiles])
+  const report = buildDeliverySummary(
+    decided.summary,
+    validation,
+    [...changedFiles],
+    rt.deps.sandboxFacts,
+  )
   await persistArtifact(rt.deps, rt.options.taskId, report, 'delivery-report')
   yield await rt.sink.emit('task.completed', {
     subtype: 'success',

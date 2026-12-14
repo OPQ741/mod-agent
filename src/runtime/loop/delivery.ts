@@ -9,6 +9,7 @@
  */
 
 import type { ValidationReport } from '../../shared/contracts'
+import type { SandboxIsolationFacts, SandboxResourceLimits } from '../../sandbox/types'
 import { diffText, summarize } from '../../patch/diff'
 import type { TaskAnchors } from '../../context/system-prompt'
 import type { ChangeScopeLimits } from '../change-scope'
@@ -31,6 +32,7 @@ export function buildDeliverySummary(
   summary: string,
   validation: ValidationReport | undefined,
   changedFiles: readonly string[],
+  sandbox?: SandboxIsolationFacts,
 ): string {
   const lines = [
     '# Delivery report',
@@ -56,7 +58,39 @@ export function buildDeliverySummary(
       )
     }
   }
+  lines.push('', '## Sandbox isolation')
+  lines.push(...sandboxLines(sandbox), ...(sandbox?.note ? [`Note: ${sandbox.note}`] : []))
   return lines.join('\n')
+}
+
+/**
+ * 交付报告里的隔离声明。
+ *
+ * 与 `doctor` 是**同一份事实、两种呈现**：这里给英文报告看，doctor 给终端看。
+ * 刻意不做成"可选段落"：没有事实时必须明写"未报告"，否则读者会默认以为有隔离。
+ */
+function sandboxLines(sandbox: SandboxIsolationFacts | undefined): string[] {
+  if (!sandbox) {
+    return ['Not reported — no sandbox backend was selected. Do not assume isolation.']
+  }
+  const user =
+    sandbox.containerUser.kind === 'uid'
+      ? `workspace-owner(${sandbox.containerUser.uid}:${sandbox.containerUser.gid})`
+      : sandbox.containerUser.kind === 'root'
+        ? 'root (no uid mapping)'
+        : 'host (no container)'
+  return [
+    `Backend: ${sandbox.backend}`,
+    ...(sandbox.image ? [`Image: ${sandbox.image}`] : []),
+    `Mount: ${sandbox.mount}`,
+    `Network: ${sandbox.network}`,
+    `Container user: ${user}`,
+    `Limits: ${sandbox.limits ? limitText(sandbox.limits) : 'none (runs on host)'}`,
+  ]
+}
+
+function limitText(limits: SandboxResourceLimits): string {
+  return `cpus=${limits.cpus} · memory=${limits.memory} · pids=${limits.pids}`
 }
 
 /**

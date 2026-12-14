@@ -42,6 +42,7 @@ import { clipByTokens } from '../../shared/tokens'
 import { resolveContextWindowTokens } from '../../model/catalog'
 import type { ModelGateway } from '../../model/gateway'
 import type { Store } from '../../store/types'
+import type { SandboxIsolationFacts } from '../../sandbox/types'
 import { transitionWithRetry } from '../task-write'
 import type { ToolExecutor } from '../../tools/executor'
 import type { ToolRegistry } from '../../tools/registry'
@@ -74,6 +75,13 @@ export interface LoopDeps {
   settings: Settings
   logger: Logger
   metrics: Metrics
+  /**
+   * 本次任务生效的隔离事实（镜像 / 挂载 / 网络 / 容器用户 / 限额）。
+   *
+   * 由 runtime 在装配 deps 时取一次：交付报告要如实写出"命令到底跑在哪"，
+   * 而不是让读者以为一定在容器里。取不到就是 `undefined`，报告里明写"未报告"。
+   */
+  sandboxFacts?: SandboxIsolationFacts
   /** 命令运行器（沙箱注入）。第二个参数用于把长命令的增量输出透传出去。 */
   runCommand: (
     req: CommandRequestInput,

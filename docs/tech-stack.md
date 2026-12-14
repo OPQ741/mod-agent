@@ -63,8 +63,6 @@
 
 **动作**：集成测试补一条容器内 `/sys/fs/cgroup/memory.max`、`cpu.max`、`pids.max` 读数断言；Windows 宿主启用 Docker 时，在 `doctor` 与交付报告里显式写"容器内 uid=0（宿主无 uid 映射）"；`roadmap.md` §3 该项勾选并注明适用范围。
 
-**动作**：集成测试补一条容器内 `/sys/fs/cgroup/memory.max`、`cpu.max`、`pids.max` 读数断言；Windows 宿主启用 Docker 时，在 `doctor` 与交付报告里显式写"容器内 uid=0（宿主无 uid 映射）"；`roadmap.md` §3 该项勾选并注明适用范围。
-
 **顺带修掉的真实缺陷（本机实跑才暴露）**：Windows 客户端 + WSL 里的 Linux 守护进程，`C:\…:/workspace:rw` 会被 Docker 判成 `invalid volume specification`，容器根本起不来。加了 `resolveDaemonMountSource()`：Docker Desktop 用原路径，WSL/Linux 守护进程映射成 `/mnt/<drive>/…`，认不出守护进程时 fail-closed。解析放在**构造后端**这一步，不进每条命令，也不让每条命令前多跑一次 `docker info`。
 
 **验收**：
@@ -72,8 +70,21 @@
 - [x] 容器内 `memory.max` / `cpu.max` / `pids.max` 与 `--memory` / `--cpus` / `--pids-limit` 一致。本机 Windows + WSL2（cgroup v2）实跑通过：`536870912` / `50000 100000` / `128`；Linux 分支待 `docker-sandbox` job 复跑
 - [x] 网络档 `none` 时容器内连 127.0.0.1 之外的地址失败（本机实跑，`connect` 以 42 退出）
 - [x] Windows 宿主跑 Docker 后端时 `mod doctor` 输出 `容器用户    root(no-uid-mapping)`，且 `挂载` 显示 `/mnt/c/…:/workspace:rw`（本机 Docker 档实跑）
-- [ ] 交付报告同字段 —— 未做：`buildDeliverySummary` 还没接 `facts`
+- [x] 交付报告写同一份事实：`buildDeliverySummary` 接收 `sandboxFacts`，输出 `## Sandbox isolation`（Backend / Image / Mount / Network / Container user / Limits），取不到事实时明写 "Not reported — no sandbox backend was selected"，不留空让人默认有隔离。本机 Docker 档实跑产物 `delivery-report-*.txt` 已核对（见下）
 - [ ] `roadmap.md` §3 安全项勾选 —— 只差"非 root"一条：Windows 无 uid 映射，非 root 由该测试的 Linux 分支覆盖，等 CI 复跑
+
+**产品级验证（2026-12-14，真实 Docker，走 CLI 而非测试夹具）**：临时工作区写 `.mod/settings.json`（`sandbox.enabled` + `requireIsolation` + `search.priorityDirs`），用 `--script` 回放跑两个任务，读 `task_events` 与交付报告产物核对：
+
+| 探针（`command.run`）           | 结果                     | 说明                                                        |
+| ------------------------------- | ------------------------ | ----------------------------------------------------------- |
+| `uname -s -m`                   | `Linux x86_64`           | 宿主是 win32，证明命令真在容器里跑                          |
+| `id -u`                         | `0`                      | 与 `容器用户 root(no-uid-mapping)` 对得上，不是"看起来隔离" |
+| `ls /workspace`                 | 列出工作区文件           | 挂载可见，`-w /workspace` 生效                              |
+| `nslookup example.com`          | `Network unreachable`    | 网络档 `none` 在产品路径上也成立（不只是集成测试）          |
+| `cat /sys/fs/cgroup/memory.max` | `2147483648`             | 与默认 `memory=2g` 一致，限额真生效                         |
+| `node -e …`                     | `TOOL_PERMISSION_DENIED` | 内联求值被策略拦下，策略层在沙箱之外仍然生效                |
+
+**一个容易踩的坑**：镜像自带的 entrypoint 会改写"不存在的命令"。`node:22-alpine` 的 `docker-entrypoint.sh` 在首个参数不是已知命令时，会 `set -- node "$@"`，于是执行 `rg --version` 得到的是 `MODULE_NOT_FOUND: /workspace/rg`，而不是 `command not found`。排查"容器里为什么没有某个工具"时先看这条，别误判成我们拼错了 argv。
 
 ### P0 · 隔离声明可读化（挂到 roadmap Phase 2 验收）{#p0-doctor}
 
@@ -97,15 +108,21 @@
 | 排序方式                                | @3  | @5  | @10  | MRR  |
 | --------------------------------------- | --- | --- | ---- | ---- |
 | V-C 字母序（改动前的出厂行为）          | 25% | 35% | 45%  | 0.21 |
-| V-A 命中数降序（本次已落地）            | 80% | 90% | 90%  | 0.63 |
+| V-A 命中数降序（已落地）                | 80% | 90% | 90%  | 0.63 |
 | V-B 命中数 × 路径权重（src>tests>docs） | 90% | 95% | 100% | 0.78 |
+| V-D 严格目录分档（`priorityDirs` 语义） | 95% | 95% | 100% | 0.82 |
 
-**判定**：召回@5 = 90%（门槛 85%）、精度@3 = 80%（门槛 75%）→ `TOOLING_SUFFICIENT`。本仓库不缺"能不能找到"，缺的是"先读哪份"；而排序问题一行规则就能拿回大头，FTS5 在这条轴上没有独立价值。
+**判定**：召回@5 = 90%（门槛 85%）、精度@3 = 80%（门槛 75%）→ `TOOLING_SUFFICIENT`。本仓库不缺"能不能找到"，缺的是"先读哪份"；而排序问题用一条排序规则就能从 25% 拉到 80%，再靠目录分档到 95%，FTS5 在这条轴上没有独立价值。
 
 **改道（D-4，2026-12-14）**：
 
-1. **已落地**：`repo.search_text` 的 rg 路径与内置扫描路径统一按"命中数降序、路径升序"返回。此前 rg 路径按路径名排序（`files.sort()`），基线 @3 只有 25% —— 这是真缺陷，不是理论推演。
-2. **暂不做路径权重**：V-B 的 `src/` 优先属于本仓库约定，硬编码会让文档型仓库排错。要做就做成 `settings.search.priorityDirs`，等第二个真实仓库出现需求再开。
+1. **已落地**：`repo.search_text` 的 rg 路径与内置扫描路径统一按"目录分档 → 命中数降序 → 路径升序"返回。此前 rg 路径按路径名排序（`files.sort()`），基线 @3 只有 25% —— 这是真缺陷，不是理论推演。
+2. **已落地为可选配置**：`settings.search.priorityDirs`（有序数组，按层替换而非并集，避免打乱声明顺序）。声明后靠前目录优先；不声明（默认空）保持纯命中数排序，对已有仓库零行为变化。基线里声明 `src > tests > docs` 得 @3 95%，高于加权版 90% —— 分档不会被测试文件的高计数翻盘。
+
+   ```json
+   { "search": { "priorityDirs": ["src", "tests", "docs"] } }
+   ```
+
 3. **FTS5 降级为条件触发**：仓库规模到 rg 不可接受（>2 万文件，或单次搜索中位 >2s）、或需要跨仓离线召回时才启动；届时用同一份 baseline 做前后对比，不改口径。
 
 **保留的验收（改道后仍有效）**：
@@ -113,11 +130,11 @@
 - [x] `repo.search_text` 按相关性排序而非字典序，且 rg 与内置扫描两条路形状一致（`tests/tools.test.ts`、`tests/tools-builtin-edges.test.ts` 各一例）
 - [ ] 探测失败时整体降级为 `LIKE` / 自研倒排，并记 `index.backend`，不静默半失败（仅当真的引入索引时适用）
 - [ ] `PRAGMA integrity_check` 或行数与文件数对不上时 drop 重建，且重建不阻塞主循环（同上）
-- [ ] 相对纯 `rg` 基线有可测提升（口径：同一份 20 条，V-A 之上再涨召回或精度）
+- [x] 相对纯 `rg` 基线有可测提升（同一份 20 条：精度@3 25% → 95%，召回@5 35% → 95%）
 
 **复核触发**：索引体积超过仓库本身的 3 倍，或建索引耗时超过每千文件 5 秒。
 
-**延迟备注**：基线 20 条里每查询中位 ~760ms，但这是 Windows 上一次查询要起 2 个 rg 进程的代价（进程启动占大头），不是搜索本身慢；真实工具一次调用只起 1 个进程。**延迟不能当作上索引的理由**。
+**延迟备注**：基线 20 条里每查询中位 760–850ms，但这是 Windows 上一次查询要起 2 个 rg 进程的代价（进程启动占大头），不是搜索本身慢；真实工具一次调用只起 1 个进程。**延迟不能当作上索引的理由**。
 
 ### P2 · 按需触发的能力 {#p2}
 
