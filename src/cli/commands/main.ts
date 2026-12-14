@@ -42,7 +42,14 @@ export function registerMainCommand(program: Command, deps: CommandDeps, version
     .option('-C, --cwd <dir>', '工作区目录')
     .option('--resume <id>', '从检查点恢复指定任务')
     .option('--continue', '接着本工作区最近一个任务跑')
-    .option('--worktree / --no-worktree', '在独立 git worktree 中执行任务，改动不落在主检出')
+    /**
+     * 正负两条必须分开注册。写成 `--worktree / --no-worktree` 时 commander 只认前者，
+     * `--no-worktree` 会直接报 unknown option（14/15 都如此）。分开注册后，未传参时
+     * `worktree` 保持 undefined，`getOptionValueSource()` 才能区分"用户显式写了"与
+     * "没写、交给配置"。
+     */
+    .option('--worktree', '在独立 git worktree 中执行任务，改动不落在主检出')
+    .option('--no-worktree', '不建 worktree，改动直接落在当前工作区')
     .option('--no-validation', '交付前不跑验证命令')
     /**
      * 只注册否定形式。commander 里 `--no-stream` 会自动把 `stream` 字段声明为
