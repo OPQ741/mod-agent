@@ -39,7 +39,7 @@
 | T-13 | 沙箱     | Docker + OS Sandbox          | `sandbox/index.ts` 双后端；`buildDockerArgs` 含 cap-drop / read-only / tmpfs / 限额；CI `docker-sandbox` job                 | 保持默认；补证据    |
 | T-14 | 进程     | child_process / PTY          | `sandbox/process-runner.ts` 走 `spawn(executable, args[])`，不经 shell                                                       | 保持；PTY 可选      |
 | T-15 | MCP      | 官方 TypeScript SDK          | `mcp/client.ts` 自研；官方 SDK 当对端跑 `tests/mcp-conformance.test.ts`                                                      | 不作 transport      |
-| T-16 | 测试     | Vitest                       | 62 个测试文件；`--script` 离线回放，`npm test` 不烧 API                                                                      | 保持                |
+| T-16 | 测试     | Vitest                       | 62 个测试文件；`--script` 离线回放，`pnpm test` 不烧 API                                                                     | 保持                |
 | T-17 | E2E      | Playwright                   | `evals/` 39 个 CLI 子进程场景；无 Playwright                                                                                 | 新增（Phase 4）     |
 | T-18 | 日志     | Pino                         | `observability/logger.ts` 自研，写入口统一过 `redactSecrets` + `Metrics`                                                     | 不引                |
 | T-19 | Trace    | OpenTelemetry                | `LogRecord.traceId` 已透传；无 SDK                                                                                           | 暂缓（P2）          |
@@ -87,7 +87,7 @@
 
 **一个容易踩的坑**：镜像自带的 entrypoint 会改写"不存在的命令"。`node:22-alpine` 的 `docker-entrypoint.sh` 在首个参数不是已知命令时，会 `set -- node "$@"`，于是执行 `rg --version` 得到的是 `MODULE_NOT_FOUND: /workspace/rg`，而不是 `command not found`。排查"容器里为什么没有某个工具"时先看这条，别误判成我们拼错了 argv。
 
-**非 root 宿主复跑（2026-12-14，WSL2 Ubuntu 22.04 + Docker 29.10.2）**：Windows 宿主没有 uid 映射，`resolveWorkspaceOwner()` 直接返回 `undefined`，所以"容器内非 root"这条只能换 Linux 宿主证。做法是在本机 WSL 里下一份临时 Linux node（`/opt/mod-verify/node22`，不装进系统）、把仓库复制到 ext4（`/mnt/c` 上跑不了：`node_modules` 里的 esbuild 是 win32 版）、`npm ci --ignore-scripts`，然后以 `uid 1000` 用 `setpriv` 换身份（不创建系统账号，Docker 走 daemon 已监听的 `tcp://127.0.0.1:2375`）跑同一个测试文件：
+**非 root 宿主复跑（2026-12-14，WSL2 Ubuntu 22.04 + Docker 29.10.2）**：Windows 宿主没有 uid 映射，`resolveWorkspaceOwner()` 直接返回 `undefined`，所以"容器内非 root"这条只能换 Linux 宿主证。做法是在本机 WSL 里下一份临时 Linux node（`/opt/mod-verify/node22`，不装进系统）、把仓库复制到 ext4（`/mnt/c` 上跑不了：`node_modules` 里的 esbuild 是 win32 版）、`pnpm install --frozen-lockfile --ignore-scripts`，然后以 `uid 1000` 用 `setpriv` 换身份（不创建系统账号，Docker 走 daemon 已监听的 `tcp://127.0.0.1:2375`）跑同一个测试文件：
 
 | 宿主身份                       | 工作区属主  | 事实里的 `containerUser`        | 容器内 `getuid:getgid` | 结果     |
 | ------------------------------ | ----------- | ------------------------------- | ---------------------- | -------- |
@@ -113,7 +113,7 @@
 
 外部推荐"SQLite FTS5 做本地索引"。结论：**能做的不是问题，值不值得做才是**——所以先跑基线再决定。本机 Node 22.23.2 的 `node:sqlite` 确实支持 `CREATE VIRTUAL TABLE … USING fts5`，技术上零新依赖。
 
-**T3.0 基线（2026-12-14 实测，rg 15.2.0）**：`evals/index-baseline.json` 20 条查询 + 1 条负控（期望 `src/` 零命中，防止检索器虚报）；多词 AND 取交集，排序按"命中行数"。`npm run bench:search` 可复跑，逐条明细落在 `evals/index-baseline-result.json`。
+**T3.0 基线（2026-12-14 实测，rg 15.2.0）**：`evals/index-baseline.json` 20 条查询 + 1 条负控（期望 `src/` 零命中，防止检索器虚报）；多词 AND 取交集，排序按"命中行数"。`pnpm run bench:search` 可复跑，逐条明细落在 `evals/index-baseline-result.json`。
 
 | 排序方式                                | @3  | @5  | @10  | MRR  |
 | --------------------------------------- | --- | --- | ---- | ---- |
@@ -159,13 +159,13 @@
 
 这五项都不进 P0/P1，触发条件写清楚，避免"技术栈里列了所以装一个"。
 
-| 项                    | 触发条件                                               | 验收口径                                                                                                                 |
-| --------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| Playwright（T-17）    | 开始做 Phase 4 浏览器验证                              | 作为工具后端接入：trace 落 `artifacts/`、失败可复现、页面只读不写 workspace、取消即回收浏览器进程                        |
-| OpenTelemetry（T-19） | 出现"跨进程对账 / 外部看板消费"需求                    | span 覆盖 turn / 工具调用 / 模型调用；未接 OTel 时用 noop api 保持零开销；退出 `forceFlush`；span 与 `task.*` 事件可对账 |
-| node-pty（T-14）      | 需要交互式命令（REPL、watch、ssh）                     | 以 optionalDependency + 运行时探测接入；未安装时 `npm ci`、构建、测试全绿；安装后 Ctrl-C 与超时能杀整棵进程树            |
-| Ink（T-05）           | 同时满足"≥2 个可交互区域 + 自定义布局 + diff 滚动视图" | 若采纳：`TuiIo` 契约不变、审批提示仍能抢占流式输出、`npm run bench:tui` 不劣化                                           |
-| Tree-sitter（T-08）   | 出现非 TS 语言仓库，且编译器 API 给不出语义            | wasm + `worker_threads`，不进主线程；构建不引入 native 依赖，单文件产物形态不变                                          |
+| 项                    | 触发条件                                               | 验收口径                                                                                                                              |
+| --------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Playwright（T-17）    | 开始做 Phase 4 浏览器验证                              | 作为工具后端接入：trace 落 `artifacts/`、失败可复现、页面只读不写 workspace、取消即回收浏览器进程                                     |
+| OpenTelemetry（T-19） | 出现"跨进程对账 / 外部看板消费"需求                    | span 覆盖 turn / 工具调用 / 模型调用；未接 OTel 时用 noop api 保持零开销；退出 `forceFlush`；span 与 `task.*` 事件可对账              |
+| node-pty（T-14）      | 需要交互式命令（REPL、watch、ssh）                     | 以 optionalDependency + 运行时探测接入；未安装时 `pnpm install --frozen-lockfile`、构建、测试全绿；安装后 Ctrl-C 与超时能杀整棵进程树 |
+| Ink（T-05）           | 同时满足"≥2 个可交互区域 + 自定义布局 + diff 滚动视图" | 若采纳：`TuiIo` 契约不变、审批提示仍能抢占流式输出、`pnpm run bench:tui` 不劣化                                                       |
+| Tree-sitter（T-08）   | 出现非 TS 语言仓库，且编译器 API 给不出语义            | wasm + `worker_threads`，不进主线程；构建不引入 native 依赖，单文件产物形态不变                                                       |
 
 ## 3. 决策记录
 

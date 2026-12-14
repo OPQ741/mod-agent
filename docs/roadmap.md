@@ -55,7 +55,7 @@ flowchart TB
 实现：TS 符号索引、依赖关系、测试映射、影响分析、增量索引；按评测收益再补 Embedding/混合检索；长期记忆的四类型分类、语义召回（sideQuery）与异步预取（[context-engineering.md §5.4](./context-engineering.md#_5-4-长期记忆-记什么、怎么召回)）。
 验收：相比只用 `rg` 的基线，目标文件召回率、上下文相关性或成功率有可测提升；索引失效不导致错误结论；记忆召回零额外等待、命中条目相关且可判定时效。
 
-**状态（2026-12-14）**：P1 的前置基线已跑完（`npm run bench:search`，20 条查询 + 1 条负控，数据集 `evals/index-baseline.json`），判定 `TOOLING_SUFFICIENT`——纯 `rg` 召回@5 = 90%，不缺召回，缺排序。据此改道（[tech-stack.md](./tech-stack.md#p1) 的 D-4）：`repo.search_text` 两条引擎路径统一按"目录分档 → 命中数 → 路径"返回，字母序 @3 只有 25%，修后 80%，再由 `settings.search.priorityDirs`（默认空）声明 `src > tests > docs` 拉到 95%。FTS5 全文索引降级为条件触发（>2 万文件或单次搜索中位 >2s），不再排进本期。
+**状态（2026-12-14）**：P1 的前置基线已跑完（`pnpm run bench:search`，20 条查询 + 1 条负控，数据集 `evals/index-baseline.json`），判定 `TOOLING_SUFFICIENT`——纯 `rg` 召回@5 = 90%，不缺召回，缺排序。据此改道（[tech-stack.md](./tech-stack.md#p1) 的 D-4）：`repo.search_text` 两条引擎路径统一按"目录分档 → 命中数 → 路径"返回，字母序 @3 只有 25%，修后 80%，再由 `settings.search.priorityDirs`（默认空）声明 `src > tests > docs` 拉到 95%。FTS5 全文索引降级为条件触发（>2 万文件或单次搜索中位 >2s），不再排进本期。
 
 **调用链影响分析（2026-12-14 增量）**：`repo.impact` 从纯反向导入图升级为两层边——导入边 + 调用边（AST 解析导入绑定与调用点，`import type` 不入边），受影响文件带 `invoked` 标记区分"真调用"与"只引用"。边界：v1 不做实例类型解析，`this.method` / 原型方法不在调用边里；跨模块重导出（barrel）尚未沿符号定义回溯。剩余未开工：跨文件依赖图的符号级回溯、测试映射、符号增量索引。
 

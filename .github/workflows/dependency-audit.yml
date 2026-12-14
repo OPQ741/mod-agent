@@ -14,45 +14,52 @@ jobs:
   audit:
     name: Full dependency audit
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
 
-      - name: Install dependencies
-        run: npm ci
-
+      # 全量审计（含 devDependencies）只为出机器可读报告，所以这里不让非零退出码打断流程。
       - name: Generate machine-readable audit report
-        run: npm audit --json > npm-audit.json || true
+        run: pnpm audit --json > pnpm-audit.json || true
 
       - name: Summarize dependency advisories
+        # pnpm audit --json 的输出形状与 npm v7+ 不同（advisories 映射 vs vulnerabilities 映射），
+        # 两个都读，避免 pnpm 换输出格式时这一步静默不打印任何东西。
         run: |
           node --input-type=module <<'NODE'
           import { readFileSync } from "node:fs"
-          const report = JSON.parse(readFileSync("npm-audit.json", "utf8"))
+          const report = JSON.parse(readFileSync("pnpm-audit.json", "utf8"))
           const counts = report.metadata?.vulnerabilities ?? {}
           console.log("Vulnerability totals:", JSON.stringify(counts))
+          let printed = 0
           for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
+            printed += 1
             console.log(
               `${name}: severity=${item.severity}; range=${item.range}; fixAvailable=${JSON.stringify(item.fixAvailable)}`,
             )
           }
+          for (const [id, item] of Object.entries(report.advisories ?? {})) {
+            printed += 1
+            console.log(
+              `${item.module_name} (${id}): severity=${item.severity}; vulnerable=${item.vulnerable_versions}; patched=${item.patched_versions}`,
+            )
+          }
+          if (printed === 0) console.log("No advisories with a module mapping in the report.")
           NODE
 
       - name: Enforce high/critical findings outside pull requests
         if: github.event_name != 'pull_request'
-        run: npm audit --audit-level=high
+        run: pnpm audit --audit-level high
 
       - name: Preserve audit report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: npm-audit-report
-          path: npm-audit.json
+          name: pnpm-audit-report
+          path: pnpm-audit.json
           if-no-files-found: ignore
           retention-days: 30

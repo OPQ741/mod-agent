@@ -8,7 +8,7 @@
  * - `node scripts/build.mjs --all`——JS + 类型，CI 与 `prepack` 用这条。
  *
  * 为什么把类型拆出去：`.d.ts` 由 api-extractor 展平成单文件，是整个构建里最慢的
- * 一步（20s 上下，占三分之二），而它只在发布和 CI 时才需要完整。日常 `npm run build`
+ * 一步（20s 上下，占三分之二），而它只在发布和 CI 时才需要完整。日常 `pnpm run build`
  * 不该为它付这个时间。
  *
  * 为什么是三个 JS 入口而不是一个：
@@ -113,7 +113,7 @@ async function check(condition, message) {
 
 /**
  * 只删自己会重写的东西：JS 构建不动 `dist/index.d.ts`，否则日常跑一次
- * `npm run build` 就把已经生成好的类型删掉，`npm link` 之后 TS 调用方会拿到隐式 any。
+ * `pnpm run build` 就把已经生成好的类型删掉，`pnpm link` 之后 TS 调用方会拿到隐式 any。
  */
 async function cleanOutputs() {
   if (fullBuild) {
@@ -187,8 +187,8 @@ async function reportSizes() {
       .catch(() => false)
     console.log(
       hasTypes
-        ? '  类型声明沿用上一次生成的结果；改过对外 API 时跑 npm run build:types'
-        : '  未生成类型声明；需要时跑 npm run build:types',
+        ? '  类型声明沿用上一次生成的结果；改过对外 API 时跑 pnpm run build:types'
+        : '  未生成类型声明；需要时跑 pnpm run build:types',
     )
   }
 }

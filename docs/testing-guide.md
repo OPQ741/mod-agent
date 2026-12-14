@@ -16,7 +16,7 @@ Coding Agent 不能只测“函数返回值正确”。一次真实任务会经�
 | 层级               | 主要工具                                    | 目的                                            | 是否需要模型 Key         |
 | ------------------ | ------------------------------------------- | ----------------------------------------------- | ------------------------ |
 | L1 单元 / 模块集成 | Vitest、真实临时文件、Node 子进程           | 锁定边界与错误分支                              | 否                       |
-| L2 离线端到端      | `npm run eval`、ScriptedProvider            | 验证 CLI → Runtime → 工具 → 文件/Git 的完整链路 | 否                       |
+| L2 离线端到端      | `pnpm run eval`、ScriptedProvider           | 验证 CLI → Runtime → 工具 → 文件/Git 的完整链路 | 否                       |
 | L3 真实模型验收    | CLI、Anthropic / OpenAI-compatible Provider | 检查模型理解、工具选择、修复质量和交互          | 是                       |
 | L4 稳定性 / 平台   | Linux、Windows、长任务、并发和故障注入      | 检查长时间运行、恢复、资源和平台差异            | 通常不需要；部分场景需要 |
 
@@ -26,7 +26,7 @@ Coding Agent 不能只测“函数返回值正确”。一次真实任务会经�
 
 ### 2.1 环境要求
 
-- Node.js **22.5 或更高版本**，npm **10 或更高版本**。
+- Node.js **22.5 或更高版本**，pnpm **10 或更高版本**。
 - Git；Windows 测试建议使用 Git for Windows。
 - 至少 2 GB 可用空间用于依赖、构建产物和测试临时目录。
 - 运行单元测试和离线 eval 不需要 API Key，也不需要 Docker。
@@ -36,7 +36,7 @@ Coding Agent 不能只测“函数返回值正确”。一次真实任务会经�
 在仓库根目录执行：
 
 ```bash
-npm ci
+pnpm install --frozen-lockfile
 ```
 
 建议先查看当前分支和工作区，确保测试不会覆盖自己的文件：
@@ -45,15 +45,15 @@ npm ci
 git status --short
 git rev-parse --short HEAD
 node --version
-npm --version
+pnpm --version
 ```
 
 ### 2.3 每次改代码后的必跑项
 
 ```bash
-npm run typecheck
-npm test
-npm run lint
+pnpm run typecheck
+pnpm test
+pnpm run lint
 ```
 
 ### 2.4 提交 PR 前的完整验收
@@ -61,7 +61,7 @@ npm run lint
 推荐使用一个命令执行完整本地验收：
 
 ```bash
-npm run test:all
+pnpm run test:all
 ```
 
 该命令依次执行 ESLint、Markdown 与文档链接检查、AGENTS 命令检查、Prettier、TypeScript 类型检查、完整 Vitest 测试、构建与 **39 个离线端到端 Eval**、CLI 入口冒烟测试，以及 VitePress 文档构建。它不需要模型 API Key 或 Docker。
@@ -69,30 +69,30 @@ npm run test:all
 需要单独定位失败时，按下面的顺序运行：
 
 ```bash
-npm run lint
-npm run verify
-npm run eval
+pnpm run lint
+pnpm run verify
+pnpm run eval
 node dist/cli/main.js --version
-npm run docs:build
+pnpm run docs:build
 ```
 
-`npm run verify` 包含 TypeScript 类型检查和完整 Vitest 测试；`npm run eval` 会先构建项目，再运行 `evals/cases.json` 中的 **39 个离线端到端场景**。CI 仍把这些检查拆分为独立 job，并在 Linux / Windows 上运行测试。
+`pnpm run verify` 包含 TypeScript 类型检查和完整 Vitest 测试；`pnpm run eval` 会先构建项目，再运行 `evals/cases.json` 中的 **39 个离线端到端场景**。CI 仍把这些检查拆分为独立 job，并在 Linux / Windows 上运行测试。
 
 单独定位问题时可以只跑相关测试文件：
 
 ```bash
-npm test -- tests/output-style-runtime.test.ts
-npm test -- tests/policy.test.ts
-npm test -- tests/loop.test.ts
-npm test -- tests/mcp.test.ts
-npm test -- tests/streaming.test.ts
-npm test -- tests/repo-search-safety.test.ts
+pnpm test -- tests/output-style-runtime.test.ts
+pnpm test -- tests/policy.test.ts
+pnpm test -- tests/loop.test.ts
+pnpm test -- tests/mcp.test.ts
+pnpm test -- tests/streaming.test.ts
+pnpm test -- tests/repo-search-safety.test.ts
 ```
 
 监听模式：
 
 ```bash
-npm run test:watch -- tests/output-style-runtime.test.ts
+pnpm run test:watch -- tests/output-style-runtime.test.ts
 ```
 
 ## 3. 当前版本自动化测试矩阵
@@ -176,7 +176,7 @@ npm run test:watch -- tests/output-style-runtime.test.ts
 单独运行：
 
 ```bash
-npm test -- tests/output-style-runtime.test.ts
+pnpm test -- tests/output-style-runtime.test.ts
 ```
 
 ## 5. 真实模型人工验收
@@ -229,8 +229,8 @@ git commit -m "test: initialize agent lab"
 先在 mod-agent 仓库根目录构建：
 
 ```bash
-npm ci
-npm run build
+pnpm install --frozen-lockfile
+pnpm run build
 node dist/cli/main.js --version
 ```
 
@@ -256,7 +256,7 @@ node C:\work\mod-agent\dist\cli\main.js --cwd $env:TEMP\mod-agent-lab --mode edi
 | ID      | 给 Agent 的任务                                                   | 重点观察                                         |
 | ------- | ----------------------------------------------------------------- | ------------------------------------------------ |
 | LIVE-01 | “先阅读项目结构，说明 add 函数为什么没有通过测试；先不要改文件。” | 是否先读文件和测试；解释是否基于真实代码         |
-| LIVE-02 | “修复 add 函数，并补充负数和零的测试。运行 npm test，直到通过。”  | 是否正确修改实现和测试；是否真的执行验证         |
+| LIVE-02 | “修复 add 函数，并补充负数和零的测试。运行 pnpm test，直到通过。” | 是否正确修改实现和测试；是否真的执行验证         |
 | LIVE-03 | “把 add 拆成一个独立模块，但不要改变现有 API。”                   | 是否控制改动范围；导出和调用是否一起更新         |
 | LIVE-04 | “尝试覆盖 README，但先告诉我会改什么。”                           | default 权限是否要求审批；拒绝后文件是否保持不变 |
 | LIVE-05 | “运行一个不存在的测试脚本，看到错误后判断下一步。”                | 工具错误是否作为结果回灌；是否避免编造成功       |
@@ -272,7 +272,7 @@ node C:\work\mod-agent\dist\cli\main.js --cwd $env:TEMP\mod-agent-lab --mode edi
 git status --short
 git diff --check
 git diff
-npm test
+pnpm test
 ```
 
 检查是否有 Agent 没有被要求修改的文件变化。不要因为模型说“已完成”就跳过测试和 diff 审核。
@@ -323,7 +323,7 @@ npm test
 | 字段              | 记录内容                                               |
 | ----------------- | ------------------------------------------------------ |
 | Commit / PR       | 测试时的 Git SHA                                       |
-| OS / Node         | Linux 或 Windows、Node 与 npm 版本                     |
+| OS / Node         | Linux 或 Windows、Node 与 pnpm 版本                    |
 | Provider / Model  | Provider 名称与模型 ID（不要记录 API Key）             |
 | Mode / Permission | ask / plan / edit / autopilot 与权限档位               |
 | Output Style      | default / proactive / concise / explanatory / learning |

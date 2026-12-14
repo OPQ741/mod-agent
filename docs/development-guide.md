@@ -264,7 +264,7 @@ async function resume(taskId: string, deps: Deps): Promise<void> {
 3. **命令规则先展开、再匹配**。拆 `&&` / `||` / `;` / 管道，剥 `timeout` / `nice` / `bash -c` 这类 wrapper，然后对整段命令文本匹配（§9.4 给出处）。`sudo` 既是 wrapper 也是危险前缀，剥完还要单独判一次。每段独立判定，一段命中 `deny` 就整条拒。跳过这步，一条 `Bash(ls *)` 就会放走 `ls && rm -rf build`。
 4. **路径判定用 realpath**。解析之后必须落在授权工作区内；`.env*`、`~/.ssh/**`、云凭证目录默认拒读；符号链接看解析结果，不看字符串。
 5. **只读档在注册层收口**。Plan 模式的做法是不把写工具放进注册表，而不是放进去了再在 `policy` 里拒（agent-loop.md §3.2）。模型请求不到的工具，才真的请求不到。
-6. **审批一次性且绑参数 hash**。批过 `npm test` 不等于批过 `npm install lodash`；`parameter_hash` 与审批记录一起存，审批只生效一次（data-and-events.md §3）。
+6. **审批一次性且绑参数 hash**。批过 `pnpm test` 不等于批过 `pnpm install lodash`；`parameter_hash` 与审批记录一起存，审批只生效一次（data-and-events.md §3）。
 7. **规则文件自带回归用例**。每条规则配 `match` / `not_match` 两组输入（§9.4），改规则与改代码走同一道 CI。
 
 边界一条：hook 的 `if` 字段可以做参数级过滤，但官方自称 best-effort、不是安全边界（§9.4）。它的定位是少打扰用户，不能替代第 2 步。
@@ -275,7 +275,7 @@ async function resume(taskId: string, deps: Deps): Promise<void> {
 
 | 模块          | 最小可验证行为                           | 怎么测                                                                                           |
 | ------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------ |
-| `shared`      | 契约在编译期稳定                         | `npm run typecheck` 通过；Zod schema 快照                                                        |
+| `shared`      | 契约在编译期稳定                         | `pnpm run typecheck` 通过；Zod schema 快照                                                       |
 | `model`       | 给定请求产出结构化决策                   | 假 provider 脚本化；真 provider 用录制 fixture 断言 `tool_use` 分片拼装（model-gateway.md §1.2） |
 | `tools`       | 同输入得到同形状的结果                   | 契约测试断言 `status` / `truncated` / `durationMs` / `error.code` 齐全；临时目录真造文件         |
 | `policy`      | 入参映射到三态                           | 回归表：每条规则一组 `match` / `not_match`，含 `&&` 串联与 wrapper 用例                          |
@@ -350,17 +350,17 @@ async function resume(taskId: string, deps: Deps): Promise<void> {
 
 ```bash
 node -v             # >= 22，以 .nvmrc 与 package.json 的 engines 为准
-npm install
-npm run typecheck   # tsc --noEmit：strict + noUncheckedIndexedAccess + 未使用检查
-npm run lint        # ESLint（类型感知）+ markdownlint + 文档链接 + tsconfig/类型逃逸/包契约守卫 + Prettier
-npm run docs        # 本地预览文档站，http://localhost:5173
+pnpm install
+pnpm run typecheck   # tsc --noEmit：strict + noUncheckedIndexedAccess + 未使用检查
+pnpm run lint        # ESLint（类型感知）+ markdownlint + 文档链接 + tsconfig/类型逃逸/包契约守卫 + Prettier
+pnpm run docs        # 本地预览文档站，http://localhost:5173
 ```
 
 三条与"检查强度"直接相关的事：
 
-- `npm run typecheck` 覆盖 `src/`、`tests/`、`evals/`、`scripts/` 与 `docs/.vitepress/`；`scripts/verify-tsconfig-guard.mjs` 会核对每个源文件都进了编译列表，防止用 `exclude` 把文件排除在检查之外。
-- 除了 `strict`，还开了 `noUncheckedIndexedAccess`、`noUnusedLocals` / `noUnusedParameters`、`noImplicitReturns`、`noUncheckedSideEffectImports`。改小任何一项都会被 `npm run lint:tsconfig` 拦下 —— 严格档位当契约对待。
-- `npm run lint:eslint` 走类型感知规则（`no-floating-promises`、`no-misused-promises`、`switch-exhaustiveness-check`、`no-base-to-string` 等），`npm run lint:types` 禁止 `@ts-ignore` / `@ts-nocheck` / 裸 `@ts-expect-error` 与 `src/` 里的 `any` 逃逸。
+- `pnpm run typecheck` 覆盖 `src/`、`tests/`、`evals/`、`scripts/` 与 `docs/.vitepress/`；`scripts/verify-tsconfig-guard.mjs` 会核对每个源文件都进了编译列表，防止用 `exclude` 把文件排除在检查之外。
+- 除了 `strict`，还开了 `noUncheckedIndexedAccess`、`noUnusedLocals` / `noUnusedParameters`、`noImplicitReturns`、`noUncheckedSideEffectImports`。改小任何一项都会被 `pnpm run lint:tsconfig` 拦下 —— 严格档位当契约对待。
+- `pnpm run lint:eslint` 走类型感知规则（`no-floating-promises`、`no-misused-promises`、`switch-exhaustiveness-check`、`no-base-to-string` 等），`pnpm run lint:types` 禁止 `@ts-ignore` / `@ts-nocheck` / 裸 `@ts-expect-error` 与 `src/` 里的 `any` 逃逸。
 - `exactOptionalPropertyTypes` 是开着的。约定：**接口一律写 `?: T`**（不要为了通过检查写成 `?: T | undefined`），"这次没有值"在赋值处用 `...(x !== undefined ? { x } : {})` 折叠成"没有这个键"。需要"有值/没值"两种形态都表达时，用判别式联合（`{ db: X; reason?: undefined } | { db?: undefined; reason: string }`），让 `if (!x.db)` 之后另一支的字段自动变窄。
 - 外部数据（DB 读回、MCP / SSE wire、Worker 消息、JSON 列、`package.json`）一律先过 `src/shared/guards.ts`（`isRecord` / `stringField` / `numberField` / `parseEnum`）或 Zod schema，不要用 `as` 把 `unknown` 直接说成某个接口。`is` 谓词只保留在**真的做了运行时检查**的地方；只凭一个 `type` 字段就把整个结构断言成某接口的写法，应改成 `isRecord` + 逐字段取值。`sqlite.ts` 的行类型与 `cli/render.ts` 的 `payloadOf` 是仅存的有意保留，注释里写了理由。
 

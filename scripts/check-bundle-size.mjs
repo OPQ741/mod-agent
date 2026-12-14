@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+/**
+ * 产物体积门禁。
+ *
+ * 为什么需要这个脚本：
+ * 这个包的发布物是三个压缩单文件（`dist/cli/main.js`、`dist/index.js`、`dist/cli/tui.js`）。
+ * 体积回退不会让任何测试变红，也不会让 lint 报警 —— 只会让用户的 `npx` 变慢、让
+ * 安装体积变大。所以把它变成一道显式门禁：超预算就失败。
+ *
+ * 口径：
+ * - 比较的是 **gzip 后的字节数**，那是用户实际传输/下载的量，不是磁盘大小；
+ * - 预算取实测基线上浮约 8–12%，给正常的功能增长留余量但要拦住"顺手引入一个大依赖"；
+ * - 超预算时**先查原因**（`scripts/build.mjs` 的 external 名单、新增依赖、误把 dev-only
+ *   模块打进产物），确认是合理增长后再抬这里的数字，并在 PR 描述里写清为什么。
+ *
+ * 前置条件：先 `pnpm run build`（CI 在 build job 里紧随全量构建执行）。
+ * 用法：node scripts/check-bundle-size.mjs
+ * 退出码：任一产物缺失或超预算时为 1。
+ */
+
+import { readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
+
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+
+/** 预算：gzip 后字节数。2026-12-14 实测基线：139 KB / 141 KB / 5.9 KB / 56 KB。 */
+const BUDGETS = {
+  'dist/cli/main.js': 156_000,
+  'dist/index.js': 158_000,
+  'dist/cli/tui.js': 9_000,
+  'dist/index.d.ts': 64_000,
+}
+
+const fmt = (bytes) => `${(bytes / 1024).toFixed(1)} KB`
+
+const problems = []
+const rows = []
+
+for (const [file, budget] of Object.entries(BUDGETS)) {
+  let raw
+  try {
+    raw = readFileSync(join(root, file))
+  } catch {
+    problems.push(`缺少构建产物 ${file}：先跑 pnpm run build（CI 在 build job 里执行）`)
+    continue
+  }
+  const gzipped = gzipSync(raw, { level: 9 }).length
+  const delta = gzipped - budget
+  rows.push({ file, gzipped, budget, delta, over: delta > 0 })
+  if (delta > 0) {
+    problems.push(`${file} gzip ${fmt(gzipped)} 超过预算 ${fmt(budget)}（+${fmt(delta)}）`)
+  }
+}
+
+const width = Math.max(...rows.map((row) => row.file.length), 20)
+for (const row of rows) {
+  const mark = row.over ? '✗' : '✓'
+  console.log(
+    `  ${mark} ${row.file.padEnd(width)}  gzip ${fmt(row.gzipped).padStart(9)}` +
+      ` / 预算 ${fmt(row.budget).padStart(9)}`,
+  )
+}
+
+if (problems.length > 0) {
+  console.error(`\n产物体积门禁失败（${problems.length} 项）：\n`)
+  for (const problem of problems) console.error(`  ✗ ${problem}`)
+  console.error(
+    '\n  先确认增长是否有意：检查新增依赖、scripts/build.mjs 的 external 名单、' +
+      '\n  是否把只在开发期用的模块打进了产物。确认合理后再抬 scripts/check-bundle-size.mjs 的预算。\n',
+  )
+  process.exit(1)
+}
+
+console.log('\n✓ 四个产物的 gzip 体积都在预算内')

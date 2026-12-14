@@ -28,7 +28,7 @@
   ],
   "engines": {
     "node": ">=22.12.0",
-    "npm": ">=10"
+    "pnpm": ">=10"
   },
   "bin": {
     "mod": "dist/cli/main.js",
@@ -45,25 +45,26 @@
   "files": [
     "dist"
   ],
-  "packageManager": "npm@10.9.2",
+  "packageManager": "pnpm@12.25.1",
   "directories": {
     "doc": "docs"
   },
   "scripts": {
+    "preinstall": "node scripts/verify-package-manager.mjs",
     "docs": "vitepress dev docs --open",
     "docs:build": "vitepress build docs",
     "build": "node scripts/build.mjs",
     "build:types": "node scripts/build.mjs --types",
     "build:all": "node scripts/build.mjs --all",
-    "prepack": "npm run build:all",
+    "prepack": "pnpm run build:all",
     "cli": "node dist/cli/main.js",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
-    "eval": "npm run build && node evals/run.mjs",
-    "verify": "npm run typecheck && npm run test",
-    "test:all": "npm run lint && npm run verify && npm run eval && npm run build:types && node dist/cli/main.js --version && npm run docs:build",
-    "lint": "npm run lint:eslint && npm run lint:md && npm run lint:links && npm run lint:agents && npm run lint:tsconfig && npm run lint:types && npm run lint:package && npm run format:check",
+    "eval": "pnpm run build && node evals/run.mjs",
+    "verify": "pnpm run typecheck && pnpm run test",
+    "test:all": "pnpm run lint && pnpm run verify && pnpm run eval && pnpm run build:types && node dist/cli/main.js --version && pnpm run docs:build",
+    "lint": "pnpm run lint:eslint && pnpm run lint:md && pnpm run lint:links && pnpm run lint:agents && pnpm run lint:tsconfig && pnpm run lint:types && pnpm run lint:package && pnpm run format:check",
     "lint:eslint": "eslint .",
     "lint:md": "markdownlint-cli2 \"**/*.md\"",
     "lint:links": "node scripts/verify-doc-links.mjs",
@@ -77,8 +78,8 @@
     "typecheck": "tsc --noEmit",
     "test:math": "vitest run evals/math/tests/index.test.ts",
     "prepare": "husky",
-    "bench:tui": "npm run build && node scripts/bench-tui.mjs",
-    "bench:agent": "npm run build && node scripts/bench-agent.mjs",
+    "bench:tui": "pnpm run build && node scripts/bench-tui.mjs",
+    "bench:agent": "pnpm run build && node scripts/bench-agent.mjs",
     "bench:search": "node scripts/bench-search.mjs"
   },
   "devDependencies": {
@@ -107,8 +108,5 @@
     "commander": "^14.0.3",
     "typescript": "~5.9.3",
     "zod": "^4.6.7"
-  },
-  "overrides": {
-    "katex": "^0.18.2"
   }
 }

@@ -4,13 +4,15 @@
  *
  * 这里的字段决定"别人怎么拿到这个包"：`bin` 错了命令就跑不起来，`exports.types`
  * 少了引用方就退化成 `any`，`files` 漏了 `dist` 发布出来就是空壳。这些错误
- * 都不会在本地 `npm test` 里暴露，只有装到别的机器上才炸 —— 所以在这里静态验。
+ * 都不会在本地 `pnpm test` 里暴露，只有装到别的机器上才炸 —— 所以在这里静态验。
  *
  * 检查项：
  * 1. 入口字段（bin / main / types / exports / files）指向约定的构建产物；
  * 2. `engines.node` 与 `.nvmrc` 的大版本一致（开发环境与声明不一致会掩盖兼容问题）；
  * 3. `lint` 汇总脚本包含全部子校验 —— 新增校验忘记挂进 lint 等于没有；
- * 4. 构建产物存在时，入口文件真的存在。
+ * 4. 构建产物存在时，入口文件真的存在；
+ * 5. 包管理器契约：唯一 pnpm（packageManager / engines.pnpm / 锁文件 / preinstall 守卫），
+ *    并且 scripts 里不允许再出现 npm 调用（迁移最容易漏的就是这一层）。
  *
  * 用法：node scripts/verify-package-contract.mjs
  * 退出码：任一检查不通过时为 1。
@@ -95,10 +97,47 @@ if (existsSync(join(root, 'dist'))) {
   }
 }
 
+// ---- 5. 包管理器契约：唯一 pnpm ----
+// 这些字段决定"别人拿什么装依赖"。写错不会让本地测试变红，但会让 CI 用
+// --frozen-lockfile 装出一棵没被 review 过的树，或者让协作者多出一份锁文件。
+check(
+  /^pnpm@\d+\.\d+\.\d+/.test(pkg.packageManager ?? ''),
+  `packageManager 为 ${String(pkg.packageManager)}，期望 pnpm@<semver>：Corepack 与 CI 都靠它`,
+)
+check(
+  typeof pkg.engines?.pnpm === 'string',
+  'engines.pnpm 必须声明（npm / yarn 装依赖时会读到这条提示，属 warns 级，硬拦截靠 preinstall 守卫）',
+)
+check(
+  scripts.preinstall === 'node scripts/verify-package-manager.mjs',
+  'preinstall 必须是包管理器守卫（scripts/verify-package-manager.mjs）：没有它，npm/yarn 不会报错',
+)
+check(existsSync(join(root, 'pnpm-lock.yaml')), '缺少 pnpm-lock.yaml：CI 用 --frozen-lockfile 安装')
+for (const name of ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'bun.lockb']) {
+  check(!existsSync(join(root, name)), `仓库里不应存在 ${name}：唯一锁文件是 pnpm-lock.yaml`)
+}
+check(
+  existsSync(join(root, 'pnpm-workspace.yaml')),
+  '缺少 pnpm-workspace.yaml：pnpm 11 起 overrides 等设置只从这个文件读',
+)
+check(
+  pkg.pnpm === undefined,
+  'package.json 里不要再写 pnpm 字段：pnpm 11 起不再读取它（设置放 pnpm-workspace.yaml）',
+)
+// 迁移最容易漏的一层：scripts 里还写着 `npm run` / `npm ci`，本地跑 pnpm 时这些命令照样能跑通，
+// 但会把 npm 重新拉回流程里（并生成 package-lock.json）。
+for (const [name, command] of Object.entries(scripts)) {
+  if (typeof command !== 'string') continue
+  check(
+    !/\bnpm\s+(run|ci|install|i|exec|test|audit|ls)\b/.test(command),
+    `scripts.${name} 仍在调用 npm（${command}）：统一改成 pnpm`,
+  )
+}
+
 if (problems.length > 0) {
   console.error(`\n发现 ${problems.length} 个 package.json 契约问题：\n`)
   for (const problem of problems) console.error(`  ✗ ${problem}`)
   process.exit(1)
 }
 
-console.log('✓ package.json 入口字段、Node 版本与 lint 汇总一致')
+console.log('✓ package.json 入口字段、Node 版本、lint 汇总与 pnpm 包管理器契约一致')

@@ -1,0 +1,34 @@
+name: Setup Node.js and pnpm
+description: >-
+  按 .nvmrc 安装 Node、按 package.json 的 packageManager 安装 pnpm、
+  恢复 pnpm store 缓存并执行 pnpm install --frozen-lockfile。
+  CI 里每个需要依赖的 job 都调这一个复合 action，避免六份重复的安装步骤漂移。
+
+inputs:
+  install:
+    description: 是否执行依赖安装（纯静态检查类 job 可以关掉）
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    # 顺序不能反：setup-node 的 cache: pnpm 需要先有 pnpm 可执行文件。
+    # 不传 version，pnpm 版本由 package.json 的 packageManager 字段决定（唯一来源）。
+    - name: Install pnpm
+      uses: pnpm/action-setup@v4
+      with:
+        run_install: false
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version-file: .nvmrc
+        cache: pnpm
+
+    # --frozen-lockfile：锁文件与 package.json 不一致时直接失败，
+    # 而不是在 CI 里静默重解析出一棵没被 review 过的依赖树。
+    - name: Install dependencies
+      if: inputs.install == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile

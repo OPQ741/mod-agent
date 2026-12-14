@@ -1,0 +1,51 @@
+# PR 标题校验。
+#
+# 为什么需要它：这个仓库只允许 squash merge，合并后的 commit subject 就是 **PR 标题**，
+# 而 release-please 正是按这条 subject 决定下一个版本号。本地的 commit-msg 钩子只校验
+# 开发者的原始提交，管不到 PR 标题 —— 改标题、在网页上 squash 都会绕过去。
+# 所以把 Conventional Commits 的 type 白名单在 PR 这一层再拦一次。
+#
+# 用 pull_request_target（而不是 pull_request）：它不检出 PR 分支代码，只在标题变化时
+# 读元数据，fork 过来的 PR 也能拿到 GITHUB_TOKEN；权限只要 pull-requests: read。
+name: PR Title
+
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  pull-requests: read
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  semantic-title:
+    name: Semantic PR title
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate title against Conventional Commits
+        uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # 与根目录 commitlint.config.mjs 的 @commitlint/config-conventional 白名单保持一致。
+          # 新增 type 时两处一起改，否则"本地 commit 过、PR 标题过不了"会变成常态。
+          types: |
+            feat
+            fix
+            docs
+            style
+            refactor
+            perf
+            test
+            build
+            ci
+            chore
+            revert
+          # scope 可选（feat(runtime): … 与 docs: … 都合法）
+          requireScope: false
+          # 不要在这里额外加大小写/长度规则：commitlint 已经把 subject-case 关掉了，
+          # PR 层比本地更严会让"本地 commit 通过、PR 标题过不了"变成常态。

@@ -11,13 +11,13 @@
 
 mod-agent 是一个基于 **TypeScript + Node.js** 的 AI Coding Agent CLI。它在本地仓库中读取代码、修改文件、执行检查，并把变更和验证结果交给开发者审阅。
 
-当前代码已包含 Agent Runtime、工具执行、权限策略、SQLite 持久化、命令执行后端和 CLI。`docs/` 同时记录已实现机制与后续设计；涉及当前行为时，以源码和测试为准。在线文档见 <https://opq741.github.io/mod-agent/>，仓库内入口见 [docs/index.md](./docs/index.md)。
+当前代码已包含 Agent Runtime、工具执行、权限策略、SQLite 持久化、命令执行后端和 CLI。`docs/` 同时记录已实现机制与后续设计；涉及当前行为时，以源码和测试为准。在线文档见 <https://opq741.github.io/mod-agent/>，仓库内入口见 [docs/index.md](./docs/index.md)；想知道每个目录、根配置文件、脚本与 workflow 各自负责什么，看 [仓库地图](./docs/repo-map.md)。
 
 ## 从源码运行
 
 ```bash
-npm install
-npm run build                    # Vite(rolldown) 打包 → dist/（压缩 + sourcemap）
+pnpm install                     # 唯一包管理器；npm / yarn 会被 preinstall 守卫拦下
+pnpm run build                   # Vite(rolldown) 打包 → dist/（压缩 + sourcemap）
 node dist/cli/main.js --version  # 冒烟：入口可启动
 node dist/cli/main.js doctor     # 只读自检：配置 / 存储 / 沙箱 / 工具 / 凭证
 ```
@@ -32,55 +32,55 @@ node dist/cli/main.js --provider openai-compat --base-url https://api.deepseek.c
 
 三个参数只覆盖本次进程；API Key 仍然只从环境变量或 `~/.mod/credentials` 读取，**不作为命令行参数**（否则会进进程列表与 shell history）。想长期生效，把 `model` / `provider` / `baseUrl` 写进 `settings.json`。
 
-不接真实模型也能跑：`--script <file>` 按文件里的决策序列离线回放，测试全部依赖这条通道，所以 `npm test` 不需要网络与 API Key。
+不接真实模型也能跑：`--script <file>` 按文件里的决策序列离线回放，测试全部依赖这条通道，所以 `pnpm test` 不需要网络与 API Key。
 
-`npm run eval` 是端到端评测：每个用例在独立临时工作区里真实调用一次 CLI，断言退出码、工作区文件、审批拒绝与 Git 提交结果；`evals/cases.json` 是数据集，`evals/run.mjs` 是 runner，失败时退出码为 1。完整的场景矩阵、真实模型操作步骤和安全验收流程见 [测试指南](./docs/testing-guide.md)。
+`pnpm run eval` 是端到端评测：每个用例在独立临时工作区里真实调用一次 CLI，断言退出码、工作区文件、审批拒绝与 Git 提交结果；`evals/cases.json` 是数据集，`evals/run.mjs` 是 runner，失败时退出码为 1。完整的场景矩阵、真实模型操作步骤和安全验收流程见 [测试指南](./docs/testing-guide.md)。
 
 ```bash
-npm test          # vitest run，离线运行
-npm run eval      # 构建后回放 39 个端到端评测场景，离线（JSON 摘要进 stdout）
-npm run typecheck # tsc --noEmit（strict）
-npm run build      # 只打 JS：dist/ 三个单文件 + sourcemap（约 15s）
-npm run build:types # 只生成 dist/index.d.ts（api-extractor 展平，约 15s）
-npm run build:all   # 两者都跑；CI 与 prepack 用这条
+pnpm test          # vitest run，离线运行
+pnpm run eval      # 构建后回放 39 个端到端评测场景，离线（JSON 摘要进 stdout）
+pnpm run typecheck # tsc --noEmit（strict）
+pnpm run build      # 只打 JS：dist/ 三个单文件 + sourcemap（约 15s）
+pnpm run build:types # 只生成 dist/index.d.ts（api-extractor 展平，约 15s）
+pnpm run build:all   # 两者都跑；CI 与 prepack 用这条
 ```
 
-`npm run build` 不带类型声明是刻意的：`.d.ts` 的展平是最慢的一步，日常改代码不需要它。改过对外 API 后再跑一次 `npm run build:types`；`npm publish` / `npm pack` 会由 `prepack` 自动执行全量构建。
+`pnpm run build` 不带类型声明是刻意的：`.d.ts` 的展平是最慢的一步，日常改代码不需要它。改过对外 API 后再跑一次 `pnpm run build:types`；`pnpm publish` / `pnpm pack` 会由 `prepack` 自动执行全量构建。
 
-产物是压缩后的单文件，栈里的行号靠同目录的 `*.js.map` 还原。CLI 入口启动时会自己调 `process.setSourceMapsEnabled(true)`，所以 `mod` 无论是 `npm link`、`npx` 还是 `node dist/cli/main.js` 启动，未捕获异常的栈都直接指向 `src/` 的源码行。没有走 CLI 入口、只 `import` SDK 的程序需要自己开 `node --enable-source-maps`——库不该去改宿主进程的全局设置。
+产物是压缩后的单文件，栈里的行号靠同目录的 `*.js.map` 还原。CLI 入口启动时会自己调 `process.setSourceMapsEnabled(true)`，所以 `mod` 无论是 `pnpm link --global`、`pnpm dlx` 还是 `node dist/cli/main.js` 启动，未捕获异常的栈都直接指向 `src/` 的源码行。没有走 CLI 入口、只 `import` SDK 的程序需要自己开 `node --enable-source-maps`——库不该去改宿主进程的全局设置。
 
-`package.json` 目前是 `private: true`（尚未作为 npm 包发布）；`bin` 已声明 `mod` / `mod-agent` 两个入口，指向同一个 `dist/cli/main.js`。本地试用可先 `npm link` 再敲 `mod`。
+`package.json` 目前是 `private: true`（尚未作为 npm 包发布）；`bin` 已声明 `mod` / `mod-agent` 两个入口，指向同一个 `dist/cli/main.js`。本地试用可先 `pnpm link --global` 再敲 `mod`。
 
 ## 环境要求
 
 - Node.js >= 22.12.0（以 `package.json` 的 `engines.node` 为准；`.nvmrc` 固定 Node.js 22 主版本）
-- npm >= 10
+- pnpm >= 10
 
 ## 文档站
 
 ```bash
-npm install         # 首次拉仓；触发 husky prepare 装 Git 钩子
-npm run docs        # 本地预览（默认 http://localhost:5173）
-npm run docs:build  # 构建静态产物到 docs/.vitepress/dist
+pnpm install         # 首次拉仓；触发 husky prepare 装 Git 钩子
+pnpm run docs        # 本地预览（默认 http://localhost:5173）
+pnpm run docs:build  # 构建静态产物到 docs/.vitepress/dist
 ```
 
 也可以不装本地环境，点上面 Codespaces 徽章一键起云端工作区。
 
 ## 代码质量工具链
 
-仓库使用 ESLint、Prettier、markdownlint 和自定义脚本检查代码与文档。提交时，Husky / lint-staged 会检查暂存文件；完整检查使用 `npm run lint`。跨语言协作者可用 `make help` 查看统一入口。
+仓库使用 ESLint、Prettier、markdownlint 和自定义脚本检查代码与文档。提交时，Husky / lint-staged 会检查暂存文件；完整检查使用 `pnpm run lint`。跨语言协作者可用 `make help` 查看统一入口。
 
-| 命令                   | 作用                                                  |
-| ---------------------- | ----------------------------------------------------- |
-| `npm run lint`         | 全量校验：ESLint + markdownlint + 文档链接 + Prettier |
-| `npm run lint:eslint`  | 仅检查 JS/TS（ESLint flat config）                    |
-| `npm run lint:md`      | 仅检查 Markdown（markdownlint）                       |
-| `npm run lint:links`   | 按 VitePress 锚点规则校验文档页内/跨页链接            |
-| `npm run lint:agents`  | 校验 `AGENTS.md` 里引用的 `npm run` 命令真实存在      |
-| `npm run format`       | 用 Prettier 格式化全仓库                              |
-| `npm run format:check` | 仅检查格式，不修改文件                                |
-| `npm run lint:fix`     | 自动修复 ESLint / markdownlint / Prettier 问题        |
-| `npm run typecheck`    | TypeScript 严格模式类型检查（`tsc --noEmit`）         |
+| 命令                    | 作用                                                  |
+| ----------------------- | ----------------------------------------------------- |
+| `pnpm run lint`         | 全量校验：ESLint + markdownlint + 文档链接 + Prettier |
+| `pnpm run lint:eslint`  | 仅检查 JS/TS（ESLint flat config）                    |
+| `pnpm run lint:md`      | 仅检查 Markdown（markdownlint）                       |
+| `pnpm run lint:links`   | 按 VitePress 锚点规则校验文档页内/跨页链接            |
+| `pnpm run lint:agents`  | 校验 `AGENTS.md` 里引用的 `pnpm run` 命令真实存在     |
+| `pnpm run format`       | 用 Prettier 格式化全仓库                              |
+| `pnpm run format:check` | 仅检查格式，不修改文件                                |
+| `pnpm run lint:fix`     | 自动修复 ESLint / markdownlint / Prettier 问题        |
+| `pnpm run typecheck`    | TypeScript 严格模式类型检查（`tsc --noEmit`）         |
 
 ### Git 钩子
 
@@ -127,18 +127,24 @@ fix(tools): 修复并行工具执行的结果顺序错乱
 
 ## 持续集成
 
-GitHub Actions 在推送和 PR 时自动运行：
+GitHub Actions 在推送和 PR 时自动运行。所有需要依赖的 job 都调用 `.github/actions/setup` 这个复合 action（装 pnpm → 装 Node → 恢复 store 缓存 → `pnpm install --frozen-lockfile`），安装步骤只维护一份：
 
-| Workflow                | 作用                                                                                                                   |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`                | lint / typecheck / markdown / 链接 / AGENTS / Prettier / **test（Linux + Windows）** / **build + CLI 冒烟** / 文档构建 |
-| `deploy-docs.yml`       | `master` 分支 push 时构建并发布 VitePress 站点到 GitHub Pages                                                          |
-| `codeql.yml`            | JS/TS 静态安全分析（security-extended）                                                                                |
-| `scorecard.yml`         | OpenSSF Scorecard 周扫描 + 每次主干 push                                                                               |
-| `dependency-review.yml` | PR 里拦截含已知 CVE 的新依赖、非白名单许可证                                                                           |
-| `secret-scan.yml`       | gitleaks 扫 commit 历史与 diff                                                                                         |
-| `stale.yml`             | 60/45 天无活动的 Issue / PR 自动 stale，再 14 天关闭                                                                   |
-| `release-please.yml`    | 合入 `master` 的 Conventional Commits 累积成 release PR                                                                |
+| Workflow                | 作用                                                                                                                                      |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`                | lint（含 `pnpm audit --prod`）/ **test（Linux + Windows）** / Docker 沙箱集成 / **build + CLI 冒烟 + 产物体积预算** / 离线评测 / 文档构建 |
+| `pr-title.yml`          | PR 标题的 type 白名单；squash 后标题就是 commit subject，release-please 靠它算版本                                                        |
+| `deploy-docs.yml`       | `master` 分支 push 时构建并发布 VitePress 站点到 GitHub Pages                                                                             |
+| `codeql.yml`            | JS/TS 静态安全分析（security-extended）                                                                                                   |
+| `scorecard.yml`         | OpenSSF Scorecard 周扫描 + 每次主干 push                                                                                                  |
+| `dependency-review.yml` | PR 里拦截含已知 CVE 的新依赖、非白名单许可证；失败时在 PR 里留言                                                                          |
+| `dependency-audit.yml`  | PR / 每周的全量审计报告（含 devDependencies）                                                                                             |
+| `secret-scan.yml`       | gitleaks 扫 commit 历史与 diff                                                                                                            |
+| `stale.yml`             | 60/45 天无活动的 Issue / PR 自动 stale，再 14 天关闭                                                                                      |
+| `release-please.yml`    | 合入 `master` 的 Conventional Commits 累积成 release PR                                                                                   |
+| `docker-image.yml`      | 打 tag 时构建沙箱镜像并推到 GHCR                                                                                                          |
+| `tui-benchmark.yml`     | 相关路径变更时的 TUI 与端到端性能基准                                                                                                     |
+
+CI 只声明 `contents: read`，写权限由需要写的 workflow 单独申请；每个 job 都有 `timeout-minutes`。设计取舍与已知缺口见 [GitHub 工程配置评审](./docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md)。
 
 ## 分支与合并策略
 
@@ -155,6 +161,7 @@ GitHub Actions 在推送和 PR 时自动运行：
 | 文件                                       | 作用                                       |
 | ------------------------------------------ | ------------------------------------------ |
 | [AGENTS.md](./AGENTS.md)                   | 给 AI 编码代理看的项目操作手册（跨工具）   |
+| [docs/repo-map.md](./docs/repo-map.md)     | 仓库地图：根配置、脚本、workflow 与门禁    |
 | [CONTRIBUTING.md](./CONTRIBUTING.md)       | 从本地跑起到提交 PR 的完整流程             |
 | [SECURITY.md](./SECURITY.md)               | 安全漏洞私密报告方式与设计边界             |
 | [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) | 社区行为准则                               |

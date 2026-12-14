@@ -6,7 +6,8 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
+  # 失败时要在 PR 里留言，所以从 read 提到 write；这只影响 PR 评论，不改代码。
+  pull-requests: write
 
 jobs:
   dependency-review:
@@ -20,4 +21,6 @@ jobs:
         uses: actions/dependency-review-action@v4
         with:
           fail-on-severity: moderate
+          # 失败时把结论直接贴到 PR：贡献者不用翻 Actions 日志就知道是哪个依赖被拦。
+          comment-summary-in-pr: on-failure
           allow-licenses: MIT, ISC, Apache-2.0, BSD-3-Clause, BSD-2-Clause, CC0-1.0, CC-BY-4.0, Unlicense, 0BSD, BlueOak-1.0.0

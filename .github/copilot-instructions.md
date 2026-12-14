@@ -8,5 +8,5 @@
 - 仓库当前处于**代码阶段**：`src/` 下已有 Agent Runtime、工具执行、权限策略、持久化和 CLI。判断功能是否存在时，检查源码和测试，不要只根据设计文档推断。
 - 分支：默认分支是 `master`（非 `main`），PR 目标始终为 `master`。
 - 修改文档标题前，检查页内锚点和跨页引用；若标题变更，同步更新链接。技术术语按项目既有用法书写，避免改变 API 或配置项含义。
-- 文档修改后运行 `npm run lint:links`；提交前运行 `npm run lint`。
+- 文档修改后运行 `pnpm run lint:links`；提交前运行 `pnpm run lint`。
 - 不做的事：不擅自升级依赖、不注释掉失败的检查、不用 `--no-verify` 跳过 Git 钩子、不向 `master` 直接推送、不在源码 / commit message / 日志 / 测试报告中输出密钥或 Token。

@@ -8,9 +8,9 @@
  * 约束：
  * - 不联网：模型走 `--script` 回放，凭证为空；
  * - 不碰真实 HOME：每个用例独立 `homeDir`（状态库也落在临时目录）；
- * - 不依赖 Vitest：`npm run eval` = 构建产物 + 本脚本，失败以退出码 1 收口。
+ * - 不依赖 Vitest：`pnpm run eval` = 构建产物 + 本脚本，失败以退出码 1 收口。
  *
- * 用法：npm run eval
+ * 用法：pnpm run eval
  * stdout 是机器可读 JSON 摘要；人读摘要与失败原因走 stderr。
  */
 
@@ -30,7 +30,7 @@ async function main() {
   try {
     await fs.access(distEntry)
   } catch {
-    throw new Error('找不到 dist/index.js：请先运行 npm run build（npm run eval 已包含）')
+    throw new Error('找不到 dist/index.js：请先运行 pnpm run build（pnpm run eval 已包含）')
   }
 
   const { runCli, createMemoryIo } = await import(pathToFileURL(distEntry).href)

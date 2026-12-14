@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [master]
 
+# 最小权限：普通 CI 只需要读仓库。确实要写东西的 workflow（Pages、GHCR、release）
+# 在各自的文件里单独声明，不要靠仓库默认权限（默认可能是 write-all）。
+permissions:
+  contents: read
+
 # 同一分支的新提交自动取消旧任务
 concurrency:
   group: ci-${{ github.ref }}
@@ -15,53 +20,52 @@ jobs:
   lint:
     name: Lint & Format Check
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
 
       - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
+        # pnpm 的审计读的是 pnpm-lock.yaml；--prod 只审运行时依赖，
+        # devDependencies 里的构建工具不进用户环境，另由 dependency-audit.yml 出全量报告。
+        run: pnpm audit --prod --audit-level high
 
       - name: ESLint
-        run: npm run lint:eslint
+        run: pnpm run lint:eslint
 
       - name: Typecheck
-        run: npm run typecheck
+        run: pnpm run typecheck
 
       - name: Guard tsconfig strictness & type escapes
         # 类型检查本身只有"跑过/没跑过"两种结果，强度写在 tsconfig 里。
         # 这两条把"强度"和"不许绕过"也变成门禁：改小 strict、加 @ts-ignore
         # 都会在这里失败，而不是让 typecheck 静默通过。
         run: |
-          npm run lint:tsconfig
-          npm run lint:types
+          pnpm run lint:tsconfig
+          pnpm run lint:types
 
       - name: Package contract
-        run: npm run lint:package
+        # 入口字段、engines、lint 汇总，以及"唯一包管理器是 pnpm"这组契约。
+        run: pnpm run lint:package
 
       - name: Markdown, docs links & AGENTS.md commands
         run: |
-          npm run lint:md
-          npm run lint:links
-          npm run lint:agents
+          pnpm run lint:md
+          pnpm run lint:links
+          pnpm run lint:agents
 
       - name: Prettier check
-        run: npm run format:check
+        run: pnpm run format:check
   # 测试与构建必须是独立 job：lint 只证明"能读"，这里才证明"能跑"。
-  # 之前 ci.yml 只有 lint 与 docs-build，`npm test` 从未被任何 workflow 或
+  # 之前 ci.yml 只有 lint 与 docs-build，`pnpm test` 从未被任何 workflow 或
   # Git 钩子调用过 —— 417 条用例是仓库最大的资产，却没有一道门禁。
   test:
     name: Test
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -72,24 +76,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
 
       - name: Run tests (ubuntu, with coverage)
         # 覆盖率只在一个平台上采集：插桩本身有开销，双 OS 再各跑一遍等于把
         # 全量测试跑两次。windows 腿负责平台差异回归，ubuntu 腿顺带出报告。
         if: matrix.os == 'ubuntu-latest'
-        run: npm run test:coverage
+        run: pnpm run test:coverage
 
       - name: Run tests (windows)
         if: matrix.os != 'ubuntu-latest'
-        run: npm test
+        run: pnpm test
 
       - name: Upload coverage report
         # 阈值已进 `vitest.config.ts`（2026-12-12 起按实测基线 ratchet，只升不降），
@@ -106,15 +104,13 @@ jobs:
   docker-sandbox:
     name: Docker Sandbox Integration
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
 
       - name: Verify Docker daemon
         run: docker info
@@ -122,76 +118,74 @@ jobs:
       - name: Pull sandbox image
         run: docker pull node:22-alpine
 
-      - name: Install dependencies
-        run: npm ci
-
       - name: Verify real OS-level isolation
         env:
           MOD_AGENT_DOCKER_INTEGRATION: '1'
-        run: npx vitest run tests/sandbox-docker.integration.test.ts
+        run: pnpm exec vitest run tests/sandbox-docker.integration.test.ts
 
   build:
     name: Build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
 
       - name: Bundle JS and generate types
-        # 全量构建：日常 `npm run build` 只打 JS，类型声明走 build:types，
+        # 全量构建：日常 `pnpm run build` 只打 JS，类型声明走 build:types，
         # CI 必须两条都跑，否则 d.ts 的展平结果（重复声明、无后缀导入）没人验。
-        run: npm run build:all
+        run: pnpm run build:all
 
       - name: Smoke test the CLI entrypoint
         # 构建通过不等于能启动：产物是压缩后的单文件，shebang、external 依赖、
         # 版本号注入这类问题只有真跑一次才会暴露（构建末尾另有静态自检）。
         run: node dist/cli/main.js --version
 
+      - name: Check bundle size budget
+        # 发布物是压缩单文件，体积回退不会让任何测试变红，只会让用户的 npx 变慢。
+        # 预算写在 scripts/check-bundle-size.mjs，超了就失败并要求显式抬预算。
+        run: node scripts/check-bundle-size.mjs
+
   # 评测离线且不烧 API 额度，必须进 CI：否则 Prompt / 工具改动只有本地跑过，
-  # 合并后没有第二道门禁。`npm run eval` 自己会先构建。
+  # 合并后没有第二道门禁。`pnpm run eval` 自己会先构建。
   eval:
     name: Offline Eval
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
 
       - name: Run offline end-to-end evals
-        run: npm run eval
+        run: pnpm run eval
 
   docs-build:
     name: VitePress Build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
 
       - name: Build docs
-        run: npm run docs:build
+        run: pnpm run docs:build
+
+      # PR 阶段也能拿到可点的站点：下载 artifact 后本地起静态服务器即可。
+      # 真正的在线预览需要外部托管（Ant Design 用 Surge），属于可选增强，
+      # 见 docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md。
+      - name: Upload built site
+        uses: actions/upload-artifact@v4
+        with:
+          name: docs-site
+          path: docs/.vitepress/dist
+          if-no-files-found: error
+          retention-days: 7

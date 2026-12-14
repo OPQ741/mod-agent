@@ -16,7 +16,7 @@
  *            settings.search.priorityDirs does once a repo declares them.
  *
  * Usage:
- *   npm run bench:search
+ *   pnpm run bench:search
  *   node scripts/bench-search.mjs --check   # exit 1 when the gate is missed
  *
  * Writes evals/index-baseline-result.json; prints a JSON summary on stdout and

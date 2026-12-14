@@ -2,7 +2,7 @@
 
 mod-agent 是一个基于 TypeScript + Node.js 的 AI Coding Agent CLI。它读取仓库代码和项目约定，根据任务执行分析、计划、文件修改与验证，并提供 diff 供开发者审阅。
 
-当前代码审查记录见 [审计报告](./audit/CURRENT_REVIEW_2026-12-01.md)；`docs/audit/` 中较早的报告已标注审计基线，引用其中结论前请先核对日期和适用范围。想知道 `src/` 每个目录放什么、真实依赖怎么走、哪里还欠账，看 [codebase-map.md](./codebase-map.md)。
+当前代码审查记录见 [审计报告](./audit/CURRENT_REVIEW_2026-12-01.md)；`docs/audit/` 中较早的报告已标注审计基线，引用其中结论前请先核对日期和适用范围。想知道 `src/` 每个目录放什么、真实依赖怎么走、哪里还欠账，看 [codebase-map.md](./codebase-map.md)；想知道根配置文件、脚本、workflow 各自负责什么，看 [repo-map.md](./repo-map.md)。
 
 > 项目处于持续开发阶段。`src/` 和 `tests/` 反映当前实现；`docs/` 同时包含架构决策、目标设计和开发说明。文档中的规划能力不代表已经上线。描述当前行为时，以源码和测试为准；实现发生变化时，同步更新对应文档。
 
@@ -79,6 +79,7 @@ flowchart LR
 | [architecture.md](./architecture.md)                               | 总体分层、架构决策记录（ADR）、技术选型、仓库实际结构                                      |
 | [tech-stack.md](./tech-stack.md)                                   | 技术栈逐项裁决：哪些已在用、哪些不做、哪些有缺口，P0/P1/P2 的验收清单                      |
 | [codebase-map.md](./codebase-map.md)                               | 代码库地图：`src/` 每个目录放什么、真实依赖怎么走、结构债在哪                              |
+| [repo-map.md](./repo-map.md)                                       | 仓库地图：根配置文件、脚本、workflow、文档集与生成物各自是什么，改它要跑哪些门禁           |
 | [agent-loop.md](./agent-loop.md)                                   | Agent Runtime：任务状态机、核心循环、停止/恢复/预算语义                                    |
 | [context-engineering.md](./context-engineering.md)                 | 代码库理解、分层检索、上下文装配与压缩、注入防护                                           |
 | [system-prompt.md](./system-prompt.md)                             | 系统提示词分层（静态/动态）、提示词写法、规则注入、缓存边界                                |

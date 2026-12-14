@@ -5,15 +5,15 @@
 ## 环境要求
 
 - Node.js >= 22（`.nvmrc` 与 `package.json` 的 `engines` 为准）
-- npm >= 10
+- pnpm >= 10
 
 ## 本地开发
 
 ```bash
 git clone https://github.com/OPQ741/mod-agent.git
 cd mod-agent
-npm install        # 触发 husky prepare，安装 Git 钩子
-npm run docs       # 本地预览文档站（默认 http://localhost:5173）
+pnpm install        # 触发 husky prepare，安装 Git 钩子
+pnpm run docs       # 本地预览文档站（默认 http://localhost:5173）
 ```
 
 不想配本地环境，点 README 顶部的 "Open in GitHub Codespaces" 徽章一键起云端工作区，或用 `.devcontainer/` 在本地 Docker 里跑。跨语言协作者可用 `make help` 查看统一入口。
@@ -23,23 +23,23 @@ npm run docs       # 本地预览文档站（默认 http://localhost:5173）
 先根据改动类型运行相应检查。修改代码时，至少执行：
 
 ```bash
-npm run verify
-npm run build
+pnpm run verify
+pnpm run build
 ```
 
-`npm run verify` 会运行 TypeScript 类型检查和测试。涉及 Agent 执行流程、工具行为或提示词时，再运行 `npm run eval`。修改文档时，运行 `npm run lint:md`、`npm run lint:links` 和 `npm run format:check`；需要完整检查时执行 `npm run lint`。
+`pnpm run verify` 会运行 TypeScript 类型检查和测试。涉及 Agent 执行流程、工具行为或提示词时，再运行 `pnpm run eval`。修改文档时，运行 `pnpm run lint:md`、`pnpm run lint:links` 和 `pnpm run format:check`；需要完整检查时执行 `pnpm run lint`。
 
-`npm run lint` 串联以下检查，可单独运行来定位问题：
+`pnpm run lint` 串联以下检查，可单独运行来定位问题：
 
-| 命令                   | 作用                                              |
-| ---------------------- | ------------------------------------------------- |
-| `npm run lint:eslint`  | ESLint 检查 JS/TS（flat config）                  |
-| `npm run lint:md`      | markdownlint 检查所有 Markdown                    |
-| `npm run lint:links`   | 按 VitePress 锚点规则校验 `docs/` 页内 / 跨页链接 |
-| `npm run lint:agents`  | 校验 `AGENTS.md` 里引用的 `npm run` 命令真实存在  |
-| `npm run format:check` | Prettier 检查格式                                 |
+| 命令                    | 作用                                              |
+| ----------------------- | ------------------------------------------------- |
+| `pnpm run lint:eslint`  | ESLint 检查 JS/TS（flat config）                  |
+| `pnpm run lint:md`      | markdownlint 检查所有 Markdown                    |
+| `pnpm run lint:links`   | 按 VitePress 锚点规则校验 `docs/` 页内 / 跨页链接 |
+| `pnpm run lint:agents`  | 校验 `AGENTS.md` 里引用的 `pnpm run` 命令真实存在 |
+| `pnpm run format:check` | Prettier 检查格式                                 |
 
-自动修复：`npm run lint:fix`。
+自动修复：`pnpm run lint:fix`。
 
 ## Git 钩子
 
@@ -85,7 +85,7 @@ Conventional Commits 是发布自动化的输入：`release-please` 会累积合
 将来若要把供应链强度提上去（例如满足 OpenSSF Scorecard 的 Pinned-Dependencies 检查项），可把引用改钉到 commit SHA（`uses: actions/checkout@<40 位 sha> # v4`）。一次性用社区工具即可，不必往仓库里塞脚本：
 
 ```bash
-npx --yes pin-github-action .github/workflows/*.yml
+pnpm dlx pin-github-action .github/workflows/*.yml
 ```
 
 钉完之后同样交给 Dependabot bump SHA。是否钉 SHA 是安全强度与可读性的取舍，当前阶段保持 tag 引用。
@@ -107,7 +107,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 ## 提出 PR 的流程
 
 1. 从 `master` 切出分支，一个 PR 只围绕一个明确目标，保持改动小而独立。
-2. 本地跑 `npm run lint` 全绿。
+2. 本地跑 `pnpm run lint` 全绿。
 3. 填写 PR 模板里的自检清单，指明实际运行了哪些验证。
 4. 保持单一改动、不掺入无关重构，便于审查与回滚。
 5. 涉及依赖新增或跨模块取舍时，在 PR 描述里写清备选方案与取舍理由，评审后再合入。

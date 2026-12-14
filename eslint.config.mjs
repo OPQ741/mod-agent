@@ -144,7 +144,7 @@ export default tseslint.config(
    *
    * 规则表在 `eslint.boundaries.mjs` —— 13 个目录各一组 `no-restricted-imports`，
    * 平铺在 config 里会让这个文件涨到 400 行，反而看不出规则本身。
-   * 方向依据见 `docs/codebase-map.md` §5；改规则先改那张表，再跑 `npm run lint:eslint`。
+   * 方向依据见 `docs/codebase-map.md` §5；改规则先改那张表，再跑 `pnpm run lint:eslint`。
    */
   ...boundaryConfigs(),
 )

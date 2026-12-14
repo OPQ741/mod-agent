@@ -6,7 +6,7 @@
  * tool executor -> SQLite/event pipeline with an offline ScriptedProvider.
  * It is a regression signal, not a substitute for profiling against live models.
  *
- * Usage: npm run bench:agent
+ * Usage: pnpm run bench:agent
  * Environment:
  *   AGENT_BENCH_FILES  number of source files in the synthetic workspace (default 1000)
  *   AGENT_BENCH_READS  number of real repo.read_file calls per run (default 30)
@@ -35,7 +35,7 @@ function percentile(values, fraction) {
 
 async function main() {
   await fs.access(distEntry).catch(() => {
-    throw new Error('dist/index.js not found; run npm run build first')
+    throw new Error('dist/index.js not found; run pnpm run build first')
   })
   const { runCli, createMemoryIo } = await import(pathToFileURL(distEntry).href)
 

@@ -1,7 +1,7 @@
 # mod-agent · 统一入口
 #
 # 目的：给人类协作者与 AI 编码代理一个跨语言的单一命令面，
-# 目标与 package.json scripts 保持一一对应，实际执行仍走 npm。
+# 目标与 package.json scripts 保持一一对应，实际执行仍走 pnpm（唯一包管理器）。
 # 常用目标速查：
 #   make install        首次拉仓后一次性装依赖与 Git 钩子
 #   make docs           本地预览文档站（VitePress，默认 http://localhost:5173）
@@ -10,7 +10,7 @@
 #   make lint-fix       自动修复格式与 lint 问题
 #   make typecheck      TypeScript 严格模式类型检查
 #   make links          校验 docs/ 页内 / 跨页链接
-#   make agents         校验 AGENTS.md 里引用的 npm run 命令真实存在
+#   make agents         校验 AGENTS.md 里引用的 pnpm run 命令真实存在
 #   make format-check   仅检查格式
 #   make check          lint + typecheck（CI 会跑的最小子集）
 
@@ -20,33 +20,33 @@ help:
 	@sed -n '2,20p' Makefile
 
 install:
-	npm ci
+	pnpm install --frozen-lockfile
 
 docs:
-	npm run docs
+	pnpm run docs
 
 docs-build:
-	npm run docs:build
+	pnpm run docs:build
 
 lint:
-	npm run lint
+	pnpm run lint
 
 lint-fix:
-	npm run lint:fix
+	pnpm run lint:fix
 
 format:
-	npm run format
+	pnpm run format
 
 format-check:
-	npm run format:check
+	pnpm run format:check
 
 typecheck:
-	npm run typecheck
+	pnpm run typecheck
 
 links:
-	npm run lint:links
+	pnpm run lint:links
 
 agents:
-	npm run lint:agents
+	pnpm run lint:agents
 
 check: lint typecheck

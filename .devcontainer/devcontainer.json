@@ -3,13 +3,14 @@
   "image": "mcr.microsoft.com/devcontainers/base:ubuntu-24.04",
   "features": {
     "ghcr.io/devcontainers/features/node:1": {
-      "version": "22"
+      "version": "22",
+      "pnpmVersion": "12.25.1"
     },
     "ghcr.io/devcontainers/features/git:1": {},
     "ghcr.io/devcontainers/features/github-cli:1": {}
   },
-  "postCreateCommand": "npm ci",
-  "postAttachCommand": "echo '跑 npm run docs 预览文档站，跑 make check 一次性 lint + typecheck。'",
+  "postCreateCommand": "pnpm install --frozen-lockfile",
+  "postAttachCommand": "echo '跑 pnpm run docs 预览文档站，跑 make check 一次性 lint + typecheck。'",
   "customizations": {
     "vscode": {
       "extensions": [

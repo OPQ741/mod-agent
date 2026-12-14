@@ -4,7 +4,7 @@
  *
  * 为什么要单独守一道：
  * 类型检查的强度全靠 tsconfig 里那十几个开关。把 `strict` 或
- * `noUncheckedIndexedAccess` 改成 `false`，`npm run typecheck` 依然"通过"，
+ * `noUncheckedIndexedAccess` 改成 `false`，`pnpm run typecheck` 依然"通过"，
  * 而且 CI 全绿 —— 只是从那一刻起，一整类错误不再被报告。这类退化没有任何
  * 运行期信号，只能靠一条把"档位"当契约验的检查来拦。
  *

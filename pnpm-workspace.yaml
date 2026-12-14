@@ -1,0 +1,14 @@
+# pnpm 设置文件（单包仓库也需要它）
+#
+# 从 pnpm 11 起，`package.json` 里的 `pnpm` 字段不再被读取，overrides 等设置
+# 只从这里读（见 https://pnpm.io/settings）。文件名沿用 workspace 的惯例，
+# 但这个仓库不是 monorepo：本文件不放 `packages`，只放设置。
+#
+# 维护约定：
+# - 依赖版本覆盖只写在这里，不要退回 `package.json` 的 `pnpm` 字段（pnpm 会忽略并只给一条 WARN）；
+# - `pnpm-lock.yaml` 与 `package.json` 一起提交，CI 用 `--frozen-lockfile` 安装；
+# - 换 pnpm 版本时同步 `package.json` 的 `packageManager`。
+
+# katex 由 VitePress 的数学渲染链引入（mermaid/`vitepress`），固定到已修复版本。
+overrides:
+  katex: ^0.18.2
