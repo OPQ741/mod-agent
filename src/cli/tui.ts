@@ -250,12 +250,9 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           // diff 是这次改动唯一可审阅的证据；没有就只报路径，不假装有内容。
           const diff = stringValue('diff')
           if (diff.length > 0) {
-            for (const rendered of renderDiffBlock(diff, {
-              columns: terminalColumns(),
-              palette,
-            })) {
-              line(`  ${rendered}`)
-            }
+            const block = renderDiffBlock(diff, { columns: terminalColumns(), palette })
+            // 一次写完：逐行调用 line() 会在每行之间插空行，40 行 diff 立刻变成 80 行。
+            if (block.length > 0) line(block.map((row) => `  ${row}`).join('\n'))
           }
           return
         }

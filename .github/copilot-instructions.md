@@ -10,3 +10,4 @@
 - 修改文档标题前，检查页内锚点和跨页引用；若标题变更，同步更新链接。技术术语按项目既有用法书写，避免改变 API 或配置项含义。
 - 文档修改后运行 `pnpm run lint:links`；提交前运行 `pnpm run lint`。
 - 不做的事：不擅自升级依赖、不注释掉失败的检查、不用 `--no-verify` 跳过 Git 钩子、不向 `master` 直接推送、不在源码 / commit message / 日志 / 测试报告中输出密钥或 Token。
+- 团队技能正文在 `.agents/skills/`；Claude Code 的入口是根目录 `CLAUDE.md`（只放 `@AGENTS.md` 指针）。改这些文件后跑 `pnpm run lint:ai`。

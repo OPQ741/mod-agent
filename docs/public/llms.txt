@@ -38,6 +38,7 @@ mod-agent 的目标是提供一个可读、可扩展、可审计的编程智能�
 ## 贡献者约定
 
 - 阅读根目录 `AGENTS.md`，它是对所有 AI 编码代理（Codex、Copilot、Cursor、Windsurf、Amp、Devin、Claude Code）统一的仓库操作手册。
+- 各工具入口都只是指针：`CLAUDE.md`（Claude Code，一行 `@AGENTS.md`）、`.github/copilot-instructions.md`（Copilot）；团队技能正文在 `.agents/skills/`，`.claude/skills/` 下只有短指针。改这些文件后跑 `pnpm run lint:ai`。
 - 编辑 `docs/*.md` 前必读 `AGENTS.md` §2 §5：标题文字逐字不动，技术并列里的 `/` 保留原样。
 - 提交信息遵循 Conventional Commits；分支默认 `master`；只允许 squash 合并。
 

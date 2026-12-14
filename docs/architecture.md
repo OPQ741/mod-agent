@@ -14,7 +14,7 @@
 flowchart TD
     subgraph L1["用户交互层（CLI / TUI）"]
         U1["命令与子命令<br/>Commander"]
-        U2["流式渲染 / 工具状态 / 权限确认<br/>原生 ANSI"]
+        U2["流式渲染 / 工具状态 / 权限确认<br/>自研 ANSI 布局 + Chalk"]
         U3["计划确认 · Diff 审阅 · 阻塞澄清"]
     end
     subgraph L2["编排与规划层"]
@@ -165,23 +165,23 @@ flowchart TB
 
 ## 4. 技术选型
 
-表中"MVP 选型"是**代码里的实际选型**（`package.json` 的运行时依赖只有 `commander`、`typescript`、`zod` 三项），"备选 / 升级"才是还没做的方向。每一项为什么这样判、什么条件下重判、怎么验收，记录在 [tech-stack.md](./tech-stack.md)。
+表中"MVP 选型"是**代码里的实际选型**（`package.json` 的运行时依赖只有 `commander`、`chalk`、`typescript`、`zod` 四项），"备选 / 升级"才是还没做的方向。每一项为什么这样判、什么条件下重判、怎么验收，记录在 [tech-stack.md](./tech-stack.md)。
 
-| 层次          | MVP 选型                                   | 备选 / 升级            | 理由                                          |
-| ------------- | ------------------------------------------ | ---------------------- | --------------------------------------------- |
-| 语言 / 运行时 | TypeScript + Node.js                       | —                      | 流式原生、生态成熟                            |
-| CLI 框架      | Commander                                  | —                      | 子命令组合标准方案                            |
-| 终端渲染      | 原生 ANSI                                  | —                      | 备用屏幕 + 分区重绘，不新增运行时依赖         |
-| 数据校验      | Zod                                        | TypeBox                | 入参 / 计划 / 模型输出统一校验                |
-| 本地存储      | `node:sqlite`（Node 22.5+ 内置）           | PostgreSQL（团队阶段） | 零运维本地持久化，不引原生模块                |
-| 代码解析      | TypeScript Compiler API（按需加载）        | tree-sitter / SCIP     | 符号定义 / 引用 / 类型；多语言再补语法树      |
-| 词法检索      | 自研 walk（默认）+ 探测式 ripgrep          | ripgrep 硬依赖         | 零依赖能跑；有 rg 时自动提速并尊重 .gitignore |
-| 向量检索      | 未实现（词法 + 符号 + repo map）           | LanceDB                | 先证明词法不够用，再引向量服务                |
-| 沙箱          | 受限子进程（默认）+ Docker（显式启用）     | OS 级沙箱              | Docker 需显式开启，未开启时不宣称隔离         |
-| 协议扩展      | 自研 MCP Client（stdio / Streamable HTTP） | 官方 TypeScript SDK    | 需要 DNS pin 与私网校验，SDK 表达不了         |
-| 工作区隔离    | Git Worktree + shadow commit               | 每任务副本             | diff 易审查、任务间不污染                     |
-| 观测          | 自研结构化日志（脱敏）+ metrics            | OpenTelemetry          | 串联任务 / 模型 / 工具 / 审批                 |
-| 浏览器验证    | Playwright（后期）                         | —                      | UI 复现、截图、E2E                            |
+| 层次          | MVP 选型                                   | 备选 / 升级            | 理由                                              |
+| ------------- | ------------------------------------------ | ---------------------- | ------------------------------------------------- |
+| 语言 / 运行时 | TypeScript + Node.js                       | —                      | 流式原生、生态成熟                                |
+| CLI 框架      | Commander                                  | —                      | 子命令组合标准方案                                |
+| 终端渲染      | 自研 ANSI 布局 + Chalk 着色                | Ink（T-05，暂缓）      | 布局与重绘不引框架；颜色只做 SGR 生成，可统一降级 |
+| 数据校验      | Zod                                        | TypeBox                | 入参 / 计划 / 模型输出统一校验                    |
+| 本地存储      | `node:sqlite`（Node 22.5+ 内置）           | PostgreSQL（团队阶段） | 零运维本地持久化，不引原生模块                    |
+| 代码解析      | TypeScript Compiler API（按需加载）        | tree-sitter / SCIP     | 符号定义 / 引用 / 类型；多语言再补语法树          |
+| 词法检索      | 自研 walk（默认）+ 探测式 ripgrep          | ripgrep 硬依赖         | 零依赖能跑；有 rg 时自动提速并尊重 .gitignore     |
+| 向量检索      | 未实现（词法 + 符号 + repo map）           | LanceDB                | 先证明词法不够用，再引向量服务                    |
+| 沙箱          | 受限子进程（默认）+ Docker（显式启用）     | OS 级沙箱              | Docker 需显式开启，未开启时不宣称隔离             |
+| 协议扩展      | 自研 MCP Client（stdio / Streamable HTTP） | 官方 TypeScript SDK    | 需要 DNS pin 与私网校验，SDK 表达不了             |
+| 工作区隔离    | Git Worktree + shadow commit               | 每任务副本             | diff 易审查、任务间不污染                         |
+| 观测          | 自研结构化日志（脱敏）+ metrics            | OpenTelemetry          | 串联任务 / 模型 / 工具 / 审批                     |
+| 浏览器验证    | Playwright（后期）                         | —                      | UI 复现、截图、E2E                                |
 
 > 框架取舍：先实现清晰的领域状态机与轻量 Agent Loop，再按需评估 Agents SDK / LangGraph.js。无论是否引入图框架，任务状态、权限与业务审计都要留在本系统手里。
 

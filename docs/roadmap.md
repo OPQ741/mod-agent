@@ -123,7 +123,7 @@ flowchart LR
 1. **先做 CLI/Worker 纵向原型**：传入仓库与需求，完成"读 → 计划 → 补丁 → 测试 → diff 报告"，先不做漂亮 UI；
 2. **加安全工作区**：Git Worktree、受限命令运行器、路径与命令策略；没有沙箱就别对陌生仓库开放自动命令执行；
 3. **做任务持久化与状态机**：SQLite 状态、事件、检查点，支持暂停 / 恢复 / 取消；
-4. **接 TUI 控制台**：任务创建、事件流、审批、diff 与验证报告（Node 原生 ANSI 全屏 TUI，无第三方依赖）；
+4. **接 TUI 控制台**：任务创建、事件流、审批、diff 与验证报告（自研 ANSI 布局 + Chalk 着色，不引 TUI 框架）；
 5. **把能力模块化**：Model Gateway、Tool Registry、Context Builder、Skills、MCP Client；
 6. **搭评测与观测**：先取基线数据，再按失败分类优化上下文、工具与模型；
 7. **最后加高级能力**：语义索引、浏览器自动化、多 Agent、自治续跑（/goal、/loop、Auto Mode）、工作流/团队/后台舰队、PR/Issue、团队权限。

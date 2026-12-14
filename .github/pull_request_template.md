@@ -17,7 +17,9 @@
 
 提交前请确认（未勾选项请说明原因）：
 
-- [ ] `npm run lint` 全绿（含 ESLint / markdownlint / 链接校验 / AGENTS 命令校验 / Prettier）
+- [ ] `pnpm run lint` 全绿（含 ESLint / markdownlint / 链接校验 / AGENTS 命令校验 / AI 入口校验 / Prettier）
+- [ ] 若改动 `CLAUDE.md`、`.agents/skills`、Copilot 指令或根配置，已跑 `pnpm run lint:ai`
+- [ ] 若改动 `src/runtime` / `src/policy` / `src/sandbox` / `src/tools`，已跑 `pnpm run eval` 并附摘要
 - [ ] 已执行 `git status`，确认没有覆盖或丢失既有改动
 - [ ] 如修改文档标题，已检查并更新页内锚点和跨页链接
 - [ ] 未提交任何密钥、Token、密码等敏感信息

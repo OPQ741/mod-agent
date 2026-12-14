@@ -54,44 +54,48 @@ flowchart LR
 
 改动这些文件等于改契约，每一行都有消费方。
 
-| 文件                                   | 管什么                                                                   | 谁校验                                              |
-| -------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------- |
-| `package.json`                         | 唯一脚本面、`packageManager`/`engines`、`bin`/`exports`/`files` 发布契约 | `pnpm run lint:package`                             |
-| `pnpm-lock.yaml`                       | **唯一**锁文件（npm / yarn 会被 `preinstall` 拦下）                      | CI `--frozen-lockfile`                              |
-| `pnpm-workspace.yaml`                  | pnpm 设置（`overrides`）；pnpm 11 起设置只从这里读                       | `pnpm run lint:package`                             |
-| `tsconfig.json`                        | 15 项严格档位 + include 覆盖面（档位是契约，只许收紧）                   | `pnpm run lint:tsconfig`、`typecheck`               |
-| `eslint.config.mjs`                    | flat config，类型感知规则；只做 `...boundaryConfigs()` 展开              | `pnpm run lint:eslint`                              |
-| `eslint.boundaries.mjs`                | 分层依赖规则表（谁能 import 谁）                                         | 同上                                                |
-| `.prettierrc.json` / `.prettierignore` | 格式口径（100 列、无分号、单引号、LF）                                   | `pnpm run format:check`                             |
-| `.markdownlint-cli2.jsonc`             | Markdown 规则（中文长行、HTML、锚点等按需放宽）                          | `pnpm run lint:md`                                  |
-| `commitlint.config.mjs`                | 提交信息规范（Conventional Commits，header 120）                         | `commit-msg` 钩子、`.github/workflows/pr-title.yml` |
-| `lint-staged.config.mjs`               | 暂存文件跑什么命令                                                       | `.husky/pre-commit`                                 |
-| `vitest.config.ts`                     | 测试范围、超时、覆盖率阈值（只升不降）                                   | `pnpm run test:coverage`                            |
-| `Makefile`                             | 跨语言统一入口（`make install/lint/check`），目标与 scripts 一一对应     | 人工；改 scripts 时同步                             |
-| `.nvmrc`                               | Node 22；CI 用它装 Node                                                  | `verify-package-contract.mjs`、CI                   |
-| `.gitattributes`                       | 文本统一 LF（Windows 脚本除外）                                          | 人工                                                |
-| `.git-blame-ignore-revs`               | 大格式化提交的 blame 隔离                                                | 人工                                                |
-| `.editorconfig`                        | 编辑器缩进 / 换行基线                                                    | 编辑器                                              |
-| `release-please-config.json`           | 版本号与 CHANGELOG 的生成规则                                            | `release-please.yml`                                |
-| `.release-please-manifest.json`        | 当前版本锚点                                                             | 同上                                                |
-| `AGENTS.md`                            | 给 AI 编码代理的操作手册（任务→入口对照、硬性边界）                      | `pnpm run lint:agents`                              |
-| `CONTRIBUTING.md` / `SECURITY.md`      | 贡献流程 / 漏洞报告                                                      | 人工                                                |
-| `README.md`                            | 对外门面：能力、命令、CI、治理                                           | 人工                                                |
+| 文件                                   | 管什么                                                                                    | 谁校验                                              |
+| -------------------------------------- | ----------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `package.json`                         | 唯一脚本面、`packageManager`/`engines`、`bin`/`exports`/`files` 发布契约                  | `pnpm run lint:package`                             |
+| `pnpm-lock.yaml`                       | **唯一**锁文件（npm / yarn 会被 `preinstall` 拦下）                                       | CI `--frozen-lockfile`                              |
+| `pnpm-workspace.yaml`                  | pnpm 设置（`overrides`）；pnpm 11 起设置只从这里读                                        | `pnpm run lint:package`                             |
+| `tsconfig.json`                        | 15 项严格档位 + include 覆盖面（档位是契约，只许收紧）                                    | `pnpm run lint:tsconfig`、`typecheck`               |
+| `eslint.config.mjs`                    | flat config，类型感知规则；只做 `...boundaryConfigs()` 展开                               | `pnpm run lint:eslint`                              |
+| `eslint.boundaries.mjs`                | 分层依赖规则表（谁能 import 谁）                                                          | 同上                                                |
+| `.prettierrc.json` / `.prettierignore` | 格式口径（100 列、无分号、单引号、LF）                                                    | `pnpm run format:check`                             |
+| `.markdownlint-cli2.jsonc`             | Markdown 规则（中文长行、HTML、锚点等按需放宽）                                           | `pnpm run lint:md`                                  |
+| `commitlint.config.mjs`                | 提交信息规范（Conventional Commits，header 120）                                          | `commit-msg` 钩子、`.github/workflows/pr-title.yml` |
+| `lint-staged.config.mjs`               | 暂存文件跑什么命令                                                                        | `.husky/pre-commit`                                 |
+| `vitest.config.ts`                     | 测试范围、超时、覆盖率阈值（只升不降）                                                    | `pnpm run test:coverage`                            |
+| `Makefile`                             | 跨语言统一入口（`make install/lint/check`），目标与 scripts 一一对应                      | 人工；改 scripts 时同步                             |
+| `.nvmrc`                               | Node 22；CI 用它装 Node                                                                   | `verify-package-contract.mjs`、CI                   |
+| `.gitattributes`                       | 文本统一 LF（Windows 脚本除外）                                                           | 人工                                                |
+| `.git-blame-ignore-revs`               | 大格式化提交的 blame 隔离                                                                 | 人工                                                |
+| `.editorconfig`                        | 编辑器缩进 / 换行基线                                                                     | 编辑器                                              |
+| `release-please-config.json`           | 版本号与 CHANGELOG 的生成规则                                                             | `release-please.yml`                                |
+| `.release-please-manifest.json`        | 当前版本锚点                                                                              | 同上                                                |
+| `AGENTS.md`                            | 给 AI 编码代理的操作手册（任务→入口对照、硬性边界）                                       | `pnpm run lint:agents`                              |
+| `.agents/`                             | 团队技能正文 `skills/<name>/SKILL.md`（Claude Code / Codex / mod-agent 共用，随仓库分发） | `pnpm run lint:ai`                                  |
+| `.claude/`                             | Claude Code 入口：`skills/` 下只有指向 `.agents/skills` 的短指针                          | `pnpm run lint:ai`                                  |
+| `CLAUDE.md`                            | Claude Code 入口，只放 `@AGENTS.md` 引用与工具专属提示                                    | `pnpm run lint:ai`                                  |
+| `CONTRIBUTING.md` / `SECURITY.md`      | 贡献流程 / 漏洞报告                                                                       | 人工                                                |
+| `README.md`                            | 对外门面：能力、命令、CI、治理                                                            | 人工                                                |
 
 ## 4. `scripts/` 清单
 
-| 脚本                                | 入口                                                | 失败意味着                                                 |
-| ----------------------------------- | --------------------------------------------------- | ---------------------------------------------------------- |
-| `build.mjs`                         | `pnpm run build` / `build:types` / `build:all`      | 打包或类型展平坏了；末尾另有 5 条自检                      |
-| `check-bundle-size.mjs`             | CI `build` job                                      | 产物 gzip 体积超预算（先查 external 与新增依赖）           |
-| `verify-doc-links.mjs`              | `pnpm run lint:links`、pre-commit 的 `*.md`         | 文档页内 / 跨页锚点失效（按 VitePress slug 规则）          |
-| `verify-agents-md-commands.mjs`     | `pnpm run lint:agents`                              | AGENTS.md 引用了不存在的 `pnpm run xxx`                    |
-| `verify-tsconfig-guard.mjs`         | `pnpm run lint:tsconfig`                            | 严格档位被改小，或有源文件没进编译列表                     |
-| `verify-type-escapes.mjs`           | `pnpm run lint:types`                               | 出现 `@ts-ignore` / `@ts-nocheck` / `src/` 里的 `any` 逃逸 |
-| `verify-package-contract.mjs`       | `pnpm run lint:package`                             | 入口字段、engines、lint 汇总或 pnpm 契约不一致             |
-| `verify-package-manager.mjs`        | `preinstall`（任何包管理器装依赖时先跑）            | 不是 pnpm，或仓库里出现第二份锁文件                        |
-| `bench-tui.mjs` / `bench-agent.mjs` | `pnpm run bench:tui` / `bench:agent`、tui-benchmark | 事件分发或端到端链路性能回退                               |
-| `bench-search.mjs`                  | `pnpm run bench:search`                             | 检索排序 / 召回偏离基线（数据集在 `evals/`）               |
+| 脚本                                | 入口                                                | 失败意味着                                                                           |
+| ----------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `build.mjs`                         | `pnpm run build` / `build:types` / `build:all`      | 打包或类型展平坏了；末尾另有 5 条自检                                                |
+| `check-bundle-size.mjs`             | CI `build` job                                      | 产物 gzip 体积超预算（先查 external 与新增依赖）                                     |
+| `verify-doc-links.mjs`              | `pnpm run lint:links`、pre-commit 的 `*.md`         | 文档页内 / 跨页锚点失效（按 VitePress slug 规则）                                    |
+| `verify-agents-md-commands.mjs`     | `pnpm run lint:agents`                              | AGENTS.md 引用了不存在的 `pnpm run xxx`                                              |
+| `verify-ai-config.mjs`              | `pnpm run lint:ai`                                  | AI 入口被复制正文、`.claude/skills` 与 `.agents/skills` 不一致、入口文件里的命令失效 |
+| `verify-tsconfig-guard.mjs`         | `pnpm run lint:tsconfig`                            | 严格档位被改小，或有源文件没进编译列表                                               |
+| `verify-type-escapes.mjs`           | `pnpm run lint:types`                               | 出现 `@ts-ignore` / `@ts-nocheck` / `src/` 里的 `any` 逃逸                           |
+| `verify-package-contract.mjs`       | `pnpm run lint:package`                             | 入口字段、engines、lint 汇总或 pnpm 契约不一致                                       |
+| `verify-package-manager.mjs`        | `preinstall`（任何包管理器装依赖时先跑）            | 不是 pnpm，或仓库里出现第二份锁文件                                                  |
+| `bench-tui.mjs` / `bench-agent.mjs` | `pnpm run bench:tui` / `bench:agent`、tui-benchmark | 事件分发或端到端链路性能回退                                                         |
+| `bench-search.mjs`                  | `pnpm run bench:search`                             | 检索排序 / 召回偏离基线（数据集在 `evals/`）                                         |
 
 约定：**新增校验脚本必须挂进 `package.json` 的 `lint` 汇总**，否则 `verify-package-contract.mjs` 会拦——"有脚本没人跑"等于没有。
 
@@ -120,6 +124,7 @@ flowchart LR
 - `codeql/codeql-config.yml` —— CodeQL 的路径与查询配置。
 - `ISSUE_TEMPLATE/*.yml`、`pull_request_template.md` —— 表单化收集复现信息与自检清单。
 - `CODEOWNERS`、`dependabot.yml`、`copilot-instructions.md` —— review 指派、依赖更新、Copilot 入口（只指向 AGENTS.md）。
+- AI 入口四件套：`AGENTS.md`（唯一手册）、`CLAUDE.md`（`@AGENTS.md` 指针）、`.agents/skills/`（技能正文）、`.claude/skills/`（短指针），一致性由 `pnpm run lint:ai` 校验。
 
 ## 6. `docs/` 文档集
 

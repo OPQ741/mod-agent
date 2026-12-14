@@ -3,7 +3,7 @@
 一句话结论：外部推荐的这套栈共 22 项，其中 **14 项已经在代码里跑着**，**4 项判定为不替换**（T-06 / T-15 的官方 SDK 不当 transport、T-12 Drizzle、T-18 Pino），**1 项已定但未开工**（T-17 Playwright），**1 项基线判定后降级为条件触发**（T-10 FTS5），**2 项设了触发条件暂缓**（T-05 Ink、T-19 OTel）。缺口的顺序不是"先补 UI 框架和 ORM"，而是"先把已有的检索排序修对，再谈索引，最后才是浏览器、trace 与 PTY"。
 
 - 基线：`master` @ `42f891a`（2026-12-14）
-- 运行时依赖事实：`package.json` 的 `dependencies` 只有 `commander`、`typescript`、`zod` 三项
+- 运行时依赖事实：`package.json` 的 `dependencies` 只有 `commander`、`chalk`、`typescript`、`zod` 四项
 - 判断"某能力是否存在"以 `src/` 与 `tests/` 为准，不以本文为准；本文只做选型裁决与验收口径
 
 本文与 [architecture.md](./architecture.md) §4 的关系：§4 是"现在用什么"的速览表，本文是"为什么用它、换不换、怎么验收"的决策记录。结论变化时两处同时改。
@@ -28,7 +28,7 @@
 | T-02 | 语言     | TypeScript                   | `tsc --noEmit` strict，`verify-tsconfig-guard` 守门                                                                          | 保持                |
 | T-03 | 参数校验 | Zod                          | `config/settings.ts`、`shared/contracts.ts`、全部工具入参                                                                    | 保持                |
 | T-04 | CLI      | Commander                    | `cli/index.ts` 子命令注册 + `commands/`                                                                                      | 保持                |
-| T-05 | TUI      | Ink                          | `cli/tui.ts` 30 KB 原生 ANSI；`TuiIo` 接口 + 备用屏/scrollback 两套实现                                                      | 暂缓                |
+| T-05 | TUI      | Ink                          | `cli/tui.ts` 自研 ANSI 布局 + `cli/color.ts` 的 Chalk 着色；`TuiIo` 接口 + 备用屏/scrollback 两套实现                        | 暂缓                |
 | T-06 | 模型     | Anthropic SDK、OpenAI SDK    | `model/anthropic.ts`、`openai-compat.ts` 经 `provider-http` + `streaming` 手写 SSE；`@anthropic-ai/sdk` 仅在 devDependencies | 不作 transport      |
 | T-07 | 流式     | AsyncIterable                | `model/streaming.ts` + `runtime/loop/model-call.ts` 增量 flush                                                               | 保持                |
 | T-08 | 代码分析 | TS Compiler API、Tree-sitter | `context/repo-map.ts`、`tools/builtin/symbols.ts` 用编译器 API                                                               | TS 保持；语法制按需 |

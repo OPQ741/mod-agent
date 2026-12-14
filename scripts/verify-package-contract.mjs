@@ -76,6 +76,7 @@ const REQUIRED_LINT_SCRIPTS = [
   'lint:md',
   'lint:links',
   'lint:agents',
+  'lint:ai',
   'lint:tsconfig',
   'lint:types',
   'lint:package',

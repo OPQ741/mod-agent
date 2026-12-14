@@ -54,7 +54,7 @@ flowchart LR
 | 层次          | 当前实现                                | 说明                                                            |
 | ------------- | --------------------------------------- | --------------------------------------------------------------- |
 | 语言 / 运行时 | TypeScript + Node.js 22.12+             | ESM；SQLite 用 Node 内置 `node:sqlite`                          |
-| CLI           | Commander + 原生 ANSI                   | 命令解析、REPL、流式输出和审批交互                              |
+| CLI           | Commander + Chalk                       | 命令解析、REPL、流式输出和审批交互                              |
 | 数据校验      | Zod                                     | 校验工具入参、任务计划和配置                                    |
 | 本地存储      | `node:sqlite` / 内存 Store              | 任务、消息、事件、检查点和审批记录                              |
 | LLM 接入      | Model Gateway                           | Anthropic Messages API 和 OpenAI-compatible Provider            |
