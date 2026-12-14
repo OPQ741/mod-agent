@@ -737,6 +737,36 @@ describe('tools/builtin: repo 工具（ACI 纪律）', () => {
     })
   })
 
+  it('repo.search_text 按 settings.search.priorityDirs 分档，目录优先压过命中数', async () => {
+    await withWorkspace(async (ws) => {
+      await ws.write('docs/guide.md', 'needle one\nneedle two\nneedle three\n')
+      await ws.write('src/main.ts', 'needle\n')
+      const run = async (priorityDirs: string[]) => {
+        const tool = createSearchTextTool({
+          pathGuard: makePathGuard(ws),
+          excludeDirs: [],
+          priorityDirs,
+        })
+        const out = (await tool.execute(
+          {
+            path: ws.root,
+            pattern: 'needle',
+            withLines: false,
+            maxResults: 100,
+            caseSensitive: false,
+          },
+          makeToolContext({ workspace: ws }),
+        )) as { hits: Array<{ file: string; count: number }> }
+        return out.hits.map((hit) => hit.file)
+      }
+
+      // 未配置优先级：纯命中数排序，文档命中多就排前面（这正是基线里 @3 丢掉的那部分）
+      expect(await run([])).toEqual(['docs/guide.md', 'src/main.ts'])
+      // 声明 src 优先后，即使命中更少也应排在前面
+      expect(await run(['src'])).toEqual(['src/main.ts', 'docs/guide.md'])
+    })
+  })
+
   it('repo.search_text withLines 才返回具体行', async () => {
     await withWorkspace(async (ws) => {
       await ws.write('src/a.ts', 'needle here\n')

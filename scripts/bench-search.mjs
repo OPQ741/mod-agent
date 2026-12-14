@@ -12,6 +12,8 @@
  * Variant A: rank by match count — the shipping behaviour after the fix below.
  * Variant B: rank by match count × path class weight (src > tests > docs),
  *            i.e. what a scope-narrowed index would buy.
+ * Variant D: strict path tiers (src > tests > docs, then count) — what
+ *            settings.search.priorityDirs does once a repo declares them.
  *
  * Usage:
  *   npm run bench:search
@@ -30,6 +32,8 @@ const datasetPath = path.join(repoRoot, 'evals', 'index-baseline.json')
 const resultPath = path.join(repoRoot, 'evals', 'index-baseline-result.json')
 const SCOPE = ['src', 'docs', 'tests']
 const CLASS_WEIGHT = { src: 3, tests: 2, docs: 1 }
+/** 严格分档（= settings.search.priorityDirs 声明这三个目录时的行为）。 */
+const PATH_TIERS = ['src', 'tests', 'docs']
 const ITERATIONS = 5
 const check = process.argv.includes('--check')
 
@@ -45,6 +49,12 @@ function classOf(file) {
 
 function weightOf(file) {
   return CLASS_WEIGHT[classOf(file)] ?? 1
+}
+
+/** 0 = 最优先目录；不在列表里的目录统一排到最后。 */
+function tierOf(file) {
+  const index = PATH_TIERS.findIndex((dir) => file === dir || file.startsWith(`${dir}/`))
+  return index < 0 ? PATH_TIERS.length : index
 }
 
 /** rg -c 的 "path:count" 输出 → Map<path, count>，路径统一为仓库内相对 POSIX 形式。 */
@@ -132,6 +142,12 @@ async function main() {
     const byCount = rankBy(entries, (entry) => entry.total)
     const byWeight = rankBy(entries, (entry) => entry.total * weightOf(entry.file))
     const byAlpha = [...entries].sort((left, right) => left.file.localeCompare(right.file))
+    const byTier = [...entries].sort(
+      (left, right) =>
+        tierOf(left.file) - tierOf(right.file) ||
+        right.total - left.total ||
+        left.file.localeCompare(right.file),
+    )
 
     rows.push({
       id: query.id,
@@ -142,6 +158,7 @@ async function main() {
       rankA: rankOf(byCount, query.expected),
       rankB: rankOf(byWeight, query.expected),
       rankC: rankOf(byAlpha, query.expected),
+      rankD: rankOf(byTier, query.expected),
       medianMs: median,
       top3A: byCount.slice(0, 3).map((entry) => entry.file),
       top3B: byWeight.slice(0, 3).map((entry) => entry.file),
@@ -165,6 +182,7 @@ async function main() {
   const variantA = summarize(rows.map((row) => row.rankA))
   const variantB = summarize(rows.map((row) => row.rankB))
   const variantC = summarize(rows.map((row) => row.rankC))
+  const variantD = summarize(rows.map((row) => row.rankD))
   const latency = { medianMs: percentile(durations, 0.5), p95Ms: percentile(durations, 0.95) }
   const thresholds = dataset.gate ?? { recallAt5: 0.85, precisionAt3: 0.75 }
 
@@ -183,6 +201,7 @@ async function main() {
     variantA,
     variantB,
     variantC,
+    variantD,
     latency,
     thresholds,
     verdict,
@@ -195,7 +214,7 @@ async function main() {
   for (const row of rows) {
     const label = `[${row.category}] ${row.id} ${row.terms.join('+')} → ${row.expected}`
     console.error(
-      `${label}  A#${row.rankA || 'miss'}  B#${row.rankB || 'miss'}  C#${row.rankC || 'miss'}  候选${String(row.candidates).padStart(3)}  ${row.medianMs}ms`,
+      `${label}  A#${row.rankA || 'miss'}  B#${row.rankB || 'miss'}  C#${row.rankC || 'miss'}  D#${row.rankD || 'miss'}  候选${String(row.candidates).padStart(3)}  ${row.medianMs}ms`,
     )
   }
   for (const probe of control) {
@@ -211,6 +230,9 @@ async function main() {
   )
   console.error(
     `C 召回@3/5/10 = ${(variantC.recallAt3 * 100).toFixed(0)}%/${(variantC.recallAt5 * 100).toFixed(0)}%/${(variantC.recallAt10 * 100).toFixed(0)}%  MRR=${variantC.mrr.toFixed(2)}（C=字母序，即改动前出厂行为）`,
+  )
+  console.error(
+    `D 召回@3/5/10 = ${(variantD.recallAt3 * 100).toFixed(0)}%/${(variantD.recallAt5 * 100).toFixed(0)}%/${(variantD.recallAt10 * 100).toFixed(0)}%  MRR=${variantD.mrr.toFixed(2)}（D=严格分档，= priorityDirs 声明 ${PATH_TIERS.join('>')}）`,
   )
   console.error(
     `延迟 中位 ${latency.medianMs}ms / p95 ${latency.p95Ms}ms（每查询 ${ITERATIONS} 次取样）`,
@@ -232,6 +254,11 @@ async function main() {
           recallAt3: variantC.recallAt3,
           recallAt5: variantC.recallAt5,
           mrr: variantC.mrr,
+        },
+        variantD: {
+          recallAt3: variantD.recallAt3,
+          recallAt5: variantD.recallAt5,
+          mrr: variantD.mrr,
         },
         latency,
         controlPassed: control.every((probe) => probe.passed),

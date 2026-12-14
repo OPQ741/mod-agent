@@ -276,6 +276,20 @@ export const SettingsSchema = z.object({
     })
     .strict()
     .optional(),
+  /**
+   * 检索排序偏好。`repo.search_text` 先按目录分档、再按命中数排：列在前面的目录
+   * 优先，没列进来的目录排在最后。空数组（默认）= 纯命中数排序，行为与从前一致。
+   *
+   * 不在这里硬编码 `src/`：文档型仓库与 monorepo 子包目录的差异太大，"哪份文件更该
+   * 先读"属于仓库约定，交给仓库自己声明（依据见 tech-stack.md §P1 的 T3.0 基线）。
+   * 有序数组，不做跨层并集——并集会打乱声明顺序，按层替换更可预期。
+   */
+  search: z
+    .object({
+      priorityDirs: z.array(z.string()).default([]),
+    })
+    .strict()
+    .prefault({}),
   excludeDirs: z
     .array(z.string())
     .default([
@@ -323,6 +337,7 @@ export const DEFAULT_SETTINGS: Settings = {
     modelMaxRetries: 2,
     compactionThreshold: 0.8,
   },
+  search: { priorityDirs: [] },
   sandbox: {
     enabled: false,
     requireIsolation: false,

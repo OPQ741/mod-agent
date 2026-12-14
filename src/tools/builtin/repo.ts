@@ -34,6 +34,11 @@ export interface RepoToolContext {
   pathGuard: PathGuard
   /** 排除目录。 */
   excludeDirs: readonly string[]
+  /**
+   * 检索排名的目录优先级（`settings.search.priorityDirs`）。
+   * 不传 = 空 = 纯命中数排序；语义见 `rankSearchHits`。
+   */
+  priorityDirs?: readonly string[]
 }
 
 /* ------------------------------------------------------------------ *
@@ -444,16 +449,31 @@ function searchInWorker(
 }
 
 /**
- * 命中按"命中行数降序、路径升序"排序。
+ * 命中按"目录优先级 → 命中行数降序 → 路径升序"排序。
  *
- * 模型只看得到前几条，而字母序与相关性无关：基线（eval(index-baseline)）里
- * 字母序 @3 只有 25%，改成按命中数排序后是 80%。rg 路径原本按路径名排序，
- * 内置扫描路径按遍历顺序，两条路都统一到这里排序，形状必须一致。
+ * 模型只看得到前几条，而字典序与相关性无关：基线（`npm run bench:search`）
+ * 里字母序 @3 只有 25%，改成按命中数排序后是 80%；再把 `src/` 这类目录提到前面
+ * 是 90%。目录顺序来自 `settings.search.priorityDirs`，不硬编码——不同仓库的
+ * "该先读哪里"不一样。rg 路径原本按路径名排序、内置扫描按遍历顺序，两条路都
+ * 统一到这里排序，形状必须一致。
  */
-function rankSearchHits<T extends { file: string; count: number }>(hits: readonly T[]): T[] {
-  return [...hits].sort(
-    (left, right) => right.count - left.count || left.file.localeCompare(right.file),
-  )
+function rankSearchHits<T extends { file: string; count: number }>(
+  hits: readonly T[],
+  priorityDirs: readonly string[] = [],
+): T[] {
+  const normalize = (value: string): string =>
+    value.replace(/\\/gu, '/').replace(/^\.\//u, '').replace(/\/$/u, '')
+  const dirs = priorityDirs.map(normalize).filter((dir) => dir.length > 0)
+  const tierOf = (file: string): number => {
+    const normalized = normalize(file)
+    const index = dirs.findIndex((dir) => normalized === dir || normalized.startsWith(`${dir}/`))
+    return index < 0 ? dirs.length : index
+  }
+  return [...hits].sort((left, right) => {
+    const tier = tierOf(left.file) - tierOf(right.file)
+    if (tier !== 0) return tier
+    return right.count - left.count || left.file.localeCompare(right.file)
+  })
 }
 
 export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTextInput> {
@@ -542,7 +562,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
             engine,
             matchedFiles: accelerated.hits.length,
             totalMatches: accelerated.hits.reduce((sum, hit) => sum + hit.count, 0),
-            hits: rankSearchHits(accelerated.hits),
+            hits: rankSearchHits(accelerated.hits, deps.priorityDirs),
             truncated: false,
             ...(ctx.budgetTokens < 1_000
               ? { note: 'Context budget is tight; only counts returned.' }
@@ -637,7 +657,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
         engine,
         matchedFiles: result.hits.length,
         totalMatches: result.hits.reduce((sum, hit) => sum + hit.count, 0),
-        hits: rankSearchHits(result.hits),
+        hits: rankSearchHits(result.hits, deps.priorityDirs),
         truncated,
         scannedFiles: files.length,
         scannedBytes,

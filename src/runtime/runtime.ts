@@ -418,6 +418,7 @@ export class AgentRuntime {
     const repoCtx = {
       pathGuard: this.pathGuard,
       excludeDirs: this.settings.excludeDirs,
+      priorityDirs: this.settings.search.priorityDirs,
     }
 
     this.registry.register(createListFilesTool(repoCtx))

@@ -110,6 +110,18 @@ describe('context/system-prompt: 动静分离（前缀缓存的前提）', () =>
     ])
     expect(merged.outputStyle).toBe('concise')
   })
+  it('search.priorityDirs 默认空，且按层替换而不是并集（有序数组不能被打乱）', () => {
+    expect(SettingsSchema.parse({}).search.priorityDirs).toEqual([])
+    const merged = mergeSettings([
+      {
+        name: 'project',
+        source: 'project settings',
+        values: { search: { priorityDirs: ['src', 'docs'] } },
+      },
+      { name: 'user', source: 'user settings', values: { search: { priorityDirs: ['app'] } } },
+    ])
+    expect(merged.search.priorityDirs).toEqual(['app'])
+  })
 })
 
 describe('context/system-prompt: 不可信输入包裹', () => {
