@@ -42,7 +42,11 @@ flowchart TB
 ### Phase 2 · 可靠性补齐
 
 实现：SQLite 检查点、执行租约、幂等工具执行、分层超时、失败分类、有限重试、暂停/恢复/取消、资源预算、用户原有变更保护；流式双后端适配与前缀缓存（[model-gateway.md](./model-gateway.md)）、分层压缩流水线（大结果持久化 → 裁剪 → 去重 → 摘要，[context-engineering.md §5](./context-engineering.md#_5-压缩-compaction-与外置记忆)）、工具延迟加载与只读并行执行、Plan 模式只读契约与四选项审批（[agent-loop.md §3.2](./agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项)）。**Phase 2 一并交付**：Output Style 作为一等子系统（[system-prompt.md §6.1](./system-prompt.md)，与权限档正交的行为轴）；`dontAsk` 权限档进入判定管线（[security.md §4.2](./security.md)，CI/headless 未显式给档时的默认回落）；`startup_failure_reason` 枚举与 `system/api_retry` 独立事件、`permission_denials` 收尾数组（[data-and-events.md §1.3](./data-and-events.md)）；会话消息队列 vs 中断的 TUI 契约（[agent-loop.md §2.5](./agent-loop.md)）与权限模式跨 resume 的恢复矩阵（[agent-loop.md §5.2](./agent-loop.md)）。
-验收：在模型超时、工具超时、崩溃、重复投递、审批过期等故障注入下，任务状态与文件变更一致且可追踪；压缩只在 turn boundary 触发、不破坏工具调用配对；缓存命中率可观测；重试过程可回放（`retry.api` 事件齐全）；`--resume` 跨高危模式（bypass / root / `--restricted`）不静默继承。
+**P0-1 · 沙箱证据闭环（2026-12-14 增补）**：Docker 硬化参数已写死在 `buildDockerArgs`（cap-drop / no-new-privileges / read-only / tmpfs 限额 / `--pids-limit` / `--memory` / `--cpus` / 按属主 `--user`），CI 的 `docker-sandbox` job 也已经真跑 `tests/sandbox-docker.integration.test.ts`（文件系统只读、断网、掉能力、取消回收容器）。要收口的是两处证据：容器内 cgroup 限额读数断言（现在只断言 argv 有参数，没断言容器里真的生效）、Windows 宿主无 uid/gid 因而容器内为 root 的显式声明。
+
+**P0-2 · 隔离声明可读化（2026-12-14 增补）**：`doctor` 从 `sandbox.backend` / `degraded` / `coverage` 扩到五项可读字段（镜像 / 挂载 / 网络档 / uid / 限额）；`rg` 探测失败时给"回退内置索引，大仓库会慢"的可行动提示，**不打包 ripgrep 二进制**（依据 [ADR](./audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 2）。逐项验收清单见 [tech-stack.md](./tech-stack.md#batches)。
+
+验收：在模型超时、工具超时、崩溃、重复投递、审批过期等故障注入下，任务状态与文件变更一致且可追踪；压缩只在 turn boundary 触发、不破坏工具调用配对；缓存命中率可观测；重试过程可回放（`retry.api` 事件齐全）；`--resume` 跨高危模式（bypass / root / `--restricted`）不静默继承；**沙箱证据**：Linux CI 上容器内 `memory.max` / `cpu.max` / `pids.max` 读数与 `--memory` / `--cpus` / `--pids-limit` 一致，网络档 `none` 时容器内出不去，非 Linux 宿主启用 Docker 时 `doctor` 与交付报告都明确写"容器内 root、无 uid 映射"，`mod doctor` 打出镜像 / 挂载 / 网络档 / uid / 限额五项（[tech-stack.md](./tech-stack.md#p0-doctor)）。
 
 ### Phase 3 · 代码理解增强
 
@@ -160,4 +164,4 @@ flowchart LR
 - [x] Prompt、模型、工具或检索更改后自动跑关键回归集；
 - [x] 有 Task Success、First-pass Validation、Cost per Successful Task 等指标。
 
-未勾选的两项不是漏写：Docker 沙箱隔离尚未在真实 Docker 环境验证；“无关文件变更”目前只有 `maxChangedFiles` / `maxChangedLines` 阈值守卫，没有按计划语义判定哪些文件无关，所以对应条目仍留空。离线评测已扩到 39 条。其余条目以 `src/` 实现与 `tests/` 离线用例为准。
+未勾选的两项不是漏写。沙箱那条：Docker 隔离已在 Linux/CI 上验证（`.github/workflows/ci.yml` 的 `docker-sandbox` job 跑 `tests/sandbox-docker.integration.test.ts`），但「非 root」只在 Linux 宿主成立——Windows 宿主 `resolveWorkspaceOwner` 返回 `undefined`，没有 `--user`，容器内是 root；cgroup 限额也只断言了 argv 有参数，没断言容器里生效。补齐沙箱这几处再勾选，验收口径见 [tech-stack.md](./tech-stack.md#p0)。「无关文件变更」目前只有 `maxChangedFiles` / `maxChangedLines` 阈值守卫，没有按计划语义判定哪些文件无关，所以对应条目仍留空。离线评测已扩到 39 条。其余条目以 `src/` 实现与 `tests/` 离线用例为准。

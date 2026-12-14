@@ -1,0 +1,159 @@
+# 技术栈选型与落地
+
+一句话结论：外部推荐的这套栈共 22 项，其中 **14 项已经在代码里跑着**，**4 项判定为不替换**（T-06 / T-15 的官方 SDK 不当 transport、T-12 Drizzle、T-18 Pino），**2 项已定但未开工**（T-10 FTS5、T-17 Playwright），**2 项设了触发条件暂缓**（T-05 Ink、T-19 OTel）。缺口的顺序不是"先补 UI 框架和 ORM"，而是"先补沙箱证据，再补本地索引，最后才是浏览器、trace 与 PTY"。
+
+- 基线：`master` @ `42f891a`（2026-12-14）
+- 运行时依赖事实：`package.json` 的 `dependencies` 只有 `commander`、`typescript`、`zod` 三项
+- 判断"某能力是否存在"以 `src/` 与 `tests/` 为准，不以本文为准；本文只做选型裁决与验收口径
+
+本文与 [architecture.md](./architecture.md) §4 的关系：§4 是"现在用什么"的速览表，本文是"为什么用它、换不换、怎么验收"的决策记录。结论变化时两处同时改。
+
+## 0. 判定方法
+
+每个候选项问三个问题，第二问答不上就保留现状：
+
+1. 现在的实现，解决了这个库想解决的那个问题吗？
+2. 换这个库有**可测量**的收益（不是纸面优点）吗？
+3. 切换代价谁付：用户装环境、CI 加编译链，还是维护者背兼容？
+
+一条总原则：**这个仓库最稀缺的资产是"可审计的安全边界 + 零运行时依赖的分发形态"**。任何新增依赖都要回答"它替我承担了哪部分我承担不了的责任"；答不上就不装。
+
+## 1. 逐项裁决
+
+"证据"列指向代码位置；"裁决"只有四种：保持（已在用）、新增（有缺口且值得做）、暂缓（设触发条件）、不做。
+
+| #    | 领域     | 外部推荐                     | 仓库现状（证据）                                                                                                             | 裁决                |
+| ---- | -------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| T-01 | 运行时   | Node.js 22+                  | `engines.node >=22.12.0`、`.nvmrc` 22；`node:sqlite` 需 22.5+                                                                | 保持                |
+| T-02 | 语言     | TypeScript                   | `tsc --noEmit` strict，`verify-tsconfig-guard` 守门                                                                          | 保持                |
+| T-03 | 参数校验 | Zod                          | `config/settings.ts`、`shared/contracts.ts`、全部工具入参                                                                    | 保持                |
+| T-04 | CLI      | Commander                    | `cli/index.ts` 子命令注册 + `commands/`                                                                                      | 保持                |
+| T-05 | TUI      | Ink                          | `cli/tui.ts` 30 KB 原生 ANSI；`TuiIo` 接口 + 备用屏/scrollback 两套实现                                                      | 暂缓                |
+| T-06 | 模型     | Anthropic SDK、OpenAI SDK    | `model/anthropic.ts`、`openai-compat.ts` 经 `provider-http` + `streaming` 手写 SSE；`@anthropic-ai/sdk` 仅在 devDependencies | 不作 transport      |
+| T-07 | 流式     | AsyncIterable                | `model/streaming.ts` + `runtime/loop/model-call.ts` 增量 flush                                                               | 保持                |
+| T-08 | 代码分析 | TS Compiler API、Tree-sitter | `context/repo-map.ts`、`tools/builtin/symbols.ts` 用编译器 API                                                               | TS 保持；语法制按需 |
+| T-09 | 搜索     | ripgrep                      | `tools/builtin/ripgrep.ts` 探测式调用 + 自研 `walk()` 回退，响应带 `engine`                                                  | 保持探测式          |
+| T-10 | 本地索引 | SQLite FTS5                  | 未实现；Node 22.23 实测 `CREATE VIRTUAL TABLE … USING fts5` 可用                                                             | 新增（P1）          |
+| T-11 | 持久化   | SQLite                       | `store/sqlite.ts` 928 行 + 内建 `MIGRATIONS`；`store/driver.ts` 是唯一 `import('node:sqlite')` 的地方                        | 保持                |
+| T-12 | ORM      | Drizzle（可选）              | 无                                                                                                                           | 不做                |
+| T-13 | 沙箱     | Docker + OS Sandbox          | `sandbox/index.ts` 双后端；`buildDockerArgs` 含 cap-drop / read-only / tmpfs / 限额；CI `docker-sandbox` job                 | 保持默认；补证据    |
+| T-14 | 进程     | child_process / PTY          | `sandbox/process-runner.ts` 走 `spawn(executable, args[])`，不经 shell                                                       | 保持；PTY 可选      |
+| T-15 | MCP      | 官方 TypeScript SDK          | `mcp/client.ts` 自研；官方 SDK 当对端跑 `tests/mcp-conformance.test.ts`                                                      | 不作 transport      |
+| T-16 | 测试     | Vitest                       | 62 个测试文件；`--script` 离线回放，`npm test` 不烧 API                                                                      | 保持                |
+| T-17 | E2E      | Playwright                   | `evals/` 39 个 CLI 子进程场景；无 Playwright                                                                                 | 新增（Phase 4）     |
+| T-18 | 日志     | Pino                         | `observability/logger.ts` 自研，写入口统一过 `redactSecrets` + `Metrics`                                                     | 不引                |
+| T-19 | Trace    | OpenTelemetry                | `LogRecord.traceId` 已透传；无 SDK                                                                                           | 暂缓（P2）          |
+| T-20 | Diff     | 自定义 Patch Engine          | `patch/edit.ts` + `patch/diff.ts`；read-before-edit / mtime / hash 校验是核心                                                | 保持                |
+| T-21 | Git      | simple-git / Git CLI         | `worktree/index.ts` 用 `execFile('git', …)` + `--porcelain` 解析                                                             | 保持 CLI            |
+| T-22 | 文档     | VitePress                    | `docs/` + `vitepress@2.0.0-alpha.21` + GitHub Pages 部署                                                                     | 保持                |
+
+## 2. 落地批次与验收清单 {#batches}
+
+批次按依赖关系排，不按"技术栈看起来该补哪块"排。每条的验收都是可以在 CI 或本地命令里判定真假的，不写"体验更好"这类断言。
+
+### P0 · 沙箱证据闭环（挂到 roadmap Phase 2 验收）{#p0}
+
+现状比外界以为的好：Docker 硬化参数已经写死在 `buildDockerArgs`（`--cap-drop=ALL`、`no-new-privileges`、`--read-only`、三处有上限的 tmpfs、`--pids-limit`、`--memory`、`--cpus`、按属主传 `--user`），CI 的 `docker-sandbox` job 也真的跑 `tests/sandbox-docker.integration.test.ts`（文件系统隔离、断网、掉能力、取消时回收容器）。
+
+缺的是"证据能对上口径"这三处：
+
+1. **限额只断言了参数，没断言生效**：`--memory 2g` / `--cpus 1` / `--pids-limit 256` 写进了 argv，但容器内 cgroup 读数没人核对，镜像或 Docker 版本变化可能让上限落空。
+2. **非 root 只在 Linux 宿主成立**：`resolveWorkspaceOwner` 在 `win32` 直接返回 `undefined`，因而没有 `--user`，容器内是 root。这一条在代码注释里写明了，但没有进入用户可见的声明。
+3. **验收项还是空的**：[roadmap.md §3](./roadmap.md#_3-mvp-验收清单) 的"沙箱非 root、资源限额、工作区挂载限制与网络策略已验证"一直没勾，因为证据没落到那条上。
+
+**动作**：集成测试补一条容器内 `/sys/fs/cgroup/memory.max`、`cpu.max`、`pids.max` 读数断言；Windows 宿主启用 Docker 时，在 `doctor` 与交付报告里显式写"容器内 uid=0（宿主无 uid 映射）"；`roadmap.md` §3 该项勾选并注明适用范围。
+
+**验收**：
+
+- [ ] Linux CI 上，容器内 `memory.max` / `cpu.max` / `pids.max` 的读数与 `--memory` / `--cpus` / `--pids-limit` 一致
+- [ ] 网络档 `none` 时容器内连 127.0.0.1 之外的地址失败（已有用例，补一句断言到报告）
+- [ ] Windows 宿主跑 Docker 后端时，`mod doctor` 输出 `sandbox.user=root(no-uid-mapping)`，交付报告同字段
+- [ ] `roadmap.md` §3 安全项勾选，注脚写明"非 root 仅 Linux 宿主"
+
+### P0 · 隔离声明可读化（挂到 roadmap Phase 2 验收）{#p0-doctor}
+
+`doctor` 已经输出 `sandbox.backend` / `degraded` / `coverage`（`runtime/runtime.ts` 的 `DoctorReport`），但用户看不出"这一档到底隔离了什么"。这正是 `sandbox/index.ts` 头部那条纪律要防的事：不能让"跑了沙箱后端"被读成"全都隔离了"。
+
+**动作**：`doctor` 在 Docker 档输出五项——镜像、workspace 挂载路径、network 档、容器 uid、限额；`rg` 探测失败时给出"回退内置索引，大仓库会慢"的可行动提示（**不打包 rg 二进制**，理由见 §4）。
+
+**验收**：
+
+- [ ] `tests/doctor.test.ts` 断言上述五个字段存在且随配置变化
+- [ ] 未装 Docker 的机器上 `doctor` 不崩，给出 fail-closed 结论与补救命令
+- [ ] `rg` 缺失时 `repo.search_text` 响应 `engine: "builtin"`，`doctor` 同步提示
+
+### P1 · FTS5 本地索引（Phase 3 前置）{#p1}
+
+外部推荐"SQLite FTS5 做本地索引"，这条是**真缺口**，而且不需要新依赖：本机 Node 22.23.2 的 `node:sqlite` 实测支持 `CREATE VIRTUAL TABLE … USING fts5`，走现有 `store/driver.ts` 就能建虚表。
+
+**动作**：进程内先探测 FTS5 是否可用；按 `mtime + contentHash` 增量写虚表；索引当缓存用，不当事实源。
+
+**验收**：
+
+- [ ] 探测失败时整体降级为 `LIKE` / 自研倒排，并记 `index.backend`，不静默半失败
+- [ ] `PRAGMA integrity_check` 或行数与文件数对不上时 drop 重建，且重建过程不阻塞主循环
+- [ ] 相对纯 `rg` 基线，目标文件召回率或首次命中率有可测提升（沿用 Phase 3 的验收口径）
+- [ ] 索引库可整体删除后重新生成，删除不影响任务状态库
+
+**复核触发**：索引体积超过仓库本身的 3 倍，或建索引耗时超过每千文件 5 秒。
+
+### P2 · 按需触发的能力 {#p2}
+
+这五项都不进 P0/P1，触发条件写清楚，避免"技术栈里列了所以装一个"。
+
+| 项                    | 触发条件                                               | 验收口径                                                                                                                 |
+| --------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| Playwright（T-17）    | 开始做 Phase 4 浏览器验证                              | 作为工具后端接入：trace 落 `artifacts/`、失败可复现、页面只读不写 workspace、取消即回收浏览器进程                        |
+| OpenTelemetry（T-19） | 出现"跨进程对账 / 外部看板消费"需求                    | span 覆盖 turn / 工具调用 / 模型调用；未接 OTel 时用 noop api 保持零开销；退出 `forceFlush`；span 与 `task.*` 事件可对账 |
+| node-pty（T-14）      | 需要交互式命令（REPL、watch、ssh）                     | 以 optionalDependency + 运行时探测接入；未安装时 `npm ci`、构建、测试全绿；安装后 Ctrl-C 与超时能杀整棵进程树            |
+| Ink（T-05）           | 同时满足"≥2 个可交互区域 + 自定义布局 + diff 滚动视图" | 若采纳：`TuiIo` 契约不变、审批提示仍能抢占流式输出、`npm run bench:tui` 不劣化                                           |
+| Tree-sitter（T-08）   | 出现非 TS 语言仓库，且编译器 API 给不出语义            | wasm + `worker_threads`，不进主线程；构建不引入 native 依赖，单文件产物形态不变                                          |
+
+## 3. 决策记录
+
+按"外部推荐 → 现状 → 结论"记录，包括被撤回的提议（留痕比结论本身重要）。
+
+**T-05 Ink 暂缓**。`cli/tui.ts` 已有 30 KB 原生实现，且 `TuiIo` 已经抽象出两套 IO，替换成本落在"重写渲染层"而不是"装个库"。Ink 带 React reconciler，会和"审批提示必须抢在流式输出之间"的时序打架，对高频 token 追加也没有天然优势。设门槛而不是否决：需要多面板可交互时再评估，且先在 `TuiIo` 后加一层 view model。
+
+**T-06 官方模型 SDK 不作 transport**。真正的资产在 `provider-http` + `streaming` + `gateway`：重试要发成 `task/api_retry` 事件、`--base-url` 要能覆盖、出口要过 `mcp/http-security` 那套私网校验。SDK 自带 fetch / 超时 / 重试，等于把这三块的内部控制权交出去。要用就只取**类型与工具 schema**，或做可选 adapter 并用现成的 `--script` 回放通道跑行为一致性对比。
+
+**T-08 Tree-sitter 只在多语言时引**。TS 项目里编译器 API 给的是语义（类型、导出、引用），语法树给不了；而 native addon 会破坏"单文件 bundle + 无原生模块"的分发形态。多语言真要做，用 wasm + worker（`tools/builtin/repo.ts` 已经在用 worker 跑重活）。
+
+**T-09 ripgrep 保持探测式，不打包二进制**。`audit/ADR_2026-12-10_TECH_SELECTION.md` 决策 2 已定：探测 `rg --version`，可用则走 rg，不可用回退自研实现，`engine` 字段标注。曾提议"打包分发 rg 二进制"——**撤回**：与"不做硬依赖"的决策冲突，改成 doctor 给提示。复核触发：发行包把 rg 预装成事实标准时，删掉自研路径。
+
+**T-10 FTS5 新增**。见 P1。与 ADR-4（混合检索而非纯向量）一致：先把词法做对，再谈向量。
+
+**T-11 SQLite 保持，风险关在一个文件里**。`node:sqlite` 仍标 experimental（启动会打 `ExperimentalWarning`），所以 `store/driver.ts` 只暴露 `openDatabase` 与两个结构类型。复核触发：Node 升到下一个 LTS 仍 experimental，或出现绕不开的 API 变更。
+
+**T-12 Drizzle 不做**。Store 是事件溯源 + 版本冲突重试（`runtime/task-write.ts`），写入密集、SQL 手写更可控；Drizzle 的 SQLite 驱动不基于 `node:sqlite`，等于把刚隔离掉的 experimental 依赖再焊死一遍。表只有五六张，查询构建的收益撑不起这个代价。
+
+**T-13 Docker 保持"默认子进程 + 显式 Docker"**。ADR 决策 3 已定，不回到"默认 Docker"：那会把首次运行门槛换成"Docker Desktop 已装且在跑"。安全诉求用 `requireIsolation` + fail-closed 表达，不靠默认值。本次只补证据（P0）。
+
+**T-14 PTY 可选**。当前 `spawn(executable, args[])` 不经 shell，生命周期与输出上限都有；PTY 只对交互式命令有价值，且是原生模块。做成 optionalDependency 比做成默认依赖更符合分发形态。
+
+**T-15 MCP 继续自研**。`mcp/http-security.ts` 要先解析 DNS、核对私网段、pin 到 socket 的 `lookup`、且不跟随重定向；官方 SDK 的 transport 抽象表达不了"校验后 pin"。曾提议"用官方 SDK 替换 transport"——**撤回**：已用 SDK 起对端跑 `tests/mcp-conformance.test.ts`（4 条，锁线格式），这是更便宜的防漂移方式。复核触发：自研 Client 连续两个版本跟不上 spec。
+
+**T-18 Pino 不引**。`logger.ts` 已在写入口统一过 `redactSecrets`，pino 的 `redact` 路径收益已被覆盖；剩下的 child logger 与 transport 现在没有多目标 sink 需求。曾提议"P1 换成 Pino"——**撤回**，理由与 ADR 决策 5 一致。触发条件：需要日志轮转、多路 sink、或采样降噪。
+
+**T-19 OTel 暂缓**。`traceId` 已经在 `LogRecord` 和事件里透传，缺的是导出与看板消费者。等有外部消费方再引，否则只是把本地字段多包一层。
+
+**T-21 simple-git 不做**。worktree 要 `--no-checkout`、detached HEAD、`--porcelain` 逐行解析，还要靠 stderr 判定失败原因；simple-git 是同一 CLI 的包装，错误对象反而会吞掉 stderr 细节。
+
+**T-20 自研 Patch / T-22 VitePress 保持**。Patch Engine 的安全校验（read-before-edit、mtime 外部修改检测、参数 hash）是产品核心，第三方 diff 库不提供这些语义；VitePress 已在用，注意 `2.0.0-alpha.21` 是 alpha，锁版本。
+
+## 4. 明确不做
+
+- 不引 **Drizzle**：见 T-12。
+- 不换 **simple-git**：见 T-21。
+- 不引 **Pino**：见 T-18。
+- 不把 **官方模型 SDK** 当 transport：见 T-06；只作类型来源与对端。
+- 不把 **MCP SDK** 当 transport：见 T-15；只作对端测试。
+- 不引 **tree-sitter native binding**：见 T-08。
+- 不把 **ripgrep** 变成硬依赖或随包分发二进制：见 T-09。
+- 不把 **Docker** 设为默认后端：见 T-13。
+
+## 5. 与既有决策的关系
+
+不与 `architecture.md` 的 ADR-1…ADR-11 冲突；与 `audit/ADR_2026-12-10_TECH_SELECTION.md` 的决策 1–5 一致（本次只新增 T-10 FTS5 与 P0 证据闭环两条，未推翻任何已落地决策）。
+
+本文新增的裁决只在两种情况下改动：外部推荐的库出现**这个仓库真正缺的能力**，或复现了现有实现解决不了的问题。改动时同步三处：本文、`architecture.md` §4、`docs/index.md` 的技术栈摘要。
