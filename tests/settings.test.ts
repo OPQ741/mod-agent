@@ -254,6 +254,8 @@ describe('saveUserSettings / applyScalarSettingsPatch', () => {
       /校验失败/u,
     )
     await expect(saveUserSettings({ sandbox: { cpus: 0 } }, home)).rejects.toThrow(/校验失败/u)
+    // `--memory 0` 等于"不限制"，比默认更宽松，必须拒绝
+    await expect(saveUserSettings({ sandbox: { memory: '0g' } }, home)).rejects.toThrow(/校验失败/u)
     await saveUserSettings({ sandbox: { cpus: 4, memory: '8g', pidsLimit: 2048 } }, home)
     const parsed = await readSettingsFile(userSettingsPath(home))
     expect(parsed).toMatchObject({

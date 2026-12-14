@@ -245,6 +245,13 @@ export const SettingsSchema = z.object({
       memory: z
         .string()
         .regex(/^\d+(?:[bkmg])?$/iu, { message: 'memory must look like 512m or 2g' })
+        /**
+         * `--memory 0` 在 Docker 里表示"不限制"，等于把内存上限静默关掉。
+         * 这个键存在的前提是"有一个上限"，所以零值必须拒绝。
+         */
+        .refine((value) => Number.parseInt(value, 10) > 0, {
+          message: 'memory must be greater than zero',
+        })
         .optional(),
       /**
        * 容器内进程数上限（`docker run --pids-limit`），防 fork 炸弹。

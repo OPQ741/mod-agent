@@ -151,6 +151,7 @@ npm run test:watch -- tests/output-style-runtime.test.ts
 | RUN-12 | Output Style 装配          | Runtime 实际发送给模型的 system prompt 包含选择的风格    | `tests/output-style-runtime.test.ts`                |
 | RUN-13 | Proactive 与权限正交       | Proactive 不得放宽 Policy；无审批时写操作仍被拒绝        | `tests/output-style-runtime.test.ts`                |
 | RUN-14 | SQLite 迁移与重开          | 数据库重开后任务、事件、消息、审批仍可读取               | `tests/sandbox-store.test.ts`                       |
+| RUN-15 | 模型请求体协议契约         | 与官方 Anthropic SDK 的序列化结果逐字段一致              | `tests/model-conformance.test.ts`                   |
 
 ### 3.4 CLI、MCP 与平台
 

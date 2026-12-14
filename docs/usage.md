@@ -210,6 +210,13 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
     "maxChangedFiles": 20, // 超出即失败，防止一次任务改半个仓库
     "maxChangedLines": 2000, // 按 git diff 增删行总和计
   },
+  "sandbox": {
+    "enabled": false, // Docker 沙箱；开启后命令进容器（默认网络 none、只读根）
+    "requireIsolation": false, // 强制真隔离；Docker 不可用即拒绝启动
+    "cpus": 1, // docker run --cpus，默认 1；大仓库并行测试可上调
+    "memory": "2g", // docker run --memory，默认 2g；0 会被拒绝（0 在 Docker 里表示不限制）
+    "pidsLimit": 256, // docker run --pids-limit，默认 256，防 fork 炸弹
+  },
   "checkpoint": false, // 影子快照，默认关；开了才敢让 agent 连跑
 }
 ```
