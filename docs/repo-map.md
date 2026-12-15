@@ -6,6 +6,49 @@
 
 它和 [codebase-map.md](./codebase-map.md) 分工不同：codebase-map 深入 `src/` 内部（目录职责、真实依赖边、结构债与覆盖率），这里只管**仓库这一层**——根配置文件、脚本、工作流、文档集、生成物，以及它们之间的门禁关系。想知道"主循环怎么跑"看 codebase-map；想知道"改 `.github/` 要同步什么"看这里。
 
+## 0. 仓库结构
+
+```tree
+mod-agent/
+│
+├── src/                         # 核心源代码
+│   │
+│   ├── cli/                     # CLI 命令行入口与交互
+│   ├── runtime/                 # Agent Runtime 核心
+│   │   └── loop/                # 唯一的 Agent 主循环
+│   │
+│   ├── model/                   # 模型抽象、适配与网关
+│   ├── tools/                   # 工具注册与执行
+│   ├── policy/                  # 权限策略
+│   ├── sandbox/                 # 命令执行隔离
+│   ├── patch/                   # 文件编辑与 Diff
+│   ├── validation/              # 代码验证
+│
+│   ├── context/                  # 上下文、规则与压缩
+│   ├── planner/                  # 任务规划
+│   ├── store/                    # SQLite / 内存存储
+│   ├── mcp/                      # MCP 接入
+│   ├── skills/                   # Skills
+│   ├── plugins/                  # 插件
+│   ├── worktree/                 # Git Worktree
+│   ├── observability/            # 日志与指标
+│   ├── shared/                   # 公共契约、类型、Schema
+│   ├── sdk/                      # SDK
+│   └── index.ts                  # SDK / 包导出
+│
+├── tests/                        # 单元测试、集成测试
+├── evals/                        # 端到端评测
+├── docs/                         # 架构和使用文档
+├── scripts/                      # 构建、检查、Benchmark
+├── .github/                      # CI/CD
+├── package.json
+├── tsconfig.json
+├── vitest.config.ts
+├── vite.config.ts
+├── AGENTS.md
+└── README.md
+```
+
 ## 1. 一张图看懂流动方向
 
 ```mermaid
