@@ -62,6 +62,20 @@ export function formatSandboxUnavailableReport(input: {
   return `${lines.join('\n')}\n`
 }
 
+/**
+ * 传输层摘要。
+ *
+ * 只打印附加头的**名字**：它们的值可能是 `${ENV}` 展开出来的真凭证，
+ * 回显到 `doctor` 等于把 key 写进终端回滚缓冲和日志采集。
+ */
+function formatTransport(transport: NonNullable<ProviderAuth['transport']>): string {
+  const parts = [`auth=${transport.authStyle}`]
+  if (transport.headerNames.length > 0) parts.push(`附加头 ${transport.headerNames.join(', ')}`)
+  const query = Object.entries(transport.query)
+  if (query.length > 0) parts.push(`query ${query.map(([k, v]) => `${k}=${v}`).join(', ')}`)
+  return parts.join(' · ')
+}
+
 export function formatDoctorReport(
   report: DoctorReport,
   auth: ProviderAuth,
@@ -149,6 +163,7 @@ export function formatDoctorReport(
   lines.push(
     `模型后端    ${auth.id} · 凭证 ${credentialState}`,
     `模型端点    ${auth.baseUrl ?? '(后端默认)'}`,
+    ...(auth.transport ? [`传输        ${formatTransport(auth.transport)}`] : []),
     `凭证来源    ${credentialSource}`,
     ...auth.notes.map((note) => `            ${note}`),
     `模型窗口    ${settings.model ?? '(provider default)'} · ${contextWindowTokens} tokens（${

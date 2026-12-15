@@ -13,6 +13,13 @@ import { loadCredentials, saveProfileCredential } from './credentials'
 import type { CliIo } from './io'
 import { normalizeProviderId } from './provider'
 import { getMcpHttp } from '../mcp/http-security'
+import {
+  ModelAuthStyleSchema,
+  appendQuery,
+  buildAuthHeader,
+  resolveTransport,
+  type ModelAuthStyle,
+} from '../shared/transport'
 
 /**
  * 根命令的 `--provider` 与子命令共用同一套别名（`openai` / `claude` / `compat`）。
@@ -30,6 +37,38 @@ export interface ModelCommandContext {
   env: NodeJS.ProcessEnv
   homeDir?: string
   setExitCode: (code: number) => void
+}
+
+/** commander 的可重复选项收集器（`--header A=1 --header B=2`）。 */
+function collectPair(value: string, previous: string[]): string[] {
+  return [...previous, value]
+}
+
+/**
+ * `name=value` → 记录。
+ *
+ * 以**第一个** `=` 切分：base64 / JWT 形态的值自身可能带 `=`，从第一个切
+ * 才能保住它们（不切会让 `X-Foo=abc==` 变成键 `abc` 的垃圾）。
+ */
+function parsePairs(entries: readonly string[], label: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const entry of entries) {
+    const at = entry.indexOf('=')
+    if (at <= 0) throw new Error(`${label} 需要 name=value 形式：${entry}`)
+    const name = entry.slice(0, at).trim()
+    const value = entry.slice(at + 1).trim()
+    if (!name || !value) throw new Error(`${label} 需要 name=value 形式：${entry}`)
+    out[name] = value
+  }
+  return out
+}
+
+function requireAuthStyle(raw: string): ModelAuthStyle {
+  const parsed = ModelAuthStyleSchema.safeParse(raw)
+  if (!parsed.success) {
+    throw new Error(`--auth-style 非法：${raw}（可选 bearer | x-api-key | api-key | none）`)
+  }
+  return parsed.data
 }
 
 function profileSummary(profile: ModelProfile): string {
@@ -63,9 +102,29 @@ async function testProfile(
       ? (context.env.ANTHROPIC_API_KEY ?? profileKey ?? stored.values?.anthropic?.apiKey)
       : (context.env.OPENAI_API_KEY ?? profileKey ?? stored.values?.openai?.apiKey)
   const authRequired = profile.provider === 'anthropic' || profile.authRequired
-  if (authRequired && !key) {
-    const envName = profile.provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY'
-    const credentialPath = profile.provider === 'anthropic' ? 'anthropic.apiKey' : 'openai.apiKey'
+  const envName = profile.provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY'
+  const credentialPath = profile.provider === 'anthropic' ? 'anthropic.apiKey' : 'openai.apiKey'
+  /**
+   * 传输层必须先解析：`authStyle: 'none'` 的匿名网关本来就不该有 key，
+   * 而 Azure 这类端点没有 `api-version` 一定 400 —— 少了这一步，
+   * `models test` 会把"配置问题"报成"鉴权失败"。
+   */
+  let transport
+  try {
+    transport = resolveTransport(
+      {
+        authStyle: profile.authStyle,
+        extraHeaders: profile.extraHeaders,
+        extraQuery: profile.extraQuery,
+      },
+      context.env,
+      profile.provider,
+    )
+  } catch (error) {
+    return { ok: false, message: error instanceof Error ? error.message : String(error) }
+  }
+  const authNeeded = authRequired && transport.authStyle !== 'none'
+  if (authNeeded && !key) {
     return {
       ok: false,
       message:
@@ -73,13 +132,11 @@ async function testProfile(
         `或 ~/.mod/credentials 中的 ${credentialPath}`,
     }
   }
-  const headers: Record<string, string> = { accept: 'application/json' }
-  if (profile.provider === 'anthropic') {
-    if (key !== undefined) headers['x-api-key'] = key
-    headers['anthropic-version'] = '2023-06-01'
-  } else if (key) headers.authorization = `Bearer ${key}`
+  const headers: Record<string, string> = { accept: 'application/json', ...transport.headers }
+  if (profile.provider === 'anthropic') headers['anthropic-version'] = '2023-06-01'
+  Object.assign(headers, buildAuthHeader(transport.authStyle, key))
 
-  const endpoint = modelListEndpoint(profile)
+  const endpoint = appendQuery(modelListEndpoint(profile), transport.query)
   try {
     const response = await getMcpHttp(
       endpoint,
@@ -168,6 +225,22 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .option('--name <name>', '显示名称')
     .option('--credential-ref <id>', '该 Profile 使用的凭证槽位（默认使用 Profile ID）')
     .option('--auth <mode>', '认证策略：required | optional（默认 optional）', 'optional')
+    .option(
+      '--auth-style <style>',
+      '鉴权头：bearer | x-api-key | api-key | none（默认按 provider 推断）',
+    )
+    .option(
+      '--header <name=value>',
+      '附加请求头，可重复；值支持 ${ENV_VAR} 占位（不接受明文凭证）',
+      collectPair,
+      [],
+    )
+    .option(
+      '--query <name=value>',
+      '附加 query 参数，可重复（如 Azure 的 api-version）',
+      collectPair,
+      [],
+    )
     .option('--allow-private-network', '允许 models test 访问本机/私网端点（仅对可信端点使用）')
     .option('--context-window <tokens>', '上下文窗口 token 数')
     .option('--input-price <usd>', '每百万输入 token 价格')
@@ -186,6 +259,9 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           inputPrice?: string
           outputPrice?: string
           auth?: string
+          authStyle?: string
+          header?: string[]
+          query?: string[]
           allowPrivateNetwork?: boolean
           force?: boolean
         },
@@ -214,6 +290,15 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
             baseUrl,
             authRequired: provider === 'anthropic' || options.auth === 'required',
             allowPrivateNetwork: Boolean(options.allowPrivateNetwork),
+            ...(options.authStyle !== undefined
+              ? { authStyle: requireAuthStyle(options.authStyle) }
+              : {}),
+            ...(options.header && options.header.length > 0
+              ? { extraHeaders: parsePairs(options.header, '--header') }
+              : {}),
+            ...(options.query && options.query.length > 0
+              ? { extraQuery: parsePairs(options.query, '--query') }
+              : {}),
             ...(options.auth !== 'required' && options.auth !== 'optional'
               ? (() => {
                   throw new Error('--auth 只能是 required 或 optional')
@@ -305,6 +390,14 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .option('--base-url <url>', 'API Base URL')
     .option('--credential-ref <id>', '该 Profile 使用的凭证槽位')
     .option('--auth <mode>', 'required | optional')
+    .option('--auth-style <style>', '鉴权头：bearer | x-api-key | api-key | none（不写则保持不变）')
+    .option('--header <name=value>', '附加请求头，可重复（整体覆盖原有附加头）', collectPair, [])
+    .option(
+      '--query <name=value>',
+      '附加 query 参数，可重复（整体覆盖原有 query）',
+      collectPair,
+      [],
+    )
     .option('--allow-private-network', '允许 models test 访问本机/私网端点')
     .option('--public-only', '撤销私网端点访问许可')
     .option('--context-window <tokens>', '上下文窗口 token 数')
@@ -320,6 +413,9 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           baseUrl?: string
           credentialRef?: string
           auth?: string
+          authStyle?: string
+          header?: string[]
+          query?: string[]
           allowPrivateNetwork?: boolean
           publicOnly?: boolean
           contextWindow?: string
@@ -374,6 +470,15 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
               (options.auth !== undefined ? options.auth === 'required' : current.authRequired),
             ...(options.allowPrivateNetwork ? { allowPrivateNetwork: true } : {}),
             ...(options.publicOnly ? { allowPrivateNetwork: false } : {}),
+            ...(options.authStyle !== undefined
+              ? { authStyle: requireAuthStyle(options.authStyle) }
+              : {}),
+            ...(options.header && options.header.length > 0
+              ? { extraHeaders: parsePairs(options.header, '--header') }
+              : {}),
+            ...(options.query && options.query.length > 0
+              ? { extraQuery: parsePairs(options.query, '--query') }
+              : {}),
             ...(options.contextWindow !== undefined
               ? { contextWindowTokens: Number(options.contextWindow) }
               : {}),

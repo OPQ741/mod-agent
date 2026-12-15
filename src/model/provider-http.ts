@@ -10,6 +10,7 @@
  */
 
 import { AppError } from '../shared/errors'
+import { appendQuery } from '../shared/transport'
 
 /**
  * HTTP 状态码 → 可重试性可由上层判断的 AppError。
@@ -59,6 +60,8 @@ export interface PostJsonOptions {
   url: string
   headers: Record<string, string>
   body: unknown
+  /** 附加 query（Azure 的 api-version 等）；与 URL 里已有的参数合并。 */
+  query?: Readonly<Record<string, string>>
   signal?: AbortSignal
   /** 注入点：测试用假的 fetch 断言拼装结果，生产用 `globalThis.fetch`。 */
   fetchImpl: typeof fetch
@@ -71,9 +74,10 @@ export interface PostJsonOptions {
  * 非 2xx → `classifyHttpError`。适配器不需要再各自 `try/catch` 一遍。
  */
 export async function postJson(options: PostJsonOptions): Promise<Response> {
+  const url = options.query ? appendQuery(options.url, options.query) : options.url
   let response: Response
   try {
-    response = await options.fetchImpl(options.url, {
+    response = await options.fetchImpl(url, {
       method: 'POST',
       headers: options.headers,
       body: JSON.stringify(options.body),

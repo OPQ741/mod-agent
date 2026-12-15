@@ -17,6 +17,7 @@ import { z } from 'zod'
 import { OutputStyleSchema } from '../shared/contracts'
 import { isRecord } from '../shared/guards'
 import { HttpUrlSchema } from '../shared/url'
+import { TransportFields } from '../shared/transport'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -87,6 +88,12 @@ export const SettingsSchema = z.object({
     .trim()
     .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/)
     .optional(),
+  /**
+   * 传输层：鉴权风格 / 附加头 / 附加 query（来源：`mod models use` 或手写）。
+   *
+   * 与 `profiles.ts` 共用 shared/transport.ts 的定义与校验，两处不会漂移。
+   */
+  ...TransportFields,
   /** overview.md §1.2 任务模式。 */
   mode: z.enum(['ask', 'plan', 'edit', 'autopilot']).optional(),
   /** 表达风格；与任务模式、权限档位互不影响。 */
@@ -630,14 +637,26 @@ export function displaySettingsPath(): string {
 }
 
 /**
+ * 写入用的补丁类型。
+ *
+ * 值为 `null` 表示**从文件里删掉这个键** —— 有些状态必须能被主动清掉：
+ * 从一个 Azure 档案切到普通 OpenAI 端点时，残留的 `extraQuery.api-version`
+ * 与 `api-key` 鉴权风格会静默送出错误请求。合并语义里 `undefined` 是"没提到"，
+ * 不能兼任"删掉"，所以单独用一个 `null`。
+ */
+export type SettingsPatch = {
+  [K in keyof SettingsInput]?: SettingsInput[K] | null
+}
+
+/**
  * 写入用户级 settings（首次引导 / 旧配置迁移用，不对外提供编辑入口）。
  *
- * 合并语义：对象递归合并、数组与标量整体替换，未知键保留 —— 只补字段，
- * 不替用户重排或删掉别的配置。写入前用同一份 schema 校验，
+ * 合并语义：对象递归合并、数组与标量整体替换、`null` 删除键、未知键保留 ——
+ * 只补字段，不替用户重排或删掉别的配置。写入前用同一份 schema 校验，
  * 写坏文件比写不进去更难收拾。
  */
 export async function saveUserSettings(
-  patch: SettingsInput,
+  patch: SettingsPatch,
   homeDir: string = os.homedir(),
 ): Promise<string> {
   const file = userSettingsPath(homeDir)
@@ -669,8 +688,9 @@ export async function saveUserSettings(
 
 /**
  * 把迁移 / 首次引导产生的补丁合到已解析的配置上。
- * 只认 `model` / `provider` / `baseUrl` 三个标量：这三个字段的补丁同时写盘，
- * 本次运行必须立刻看到同样的值，否则会出现"文件已改、进程还用旧值"。
+ *
+ * 认 `model` / `provider` / `baseUrl` / `authRequired` 与三个传输字段：这些字段的
+ * 补丁同时写盘，本次运行必须立刻看到同样的值，否则会出现"文件已改、进程还用旧值"。
  */
 export function applyScalarSettingsPatch(base: Settings, patch: SettingsInput): Settings {
   const next: Settings = { ...base }
@@ -678,6 +698,9 @@ export function applyScalarSettingsPatch(base: Settings, patch: SettingsInput): 
   if (patch.provider !== undefined) next.provider = patch.provider
   if (patch.baseUrl !== undefined) next.baseUrl = patch.baseUrl
   if (patch.authRequired !== undefined) next.authRequired = patch.authRequired
+  if (patch.authStyle !== undefined) next.authStyle = patch.authStyle
+  if (patch.extraHeaders !== undefined) next.extraHeaders = patch.extraHeaders
+  if (patch.extraQuery !== undefined) next.extraQuery = patch.extraQuery
   return next
 }
 
@@ -688,6 +711,11 @@ function deepMergeObjects(
   const out: Record<string, unknown> = { ...base }
   for (const [key, value] of Object.entries(patch)) {
     if (value === undefined) continue
+    // null 是显式删除：序列化进文件会变成合法但无意义的 null，所以从底座上摘掉
+    if (value === null) {
+      delete out[key]
+      continue
+    }
     const current = out[key]
     out[key] = isRecord(current) && isRecord(value) ? deepMergeObjects(current, value) : value
   }

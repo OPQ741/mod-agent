@@ -8,6 +8,7 @@ import path from 'node:path'
 import { z } from 'zod'
 import { HttpUrlSchema } from '../shared/url'
 import { errnoCode } from '../shared/guards'
+import { TransportFields, defaultAuthStyle } from '../shared/transport'
 
 export const ModelProtocolSchema = z.enum(['anthropic', 'openai-compat'])
 const ModelBaseUrlSchema = HttpUrlSchema.refine(
@@ -47,6 +48,13 @@ export const ModelProfileSchema = z
     allowPrivateNetwork: z.boolean().default(false),
     contextWindowTokens: z.number().int().positive().max(10_000_000).optional(),
     pricing: PricingSchema.optional(),
+    /**
+     * 传输层：鉴权风格、附加头、附加 query（Azure 的 api-version、企业网关的路由头）。
+     *
+     * 与协议正交 —— 同一份 Chat Completions 请求体，可以被 bearer、`api-key`、
+     * 或带签名头的企业网关分别接受。详见 shared/transport.ts。
+     */
+    ...TransportFields,
   })
   .strict()
 
@@ -145,6 +153,17 @@ export function profileToSettingsPatch(profile: ModelProfile) {
     baseUrl: profile.baseUrl,
     authRequired: profile.authRequired,
     credentialRef: profile.credentialRef ?? profile.id,
+    /**
+     * 传输层必须一起搬过去，而且要**显式归一化**。
+     *
+     * 只切 model/baseUrl 不切鉴权风格，是"看起来切了、请求还是 401"的经典来源：
+     * 从 Azure 档案切回 Anthropic 时，残留的 `api-key` 风格会让请求发不出
+     * `x-api-key`。所以 `authStyle` 永远写具体值；档案没声明的附加头/query
+     * 用 `null` 显式清空（合并语义里 `null` = 删除键，`undefined` = 没提到）。
+     */
+    authStyle: profile.authStyle ?? defaultAuthStyle(profile.provider),
+    extraHeaders: profile.extraHeaders ?? null,
+    extraQuery: profile.extraQuery ?? null,
     ...(profile.contextWindowTokens
       ? { limits: { contextWindowTokens: profile.contextWindowTokens } }
       : {}),

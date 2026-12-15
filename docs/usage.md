@@ -51,6 +51,23 @@ mod --provider openai-compat --base-url https://api.deepseek.com/v1 --model deep
 
 三个参数只覆盖本次进程：`--provider` 接受 `anthropic` 与 `openai-compat`（OpenAI / DeepSeek / Moonshot / 本地 vLLM / Ollama 等一切 chat-completions 兼容端点），`--base-url` 只接受 http(s) 地址，`--model` 不写则用配置或后端默认模型。Key 仍然只从环境变量或 `~/.mod/credentials` 读取。`mod doctor` 与 `mod config show` 会带上这三个覆盖项，方便确认"我传的参数到底生效了没有"。
 
+协议只有两套（Anthropic Messages 与 OpenAI Chat Completions），但**传输**可以配置：同一份请求体，可以被 bearer、`api-key` 头或带路由头的企业网关分别接受。需要换鉴权头或补版本参数时，用 `models add` 的三个传输参数，而不是改协议代码：
+
+```powershell
+# Azure OpenAI：路径按部署拼到 baseUrl，版本走 query，鉴权走 api-key 头
+mod models add --id azure --provider openai-compat --model gpt-4o `
+  --base-url https://res.openai.azure.com/openai/deployments/prod `
+  --auth required --auth-style api-key --query api-version=2024-10-21 `
+
+# 企业网关：附加头只接受 ${ENV} 占位，凭证仍留在环境变量里
+# PowerShell 下务必用单引号，否则 ${TENANT_ID} 会被 shell 先展开成空值
+mod models add --id gw --provider anthropic --model claude-sonnet-4 `
+  --base-url https://llm-gw.corp.example.com `
+  --header 'x-tenant-id=${TENANT_ID}' --header x-route=anthropic
+```
+
+`--auth-style` 取 `bearer` / `x-api-key` / `api-key` / `none`（省略时按 provider 推断：anthropic → `x-api-key`，openai-compat → `bearer`）；`none` 表示网关侧已完成鉴权，此时不要求 Key。`--header` 与 `--query` 的值只能是字面量（非密）或 `${ENV_VAR}` 占位 —— 疑似凭证的值会被 schema 直接拒绝，`authorization` / `x-api-key` / `api-key` / `content-type` 等受管头也不允许覆盖。`baseUrl` 依旧不允许带 query，版本参数请写 `--query`。
+
 配置文件使用固定字段名：例如端点字段是 `baseUrl`，不是 `baseURL`。加载配置时，未知的顶层字段会给出明确警告并被忽略，避免拼写错误看似保存成功、实际没有生效。凭证字段（如 `apiKey` / `token`）不会作为 settings 生效值读取；Provider 级凭证使用 `mod config set-key`，模型档案独立凭证使用 `mod models set-key <id>`，也可使用环境变量。当前配置文件位置为工作区 `.mod/settings.json`、用户 `~/.mod/settings.json`；项目配置可能影响权限与 MCP，只有信任工作区后才会加载。
 
 Key 需要轮换、写坏或换槽位时，用 `mod config set-key`：隐藏输入、只写 `~/.mod/credentials`，不改 `settings.json`；`--provider` 只决定写哪个后端槽位（默认取当前生效后端），与 `settings.provider` 不一致时会提示。非交互环境会直接拒绝 —— CI 请用 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`，Key 永远不作为命令行参数传入。
@@ -191,6 +208,9 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
   "model": "your-model-id", // 默认模型；必填项（见下方说明）
   "provider": "anthropic", // 供应商；API Key 只走 env 或 credentials 文件
   "baseUrl": "https://your-proxy.example.com", // 可选：代理 / 兼容端点；只接受 http(s)，OpenAI 兼容地址通常要带 /v1
+  "authStyle": "bearer", // 可选：bearer | x-api-key | api-key | none；省略按 provider 推断
+  "extraHeaders": { "x-tenant-id": "${TENANT_ID}" }, // 可选：附加头，值只允许字面量（非密）或 ${ENV} 占位
+  "extraQuery": { "api-version": "2024-10-21" }, // 可选：附加 query（Azure 等）；baseUrl 本身仍禁 query
   "mode": "plan", // 默认任务模式
   "outputStyle": "default", // default | proactive | concise | explanatory | learning
   "auto": "medium", // 静态放权档位 low|medium|high
@@ -231,6 +251,7 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 | -------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------- |
 | `apiKey`                                     | 环境变量 或 `~/.mod/credentials`                          | 写进 settings 会被忽略并告警；环境变量优先                |
 | `provider` / `baseUrl` / `model`             | settings 各层（用户 / 团队 / 项目 / `--settings` / 托管） | 命令行 `--provider` `--base-url` `--model` 只覆盖本次进程 |
+| `authStyle` / `extraHeaders` / `extraQuery`  | settings 各层，或由 `mod models use` 写入                 | 切档案时会整体重写：档案没声明的附加头/query 会被清掉     |
 | 其余（`mode`、`permissions`、`mcpServers`…） | settings 各层                                             | 合并规则见 [security.md §4.1](./security.md)              |
 
 旧版 `~/.mod/credentials` 里的 `provider` / `baseUrl` 已废弃：启动时会自动迁移到 `~/.mod/settings.json` 并从凭证文件删除；settings 已有值时以 settings 为准。`baseUrl` 是全局一份，装不下两个后端的端点，所以**不属于当前后端的旧端点会留在凭证文件**，切回那个后端时再迁移，不会被静默删掉。settings 解析失败时迁移整体跳过（既不写也不删），运行继续走旧字段，修好 JSON 后下次启动自动补齐。
@@ -379,13 +400,19 @@ mod config set-key --provider openai-compat
 ```
 
 模型档案保存在 `~/.mod/models.json`，只包含模型 ID、协议、Base URL、
-认证策略、凭证引用及可选上下文/价格信息，不保存 API Key。独立 Key 只保存在
+认证策略、传输参数（`authStyle` / `extraHeaders` / `extraQuery`）、凭证引用及可选上下文/价格信息，不保存 API Key。独立 Key 只保存在
 `~/.mod/credentials` 的 `profiles` 映射中；环境变量仍优先于 Profile Key，
 Profile Key 优先于旧版 Provider 级 Key。使用 `mod models edit <id>` 修改档案，
 `mod models remove <id>` 删除档案；删除档案不会自动删除凭证。
 `mod models test <id>`（别名 `discover`）只探测标准 `/models` 接口，
 不会产生推理费用。部分服务商不支持模型列表接口，404/405 不代表
 聊天推理接口一定不可用；真实推理、流式与工具调用仍需单独验证。
+`mod models test` 会带上档案里的 `authStyle`、附加头与 query —— 否则 Azure
+这类端点缺少 `api-version` 时，失败原因会被误报成鉴权错误。
+
+需要额外的请求头或版本参数时（企业网关、Azure），用 `models add --header` /
+`--query` / `--auth-style` 配置；它们的校验规则与限制见 §1 的说明。`mod doctor`
+会打印一行 `传输`，显示鉴权风格、附加头的**名字**（不回显取值）与 query 键值。
 
 配置检查：
 

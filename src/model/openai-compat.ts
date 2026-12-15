@@ -29,6 +29,7 @@ import {
 import { stringifyBlocks } from './message-blocks'
 import { parseArgsSafely } from './json-args'
 import { postJson } from './provider-http'
+import { buildAuthHeader, type ModelAuthStyle } from '../shared/transport'
 import { parseSseJson, readSseEvents } from './streaming'
 
 /** 兼容旧入口：曾经从本模块能拿到这个函数，外部引用不断。 */
@@ -37,6 +38,15 @@ export { parseArgsSafely }
 export interface OpenAICompatOptions {
   baseUrl: string
   apiKey?: string
+  /**
+   * 鉴权头风格：`bearer`（OpenAI/DeepSeek/通义/Gemini 兼容层）、`api-key`（Azure）、
+   * `none`（本地匿名端点）。默认 bearer。
+   */
+  authStyle?: ModelAuthStyle
+  /** 附加请求头（已展开 `${VAR}`）；鉴权头由 `authStyle` 负责，不接受覆盖。 */
+  extraHeaders?: Readonly<Record<string, string>>
+  /** 附加 query（已展开 `${VAR}`），如 Azure 的 `api-version`。 */
+  query?: Readonly<Record<string, string>>
   /** 注入 fetch，便于测试用录制的 fixture 断言拼装结果。 */
   fetchImpl?: typeof fetch
   /** 组织头，可选。 */
@@ -60,6 +70,9 @@ export class OpenAICompatProvider implements ModelProvider {
 
   private readonly baseUrl: string
   private readonly apiKey: string | undefined
+  private readonly authStyle: ModelAuthStyle
+  private readonly extraHeaders: Readonly<Record<string, string>>
+  private readonly query: Readonly<Record<string, string>>
   private readonly doFetch: typeof fetch
   private readonly organization: string | undefined
   private readonly pricing: ModelPricing
@@ -76,6 +89,9 @@ export class OpenAICompatProvider implements ModelProvider {
   constructor(options: OpenAICompatOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
     this.apiKey = options.apiKey
+    this.authStyle = options.authStyle ?? 'bearer'
+    this.extraHeaders = options.extraHeaders ?? {}
+    this.query = options.query ?? {}
     this.doFetch = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
     this.organization = options.organization
     this.pricing = options.pricing ?? DEFAULT_PRICING
@@ -124,15 +140,24 @@ export class OpenAICompatProvider implements ModelProvider {
   }
 
   private async post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
-    const headers: Record<string, string> = { 'content-type': 'application/json' }
-    if (this.apiKey) headers.authorization = `Bearer ${this.apiKey}`
+    /**
+     * 头的顺序是刻意的：附加头先铺，`authStyle` 生成的鉴权头最后写 ——
+     * 即使有人绕过 schema 校验硬塞了 `Authorization`，也以本次鉴权风格为准，
+     * 不会出现"两个来源各写一个头、谁生效看运气"。
+     */
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      ...this.extraHeaders,
+    }
     if (this.organization) headers['openai-organization'] = this.organization
+    Object.assign(headers, buildAuthHeader(this.authStyle, this.apiKey))
 
     // 错误翻译统一在 provider-http：取消 → MODEL_TIMEOUT，网络 → MODEL_NETWORK，非 2xx → classifyHttpError
     return postJson({
       url: `${this.baseUrl}/chat/completions`,
       headers,
       body,
+      query: this.query,
       fetchImpl: this.doFetch,
       ...(signal ? { signal } : {}),
     })

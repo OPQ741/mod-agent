@@ -28,6 +28,7 @@ import {
 import { parseArgsSafely } from './json-args'
 import { stringifyBlocks } from './message-blocks'
 import { postJson } from './provider-http'
+import { buildAuthHeader, type ModelAuthStyle } from '../shared/transport'
 import { parseSseJson, readSseEvents } from './streaming'
 import { isRecord } from '../shared/guards'
 
@@ -35,6 +36,18 @@ export interface AnthropicOptions {
   baseUrl?: string
   apiKey?: string
   anthropicVersion?: string
+  /**
+   * 鉴权头风格：默认 `x-api-key`（Anthropic 原生）。
+   *
+   * 走企业网关 / 代理时常见两种变体：`bearer`（网关照自己的规则验 token，
+   * 由它换成上游真 key）与 `none`（网关侧已鉴权）。注意 `authStyle: 'none'`
+   * 同时意味着**不再要求 apiKey**，这是匿名网关唯一能用起来的形态。
+   */
+  authStyle?: ModelAuthStyle
+  /** 附加请求头（已展开 `${VAR}`）；鉴权头由 `authStyle` 负责，不接受覆盖。 */
+  extraHeaders?: Readonly<Record<string, string>>
+  /** 附加 query（已展开 `${VAR}`）。 */
+  query?: Readonly<Record<string, string>>
   fetchImpl?: typeof fetch
   /** 费用估算单价；不传则用内置默认价（见 `model/catalog.ts`）。 */
   pricing?: ModelPricing
@@ -63,6 +76,9 @@ export class AnthropicProvider implements ModelProvider {
   private readonly baseUrl: string
   private readonly apiKey: string | undefined
   private readonly version: string
+  private readonly authStyle: ModelAuthStyle
+  private readonly extraHeaders: Readonly<Record<string, string>>
+  private readonly query: Readonly<Record<string, string>>
   private readonly doFetch: typeof fetch
   private readonly pricing: ModelPricing
   private readonly promptCache: boolean
@@ -71,6 +87,9 @@ export class AnthropicProvider implements ModelProvider {
     this.baseUrl = (options.baseUrl ?? 'https://api.anthropic.com').replace(/\/+$/, '')
     this.apiKey = options.apiKey
     this.version = options.anthropicVersion ?? '2023-06-01'
+    this.authStyle = options.authStyle ?? 'x-api-key'
+    this.extraHeaders = options.extraHeaders ?? {}
+    this.query = options.query ?? {}
     this.doFetch = options.fetchImpl ?? globalThis.fetch.bind(globalThis)
     this.pricing = options.pricing ?? DEFAULT_PRICING
     this.promptCache = options.promptCache ?? true
@@ -104,19 +123,27 @@ export class AnthropicProvider implements ModelProvider {
   }
 
   private async post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
-    if (!this.apiKey) {
+    /**
+     * `authStyle: 'none'` 表示"网关侧已完成鉴权"，此时没有 Key 也允许发请求；
+     * 其余风格缺 Key 仍然在入口拦下，而不是发一个空头去换一个难解释的 401。
+     */
+    if (!this.apiKey && this.authStyle !== 'none') {
       throw new AppError('MODEL_AUTH_FAILED', 'Anthropic provider requires an apiKey')
     }
+
+    const headers: Record<string, string> = {
+      'content-type': 'application/json',
+      'anthropic-version': this.version,
+      ...this.extraHeaders,
+    }
+    Object.assign(headers, buildAuthHeader(this.authStyle, this.apiKey))
 
     // 网络、取消、非 2xx 的错误翻译统一在 provider-http 里，两个适配器共用一套
     return postJson({
       url: `${this.baseUrl}/v1/messages`,
-      headers: {
-        'content-type': 'application/json',
-        'anthropic-version': this.version,
-        'x-api-key': this.apiKey,
-      },
+      headers,
       body,
+      query: this.query,
       fetchImpl: this.doFetch,
       ...(signal ? { signal } : {}),
     })

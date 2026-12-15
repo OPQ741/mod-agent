@@ -78,7 +78,31 @@ mod models use deepseek
 
 凭证文件仍位于 `~/.mod/credentials`，Profile Key 单独存放在 `profiles` 映射中；`models.json` 和 `settings.json` 只保存凭证引用，不保存 Key。文件目录权限为 `0700`，凭证文件为 `0600`（Windows 按平台权限语义处理）。
 
-### 1.4 协议契约测试：官方 SDK 当对端
+### 1.4 传输层参数化（协议 ≠ 传输）
+
+协议决定"请求体长什么样"，传输决定"请求怎么到达、谁证明我是我"。把传输硬编码进适配器，等于每接一家企业网关就改一次协议代码 —— 而 Azure、Cloudflare AI Gateway、内网网关用的都是同一份 Chat Completions 请求体。所以传输被下沉成配置（`src/shared/transport.ts`）：
+
+| 字段           | 作用                                                    | 典型来源                                                         |
+| -------------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
+| `authStyle`    | 鉴权头风格：`bearer` / `x-api-key` / `api-key` / `none` | Azure 用 `api-key`；企业网关常用 `bearer`；匿名本地端点用 `none` |
+| `extraHeaders` | 附加请求头，值只允许字面量（非密）或 `${ENV_VAR}`       | 网关的租户 / 路由头                                              |
+| `extraQuery`   | 附加 query，如 `api-version`                            | Azure OpenAI                                                     |
+
+```bash
+mod models add --id azure --provider openai-compat --model gpt-4o \
+  --base-url https://res.openai.azure.com/openai/deployments/prod \
+  --auth required --auth-style api-key --query api-version=2024-10-21
+```
+
+三条约束是刻意的：
+
+- **凭证不能进配置文件**：`extraHeaders` / `extraQuery` 的值若命中"像凭证"的启发式（`sk-`、`ghp_`、`AIza`、`AKIA`、JWT、32 位以上高熵串）会被 schema 拒绝，只允许 `${ENV_VAR}`；
+- **受管头不可覆盖**：`authorization` / `x-api-key` / `api-key` / `content-type` / `anthropic-version` 由适配器写，想换鉴权头请改 `authStyle`，避免两个来源同时写同一个头；
+- **`baseUrl` 仍禁 query**：需要版本参数就写 `extraQuery`，"URL 里混进 token"这类事故在 schema 层就不可能发生。
+
+`profileToSettingsPatch` 会把三个字段一起搬到 `settings.json`，档案里没声明的附加头 / query 用 `null` 显式清空 —— 否则从 Azure 档案切到普通端点时，残留的 `api-version` 会静默跟着新端点发出去。
+
+### 1.5 协议契约测试：官方 SDK 当对端
 
 适配器继续自研（零运行时依赖，见 [ADR 2026-12-10](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md)），但"自己拼的 JSON 是不是 Anthropic 的形状"不能只靠读文档断言。`tests/model-conformance.test.ts` 把 `@anthropic-ai/sdk` 当**测试对端**（devDependency）：用 SDK 的 `fetch` 注入点在进程内截获它生成的请求体，再与 `AnthropicProvider` 的请求体逐字段比对，不触网。
 

@@ -28,6 +28,7 @@ import { isRecord, stringField } from '../shared/guards'
 import { formatDoctorReport } from './doctor'
 import { loadModelProfiles, profileToSettingsPatch, type ModelProfile } from '../model/profiles'
 import { saveUserSettings } from '../config/settings'
+import { defaultAuthStyle } from '../shared/transport'
 
 export interface SessionOptions {
   workspaceRoot: string
@@ -146,6 +147,12 @@ export class CliSession {
       baseUrl: profile.baseUrl,
       authRequired: profile.authRequired,
       credentialRef: profile.credentialRef ?? profile.id,
+      /**
+       * 传输层跟着档案走，且必须**覆盖**而不是"有则改之"：
+       * 上一个档案留下的 `api-key` 鉴权风格或 `api-version` query，套在新端点上
+       * 不会报错，只会送出一个不会被接受的请求。
+       */
+      authStyle: profile.authStyle ?? defaultAuthStyle(profile.provider),
       ...(profile.contextWindowTokens
         ? {
             limits: {
@@ -156,6 +163,14 @@ export class CliSession {
         : {}),
       ...(profile.pricing ? { pricing: profile.pricing } : {}),
     }
+    /**
+     * 档案没声明的附加头/query 必须**删掉**，不能留在展开结果里：
+     * `...this.settings` 会把上一个档案的 `api-version` 带进本次运行。
+     */
+    if (profile.extraHeaders) nextSettings.extraHeaders = profile.extraHeaders
+    else delete nextSettings.extraHeaders
+    if (profile.extraQuery) nextSettings.extraQuery = profile.extraQuery
+    else delete nextSettings.extraQuery
     const resolution = await resolveProvider({
       settings: nextSettings,
       env: this.env,

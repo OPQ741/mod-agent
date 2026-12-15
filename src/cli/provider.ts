@@ -9,6 +9,7 @@
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import { createModelAdapter } from '../model/adapter-registry'
+import { type ModelAuthStyle, resolveTransport } from '../shared/transport'
 import { ScriptedProvider } from '../model/scripted'
 import type { ModelProvider } from '../model/types'
 import type { ScriptStep } from '../model/scripted'
@@ -44,6 +45,17 @@ export interface ProviderAuth {
   baseUrlEnv?: string
   /** 本次实际使用的端点（不含凭证），用于诊断与 `/model` 展示。 */
   baseUrl?: string
+  /**
+   * 传输层摘要（诊断用）：只带鉴权风格、附加头**名字**与 query 键值。
+   *
+   * 附加头的**值永远不进这里** —— 它们可能来自 `${ENV}` 展开，回显等于把凭证
+   * 打进 `doctor` 输出与日志。query 值可以展示：schema 已保证它不是凭证。
+   */
+  transport?: {
+    authStyle: ModelAuthStyle
+    headerNames: string[]
+    query: Record<string, string>
+  }
 }
 
 export interface ProviderResolution extends ProviderAuth {
@@ -128,6 +140,19 @@ export async function resolveProvider(
     const envBaseUrl = env[CREDENTIAL_ENV.anthropicBaseUrl]
     const fileBaseUrl = saved?.anthropic?.baseUrl
     const baseUrl = settingsBaseUrl ?? envBaseUrl ?? fileBaseUrl
+    /**
+     * 传输层在同一次解析里完成 `${ENV}` 展开：缺变量要在这里就报错，
+     * 而不是发出一个空 `x-api-key` 去换一个难归因的 401。
+     */
+    const transport = resolveTransport(
+      {
+        authStyle: settings.authStyle,
+        extraHeaders: settings.extraHeaders,
+        extraQuery: settings.extraQuery,
+      },
+      env,
+      'anthropic',
+    )
     if (settingsBaseUrl && fileBaseUrl && !sameUrl(settingsBaseUrl, fileBaseUrl)) {
       notes.push(`settings.baseUrl 覆盖凭证文件里的 anthropic 端点（凭证文件里是 ${fileBaseUrl}）`)
     } else if (!settingsBaseUrl && !envBaseUrl && fileBaseUrl) {
@@ -140,7 +165,7 @@ export async function resolveProvider(
         : fileKey
           ? 'file'
           : 'none'
-    if (!apiKey) {
+    if (!apiKey && transport.authStyle !== 'none') {
       notes.push(
         `缺少模型凭证：设置 ${CREDENTIAL_ENV.anthropicKey}，或运行交互式首次配置写入 ${displayCredentialsPath()}`,
       )
@@ -150,15 +175,24 @@ export async function resolveProvider(
         ...(apiKey ? { apiKey } : {}),
         pricing,
         ...(baseUrl ? { baseUrl } : {}),
+        authStyle: transport.authStyle,
+        ...(Object.keys(transport.headers).length > 0 ? { extraHeaders: transport.headers } : {}),
+        ...(Object.keys(transport.query).length > 0 ? { query: transport.query } : {}),
       }),
       id,
       credentialsPresent: Boolean(apiKey),
-      authRequired: true,
+      // `authStyle: 'none'` 明确表示"网关侧已鉴权"，此时缺 Key 不算未就绪
+      authRequired: transport.authStyle !== 'none',
       credentialSource,
       credentialsPath: credentialsFilePath(homeDir),
       credentialEnv: CREDENTIAL_ENV.anthropicKey,
       baseUrlEnv: CREDENTIAL_ENV.anthropicBaseUrl,
       baseUrl: baseUrl ?? 'https://api.anthropic.com',
+      transport: {
+        authStyle: transport.authStyle,
+        headerNames: Object.keys(transport.headers),
+        query: transport.query,
+      },
       notes,
     }
   }
@@ -173,6 +207,15 @@ export async function resolveProvider(
   const envBaseUrl = env[CREDENTIAL_ENV.openaiBaseUrl]
   const fileBaseUrl = saved?.openai?.baseUrl
   const baseUrl = settingsBaseUrl ?? envBaseUrl ?? fileBaseUrl ?? 'https://api.openai.com/v1'
+  const transport = resolveTransport(
+    {
+      authStyle: settings.authStyle,
+      extraHeaders: settings.extraHeaders,
+      extraQuery: settings.extraQuery,
+    },
+    env,
+    'openai-compat',
+  )
   if (settingsBaseUrl && fileBaseUrl && !sameUrl(settingsBaseUrl, fileBaseUrl)) {
     notes.push(`settings.baseUrl 覆盖凭证文件里的 openai 端点（凭证文件里是 ${fileBaseUrl}）`)
   } else if (!settingsBaseUrl && !envBaseUrl && fileBaseUrl) {
@@ -185,9 +228,10 @@ export async function resolveProvider(
       : fileKey
         ? 'file'
         : 'none'
+  const authNeeded = (settings.authRequired ?? false) && transport.authStyle !== 'none'
   if (!apiKey) {
     notes.push(
-      settings.authRequired
+      authNeeded
         ? `缺少模型凭证：该端点要求设置 ${CREDENTIAL_ENV.openaiKey} 或 ~/.mod/credentials`
         : `未设置 ${CREDENTIAL_ENV.openaiKey}（当前兼容端点配置为允许匿名）`,
     )
@@ -197,16 +241,24 @@ export async function resolveProvider(
       baseUrl,
       pricing,
       ...(apiKey ? { apiKey } : {}),
+      authStyle: transport.authStyle,
+      ...(Object.keys(transport.headers).length > 0 ? { extraHeaders: transport.headers } : {}),
+      ...(Object.keys(transport.query).length > 0 ? { query: transport.query } : {}),
     }),
     id,
     credentialsPresent: Boolean(apiKey),
     // 兼容端点默认允许匿名（Ollama/vLLM）；托管服务可在 Profile/settings 显式要求 Key。
-    authRequired: settings.authRequired ?? false,
+    authRequired: authNeeded,
     credentialSource,
     credentialsPath: credentialsFilePath(homeDir),
     credentialEnv: CREDENTIAL_ENV.openaiKey,
     baseUrlEnv: CREDENTIAL_ENV.openaiBaseUrl,
     baseUrl,
+    transport: {
+      authStyle: transport.authStyle,
+      headerNames: Object.keys(transport.headers),
+      query: transport.query,
+    },
     notes,
   }
 }
