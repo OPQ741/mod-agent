@@ -80,6 +80,7 @@ flowchart LR
 | [coding-agents.md](./coding-agents.md)                             | Coding Agent 全景图鉴：63 个产品 / 框架 / 协议的逐一对标画像，以及对 mod-agent 的设计启示  |
 | [claude-code-guide.md](./claude-code-guide.md)                     | 对标产品实战教程：Claude Code 今天怎么用、内部发生什么、每一处限制的数值是多少（逐页核实） |
 | [architecture.md](./architecture.md)                               | 总体分层、架构决策记录（ADR）、技术选型、仓库实际结构                                      |
+| [architecture-layers.md](./architecture-layers.md)                 | 8 层契约：每层能依赖谁、出错返回什么、发不发事件，以及已知借道与未落地能力                 |
 | [tech-stack.md](./tech-stack.md)                                   | 技术栈逐项裁决：哪些已在用、哪些不做、哪些有缺口，P0/P1/P2 的验收清单                      |
 | [codebase-map.md](./codebase-map.md)                               | 代码库地图：`src/` 每个目录放什么、真实依赖怎么走、结构债在哪                              |
 | [repo-map.md](./repo-map.md)                                       | 仓库地图：根配置文件、脚本、workflow、文档集与生成物各自是什么，改它要跑哪些门禁           |

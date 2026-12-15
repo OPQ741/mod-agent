@@ -130,6 +130,7 @@ AI 编码代理（Claude Code、Codex、Copilot、Cursor、Windsurf）产出的�
 - **事实源唯一**：手册只写在 `AGENTS.md`。`CLAUDE.md`、`.github/copilot-instructions.md`、`.cursor/rules/*` 只能是指针（`CLAUDE.md` 用 `@AGENTS.md` 引入），不允许复制正文。`pnpm run lint:ai` 会拦截数超限、正文标题混入、命令失效。
 - **技能只放 `.agents/skills/`**：团队技能正文在 `.agents/skills/<name>/SKILL.md`，`.claude/skills/` 下只允许指向它的短指针（真软链也算，脚本两种形态都认）。不要用 `.mod/skills` 分发团队技能 —— 那是 gitignore 的本地目录。要让 mod-agent 自己加载这些技能，用 `MOD_AGENT_SKILLS_DIR=.agents/skills`。
 - **核心模块改动必须附评测证据**：动 `src/runtime/`、`src/policy/`、`src/sandbox/`、`src/tools/` 时，除了 `pnpm run typecheck` 与 `pnpm run test`，还要跑 `pnpm run eval` 并在交付说明里贴出摘要（通过数 / 失败数）。这是唯一覆盖「整条循环 + 审批 + 工作区产物」的回归网，缺它不算验证过。
+- **跨层改动先查契约表**：改动会碰到两层以上（给工具加风险标签、给事件加载荷、给某层加新依赖）时，先读 `docs/architecture-layers.md` 确认落点、失败语义与事件归属。边界结论以该文与 `eslint.boundaries.mjs` 为准；两者不一致时改文档并同步规则表，不要反过来迁就 lint。
 
 改完 AI 入口、技能或 Copilot 指令后跑 `pnpm run lint:ai`；新增/改名任何 `pnpm run` 脚本时，所有入口文件（本文件、`CLAUDE.md`、技能正文、PR 模板）一起同步，`lint:agents` 与 `lint:ai` 各管一半。
 
@@ -153,7 +154,7 @@ AI 编码代理（Claude Code、Codex、Copilot、Cursor、Windsurf）产出的�
 ## 9. 参考
 
 - AGENTS.md 开放规范由 Agentic AI Foundation（Linux 基金会）维护，官方站点 `agents.md`，源码仓库现为 `agentsmd/agents.md`（原 `openai/agents.md` 已迁移）。注意加载顺序与就近覆盖的条款只在站点正文里，仓库 README 只有最小示例。
-- 详细文档索引见 `docs/index.md`；架构见 `docs/architecture.md`；仓库级资产（根配置、脚本、workflow）见 `docs/repo-map.md`；`src/` 内部结构与结构债见 `docs/codebase-map.md`；编码规范见 `CONTRIBUTING.md`（如存在）。
+- 详细文档索引见 `docs/index.md`；架构见 `docs/architecture.md`；分层契约（每层能依赖谁、失败语义、已知借道）见 `docs/architecture-layers.md`；仓库级资产（根配置、脚本、workflow）见 `docs/repo-map.md`；`src/` 内部结构与结构债见 `docs/codebase-map.md`；编码规范见 `CONTRIBUTING.md`（如存在）。
 - 面向 GitHub Copilot 的项目入口在 `.github/copilot-instructions.md`，只指向本文件，不重复内容。
 - 面向 Claude Code 的项目入口是根目录 `CLAUDE.md`，只有一行 `@AGENTS.md` 引用加几条工具专属提示；路径级指令放 `.github/instructions/*.md`（用 `applyTo` 限定目录）。
 - 团队技能（Claude Code / Codex / mod-agent 共用）正文在 `.agents/skills/<name>/SKILL.md`；`.claude/skills/<name>/SKILL.md` 只是指向它的短指针。自托管加载用 `MOD_AGENT_SKILLS_DIR=.agents/skills`。以上四条入口的一致性由 `pnpm run lint:ai` 守护。

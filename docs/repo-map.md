@@ -128,18 +128,18 @@ flowchart LR
 
 ## 6. `docs/` 文档集
 
-29 篇正文 + `audit/` 13 份带日期的档案 + `public/`（logo、favicon、`llms.txt`、社交预览图）。
+30 篇正文 + `audit/` 13 份带日期的档案 + `public/`（logo、favicon、`llms.txt`、社交预览图）。
 
 `docs/` 里有两层东西，边界由 `config.mts` 的 `srcExclude: ['audit/**']` 强制执行：
 
 | 层   | 范围                       | 是否进站点 | 维护方式                                                |
 | ---- | -------------------------- | ---------- | ------------------------------------------------------- |
-| 正文 | `docs/*.md`（29 篇）       | 是         | 随代码同步改；进 sidebar、`index.md` 导航表、`llms.txt` |
+| 正文 | `docs/*.md`（30 篇）       | 是         | 随代码同步改；进 sidebar、`index.md` 导航表、`llms.txt` |
 | 档案 | `docs/audit/*.md`（13 份） | 否         | 写定即冻结，不回改；正文引用用 GitHub 绝对链接          |
 
 三处必须同步，少一处就会出现"文档站点了没有"：
 
-1. `docs/.vitepress/config.mts` 的 `sidebar`（编号 `01`–`29` 连续两位数）；
+1. `docs/.vitepress/config.mts` 的 `sidebar`（编号 `01`–`30` 连续两位数）；
 2. `docs/index.md` 的「文档导航」表；
 3. `docs/public/llms.txt` 的页面清单与命令段。
 

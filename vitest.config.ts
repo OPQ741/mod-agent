@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os'
 import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vitest/config'
 
@@ -28,6 +29,16 @@ export default defineConfig({
     hookTimeout: 30_000,
     // 子进程/沙箱测试会 fork，用进程池隔离避免互相干扰
     pool: 'forks',
+    /**
+     * 并发上限：按核心数的一半，最少 2。
+     *
+     * vitest 默认会在 CPU 数上再放大（这台 16 逻辑核机器起过 64 个 fork，每个 worker
+     * 光启动就 ~3.5s），4 倍超卖会让"拉子进程"的用例撞硬超时，而不是代码出错：
+     * `mcp-conformance` 的 HTTP fixture 15s 内没写出端口、`cli.test.ts` 的
+     * `repo.git_commit` 30s 没跑完。压到一半核心后同样 64 个文件全绿，总时长还从
+     * ~200s 降到 ~94s，说明原先多出来的并发只是在互相抢 CPU。
+     */
+    maxWorkers: Math.max(2, Math.floor(availableParallelism() / 2)),
     restoreMocks: true,
     /**
      * 覆盖率只统计 `src/`，阈值自 2026-12-12 起生效（P0：把基线变成门禁）。
