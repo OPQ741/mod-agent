@@ -51,7 +51,7 @@
 | `validation/` | 1    | 224         | typecheck / lint / test / build 的统一执行与报告归一化                   |
 | `worktree/`   | 1    | 480         | Git worktree 创建/清理/状态、结构化 diff、按 hunk 撤销                   |
 
-`runtime/` 是整个仓库的重心。主循环收在 `loop/` 一个目录里，两阶段拆完：`index.ts`（719 行，`runTask` 剩 551 行）只做编排与状态迁移，其余按职责分文件——无状态辅助是 `events.ts`、`stream.ts`（77）、`messages.ts`（183）、`delivery.ts`（107）、`plumbing.ts`（119）、`artifacts.ts`（38）；带状态的阶段是 `state.ts`（107，`LoopState` / `LoopRuntime` / `StageResult`）、`context.ts`（117，上下文装配）、`model-call.ts`（198，模型调用与流式恢复）、`verify.ts`（167，验证与交付）、`tools.ts`（795，工具批处理与审批）。另一个大文件是 `runtime.ts`（1,710 行，`createTask` 占 549 行）。其余是"小而专"的：`state-machine.ts`（97 行）是 14 个状态的转换表，`budget.ts` 是四维预算，`progress.ts` 是"NoProgressRounds"守卫，`task-write.ts` 是带乐观锁重试的事务写入，`driver.ts` 是"跑到终态"的续跑器。
+`runtime/` 是整个仓库的重心。主循环收在 `loop/` 一个目录里，两阶段拆完：`index.ts`（719 行，`runTask` 剩 551 行）只做编排与状态迁移，其余按职责分文件——无状态辅助是 `events.ts`、`stream.ts`（77）、`messages.ts`（183）、`delivery.ts`（107）、`plumbing.ts`（119）、`artifacts.ts`（38）；带状态的阶段是 `state.ts`（107，`LoopState` / `LoopRuntime` / `StageResult`）、`context.ts`（117，上下文装配）、`model-call.ts`（198，模型调用与流式恢复）、`verify.ts`（167，验证与交付）、`tools.ts`（795，工具批处理与审批）。另一个重心是门面 `runtime.ts`，2026-12 按职责拆成四个文件：`runtime.ts`（1,126 行，构造装配、`appendEvent` 归口、跨类转发）、`lifecycle.ts`（374，任务状态迁移）、`turn.ts`（444，`run()` / `runInternal`）、`capabilities.ts`（471，内置工具 / 插件 / 技能 / MCP 装配）。三块都靠构造注入共享同一份 `store` / `runningTasks` / `taskStates`，没有状态副本。其余是"小而专"的：`state-machine.ts`（97 行）是 14 个状态的转换表，`budget.ts` 是四维预算，`progress.ts` 是"NoProgressRounds"守卫，`task-write.ts` 是带乐观锁重试的事务写入，`driver.ts` 是"跑到终态"的续跑器。
 
 `tools/builtin/` 的 7 组工具：`repo.ts`（list/read/search/git status/diff/commit，6 个工具 730 行）、`edit.ts`、`command.ts`（run + test_run + 检查发现）、`plan.ts`（enter/exit plan mode + tool_search）、`symbols.ts`、`impact.ts`（反向导入图 + 调用检测，`invoked` 标记）、`subagent.ts`。
 
@@ -152,7 +152,7 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 遗留：`tools.ts` 795 行仍是最大的阶段模块（批处理 + 审批 + 进度 + 范围守卫四件事），是下一轮的候选切口。
 
-**2. `createTask` 549 行、构造期注册 90 行工具。** `runtime.ts:736-1284` 与 `380-470`。任务创建混了预算归一、模式校验、MCP 启动审批、worktree 决策、种子消息写入。建议按"任务创建"与"运行装配"分两个模块，`registerBuiltinTools` 移到 `tools/assembly.ts`。
+**2. ✅ 门面拆成四块（2026-12）。** `runtime.ts` 2,013 → 1,126 行：状态迁移进 `lifecycle.ts`、`run()` / `runInternal` 进 `turn.ts`、工具与 MCP 装配进 `capabilities.ts`，门面只留构造、`appendEvent` 与方法转发。原建议的"`registerBuiltinTools` 移到 `tools/assembly.ts`"**没有采纳**——它依赖插件 / 技能 / MCP 三套加载器，放进 `tools/` 会形成 `tools → runtime` 的反向依赖，所以留在 `capabilities.ts`。还没做完的是 `createTask` 内部：预算归一、模式校验、MCP 启动审批、worktree 决策、种子消息写入仍在一个函数里，值得再按"校验 / 审批 / 落库"切三段。
 
 **3. ✅ `cli/index.ts` 的命令注册与执行已分离（2026-12-12 落地）。** 原文件 1,402 行同时做注册与业务执行；现在 `index.ts` 只剩 122 行的装配、`parseAsync` 与退出码分流，注册按根命令 / doctor / trust / config / worktree 拆到 `cli/commands/*`，执行体按 `main` / `diagnostics` / `worktree` 拆到 `cli/execute/*`，`resolveCwd`、`applyModelOverrides`、`reportFailure` 等参数与错误分流集中到 `cli/args.ts`。`CliContext` 挪到 `cli/context.ts`，避免注册模块反向 import 入口。对外仍只导出 `runCli` / `CliContext`，`tests/cli.test.ts` 76 条与 `tests/sdk.test.ts` 11 条未改一行。校验：`npm run typecheck`、`npm run lint:eslint`、`npm test`（815 通过 / 4 跳过）、`npm run build` + `node dist/cli/main.js --version` 全绿。
 
