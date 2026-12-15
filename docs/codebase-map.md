@@ -119,14 +119,16 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 | `cli`     | 几乎全部                                                                                                               | 14         |
 | `sdk`     | runtime, model, config, observability, validation, shared                                                              | 1          |
 
-结论：**无环，方向基本正确**，`shared` 是干净叶子，`runtime` 不碰 `node:child_process`（0 处）、也不直连厂商适配器，provider 差异完全关在 `model/` 内。唯一越界的是 `node:fs`：`loop/artifacts.ts`（落产物）与 `runtime.ts:14`（写计划文件、`realpath` 工作区、读 `package.json`）——这两处本该走注入的 workspace I/O，现在被边界规则钉成显式例外。有 4 条边属于"借道"，可消除：
+结论：**无环，方向基本正确**，`shared` 是干净叶子，`runtime` 不碰 `node:child_process`（0 处）、也不直连厂商适配器，provider 差异完全关在 `model/` 内。唯一越界的是 `node:fs`：`loop/artifacts.ts`（落产物）与 `runtime.ts`（写计划文件、`realpath` 工作区、读 `package.json`）——这两处本该走注入的 workspace I/O，现在被边界规则钉成显式例外。原有 4 条"借道"已于 2026-12-15 全部消除：
 
-| 边                                   | 实际引用                                             | 性质                                                    |
-| ------------------------------------ | ---------------------------------------------------- | ------------------------------------------------------- |
-| `store → model`                      | `ModelMessage`（3 个文件，都是 type-only）           | 类型放错层：消息 DTO 该在 `shared`                      |
-| `tools → model`                      | `ToolSpec`（`registry.ts`）                          | 同上                                                    |
-| `validation → tools/builtin/command` | `extractFailureSummary`                              | 上层反向依赖工具实现，该下沉到 `shared` 或 `validation` |
-| `model → config`                     | `profiles.ts` 引 `HttpUrlSchema`、`saveUserSettings` | 模型层写用户配置，职责倒挂                              |
+| 原边                                 | 实际引用                                             | 归宿                                                        |
+| ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------- |
+| `store → model`                      | `ModelMessage` / `ModelMessageSchema`（3 个文件）    | `shared/message.ts`，store 改指 shared                      |
+| `tools → model`                      | `ToolSpec`（`registry.ts`）                          | `shared/tool-spec.ts`                                       |
+| `validation → tools/builtin/command` | `extractFailureSummary`                              | `shared/failure-summary.ts`（含 `shared/output-notice.ts`） |
+| `model → config`                     | `profiles.ts` 引 `HttpUrlSchema`、`saveUserSettings` | schema 进 `shared/url.ts`；落盘拆成 cli 侧调用              |
+
+边界规则已同步收紧：`store` 只许 `shared`，`model` 只许 `shared` / `model`，`tools` 不再许 `model`，`validation` 不再许 `tools`。
 
 ## 6. 优化空间
 

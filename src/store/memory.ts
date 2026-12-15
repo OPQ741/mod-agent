@@ -7,7 +7,7 @@
  */
 
 import type { TaskEvent, TaskStatus } from '../shared/contracts'
-import type { ModelMessage } from '../model/types'
+import type { ModelMessage } from '../shared/message'
 import {
   VersionConflictError,
   type AppendResult,

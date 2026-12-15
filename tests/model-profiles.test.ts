@@ -6,9 +6,10 @@ import {
   ModelProfileSchema,
   ModelProfilesFileSchema,
   loadModelProfiles,
+  profileToSettingsPatch,
   saveModelProfiles,
-  useModelProfile,
 } from '../src/model/profiles'
+import { saveUserSettings } from '../src/config/settings'
 import { removeTempDir } from './helpers'
 
 const tempDirs: string[] = []
@@ -85,14 +86,16 @@ describe('model profiles', () => {
       },
       home,
     )
-    await useModelProfile(
-      ModelProfileSchema.parse({
-        ...validProfile,
-        authRequired: true,
-        allowPrivateNetwork: true,
-        contextWindowTokens: 64_000,
-        pricing: { inputUsdPerMTok: 0.2, outputUsdPerMTok: 0.8 },
-      }),
+    await saveUserSettings(
+      profileToSettingsPatch(
+        ModelProfileSchema.parse({
+          ...validProfile,
+          authRequired: true,
+          allowPrivateNetwork: true,
+          contextWindowTokens: 64_000,
+          pricing: { inputUsdPerMTok: 0.2, outputUsdPerMTok: 0.8 },
+        }),
+      ),
       home,
     )
     const raw = await fs.readFile(path.join(home, '.mod', 'settings.json'), 'utf8')
@@ -105,6 +108,27 @@ describe('model profiles', () => {
     const profiles = await loadModelProfiles(home)
     expect(profiles.profiles[0]?.allowPrivateNetwork).toBe(true)
     expect(raw).not.toContain('apiKey')
+  })
+
+  it('画像转设置只做映射，不碰磁盘', () => {
+    const patch = profileToSettingsPatch(
+      ModelProfileSchema.parse({
+        ...validProfile,
+        contextWindowTokens: 32_000,
+        pricing: { inputUsdPerMTok: 1, outputUsdPerMTok: 2 },
+      }),
+    )
+    expect(patch).toMatchObject({
+      model: 'deepseek-chat',
+      provider: 'openai-compat',
+      baseUrl: 'https://api.deepseek.com/v1',
+      credentialRef: 'deepseek',
+      limits: { contextWindowTokens: 32_000 },
+      pricing: { inputUsdPerMTok: 1, outputUsdPerMTok: 2 },
+    })
+    // 没有 contextWindowTokens 时不应凭空造一个空 limits 对象
+    const bare = profileToSettingsPatch(ModelProfileSchema.parse({ ...validProfile }))
+    expect('limits' in bare).toBe(false)
   })
 
   it('损坏文件给出明确错误，不静默退回空列表', async () => {

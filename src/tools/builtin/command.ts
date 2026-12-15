@@ -13,7 +13,14 @@ import { NetworkProfileSchema } from '../../shared/contracts'
 import type { AgentTool, CommandRequestInput, ToolExecutionContext } from '../../shared/contracts'
 import { AppError } from '../../shared/errors'
 import { isRecord } from '../../shared/guards'
-import { EMPTY_OUTPUT_NOTICE, renderCommandResult, withEmptyNotice } from '../executor'
+import { renderCommandResult } from '../executor'
+import { extractFailureSummary } from '../../shared/failure-summary'
+
+/**
+ * 实现已下沉到 shared/failure-summary.ts（validation 与交付报告也要用）。
+ * 这里 re-export，保住 tests 与既有调用点。
+ */
+export { extractFailureSummary }
 import type { PathGuard } from '../../policy/pathguard'
 
 const AbsolutePath = z
@@ -342,29 +349,4 @@ export function createTestRunTool(deps: {
       }
     },
   }
-}
-
-/**
- * 从测试输出里提取可定位的失败摘要（verification-and-multiagent.md §4 第 2 步）。
- * 不把超长日志无过滤塞进上下文 —— 那只会挤掉推理所需的空间。
- */
-export function extractFailureSummary(stdout: string, stderr: string): string {
-  const combined = `${stdout}\n${stderr}`
-  const lines = combined.split('\n')
-  const interesting = lines.filter((line) => {
-    const trimmed = line.trim()
-    if (trimmed.length === 0) return false
-    return /(✕|×|✗|FAILED|FAIL|Error:|error TS\d+|AssertionError|Expected|Received|at .+\.(ts|tsx|js|jsx):\d+)/i.test(
-      trimmed,
-    )
-  })
-  const head = interesting.slice(0, 30).join('\n')
-  if (head.trim().length === 0) {
-    return withEmptyNotice(
-      stdout.trim().length === 0 && stderr.trim().length === 0
-        ? EMPTY_OUTPUT_NOTICE
-        : combined.slice(0, 2_000),
-    )
-  }
-  return head.length > 8_000 ? `${head.slice(0, 4_000)}\n…\n${head.slice(-4_000)}` : head
 }

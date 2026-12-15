@@ -26,7 +26,8 @@ import {
 import { AppError } from '../shared/errors'
 import { isRecord, stringField } from '../shared/guards'
 import { formatDoctorReport } from './doctor'
-import { loadModelProfiles, useModelProfile, type ModelProfile } from '../model/profiles'
+import { loadModelProfiles, profileToSettingsPatch, type ModelProfile } from '../model/profiles'
+import { saveUserSettings } from '../config/settings'
 
 export interface SessionOptions {
   workspaceRoot: string
@@ -162,7 +163,8 @@ export class CliSession {
     })
 
     // Persist first: if the settings file cannot be written, leave the live session unchanged.
-    await useModelProfile(profile, this.homeDir)
+    // 落盘在 cli 这一侧：model 只负责把画像翻译成设置字段（见 profileToSettingsPatch）。
+    await saveUserSettings(profileToSettingsPatch(profile), this.homeDir)
     Object.assign(this.settings, nextSettings)
     this.runtime.setProvider(resolution.provider, profile.model, nextSettings)
     this.providerAuth = resolution

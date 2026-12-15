@@ -6,7 +6,7 @@ import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { z } from 'zod'
-import { HttpUrlSchema, saveUserSettings } from '../config/settings'
+import { HttpUrlSchema } from '../shared/url'
 import { errnoCode } from '../shared/guards'
 
 export const ModelProtocolSchema = z.enum(['anthropic', 'openai-compat'])
@@ -128,22 +128,26 @@ export async function saveModelProfiles(
   }
 }
 
-export async function useModelProfile(
-  profile: ModelProfile,
-  homeDir: string = os.homedir(),
-): Promise<string> {
-  return saveUserSettings(
-    {
-      model: profile.model,
-      provider: profile.provider,
-      baseUrl: profile.baseUrl,
-      authRequired: profile.authRequired,
-      credentialRef: profile.credentialRef ?? profile.id,
-      ...(profile.contextWindowTokens
-        ? { limits: { contextWindowTokens: profile.contextWindowTokens } }
-        : {}),
-      ...(profile.pricing ? { pricing: profile.pricing } : {}),
-    },
-    homeDir,
-  )
+/**
+ * 把画像翻译成"用户设置里该改哪几个字段"。
+ *
+ * **只做映射，不落盘。** 落盘是 cli 的事：模型层一旦自己写 `~/.mod/settings.json`，
+ * 就同时知道了配置文件的路径、合并语义与写入失败怎么报——那属于 config，
+ * 让它反向依赖 model 是明确的层间错误（architecture-layers.md §4）。
+ *
+ * 返回类型故意不写成 `SettingsInput`：那会把 config 的类型引回 model。
+ * 结构兼容由调用点（cli）保证，那里同时看得见两边。
+ */
+export function profileToSettingsPatch(profile: ModelProfile) {
+  return {
+    model: profile.model,
+    provider: profile.provider,
+    baseUrl: profile.baseUrl,
+    authRequired: profile.authRequired,
+    credentialRef: profile.credentialRef ?? profile.id,
+    ...(profile.contextWindowTokens
+      ? { limits: { contextWindowTokens: profile.contextWindowTokens } }
+      : {}),
+    ...(profile.pricing ? { pricing: profile.pricing } : {}),
+  }
 }

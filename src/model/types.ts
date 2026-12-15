@@ -6,59 +6,17 @@
  * 不渗进业务代码。
  */
 
-import { z } from 'zod'
-import type { JsonSchemaObject } from '../shared/json-schema'
-
-export type ContentBlock =
-  | { type: 'text'; text: string }
-  | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
-  | { type: 'tool_result'; toolUseId: string; content: string; isError: boolean }
-  /** 思考块：只用于维持 API 契约，不渲染、不落长期记忆（model-gateway.md §6.3）。 */
-  | { type: 'thinking'; thinking: string }
-
-export interface ModelMessage {
-  role: 'system' | 'user' | 'assistant' | 'tool'
-  content: string | ContentBlock[]
-  /** role 为 tool 时指向被回灌结果的 tool_use id。 */
-  toolCallId?: string
-  name?: string
-}
+import type { ContentBlock, ModelMessage } from '../shared/message'
+import type { ToolSpec } from '../shared/tool-spec'
 
 /**
- * `ModelMessage` 的运行时版本。
+ * 消息契约与工具声明都已下沉到 shared/：store 要按 schema 解析消息，
+ * tools 产出 ToolSpec，两者放在 model 里都会形成反向依赖（architecture-layers.md §4）。
  *
- * 持久化（`session_messages.content_json`）、回放与跨进程传递拿到的都是外部数据，
- * 只有 schema 能保证形状；类型断言在这里只是把风险往后推。
+ * 保留 re-export 是为了不动既有调用点——各层与测试都按 ../model/types 取这些类型。
  */
-export const ContentBlockSchema = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('text'), text: z.string() }),
-  z.object({
-    type: z.literal('tool_use'),
-    id: z.string(),
-    name: z.string(),
-    input: z.record(z.string(), z.unknown()),
-  }),
-  z.object({
-    type: z.literal('tool_result'),
-    toolUseId: z.string(),
-    content: z.string(),
-    isError: z.boolean(),
-  }),
-  z.object({ type: z.literal('thinking'), thinking: z.string() }),
-])
-
-export const ModelMessageSchema = z.object({
-  role: z.enum(['system', 'user', 'assistant', 'tool']),
-  content: z.union([z.string(), z.array(ContentBlockSchema)]),
-  toolCallId: z.string().optional(),
-  name: z.string().optional(),
-})
-
-export interface ToolSpec {
-  name: string
-  description: string
-  inputSchema: JsonSchemaObject
-}
+export type { ContentBlock, ModelMessage, ToolSpec }
+export { ContentBlockSchema, ModelMessageSchema } from '../shared/message'
 
 export interface ModelUsage {
   inputTokens: number

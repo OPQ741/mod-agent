@@ -22,8 +22,8 @@ import {
 import { parseEnum } from '../shared/guards'
 import { AppError } from '../shared/errors'
 import { z } from 'zod'
-import type { ModelMessage } from '../model/types'
-import { ModelMessageSchema } from '../model/types'
+import type { ModelMessage } from '../shared/message'
+import { ModelMessageSchema } from '../shared/message'
 import { MemoryStore } from './memory'
 import { openDatabase, type DatabaseSyncLike } from './driver'
 import {

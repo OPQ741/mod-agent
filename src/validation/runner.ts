@@ -14,7 +14,7 @@
 
 import type { CommandRequestInput, CommandResult, ValidationReport } from '../shared/contracts'
 import { AppError } from '../shared/errors'
-import { extractFailureSummary } from '../tools/builtin/command'
+import { extractFailureSummary } from '../shared/failure-summary'
 
 export type CheckKind = 'format' | 'typecheck' | 'lint' | 'test' | 'build'
 

@@ -21,7 +21,7 @@ import type {
   TaskMode,
   TaskStatus,
 } from '../shared/contracts'
-import type { ModelMessage } from '../model/types'
+import type { ModelMessage } from '../shared/message'
 
 export interface TaskState {
   id: string

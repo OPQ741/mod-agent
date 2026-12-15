@@ -12,7 +12,7 @@
 
 import type { AgentTool, PermissionMode, TaskMode } from '../shared/contracts'
 import { assertConvertible } from '../shared/json-schema'
-import type { ToolSpec } from '../model/types'
+import type { ToolSpec } from '../shared/tool-spec'
 
 export interface RegisteredTool {
   tool: AgentTool

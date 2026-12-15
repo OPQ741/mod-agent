@@ -134,15 +134,20 @@ flowchart TD
 
 ## 4. 已知借道与未覆盖目录
 
-规则表故意留白的四条边，加上一个没被纳入 `ALL_LAYERS` 的目录。它们不是待办清单里的琐事——每一条都是"某个跨层类型还没有归宿"的具体账单。
+**四条借道已于 2026-12-15 全部消除**（T3）：跨层类型各自找到了归宿，边界规则随之收紧，`eslint` 不再需要为它们留白。剩下一个没被纳入 `ALL_LAYERS` 的目录。
 
-| 位置                  | 现状                                                            | 消除动作                                                             | 验收                                      |
-| --------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------- | ----------------------------------------- |
-| `store → model`       | `ModelMessage` / `ModelMessageSchema` 从 `model/types` 引       | 把消息形状下沉到 `shared/`，model 侧 re-export 保持兼容              | 删掉 `store` 规则里的 `'model'`，测试全绿 |
-| `tools → model`       | `ToolSpec` 从 `model/types` 引（`tools/registry.ts`）           | 同上：规格形状属于 `shared`，不属于某个 provider                     | 删掉 `tools` 规则里的 `'model'`           |
-| `validation → tools`  | 复用 `extractFailureSummary` 提失败摘要                         | 摘要是"报告归一化"，应移进 `validation` 或 `shared`                  | 删掉 `validation` 规则里的 `'tools'`      |
-| `model → config`      | `profiles.ts` 读 `HttpUrlSchema`、写用户设置                    | schema 下沉 `shared`；写设置的副作用由调用方（cli）注入              | 删掉 `model` 规则里的 `'config'`          |
-| `plugins/` 未纳入规则 | 不在 `ALL_LAYERS` 里，今天 import 不受限；实际依赖 config + mcp | 加 `'plugins'` 到 `ALL_LAYERS`，规则允许 `shared` / `config` / `mcp` | 新增反向 import 时 lint 报错              |
+| 原借道               | 归宿                                                                     | 现状                                                                                        |
+| -------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| `store → model`      | 消息形状 → `shared/message.ts`                                           | 已消除：store 三个文件改指 shared，`model/types` 只 re-export                               |
+| `tools → model`      | 工具声明 → `shared/tool-spec.ts`                                         | 已消除：`tools/registry` 改指 shared                                                        |
+| `validation → tools` | 失败摘要 → `shared/failure-summary.ts`（依赖 `shared/output-notice.ts`） | 已消除：`validation/runner` 改指 shared                                                     |
+| `model → config`     | 端点校验 → `shared/url.ts`；落盘副作用归 cli                             | 已消除：`profiles.ts` 只留纯映射 `profileToSettingsPatch`，写盘由 cli 调 `saveUserSettings` |
+
+`model → config` 这一条**不是靠搬文件消灭的**：`HttpUrlSchema` 搬走只解决了"读规则"，真正的问题是 `useModelProfile` 在 model 层写 `~/.mod/settings.json`。搬到 shared 并不能让它变干净——配置文件路径、合并语义、写失败的报错都是 config 的职责，让它反向依赖 model 是明确的层间错误。所以拆成两半：model 只把画像翻译成"该改哪几个字段"，cli 负责落盘。
+
+| 位置                  | 现状                                                            | 消除动作                                                             | 验收                         |
+| --------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------- |
+| `plugins/` 未纳入规则 | 不在 `ALL_LAYERS` 里，今天 import 不受限；实际依赖 config + mcp | 加 `'plugins'` 到 `ALL_LAYERS`，规则允许 `shared` / `config` / `mcp` | 新增反向 import 时 lint 报错 |
 
 `cli` 没有反向依赖规则是**刻意**的，不进这张表：它是装配器，必须能触达各层。真正要守的是"不在这里写业务逻辑"——判断、执行、持久化都要在对应层里。
 

@@ -19,6 +19,13 @@
 
 import type { z } from 'zod'
 import { asRecord } from '../shared/casts'
+import { EMPTY_OUTPUT_NOTICE, withEmptyNotice } from '../shared/output-notice'
+
+/**
+ * 定义已下沉到 `shared/output-notice.ts`（validation 也要用同一句文案）。
+ * 这里 re-export，既有 `from '../executor'` 的调用点不用改。
+ */
+export { EMPTY_OUTPUT_NOTICE, withEmptyNotice }
 import type {
   AgentTool,
   CommandResult,
@@ -501,9 +508,6 @@ export function failedResult(
   }
 }
 
-/** 空输出的固定文案（SWE-agent ACI）：沉默是歧义的，模型分不清成功无输出与工具崩了。 */
-export const EMPTY_OUTPUT_NOTICE = 'Your command ran successfully and did not produce any output.'
-
 export function renderOutput(output: unknown): string {
   if (output === undefined || output === null) return ''
   if (typeof output === 'string') return output
@@ -517,10 +521,6 @@ export function renderOutput(output: unknown): string {
      */
     return '[output could not be serialized: circular reference or non-JSON value]'
   }
-}
-
-export function withEmptyNotice(text: string): string {
-  return text.trim().length === 0 ? EMPTY_OUTPUT_NOTICE : text
 }
 
 export function formatZodError(error: z.ZodError): string {

@@ -4,10 +4,11 @@ import { isRecord, stringField } from '../shared/guards'
 import {
   ModelProfileSchema,
   loadModelProfiles,
+  profileToSettingsPatch,
   saveModelProfiles,
-  useModelProfile,
   type ModelProfile,
 } from '../model/profiles'
+import { saveUserSettings } from '../config/settings'
 import { loadCredentials, saveProfileCredential } from './credentials'
 import type { CliIo } from './io'
 import { normalizeProviderId } from './provider'
@@ -434,7 +435,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           context.setExitCode(EXIT_ERROR)
           return
         }
-        const filePath = await useModelProfile(profile, context.homeDir)
+        const filePath = await saveUserSettings(profileToSettingsPatch(profile), context.homeDir)
         context.io.out(
           `已启用 ${id}：${profile.provider} / ${profile.model}\n用户配置已更新：${filePath}\n`,
         )

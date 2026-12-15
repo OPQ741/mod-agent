@@ -16,6 +16,7 @@
 import { z } from 'zod'
 import { OutputStyleSchema } from '../shared/contracts'
 import { isRecord } from '../shared/guards'
+import { HttpUrlSchema } from '../shared/url'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import path from 'node:path'
@@ -28,42 +29,12 @@ import os from 'node:os'
 export const PermissionRuleSchema = z.string().min(1)
 
 /**
- * 模型端点只接受 http(s)。
+ * 端点 URL 校验已下沉到 shared/url.ts：model 的 credentials / profiles 也要用
+ * 同一条规则，挂在 config 下会让 model 反向依赖 config。
  *
- * `z.string().url()` 会放过 `ftp://`、`file://`，而这些协议根本到不了模型服务：
- * 让它在第一次请求时变成一条难解释的网络错误，不如在配置解析阶段就说清楚。
- * settings 与 credentials 两处 baseUrl 共用这一条，避免两边各写一份校验。
+ * 这里 re-export，settings 内部与既有调用点不变。
  */
-export const HttpUrlSchema = z
-  .string()
-  .trim()
-  .url()
-  .refine(
-    (value) => {
-      try {
-        const protocol = new URL(value).protocol
-        return protocol === 'http:' || protocol === 'https:'
-      } catch {
-        return false
-      }
-    },
-    { message: '必须是 http(s) 地址' },
-  )
-  /**
-   * 拒绝 `https://user:pass@host`：fetch 本来就会拒绝带 userinfo 的 URL，
-   * 而且这种写法会把凭证留在 shell history 与配置文件里。
-   */
-  .refine(
-    (value) => {
-      try {
-        const url = new URL(value)
-        return url.username === '' && url.password === ''
-      } catch {
-        return false
-      }
-    },
-    { message: '端点里不要内嵌用户名/密码，凭证只放环境变量或 ~/.mod/credentials' },
-  )
+export { HttpUrlSchema }
 
 /**
  * 外部 MCP server 声明。

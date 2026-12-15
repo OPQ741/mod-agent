@@ -86,13 +86,14 @@ const BOUNDARIES = [
   },
   {
     files: ['src/store/**/*.ts'],
-    forbidLayers: except('shared', 'model'),
-    reason: 'store 只应依赖 shared（以及待消除的 model 类型借道）：上层逻辑不得下沉进持久化层。',
+    forbidLayers: except('shared'),
+    reason: 'store 只应依赖 shared：上层逻辑不得下沉进持久化层（消息契约已下沉 shared/message）。',
   },
   {
     files: ['src/model/**/*.ts'],
-    forbidLayers: except('shared', 'model', 'config'),
-    reason: 'model 只应依赖 shared（以及待收敛的 config）：适配器不承载业务编排。',
+    forbidLayers: except('shared', 'model'),
+    reason:
+      'model 只应依赖 shared：适配器不承载业务编排（端点校验已下沉 shared/url，落盘归 cli）。',
   },
   {
     files: ['src/policy/**/*.ts'],
@@ -106,7 +107,7 @@ const BOUNDARIES = [
   },
   {
     files: ['src/tools/**/*.ts'],
-    forbidLayers: except('shared', 'tools', 'policy', 'patch', 'model', 'observability', 'context'),
+    forbidLayers: except('shared', 'tools', 'policy', 'patch', 'observability', 'context'),
     reason: 'tools 不得反向依赖 runtime / sandbox / store：执行入口只由 runtime 调用。',
   },
   {
@@ -116,8 +117,9 @@ const BOUNDARIES = [
   },
   {
     files: ['src/validation/**/*.ts'],
-    forbidLayers: except('shared', 'validation', 'tools'),
-    reason: 'validation 只产出检查报告，不反向依赖 runtime（tools 的借道待消除）。',
+    forbidLayers: except('shared', 'validation'),
+    reason:
+      'validation 只产出检查报告，不反向依赖 runtime 与 tools（失败摘要已下沉 shared/failure-summary）。',
   },
   {
     files: ['src/mcp/**/*.ts'],
