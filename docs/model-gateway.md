@@ -60,6 +60,8 @@ Provider / 权限配置分层（Claude Code settings，出处：https://code.cla
 - 网关对外暴露的统一事件（文本增量、工具调用开始 / 参数完整、结束、用量）与上述具体事件解耦；
 - 工具块何时算完整是流式提前执行的触发点（见 [tools-and-extensions.md §2.4](./tools-and-extensions.md#_2-4-并行工具执行) 与 [agent-loop.md §2.4](./agent-loop.md#_2-4-流式窗口里提前执行工具)）。
 
+能力位（`ModelCapabilities`）只允许声明**有实现支撑**的那一项：`streaming: true` 对应已落地的 SSE 解析，而 `vision` 在两个适配器上都是 `false` —— 消息类型里没有 image 块，也没有把图片发出去的路径。假声明比缺声明更危险：将来某个"按能力派活"的分支会把图片任务派给一个发不出图片的后端，症状是模型答非所问，而不是一个可归因的报错。真要做多模态，先加块与映射，再回来把能力位改成 `true`。
+
 ### 1.3 Profile 独立凭证
 
 每个 Model Profile 可以绑定独立的 `credentialRef`，避免 DeepSeek、SiliconFlow、OpenRouter 等多个 OpenAI-compatible 网关共用同一个 `OPENAI_API_KEY` 文件槽位。
@@ -102,7 +104,28 @@ mod models add --id azure --provider openai-compat --model gpt-4o \
 
 `profileToSettingsPatch` 会把三个字段一起搬到 `settings.json`，档案里没声明的附加头 / query 用 `null` 显式清空 —— 否则从 Azure 档案切到普通端点时，残留的 `api-version` 会静默跟着新端点发出去。
 
-### 1.5 协议契约测试：官方 SDK 当对端
+### 1.5 参数方言与降级（同一份请求体，各家接受度不同）
+
+传输解决了"请求怎么到达"，还剩一层：**请求体里的字段名各家不统一**。同一个 Chat Completions 形状，o 系列 / gpt-5 拒收 `max_tokens`（只认 `max_completion_tokens`）且拒收非默认 `temperature`；部分网关不认 `stream_options.include_usage`；`reasoning_effort` 只有一部分实现支持。把这些写死进适配器，接一个推理模型就 400 一次。
+
+策略分两层（`src/model/dialect.ts`）：
+
+1. **按模型名预判**：`^(o[1-9]|gpt-5)` 直接发 `max_completion_tokens` 且不发 `temperature`，省掉一次必然失败的往返。只猜这两个前缀——猜错要付一次重试，多猜只是多付；
+2. **按 400 降级**：报错里必须**同时**出现参数名与否定词（`unsupported` / `does not support` / `unrecognized` / `unknown parameter` / `invalid`）才视为方言问题。`max_tokens is too large: 8192 > 4096` 不含否定词，原样抛给用户——把它当兼容问题重发，只会让真实配置错误多绕一圈、原因还被藏起来。
+
+降级是单调的：`max_tokens` → `max_completion_tokens` → `none`（干脆不发上限），每个参数只会更保守一次，因此循环必然收敛，退无可退时把原始错误抛出去。`stream_options` 的结论按**端点**记忆（网关能力，与模型无关），其余三项按**模型**记忆（同一进程里 `/model` 换到另一家，不能把 A 的结论套给 B）。只有成功响应才写入记忆——失败可能是网络或额度问题，用它改写方言会污染下一次请求。
+
+顺带的收益：`temperature: 0` 这类默认值只在调用方显式给出、且方言允许时才发。推理模型的行为不再被我们替它选。
+
+### 1.6 内置预设（`models add --preset`）
+
+接一家新后端的成本原来是一次 `--provider` / `--model` / `--base-url` / `--auth` 的四连抄写，`src/model/presets.ts` 把常用服务商压成一个 id：Anthropic、OpenAI、DeepSeek、通义千问、Moonshot/Kimi、智谱 GLM、Gemini 兼容层、OpenRouter、Groq、本机 Ollama。
+
+两条自律写进了预设表：**不含价格**（服务商调价频繁，编数字进代码等于让成本统计骗人；价格显式声明，没声明就标"未核实"），**不含需账号级参数的后端**（Azure 的地址含部署名与资源名，放进去只会让人复制到一个必然 404 的 URL，它留在 §1.4 的示例里）。预设只是默认值，显式参数永远覆盖它。
+
+同时 `models test --probe` 补上了"能连上 ≠ 能干活"这一步：发一次最小请求、要求模型调一个 `ping` 工具，再检查响应里是否真有工具调用。mod 的每一轮都靠工具推进，一个只吐文本的兼容端点会让 agent 静默降级成聊天机器人——不报错，只是干不了活。探测请求刻意不带 `max_tokens` / `temperature`，免得方言问题被误判成能力问题。
+
+### 1.7 协议契约测试：官方 SDK 当对端
 
 适配器继续自研（零运行时依赖，见 [ADR 2026-12-10](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md)），但"自己拼的 JSON 是不是 Anthropic 的形状"不能只靠读文档断言。`tests/model-conformance.test.ts` 把 `@anthropic-ai/sdk` 当**测试对端**（devDependency）：用 SDK 的 `fetch` 注入点在进程内截获它生成的请求体，再与 `AnthropicProvider` 的请求体逐字段比对，不触网。
 

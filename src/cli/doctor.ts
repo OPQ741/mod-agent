@@ -176,9 +176,9 @@ export function formatDoctorReport(
     `计费单价    $${pricing.inputUsdPerMTok}/M 输入 · $${pricing.outputUsdPerMTok}/M 输出（${
       settings.pricing
         ? '配置覆盖'
-        : profile.id === 'default'
-          ? '未知模型默认估算，不代表真实价格'
-          : '参考价'
+        : profile.pricingKnown
+          ? '参考价'
+          : '未核实：默认估算，不代表真实价格'
     }）`,
     `工具        ${report.tools.join(', ')}`,
     `验证命令    ${

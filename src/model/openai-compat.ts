@@ -30,6 +30,7 @@ import { stringifyBlocks } from './message-blocks'
 import { parseArgsSafely } from './json-args'
 import { postJson } from './provider-http'
 import { buildAuthHeader, type ModelAuthStyle } from '../shared/transport'
+import { degrade, initialDialect, unsupportedParam, type OpenAIDialect } from './dialect'
 import { parseSseJson, readSseEvents } from './streaming'
 
 /** 兼容旧入口：曾经从本模块能拿到这个函数，外部引用不断。 */
@@ -78,13 +79,21 @@ export class OpenAICompatProvider implements ModelProvider {
   private readonly pricing: ModelPricing
 
   /**
-   * 流式请求是否带 `stream_options.include_usage`。
+   * 端点是否接受 `stream_options.include_usage`。
    *
    * OpenAI 官方认这个字段（不带它，流里就没有 usage 块）；但"兼容"端点对未知
-   * 请求参数的容忍度各不相同，少数实现会直接 400。所以策略是：默认带上，
-   * 一旦被 400 拒绝就降级一次并记住，后续请求不再重复这半个往返。
+   * 请求参数的容忍度各不相同，少数实现会直接 400。这是**端点能力**而不是模型
+   * 能力，所以按 provider 实例记忆：一旦被拒，后续所有模型都不带。
    */
-  private includeUsage = true
+  private streamOptionsSupported = true
+
+  /**
+   * 每个模型的参数方言（字段名、要不要发 temperature 等）。
+   *
+   * 按模型分别记忆：同一进程里 `/model` 可能换成另一家的模型，
+   * 把 A 的降级结论套到 B 上会白白发一个不被支持的字段。
+   */
+  private readonly dialects = new Map<string, OpenAIDialect>()
 
   constructor(options: OpenAICompatOptions) {
     this.baseUrl = options.baseUrl.replace(/\/+$/, '')
@@ -98,7 +107,11 @@ export class OpenAICompatProvider implements ModelProvider {
   }
 
   async generate(input: ModelRequest, signal?: AbortSignal): Promise<ModelResponse> {
-    const response = await this.post(buildOpenAIBody(input, false), signal)
+    const response = await this.postWithDialect(
+      input,
+      (dialect) => buildOpenAIBody(input, dialect, false),
+      signal,
+    )
     const json: unknown = await response.json()
     return parseOpenAIResponse(json, input.model, this.pricing)
   }
@@ -115,21 +128,11 @@ export class OpenAICompatProvider implements ModelProvider {
     input: ModelRequest,
     signal?: AbortSignal,
   ): AsyncGenerator<ModelStreamChunk, void, void> {
-    let response: Response
-    try {
-      response = await this.post(buildOpenAIBody(input, true, this.includeUsage), signal)
-    } catch (err) {
-      /**
-       * 端点不认 `stream_options` 时的降级。
-       *
-       * 只在"确实是这个字段被拒"时降级：HTTP 400 且错误体里出现了字段名。
-       * 其它 400（模型名写错、max_tokens 超限）照样抛 —— 把它们也当兼容问题
-       * 重发一次，只会让真正的配置错误多绕一个来回，还把原因藏起来。
-       */
-      if (!this.includeUsage || !isUnsupportedStreamOption(err)) throw err
-      this.includeUsage = false
-      response = await this.post(buildOpenAIBody(input, true, false), signal)
-    }
+    const response = await this.postWithDialect(
+      input,
+      (dialect) => buildOpenAIBody(input, dialect, true),
+      signal,
+    )
     if (!response.body) {
       throw new AppError(
         'MODEL_INVALID_OUTPUT',
@@ -137,6 +140,44 @@ export class OpenAICompatProvider implements ModelProvider {
       )
     }
     yield* parseOpenAIStream(response.body, input, this.pricing)
+  }
+
+  /** 当前模型实际使用的方言（诊断 / 测试用；含端点级的 stream_options 结论）。 */
+  dialectFor(model: string): OpenAIDialect {
+    const cached = this.dialects.get(model)
+    return {
+      ...(cached ?? initialDialect(model)),
+      includeUsage: this.streamOptionsSupported && (cached?.includeUsage ?? true),
+    }
+  }
+
+  /**
+   * 发请求，并按 400 报错逐级降级参数。
+   *
+   * 只有"参数不被支持"这一类 400 会重发（判据见 `dialect.unsupportedParam`）；
+   * 降级是单调的，最多三次就能退到最保守的组合，所以循环一定收敛。
+   * 成功之后才把结论记下来 —— 失败的请求可能是因为网络或额度，
+   * 拿它去改写方言只会把下一次请求也弄坏。
+   */
+  private async postWithDialect(
+    input: ModelRequest,
+    build: (dialect: OpenAIDialect) => Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<Response> {
+    let dialect = this.dialectFor(input.model)
+    for (;;) {
+      try {
+        const response = await this.post(build(dialect), signal)
+        this.dialects.set(input.model, dialect)
+        return response
+      } catch (err) {
+        const param = unsupportedParam(err)
+        const next = param ? degrade(dialect, param) : undefined
+        if (!next) throw err
+        if (param === 'stream_options') this.streamOptionsSupported = false
+        dialect = next
+      }
+    }
   }
 
   private async post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
@@ -167,8 +208,8 @@ export class OpenAICompatProvider implements ModelProvider {
 /** 请求体：非流式与流式只差 `stream` 开关（以及流式时是否要 usage 块），其余字段完全一致。 */
 function buildOpenAIBody(
   input: ModelRequest,
+  dialect: OpenAIDialect,
   stream: boolean,
-  includeUsage = true,
 ): Record<string, unknown> {
   const messages: unknown[] = []
   if (input.system) messages.push({ role: 'system', content: input.system })
@@ -179,8 +220,24 @@ function buildOpenAIBody(
   const body: Record<string, unknown> = {
     model: input.model,
     messages,
-    ...(input.maxTokens !== undefined ? { max_tokens: input.maxTokens } : {}),
-    ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
+    /**
+     * 字段名随模型走：o 系列 / gpt-5 只认 `max_completion_tokens`，
+     * 发 `max_tokens` 会直接 400。`none` 表示上游两个都不认，宁可不发上限，
+     * 也不要为了"看起来完整"再吃一个 400。
+     */
+    ...(input.maxTokens !== undefined && dialect.maxTokens !== 'none'
+      ? { [dialect.maxTokens]: input.maxTokens }
+      : {}),
+    ...(input.temperature !== undefined && dialect.sendTemperature
+      ? { temperature: input.temperature }
+      : {}),
+    /**
+     * `reasoning_effort` 只在调用方显式给了 effort、且端点没拒绝过它时才发。
+     * 没有 effort 就不发 —— 默认档位由服务商决定，替它选一个反而改变行为。
+     */
+    ...(input.effort !== undefined && dialect.sendReasoningEffort
+      ? { reasoning_effort: input.effort }
+      : {}),
     ...(input.stopSequences ? { stop: input.stopSequences } : {}),
     ...(stream ? { stream: true } : {}),
     /**
@@ -189,7 +246,7 @@ function buildOpenAIBody(
      * `choices: []` 的尾块，里面只有 usage —— 解析侧已经把这个尾块当成普通 chunk
      * 处理（没有 delta 就只更新 usage），不需要特判。
      */
-    ...(stream && includeUsage ? { stream_options: { include_usage: true } } : {}),
+    ...(stream && dialect.includeUsage ? { stream_options: { include_usage: true } } : {}),
   }
   if (input.tools.length > 0) {
     body.tools = input.tools.map((tool) => ({
@@ -551,15 +608,3 @@ export function mapFinishReason(reason: string | undefined): StopReason {
 /* ------------------------------------------------------------------ *
  * 小工具
  * ------------------------------------------------------------------ */
-
-/**
- * 400 是不是"不认 stream_options"造成的。
- *
- * 判据只有一条：错误体里出现了这个字段名。分类时正文被截到 200 字符，
- * 但字段名通常就在错误段落里；截断后看不到字段名的情况，宁可让错误抛出去，
- * 也不猜 —— 猜错的代价是把真正的配置错误重发一遍。
- */
-function isUnsupportedStreamOption(err: unknown): boolean {
-  if (!(err instanceof AppError) || err.code !== 'MODEL_BAD_REQUEST') return false
-  return /stream_options|include_usage/i.test(err.message)
-}

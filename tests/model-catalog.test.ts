@@ -36,9 +36,31 @@ describe('model/catalog: 模型画像', () => {
   })
 
   it('未知模型 / 空模型名回落到默认画像，而不是报错', () => {
-    expect(resolveModelProfile('my-local-qwen')).toEqual(DEFAULT_MODEL_PROFILE)
+    expect(resolveModelProfile('my-own-finetune')).toEqual(DEFAULT_MODEL_PROFILE)
     expect(resolveModelProfile(undefined)).toEqual(DEFAULT_MODEL_PROFILE)
     expect(resolveModelProfile('  ')).toEqual(DEFAULT_MODEL_PROFILE)
+  })
+
+  it('无价格条目的模型只声明窗口，价格标为未核实（不编价格）', () => {
+    const qwen = resolveModelProfile('qwen3-coder-plus')
+    expect(qwen.id).toBe('qwen3-coder')
+    expect(qwen.contextWindowTokens).toBe(256_000)
+    expect(qwen.pricingKnown).toBe(false)
+    expect(qwen.pricing).toEqual(DEFAULT_MODEL_PROFILE.pricing)
+
+    const gemini = resolveModelProfile('gemini-2.5-pro')
+    expect(gemini.contextWindowTokens).toBe(1_000_000)
+    expect(gemini.pricingKnown).toBe(false)
+
+    // 有价格的条目保持 pricingKnown: true，doctor 才敢写"参考价"
+    expect(resolveModelProfile('gpt-4o').pricingKnown).toBe(true)
+    expect(DEFAULT_MODEL_PROFILE.pricingKnown).toBe(false)
+  })
+
+  it('推理模型族（o 系列 / gpt-5）有独立画像，不与 gpt-4 混用窗口', () => {
+    expect(resolveModelProfile('o3-mini').id).toBe('o3')
+    expect(resolveModelProfile('gpt-5.1-codex').contextWindowTokens).toBe(400_000)
+    expect(resolveModelProfile('gpt-5.1-codex').pricingKnown).toBe(false)
   })
 
   it('显式配置的上下文窗口优先于画像', () => {

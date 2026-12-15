@@ -70,7 +70,14 @@ export class AnthropicProvider implements ModelProvider {
      */
     streaming: true,
     structuredOutput: true,
-    vision: true,
+    /**
+     * 曾经这里是 `true` —— 但 `shared/message.ts` 的内容块里没有 image，
+     * 上层也没有把图片发出去的任何路径。能力位必须与实现一致（types.ts），
+     * 否则未来某个"按能力派活"的分支会把图片任务派给一个发不出图片的后端，
+     * 症状是模型答非所问，而不是一个可归因的报错。真要做多模态：
+     * 先加 image 块与映射，再回来把这个位置改回 true。
+     */
+    vision: false,
   }
 
   private readonly baseUrl: string

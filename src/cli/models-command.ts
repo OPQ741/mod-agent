@@ -8,17 +8,19 @@ import {
   saveModelProfiles,
   type ModelProfile,
 } from '../model/profiles'
+import { MODEL_PRESETS, findModelPreset, presetIds, type ModelPreset } from '../model/presets'
 import { saveUserSettings } from '../config/settings'
 import { loadCredentials, saveProfileCredential } from './credentials'
 import type { CliIo } from './io'
 import { normalizeProviderId } from './provider'
-import { getMcpHttp } from '../mcp/http-security'
+import { getMcpHttp, postMcpHttp } from '../mcp/http-security'
 import {
   ModelAuthStyleSchema,
   appendQuery,
   buildAuthHeader,
   resolveTransport,
   type ModelAuthStyle,
+  type ResolvedTransport,
 } from '../shared/transport'
 
 /**
@@ -71,6 +73,28 @@ function requireAuthStyle(raw: string): ModelAuthStyle {
   return parsed.data
 }
 
+/** `--preset` 拼错时别只报"找不到"，直接把可选值摆在眼前。 */
+function requirePreset(raw: string): ModelPreset {
+  const preset = findModelPreset(raw)
+  if (!preset) throw new Error(`未知预设：${raw}（可选 ${presetIds()}）`)
+  return preset
+}
+
+/**
+ * 没显式写 `--auth` 时该不该要求 Key。
+ *
+ * 顺序是"预设优先、再按 provider 兜底"：anhtropic 原生端点没有匿名模式，
+ * 而 openai-compat 涵盖本机 Ollama 这类匿名端点 —— 一刀切成 required 会让
+ * 本地模型全线报缺 Key。预设能给出更准的答案（比如 Ollama 预设就是 false）。
+ */
+function defaultAuthMode(
+  preset: ModelPreset | undefined,
+  provider: ModelProfile['provider'],
+): string {
+  if (preset) return preset.authRequired ? 'required' : 'optional'
+  return provider === 'anthropic' ? 'required' : 'optional'
+}
+
 function profileSummary(profile: ModelProfile): string {
   return [
     profile.id.padEnd(18),
@@ -93,6 +117,7 @@ function modelListEndpoint(profile: ModelProfile): string {
 async function testProfile(
   profile: ModelProfile,
   context: ModelCommandContext,
+  options?: { probe?: boolean },
 ): Promise<{ ok: boolean; message: string; models?: string[] }> {
   const stored = await loadCredentials(context.homeDir)
   if (stored.error) return { ok: false, message: `凭证文件读取失败：${stored.error}` }
@@ -136,6 +161,37 @@ async function testProfile(
   if (profile.provider === 'anthropic') headers['anthropic-version'] = '2023-06-01'
   Object.assign(headers, buildAuthHeader(transport.authStyle, key))
 
+  const list = await checkModelList(profile, headers, transport)
+  if (!options?.probe) return list
+  /**
+   * `/models` 通 ≠ 能干活。mod 的每一轮都依赖工具调用，一个只吐文本的后端
+   * 会让 agent 静默退化成"聊天机器人"，症状出现得比配置错误晚得多 ——
+   * 所以 Probe 专门验这一条：发一个只有工具、没有别的出口的最小请求。
+   */
+  const probe = await probeToolCall(profile, headers, transport)
+  const models = list.models ? { models: list.models } : {}
+  if (!probe.ok) {
+    return {
+      ok: false,
+      message: `工具调用探测失败：${probe.message}（列表检查：${list.message}）`,
+      ...models,
+    }
+  }
+  return {
+    ok: true,
+    message: `工具调用探测通过：${probe.message}；列表检查：${list.message}`,
+    ...models,
+  }
+}
+
+/**
+ * `/models` 列表检查：只证明"能连上、鉴权对、地址对"，不产生推理费用。
+ */
+async function checkModelList(
+  profile: ModelProfile,
+  headers: Record<string, string>,
+  transport: ResolvedTransport,
+): Promise<{ ok: boolean; message: string; models?: string[] }> {
   const endpoint = appendQuery(modelListEndpoint(profile), transport.query)
   try {
     const response = await getMcpHttp(
@@ -192,6 +248,135 @@ async function testProfile(
   }
 }
 
+/**
+ * 推理端点：与 `/models` 不同，这里要的是 `/chat/completions` 或 `/v1/messages`。
+ *
+ * Azure 是个例外：它的地址形如 `.../openai/deployments/<部署名>`，
+ * 部署名后面直接跟 `chat/completions`，多补一层 `/v1` 必然 404。
+ */
+function inferenceEndpoint(profile: ModelProfile): string {
+  const url = new URL(profile.baseUrl)
+  const pathname = url.pathname.replace(/\/+$/, '')
+  url.search = ''
+  url.hash = ''
+  const hasVersion = pathname.endsWith('/v1') || pathname.includes('/deployments/')
+  if (profile.provider === 'anthropic') {
+    url.pathname = hasVersion ? `${pathname}/messages` : `${pathname}/v1/messages`
+  } else {
+    url.pathname = hasVersion ? `${pathname}/chat/completions` : `${pathname}/v1/chat/completions`
+  }
+  return url.toString()
+}
+
+const PROBE_TOOL_PARAMETERS = {
+  type: 'object',
+  properties: { value: { type: 'string', description: '任意回显字符串' } },
+  required: ['value'],
+  additionalProperties: false,
+} as const
+
+const PROBE_PROMPT = '调用 ping 工具，把 value 设为 "ok"。不要用文字回答。'
+
+/**
+ * 最小工具调用探测。
+ *
+ * 刻意**不发** `max_tokens` / `temperature`：这两个字段名在各家方言里不统一
+ * （o 系列只认 `max_completion_tokens`，o1 拒收 `temperature`），探测的目的是
+ * 验"能不能调工具"，不该被参数名问题误判成"这个后端不支持工具调用"。
+ * Anthropic 侧另说：`max_tokens` 是必填字段，给它一个 128 的小值即可。
+ */
+async function probeToolCall(
+  profile: ModelProfile,
+  headers: Record<string, string>,
+  transport: ResolvedTransport,
+): Promise<{ ok: boolean; message: string }> {
+  const anthropic = profile.provider === 'anthropic'
+  const body = anthropic
+    ? {
+        model: profile.model,
+        max_tokens: 128,
+        messages: [{ role: 'user', content: [{ type: 'text', text: PROBE_PROMPT }] }],
+        tools: [
+          {
+            name: 'ping',
+            description: '回显一个字符串，用于验证工具调用通道。',
+            input_schema: PROBE_TOOL_PARAMETERS,
+          },
+        ],
+      }
+    : {
+        model: profile.model,
+        messages: [{ role: 'user', content: PROBE_PROMPT }],
+        tools: [
+          {
+            type: 'function',
+            function: {
+              name: 'ping',
+              description: '回显一个字符串，用于验证工具调用通道。',
+              parameters: PROBE_TOOL_PARAMETERS,
+            },
+          },
+        ],
+      }
+  const endpoint = appendQuery(inferenceEndpoint(profile), transport.query)
+  try {
+    const response = await postMcpHttp(
+      endpoint,
+      { ...headers, 'content-type': 'application/json' },
+      JSON.stringify(body),
+      AbortSignal.timeout(30_000),
+      profile.allowPrivateNetwork,
+    )
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403)
+        return { ok: false, message: `HTTP ${response.status}：鉴权失败` }
+      return { ok: false, message: `HTTP ${response.status}：${response.text.slice(0, 200)}` }
+    }
+    const parsed: unknown = JSON.parse(response.text)
+    const names = anthropic ? anthropicToolUseNames(parsed) : openAIToolCallNames(parsed)
+    if (names.length === 0)
+      return {
+        ok: false,
+        message:
+          '请求成功但模型没有发起工具调用 —— 该后端可能只能纯对话，mod 的文件/命令工具会全部失效',
+      }
+    return { ok: true, message: `模型正确调用了 ${names[0]} 工具` }
+  } catch (error) {
+    return {
+      ok: false,
+      message:
+        error instanceof Error && error.name === 'TimeoutError'
+          ? '探测超时（30 秒）'
+          : `探测请求失败：${error instanceof Error ? error.message : String(error)}`,
+    }
+  }
+}
+
+function anthropicToolUseNames(body: unknown): string[] {
+  const content = isRecord(body) ? body['content'] : undefined
+  if (!Array.isArray(content)) return []
+  return content.flatMap((block) => {
+    if (!isRecord(block) || block['type'] !== 'tool_use') return []
+    const name = stringField(block, 'name')
+    return name === undefined ? [] : [name]
+  })
+}
+
+function openAIToolCallNames(body: unknown): string[] {
+  const choices = isRecord(body) ? body['choices'] : undefined
+  if (!Array.isArray(choices)) return []
+  return choices.flatMap((choice) => {
+    const message = isRecord(choice) ? choice['message'] : undefined
+    const calls = isRecord(message) ? message['tool_calls'] : undefined
+    if (!Array.isArray(calls)) return []
+    return calls.flatMap((call) => {
+      const fn = isRecord(call) ? call['function'] : undefined
+      const name = isRecord(fn) ? stringField(fn, 'name') : undefined
+      return name === undefined ? [] : [name]
+    })
+  })
+}
+
 export function registerModelCommands(program: Command, context: ModelCommandContext): void {
   const models = program
     .command('models')
@@ -216,15 +401,37 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     })
 
   models
+    .command('presets')
+    .description('列出内置服务商预设（配合 models add --preset 使用）')
+    .action(() => {
+      context.io.out('PRESET        PROVIDER         MODEL                          BASE URL\n')
+      for (const preset of MODEL_PRESETS) {
+        context.io.out(
+          [
+            preset.id.padEnd(14),
+            preset.provider.padEnd(17),
+            preset.model.padEnd(31),
+            preset.baseUrl,
+          ].join('') + '\n',
+        )
+        context.io.out(`              说明  ${preset.note}\n`)
+      }
+      context.io.out(
+        '\n用法：mod models add --id <档案ID> --preset <PRESET>　再 mod models set-key <档案ID>\n',
+      )
+    })
+
+  models
     .command('add')
     .description('新增或更新模型档案（更新已有 ID 需要 --force）')
     .requiredOption('--id <id>', '档案唯一 ID')
+    .option('--preset <id>', `套用内置预设，补齐 provider/model/base-url/鉴权：${presetIds()}`)
     .option('--provider <provider>', 'anthropic | openai-compat')
     .option('--model <model>', '上游模型 ID')
     .option('--base-url <url>', 'API Base URL')
     .option('--name <name>', '显示名称')
     .option('--credential-ref <id>', '该 Profile 使用的凭证槽位（默认使用 Profile ID）')
-    .option('--auth <mode>', '认证策略：required | optional（默认 optional）', 'optional')
+    .option('--auth <mode>', '认证策略：required | optional（不写则按 provider 或预设推断）')
     .option(
       '--auth-style <style>',
       '鉴权头：bearer | x-api-key | api-key | none（默认按 provider 推断）',
@@ -250,6 +457,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
       async (
         options: {
           id: string
+          preset?: string
           provider?: string
           model?: string
           baseUrl?: string
@@ -273,41 +481,45 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
             model?: string
             baseUrl?: string
           }>()
-          const rawProvider = options.provider ?? globalOptions.provider
-          const model = options.model ?? globalOptions.model
-          const baseUrl = options.baseUrl ?? globalOptions.baseUrl
+          const preset = options.preset ? requirePreset(options.preset) : undefined
+          const rawProvider = options.provider ?? globalOptions.provider ?? preset?.provider
+          const model = options.model ?? globalOptions.model ?? preset?.model
+          const baseUrl = options.baseUrl ?? globalOptions.baseUrl ?? preset?.baseUrl
           if (!rawProvider || !model || !baseUrl)
-            throw new Error('必须提供 --provider、--model 和 --base-url')
+            throw new Error(
+              '必须提供 --provider、--model 和 --base-url（或加 --preset 套用内置服务商）',
+            )
           const provider = requireProvider(rawProvider)
+          const authMode = options.auth ?? defaultAuthMode(preset, provider)
+          if (authMode !== 'required' && authMode !== 'optional')
+            throw new Error('--auth 只能是 required 或 optional')
           if ((options.inputPrice === undefined) !== (options.outputPrice === undefined)) {
             throw new Error('--input-price 与 --output-price 必须同时提供；未知价格请不要伪填为 0')
           }
+          const contextWindowTokens = options.contextWindow ?? preset?.contextWindowTokens
           const candidate = ModelProfileSchema.parse({
             id: options.id,
             credentialRef: options.credentialRef ?? options.id,
             provider,
             model,
             baseUrl,
-            authRequired: provider === 'anthropic' || options.auth === 'required',
-            allowPrivateNetwork: Boolean(options.allowPrivateNetwork),
+            authRequired: authMode === 'required',
+            allowPrivateNetwork: Boolean(
+              options.allowPrivateNetwork ?? preset?.allowPrivateNetwork,
+            ),
             ...(options.authStyle !== undefined
               ? { authStyle: requireAuthStyle(options.authStyle) }
-              : {}),
+              : preset?.authStyle !== undefined
+                ? { authStyle: preset.authStyle }
+                : {}),
             ...(options.header && options.header.length > 0
               ? { extraHeaders: parsePairs(options.header, '--header') }
               : {}),
             ...(options.query && options.query.length > 0
               ? { extraQuery: parsePairs(options.query, '--query') }
               : {}),
-            ...(options.auth !== 'required' && options.auth !== 'optional'
-              ? (() => {
-                  throw new Error('--auth 只能是 required 或 optional')
-                })()
-              : {}),
-            ...(options.name ? { name: options.name } : {}),
-            ...(options.contextWindow
-              ? { contextWindowTokens: Number(options.contextWindow) }
-              : {}),
+            ...((options.name ?? preset?.name) ? { name: options.name ?? preset?.name } : {}),
+            ...(contextWindowTokens ? { contextWindowTokens: Number(contextWindowTokens) } : {}),
             ...(options.inputPrice !== undefined || options.outputPrice !== undefined
               ? {
                   pricing: {
@@ -554,7 +766,8 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .command('test <id>')
     .alias('discover')
     .description('测试模型服务的标准 /models 连通性并发现可用模型（不产生推理费用）')
-    .action(async (id: string) => {
+    .option('--probe', '额外发一次最小工具调用请求，验证真实推理与工具调用（会产生极少量费用）')
+    .action(async (id: string, options: { probe?: boolean }) => {
       try {
         const file = await loadModelProfiles(context.homeDir)
         const profile = file.profiles.find((item) => item.id === id)
@@ -563,7 +776,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           context.setExitCode(EXIT_ERROR)
           return
         }
-        const result = await testProfile(profile, context)
+        const result = await testProfile(profile, context, { probe: Boolean(options.probe) })
         context.io.out(
           `档案：${id}\n端点：${modelListEndpoint(profile)}\n结果：${result.message}\n`,
         )

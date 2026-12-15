@@ -20,8 +20,11 @@ import { loadCredentials } from '../src/cli/credentials'
 import { loadModelProfiles } from '../src/model/profiles'
 import { createTempWorkspace, type TempWorkspace } from './helpers'
 
-const http = vi.hoisted(() => ({ getMcpHttp: vi.fn() }))
-vi.mock('../src/mcp/http-security', () => ({ getMcpHttp: http.getMcpHttp }))
+const http = vi.hoisted(() => ({ getMcpHttp: vi.fn(), postMcpHttp: vi.fn() }))
+vi.mock('../src/mcp/http-security', () => ({
+  getMcpHttp: http.getMcpHttp,
+  postMcpHttp: http.postMcpHttp,
+}))
 
 let home: TempWorkspace
 
@@ -600,5 +603,160 @@ describe('models · test 的连通性判定', () => {
       expect.any(AbortSignal),
       true,
     )
+  })
+})
+
+describe('models · presets', () => {
+  it('--preset 补齐 provider/model/base-url/鉴权，且不需再手写这三项', async () => {
+    const { io, exitCodes } = await run(['models', 'add', '--id', 'ds', '--preset', 'deepseek'])
+    expect(exitCodes).toEqual([])
+    expect(io.stdoutText()).toContain('已保存模型档案 ds')
+
+    const file = await loadModelProfiles(home.root)
+    const profile = file.profiles.find((item) => item.id === 'ds')
+    expect(profile).toMatchObject({
+      provider: 'openai-compat',
+      model: 'deepseek-chat',
+      baseUrl: 'https://api.deepseek.com/v1',
+      authRequired: true,
+      authStyle: 'bearer',
+    })
+  })
+
+  it('显式参数覆盖预设（换模型不换服务商）', async () => {
+    await run([
+      'models',
+      'add',
+      '--id',
+      'ds',
+      '--preset',
+      'deepseek',
+      '--model',
+      'deepseek-reasoner',
+    ])
+    const file = await loadModelProfiles(home.root)
+    expect(file.profiles[0]?.model).toBe('deepseek-reasoner')
+    expect(file.profiles[0]?.baseUrl).toBe('https://api.deepseek.com/v1')
+  })
+
+  it('ollama 预设不带 Key 也允许，且自动放开本机私网访问', async () => {
+    await run(['models', 'add', '--id', 'local', '--preset', 'ollama'])
+    const file = await loadModelProfiles(home.root)
+    expect(file.profiles[0]).toMatchObject({
+      authRequired: false,
+      authStyle: 'none',
+      allowPrivateNetwork: true,
+    })
+  })
+
+  it('未知预设直接报错并列出可选值，不落盘半个档案', async () => {
+    const { io, exitCodes } = await run(['models', 'add', '--id', 'x', '--preset', 'azure'])
+    expect(exitCodes).toEqual([1])
+    expect(io.stderrText()).toContain('未知预设：azure')
+    expect(io.stderrText()).toContain('deepseek')
+    await expect(loadModelProfiles(home.root)).resolves.toMatchObject({ profiles: [] })
+  })
+
+  it('models presets 列出预设与用法提示', async () => {
+    const { io } = await run(['models', 'presets'])
+    expect(io.stdoutText()).toContain('PRESET')
+    expect(io.stdoutText()).toContain('https://api.deepseek.com/v1')
+    expect(io.stdoutText()).toContain('--preset')
+  })
+})
+
+describe('models · test --probe', () => {
+  function response(status: number, body: string) {
+    return {
+      status,
+      statusText: String(status),
+      ok: status >= 200 && status < 300,
+      headers: { get: () => null },
+      text: body,
+    }
+  }
+
+  it('默认不探测：只打 /models，不产生推理费用', async () => {
+    http.postMcpHttp.mockClear()
+    await addProfile()
+    http.getMcpHttp.mockResolvedValueOnce(
+      response(200, JSON.stringify({ data: [{ id: 'gpt-4o' }] })),
+    )
+    await run(['models', 'test', 'gw'])
+    expect(http.postMcpHttp).not.toHaveBeenCalled()
+  })
+
+  it('--probe 打通工具调用时报告通过，并把请求发到 chat/completions', async () => {
+    http.postMcpHttp.mockClear()
+    await addProfile()
+    http.getMcpHttp.mockResolvedValueOnce(
+      response(200, JSON.stringify({ data: [{ id: 'gpt-4o' }] })),
+    )
+    http.postMcpHttp.mockResolvedValueOnce(
+      response(
+        200,
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                tool_calls: [
+                  { id: 'c1', type: 'function', function: { name: 'ping', arguments: '{}' } },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            },
+          ],
+        }),
+      ),
+    )
+    const { io, exitCodes } = await run(['models', 'test', 'gw', '--probe'])
+    expect(exitCodes).toEqual([])
+    expect(io.stdoutText()).toContain('工具调用探测通过')
+    expect(http.postMcpHttp).toHaveBeenCalledWith(
+      'https://gw.example.com/v1/chat/completions',
+      expect.objectContaining({ 'content-type': 'application/json' }),
+      expect.stringContaining('"ping"'),
+      expect.any(AbortSignal),
+      false,
+    )
+    // 探测请求不带 max_tokens：字段名各家不同，别让参数问题掩盖工具调用能力
+    const body = JSON.parse(
+      (http.postMcpHttp.mock.calls[0] as unknown as [string, unknown, string])[2],
+    ) as Record<string, unknown>
+    expect(body).not.toHaveProperty('max_tokens')
+  })
+
+  it('模型只回文本不调工具时判失败：这正是"能连上但干不了活"的那种后端', async () => {
+    http.postMcpHttp.mockClear()
+    await addProfile()
+    http.getMcpHttp.mockResolvedValueOnce(
+      response(200, JSON.stringify({ data: [{ id: 'gpt-4o' }] })),
+    )
+    http.postMcpHttp.mockResolvedValueOnce(
+      response(
+        200,
+        JSON.stringify({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] }),
+      ),
+    )
+    const { io, exitCodes } = await run(['models', 'test', 'gw', '--probe'])
+    expect(exitCodes).toEqual([1])
+    expect(io.stdoutText()).toContain('没有发起工具调用')
+  })
+
+  it('端点不提供 /models 但工具调用可用时，以探测结果为准判成功', async () => {
+    http.postMcpHttp.mockClear()
+    await addProfile()
+    http.getMcpHttp.mockResolvedValueOnce(response(404, 'not found'))
+    http.postMcpHttp.mockResolvedValueOnce(
+      response(
+        200,
+        JSON.stringify({
+          choices: [{ message: { tool_calls: [{ function: { name: 'ping' } }] } }],
+        }),
+      ),
+    )
+    const { io, exitCodes } = await run(['models', 'test', 'gw', '--probe'])
+    expect(exitCodes).toEqual([])
+    expect(io.stdoutText()).toContain('工具调用探测通过')
   })
 })

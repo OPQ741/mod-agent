@@ -1029,7 +1029,16 @@ describe('CLI · 未知模型画像诊断', () => {
     const result = await run(['--model', 'my-local-qwen', 'doctor'], { cwd, homeDir })
     expect(result.code).toBe(EXIT_OK)
     expect(result.stdout).toContain('未知模型默认回退')
-    expect(result.stdout).toContain('未知模型默认估算，不代表真实价格')
+    // 画像里没有核实过的价格时，doctor 必须说"未核实"，而不是给出一个像报价的数字
+    expect(result.stdout).toContain('未核实：默认估算，不代表真实价格')
+  })
+
+  it('查到画像但没有价格的模型（如 qwen3-coder）同样标注未核实', async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(['--model', 'qwen3-coder-plus', 'doctor'], { cwd, homeDir })
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain('256000 tokens')
+    expect(result.stdout).toContain('未核实：默认估算，不代表真实价格')
   })
 })
 

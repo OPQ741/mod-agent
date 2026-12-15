@@ -51,6 +51,19 @@ mod --provider openai-compat --base-url https://api.deepseek.com/v1 --model deep
 
 三个参数只覆盖本次进程：`--provider` 接受 `anthropic` 与 `openai-compat`（OpenAI / DeepSeek / Moonshot / 本地 vLLM / Ollama 等一切 chat-completions 兼容端点），`--base-url` 只接受 http(s) 地址，`--model` 不写则用配置或后端默认模型。Key 仍然只从环境变量或 `~/.mod/credentials` 读取。`mod doctor` 与 `mod config show` 会带上这三个覆盖项，方便确认"我传的参数到底生效了没有"。
 
+常用服务商不必手写地址，用内置预设一步到位（预设只是默认值，显式参数永远覆盖它）：
+
+```powershell
+mod models presets                                  # 看有哪些预设
+mod models add --id ds --preset deepseek            # provider/model/地址/鉴权一次填好
+mod models add --id ds2 --preset deepseek --model deepseek-reasoner   # 换模型不换地址
+mod models set-key ds                               # 隐藏输入 Key
+```
+
+预设覆盖 Anthropic、OpenAI、DeepSeek、通义千问（DashScope compatible-mode）、Moonshot/Kimi、智谱 GLM、Gemini（OpenAI 兼容层）、OpenRouter、Groq、本机 Ollama。**预设里不含价格**——服务商调价太频繁，编一个数字进代码只会让成本统计骗人；价格请用 `--input-price` / `--output-price` 自己声明，没声明时 `mod doctor` 会明确标"未核实"。
+
+以下几类后端不在预设里，且当前版本**不支持**：AWS Bedrock（要 SigV4 签名）、Vertex AI 的 OAuth 服务账号流程（token 一小时过期，需自行刷新）、Gemini 原生 `generateContent` 协议。走 HTTP 代理或 OpenAI 兼容网关接入它们时，用上面的 `--header` / `--query` 自行补齐，或直接在网关侧收敛成一个 bearer 端点。
+
 协议只有两套（Anthropic Messages 与 OpenAI Chat Completions），但**传输**可以配置：同一份请求体，可以被 bearer、`api-key` 头或带路由头的企业网关分别接受。需要换鉴权头或补版本参数时，用 `models add` 的三个传输参数，而不是改协议代码：
 
 ```powershell
@@ -409,6 +422,20 @@ Profile Key 优先于旧版 Provider 级 Key。使用 `mod models edit <id>` 修
 聊天推理接口一定不可用；真实推理、流式与工具调用仍需单独验证。
 `mod models test` 会带上档案里的 `authStyle`、附加头与 query —— 否则 Azure
 这类端点缺少 `api-version` 时，失败原因会被误报成鉴权错误。
+
+要验证"真的能干活"，加 `--probe`：它发一次最小请求，要求模型调用一个叫
+`ping` 的工具，然后检查响应里是否真的出现工具调用。这一步会消耗极少量 token，
+所以默认关闭：
+
+```bash
+mod models test deepseek --probe
+```
+
+为什么单列这一步：`/models` 通只说明地址和 Key 没写错，而 mod 的每一轮都靠
+工具调用推进。一个只吐文本的兼容端点会让 agent 静默退化成聊天机器人 ——
+工具用不了，但不会报错，症状要等到任务跑偏才看得见。`--probe` 把这件事前移成
+一条明确的结论：「工具调用探测通过」或「模型没有发起工具调用」。探测请求刻意
+不带 `max_tokens` / `temperature`，避免参数方言问题被误判成"不支持工具调用"。
 
 需要额外的请求头或版本参数时（企业网关、Azure），用 `models add --header` /
 `--query` / `--auth-style` 配置；它们的校验规则与限制见 §1 的说明。`mod doctor`
