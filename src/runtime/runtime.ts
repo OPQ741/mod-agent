@@ -14,19 +14,15 @@ import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import type {
-  Budget,
   CommandRequest,
   CommandRequestInput,
   CommandResult,
   ExecutionPlan,
   NetworkProfile,
-  PermissionMode,
   TaskEvent,
   TaskEventPayload,
   TaskEventType,
-  TaskMode,
 } from '../shared/contracts'
-import { DEFAULT_BUDGET, isTerminalStatus } from '../shared/contracts'
 import { AppError } from '../shared/errors'
 import { newTaskId } from '../shared/ids'
 import { sha256 } from '../shared/hash'
@@ -38,53 +34,21 @@ import { EditEngine } from '../patch/edit'
 import { ToolRegistry } from '../tools/registry'
 import { ToolExecutor } from '../tools/executor'
 import { HookManager, type HookDefinition } from '../tools/hooks'
+import { discoverChecks, type DiscoveredCheck } from '../tools/builtin/command'
+import type { McpServerStartupRequest } from '../mcp/trust'
+import { planProgress } from '../tools/builtin/plan'
 import {
-  createCommandRunTool,
-  createTestRunTool,
-  type DiscoveredCheck,
-} from '../tools/builtin/command'
-import { createEditFileTool, createWriteFileTool } from '../tools/builtin/edit'
-import {
-  createProjectSkillTool,
-  discoverSkills,
-  resolveSkillRoots,
-  skillToolName,
-  type ProjectSkill,
-} from '../skills/loader'
-import { discoverPlugins, mergeBundleMcpServers, type PluginBundle } from '../plugins/discovery'
-import { createMcpConnection, createMcpTool, type McpConnection } from '../mcp/client'
-import { resolveMcpServers } from '../mcp/presets'
-import { createMcpServerStartupRequest, type McpServerStartupRequest } from '../mcp/trust'
-import {
-  createGitCommitTool,
-  createGitStageTool,
-  createGitStatusTool,
-  createListFilesTool,
-  createReadDiffTool,
-  createReadFileTool,
-  createSearchTextTool,
-} from '../tools/builtin/repo'
-import {
-  createEnterPlanModeTool,
-  createExitPlanModeTool,
-  createToolSearchTool,
-  planProgress,
-  type DeferredToolEntry,
-  type PlanController,
-} from '../tools/builtin/plan'
-import { createDefinitionTool, createSymbolsTool } from '../tools/builtin/symbols'
-import { createRepoImpactTool } from '../tools/builtin/impact'
-import {
-  createSubagentTool,
   SUBAGENT_READ_ONLY_TOOLS,
   SUBAGENT_WORKTREE_TOOLS,
-  type SubagentResult,
   type SpawnInput,
+  type SubagentResult,
 } from '../tools/builtin/subagent'
 import { selectSandbox, type SandboxBackend } from '../sandbox/index'
 import type { SandboxSelection } from '../sandbox/index'
 import type { SandboxIsolationFacts } from '../sandbox/types'
-import { mergeBudget } from './budget'
+import { TaskLifecycle, type CreateTaskInput } from './lifecycle'
+
+export type { CreateTaskInput } from './lifecycle'
 import { ModelGateway } from '../model/gateway'
 import type { ModelMessage, ModelProvider } from '../model/types'
 import { createStore } from '../store/sqlite'
@@ -98,26 +62,15 @@ import {
 } from '../context/system-prompt'
 import { loadRepoMap } from '../context/repo-map'
 import type { ValidationCheck } from '../validation/runner'
-import { discoverChecks } from '../tools/builtin/command'
 import { runTask, type LoopDeps, type LoopOptions, type LoopOutcome } from './loop/index'
-import { createUsage, type OutputStyle, type ToolExecutionContext } from '../shared/contracts'
-import { canTransition, isResumable } from './state-machine'
-import { updateTaskWithRetry } from './task-write'
-import { redactSecrets, stripInvisibleCharacters } from '../shared/sanitize'
+import { type OutputStyle, type ToolExecutionContext } from '../shared/contracts'
+import { redactSecrets } from '../shared/sanitize'
 import { createWorktree, removeWorktree } from '../worktree/index'
 import { SubagentConcurrencyGate } from './subagent-concurrency'
+import { CapabilityAssembler, type McpServerStatus, type TaskScopedState } from './capabilities'
 
 const TASK_LEASE_TTL_MS = 30_000
 const TASK_LEASE_HEARTBEAT_MS = 10_000
-/** A process may die without changing its last active task status. */
-const INTERRUPTED_TASK_STATUSES = new Set([
-  'initializing',
-  'exploring',
-  'planning',
-  'executing',
-  'validating',
-  'repairing',
-])
 
 /**
  * 从已持久化的 transcript 恢复曾读取过的文件路径，仅用于动态规则发现。
@@ -187,15 +140,6 @@ export interface RuntimeOptions {
   now?: () => Date
 }
 
-export interface CreateTaskInput {
-  title: string
-  userRequest: string
-  mode?: TaskMode
-  permissionMode?: PermissionMode
-  budget?: Partial<Budget>
-  acceptanceCriteria?: Array<{ id: string; description: string }>
-}
-
 export interface RunOptions {
   signal?: AbortSignal
   /** 交付前要跑的验证命令；不传则自动从 package.json 发现。 */
@@ -217,19 +161,6 @@ export interface RunOptions {
    * （详见 `PolicyEngine.fork` 的注释）。普通任务不传，沿用 runtime 单例。
    */
   policy?: PolicyEngine
-}
-
-/** 单个任务独占的运行态；任务结束即销毁，不复用到下一个任务。 */
-interface TaskScopedState {
-  planModeActive: boolean
-  activatedDeferred: Set<string>
-  /**
-   * 本任务已经提交的计划。
-   *
-   * 存在 runtime 而不是只存在主循环里：`plan.exit_plan_mode` 的**修订**判定
-   * 与计划文件重写都发生在工具执行期，那时主循环的 `s.activePlan` 还没更新。
-   */
-  activePlan?: ExecutionPlan
 }
 
 export class AgentRuntime {
@@ -267,21 +198,19 @@ export class AgentRuntime {
   /** 会话级表达偏好；每个新任务装配静态提示词时读取。 */
   private outputStyle: OutputStyle
   /**
-   * 技能只扫描 / 注册一次；任何技能根（含 bundle）的变更都需要重启进程才生效。
-   * 内容指纹在扫描时算好，用来区分"同名同内容"与"被影子覆盖"。
+   * 能力装配：内置工具、计划工具、技能、插件 bundle、MCP server。
+   *
+   * 拆出去的直接收益是"装配可以脱离任务被单独构造与测试"——它的失败面
+   * （坏 manifest、MCP 未审批、技能重名）与任务执行无关，不该长在 Runtime 上。
    */
-  private skillsLoaded = false
-  private projectSkills: ProjectSkill[] = []
-  /** 插件 bundle 的发现结果；undefined 表示还没扫过。 */
-  private pluginBundles: PluginBundle[] | undefined
-  /** MCP 连接与工具注册只做一次；连接失败的 server 不重试，避免阻塞每一轮。 */
-  private mcpLoaded = false
-  /** 并发任务共享同一次 MCP 审批与连接初始化，避免后来的任务拿到不完整工具表。 */
-  private mcpLoading: Promise<void> | undefined
-  private readonly mcpClients: McpConnection[] = []
-  private readonly mcpServerStatus: McpServerStatus[] = []
-  private readonly approveMcpServer:
-    ((request: McpServerStartupRequest) => Promise<boolean>) | undefined
+  private readonly capabilities: CapabilityAssembler
+  /**
+   * 任务生命周期：创建 / 暂停 / 取消 / 恢复 / 审批（实现见 lifecycle.ts）。
+   *
+   * 与 `capabilities` 同样只做转发，区别是它必须晚于 `policy` 构造：
+   * 审批决策要写会话级放行表。
+   */
+  private readonly lifecycle: TaskLifecycle
   /**
    * 正在运行的任务集合（单飞锁）。
    *
@@ -317,7 +246,6 @@ export class AgentRuntime {
     this.sandboxSelection = assembled.sandboxSelection
     this.sandbox = assembled.sandboxSelection.backend
     this.storeDegradedReason = assembled.degradedReason
-    this.approveMcpServer = options.approveMcpServer
     this.logger = options.logger ?? new Logger({ level: 'warn' })
     this.metrics = options.metrics ?? new Metrics()
     this.now = options.now ?? (() => new Date())
@@ -363,8 +291,44 @@ export class AgentRuntime {
     this.streamingEnabled = options.streaming !== false
 
     this.registry = new ToolRegistry()
-    this.registerBuiltinTools()
+    /**
+     * 装配器在 registry 之后、executor 之前构造：内置工具必须在 executor 拿快照前进表，
+     * 而装配器自己也要读 `policyVersion` 之外的稳定依赖（settings / pathGuard）。
+     *
+     * 四个回调都指向 Runtime 自身的方法，方向是单向的：装配层可以问"这个任务在计划模式吗"，
+     * 但 Runtime 不读装配层的内部状态。
+     */
+    this.capabilities = new CapabilityAssembler({
+      workspaceRoot: this.workspaceRoot,
+      settings: this.settings,
+      registry: this.registry,
+      pathGuard: this.pathGuard,
+      logger: this.logger,
+      ...(options.approveMcpServer ? { approveMcpServer: options.approveMcpServer } : {}),
+      taskState: (taskId) => this.taskState(taskId),
+      peekTaskState: (taskId) => this.taskStates.get(taskId),
+      spawnSubagent: (input, ctx) => this.spawnSubagent(input, ctx),
+      writePlanFile: (taskId, plan) => this.writePlanFile(taskId, plan),
+      readPackageJson: (cwd) => readPackageJson(cwd),
+    })
+    this.capabilities.registerBuiltinTools()
 
+    this.lifecycle = new TaskLifecycle({
+      store: this.store,
+      settings: this.settings,
+      workspaceRoot: this.workspaceRoot,
+      logger: this.logger,
+      policy: this.policy,
+      leaseOwnerId: this.leaseOwnerId,
+      now: this.now,
+      leaseTtlMs: TASK_LEASE_TTL_MS,
+      assertModelConfigured: () => this.assertModelConfigured(),
+      appendEvent: <K extends TaskEventType>(
+        taskId: string,
+        type: K,
+        payload: TaskEventPayload<K>,
+      ) => this.appendEvent(taskId, type, payload),
+    })
     this.executor = new ToolExecutor({
       registry: this.registry,
       ...(options.hooks && options.hooks.length > 0
@@ -414,82 +378,6 @@ export class AgentRuntime {
     return runtime
   }
 
-  private registerBuiltinTools(): void {
-    const repoCtx = {
-      pathGuard: this.pathGuard,
-      excludeDirs: this.settings.excludeDirs,
-      priorityDirs: this.settings.search.priorityDirs,
-    }
-
-    this.registry.register(createListFilesTool(repoCtx))
-    this.registry.register(
-      createReadFileTool(repoCtx, {
-        maxBytes: this.settings.limits.readMaxBytes,
-        maxOutputTokens: this.settings.limits.readMaxOutputTokens,
-      }),
-    )
-    this.registry.register(createSearchTextTool(repoCtx))
-    this.registry.register(createSymbolsTool({ workspaceRoot: this.workspaceRoot, ...repoCtx }))
-    this.registry.register(createDefinitionTool({ workspaceRoot: this.workspaceRoot, ...repoCtx }))
-    this.registry.register(
-      createRepoImpactTool({
-        workspaceRoot: this.workspaceRoot,
-        excludeDirs: this.settings.excludeDirs,
-      }),
-    )
-    this.registry.register(createGitStatusTool(repoCtx))
-    this.registry.register(createReadDiffTool(repoCtx))
-    this.registry.register(createGitStageTool(repoCtx))
-    this.registry.register(createGitCommitTool(repoCtx))
-
-    /**
-     * 编辑工具不再持有引擎：它从 `ctx.editEngine` 取**当前任务**的会话。
-     * 工具是在 runtime 构造期注册的、任务是在运行期创建的，若在这里绑定一个
-     * 引擎实例，就等于把"一个任务一套已读表"变成"一个 runtime 一套"。
-     */
-    const editDeps = {
-      pathGuard: this.pathGuard,
-    }
-    this.registry.register(createEditFileTool(editDeps))
-    this.registry.register(createWriteFileTool(editDeps))
-
-    this.registry.register(
-      createCommandRunTool({
-        pathGuard: this.pathGuard,
-        limits: {
-          defaultTimeoutMs: this.settings.limits.commandTimeoutMs,
-          maxTimeoutMs: this.settings.limits.commandMaxTimeoutMs,
-        },
-      }),
-    )
-    this.registry.register(
-      createTestRunTool({
-        pathGuard: this.pathGuard,
-        readPackageJson: async (cwd) => readPackageJson(cwd),
-        // 验证命令的默认时长单独一档（300s），只让配置封顶，不把默认压回 120s
-        limits: { maxTimeoutMs: this.settings.limits.commandMaxTimeoutMs },
-      }),
-    )
-
-    const planController = this.planController()
-    this.registry.registerWithLengthCheck(createEnterPlanModeTool(planController), 'builtin')
-    this.registry.registerWithLengthCheck(createExitPlanModeTool(planController), 'builtin')
-    this.registry.register(
-      createSubagentTool({
-        spawn: (input, ctx) => this.spawnSubagent(input, ctx),
-      }),
-    )
-    this.registry.register(
-      createToolSearchTool({
-        listDeferred: () => this.deferredToolEntries(),
-        activate: (names, taskId) => {
-          const state = this.taskState(taskId)
-          for (const name of names) state.activatedDeferred.add(name)
-        },
-      }),
-    )
-  }
-
   /**
    * 取（必要时创建）某个任务的运行态。
    *
@@ -505,62 +393,21 @@ export class AgentRuntime {
     return state
   }
 
-  private planController(): PlanController {
-    const taskState = (taskId: string) => this.taskState(taskId)
-    return {
-      enter: async (taskId) => {
-        taskState(taskId).planModeActive = true
-        const planFilePath = await this.writePlanFile(taskId, taskState(taskId).activePlan)
-        this.logger.info('plan.entered', {
-          taskId,
-          workspaceRoot: this.workspaceRoot,
-          planFilePath,
-        })
-        return { active: true as const, planFilePath }
-      },
-      submit: async (plan, taskId) => {
-        const state = taskState(taskId)
-        const previous = state.activePlan
-        /**
-         * 不在计划模式、也没有旧计划时拒绝：这条路径不是"执行中更新"，
-         * 而是想跳过读代码直接拿到计划态。工具层的 `validate` 会先拦一次，
-         * 这里再兜一次是因为控制器也可能被别的调用方直接驱动。
-         */
-        if (!state.planModeActive && !previous) {
-          throw new AppError(
-            'INVALID_INPUT',
-            'Not in plan mode and this task has no plan yet. Enter plan mode first.',
-          )
-        }
-        state.planModeActive = false
-        const revision = (previous?.revision ?? 0) + 1
-        // 修订号与"步骤状态"都由这里归一化，不信模型传上来的 revision
-        const normalized: ExecutionPlan = { ...plan, revision }
-        state.activePlan = normalized
-        const planFilePath = await this.writePlanFile(taskId, normalized)
-        const progress = planProgress(normalized)
-        this.logger.info('plan.submitted', {
-          taskId,
-          revision,
-          steps: progress.steps,
-          done: progress.done,
-          blocked: progress.blocked,
-          planFilePath,
-        })
-        return {
-          status: revision === 1 ? ('submitted' as const) : ('revised' as const),
-          revision,
-          steps: progress.steps,
-          done: progress.done,
-          plan: normalized,
-          planFilePath,
-        }
-      },
-      isActive: (taskId) => this.taskStates.get(taskId)?.planModeActive ?? false,
-      hasPlan: (taskId) => this.taskStates.get(taskId)?.activePlan !== undefined,
-    }
+  /* ---------------- 能力装配：实现见 capabilities.ts ---------------- */
+
+  /**
+   * 三个转发点，覆盖 `run()` 与 `doctor()` 的调用面。
+   *
+   * 保持同名方法而不是让调用方直接持有装配器：装配顺序（内置工具 → 技能 → MCP）
+   * 是启动契约的一部分，分散到调用点就没人能一眼看出它还依赖什么。
+   */
+  private async loadProjectSkills(): Promise<void> {
+    return this.capabilities.loadProjectSkills()
   }
 
+  private async loadMcpServers(): Promise<void> {
+    return this.capabilities.loadMcpServers()
+  }
   /**
    * 把计划写到工作区的 `.mod/plans/<taskId>.md`。
    *
@@ -577,206 +424,6 @@ export class AgentRuntime {
     const file = path.join(dir, `${taskId.replace(/[^A-Za-z0-9_-]/g, '_')}.md`)
     await fs.writeFile(file, renderPlanMarkdown(taskId, plan, this.now()), 'utf8')
     return file
-  }
-
-  /**
-   * 插件 bundle 只发现一次，技能与 MCP 两条装配路径共用同一份结果。
-   *
-   * 发现失败不阻塞启动：bundle 是可选扩展，坏掉的 manifest 只该出现在告警里，
-   * 不该让一个能正常工作的仓库起不来。
-   */
-  private async loadPluginBundles(): Promise<PluginBundle[]> {
-    if (this.pluginBundles) return this.pluginBundles
-    try {
-      const discovery = await discoverPlugins({ workspaceRoot: this.workspaceRoot })
-      for (const warning of discovery.warnings) this.logger.warn('plugins.warning', { warning })
-      this.pluginBundles = discovery.bundles
-      if (discovery.bundles.length > 0) {
-        this.logger.info('plugins.loaded', {
-          count: discovery.bundles.length,
-          names: discovery.bundles.map((bundle) => bundle.name),
-        })
-      }
-    } catch (err) {
-      this.logger.warn('plugins.discovery_failed', {
-        error: err instanceof Error ? err.message : String(err),
-      })
-      this.pluginBundles = []
-    }
-    return this.pluginBundles
-  }
-
-  private async loadProjectSkills(): Promise<void> {
-    if (this.skillsLoaded) return
-    this.skillsLoaded = true
-    try {
-      /**
-       * 技能来自多个根，按优先级去重：project > user > MOD_AGENT_SKILLS_DIR > plugin。
-       * `.mod/` 不入库是有意为之，所以"共享技能"只能靠根目录，不能靠 `git add`。
-       */
-      const plugins = await this.loadPluginBundles()
-      const roots = resolveSkillRoots({
-        workspaceRoot: this.workspaceRoot,
-        pluginRoots: plugins.flatMap((bundle) =>
-          bundle.skillRoots.map((dir) => ({ name: bundle.name, path: dir })),
-        ),
-      })
-      const discovery = await discoverSkills(roots)
-      for (const shadow of discovery.shadowed) {
-        // 内容一致 = 同一份技能被复制到多处，静默即可；内容不同必须留痕
-        if (shadow.sameContent) continue
-        this.logger.warn('skills.shadowed', {
-          name: shadow.name,
-          winner: shadow.winner,
-          shadowed: shadow.shadowed,
-        })
-      }
-      this.projectSkills = discovery.skills
-    } catch (err) {
-      this.logger.warn('skills.discovery_failed', {
-        error: err instanceof Error ? err.message : String(err),
-      })
-      this.projectSkills = []
-      return
-    }
-    for (const skill of this.projectSkills) {
-      const name = skillToolName(skill)
-      if (this.registry.get(name)) {
-        this.logger.warn('skills.duplicate_tool_name', { name })
-        continue
-      }
-      try {
-        this.registry.registerWithLengthCheck(createProjectSkillTool(skill), 'skill')
-      } catch (err) {
-        // 技能名过长等问题只丢掉这一个技能，不能让启动失败
-        this.logger.warn('skills.register_failed', {
-          name,
-          error: err instanceof Error ? err.message : String(err),
-        })
-      }
-    }
-    if (this.projectSkills.length > 0) {
-      this.logger.info('skills.loaded', { count: this.projectSkills.length })
-    }
-  }
-
-  private async loadMcpServers(): Promise<void> {
-    if (this.mcpLoaded) return
-    if (this.mcpLoading) return this.mcpLoading
-
-    const loading = this.loadMcpServersOnce()
-    this.mcpLoading = loading
-    try {
-      await loading
-      this.mcpLoaded = true
-    } finally {
-      if (this.mcpLoading === loading) this.mcpLoading = undefined
-    }
-  }
-
-  private async loadMcpServersOnce(): Promise<void> {
-    const resolved = resolveMcpServers(
-      this.settings.mcpServers ?? {},
-      this.settings.mcpPresets ?? [],
-    )
-    for (const warning of resolved.warnings) {
-      this.logger.warn('mcp.preset_skipped', { reason: warning })
-    }
-    /**
-     * bundle 里的 server 只能**补空**：settings 显式声明的同名 server 永远优先。
-     * 反向合并等于让安装进来的第三方配置替换用户手写的 command，那是提权路径。
-     */
-    const merged = mergeBundleMcpServers(await this.loadPluginBundles(), resolved.servers)
-    for (const conflict of merged.conflicts) {
-      this.logger.warn('mcp.bundle_conflict', { reason: conflict })
-    }
-    const servers = merged.servers
-    for (const [serverName, config] of Object.entries(servers)) {
-      const request = createMcpServerStartupRequest(serverName, config)
-      let approved: boolean
-      try {
-        approved = (await this.approveMcpServer?.(request)) === true
-      } catch (err) {
-        const reason = err instanceof Error ? err.message : String(err)
-        this.mcpServerStatus.push({
-          name: serverName,
-          connected: false,
-          error: `MCP startup approval failed: ${reason}`,
-        })
-        this.logger.warn('mcp.startup_approval_failed', { server: serverName, error: reason })
-        continue
-      }
-      if (!approved) {
-        const reason = this.approveMcpServer
-          ? 'MCP server startup was not approved'
-          : 'No MCP startup approval handler was provided; server was not started'
-        this.mcpServerStatus.push({ name: serverName, connected: false, error: reason })
-        this.logger.warn('mcp.startup_denied', { server: serverName, transport: request.transport })
-        continue
-      }
-
-      // Approval happens before creating the client: denied stdio servers are never spawned,
-      // and denied HTTP servers never receive a request.
-      const client = createMcpConnection(serverName, config, this.workspaceRoot)
-      try {
-        const definitions = await client.connect()
-        this.mcpClients.push(client)
-        const registered: string[] = []
-        // 一个 server 声明的工具数不设上限会把工具表和系统提示词一起撑爆
-        const limit = 100
-        if (definitions.length > limit) {
-          this.logger.warn('mcp.too_many_tools', {
-            server: serverName,
-            declared: definitions.length,
-            limit,
-          })
-        }
-        for (const definition of definitions.slice(0, limit)) {
-          const tool = createMcpTool({ serverName, definition, client })
-          if (this.registry.get(tool.name)) {
-            this.logger.warn('mcp.duplicate_tool_name', { server: serverName, tool: tool.name })
-            continue
-          }
-          try {
-            this.registry.registerWithLengthCheck(tool, 'mcp')
-            registered.push(tool.name)
-          } catch (err) {
-            // 超长工具名不能进工具表；显式记录，doctor 里能看到，而不是静默消失
-            this.logger.error('mcp.tool_registration_failed', {
-              server: serverName,
-              tool: tool.name,
-              error: err instanceof Error ? err.message : String(err),
-            })
-          }
-        }
-        this.mcpServerStatus.push({
-          name: serverName,
-          connected: true,
-          tools: registered,
-        })
-        this.logger.info('mcp.connected', { server: serverName, tools: registered.length })
-      } catch (err) {
-        await client.close()
-        const reason = err instanceof Error ? err.message : String(err)
-        this.mcpServerStatus.push({ name: serverName, connected: false, error: reason })
-        this.logger.warn('mcp.connection_failed', {
-          server: serverName,
-          error: reason,
-          stderr: client.lastStderr,
-        })
-      }
-    }
-  }
-
-  private deferredToolEntries(): DeferredToolEntry[] {
-    return this.registry
-      .entries()
-      .filter((entry) => entry.tool.deferred)
-      .map((entry) => ({
-        name: entry.name,
-        description: entry.tool.description,
-        keywords: entry.name.split(/[._]/),
-      }))
   }
 
   /** 策略版本：配置变化时版本号随之变化，审批因此不会跨策略复用。 */
@@ -853,27 +500,37 @@ export class AgentRuntime {
     this.logger.info('model.changed', { model, provider: provider.id })
   }
 
-  /* ---------------- 任务生命周期 ---------------- */
+  /* ---------------- 任务生命周期：实现见 lifecycle.ts ---------------- */
 
   async createTask(input: CreateTaskInput): Promise<string> {
-    this.assertModelConfigured()
-    const sanitized = stripInvisibleCharacters(input.userRequest)
-    const taskId = newTaskId()
-    await this.store.createTask({
-      id: taskId,
-      title: input.title,
-      userRequest: sanitized.text,
-      mode: input.mode ?? this.settings.mode ?? 'plan',
-      status: 'queued',
-      workspaceRoot: this.workspaceRoot,
-      // 三层来源，后者覆盖前者：schema 默认值 → 配置文件 budget → 调用方显式预算。
-      // 之前只合并了后两者，`settings.budget`（配置文件里写的 maxRounds / maxCostUsd）
-      // 从来没被读过，等于一份沉默的配置。
-      budget: mergeBudget(DEFAULT_BUDGET, this.settings.budget, input.budget),
-      usage: createUsage(this.now().getTime()),
-    })
-    this.logger.info('task.created', { taskId, mode: input.mode })
-    return taskId
+    return this.lifecycle.createTask(input)
+  }
+
+  async pause(taskId: string): Promise<void> {
+    return this.lifecycle.pause(taskId)
+  }
+
+  async cancel(taskId: string, reason = 'cancelled by user'): Promise<void> {
+    return this.lifecycle.cancel(taskId, reason)
+  }
+
+  async resume(
+    taskId: string,
+  ): Promise<{ resumed: boolean; openCalls: number; unknownOutcomes: string[] }> {
+    return this.lifecycle.resume(taskId)
+  }
+
+  async decideApproval(
+    approvalId: string,
+    decision: 'allowed' | 'denied',
+    by: string,
+    options?: { parameterHash?: string; reason?: string },
+  ): Promise<'allowed' | 'denied' | 'expired'> {
+    return this.lifecycle.decideApproval(approvalId, decision, by, options)
+  }
+
+  async isApproved(toolName: string, args: Record<string, unknown>): Promise<boolean> {
+    return this.lifecycle.isApproved(toolName, args)
   }
 
   /**
@@ -1243,9 +900,11 @@ export class AgentRuntime {
       toolPrompts: assembled.executable
         .map((name) => this.registry.get(name)?.prompt?.())
         .filter((p): p is string => typeof p === 'string' && p.length > 0),
-      ...(this.projectSkills.length > 0
+      ...(this.capabilities.projectSkills.length > 0
         ? {
-            skillIndex: this.projectSkills.map((skill) => `${skill.name}: ${skill.description}`),
+            skillIndex: this.capabilities.projectSkills.map(
+              (skill) => `${skill.name}: ${skill.description}`,
+            ),
           }
         : {}),
     })
@@ -1415,249 +1074,6 @@ export class AgentRuntime {
   }
 
   /**
-   * 暂停：不再开始新的工具调用，保存现场后退出。
-   *
-   * 三条纪律与 `cancel()` 相同：走状态机（不是硬写）、幂等、冲突重试。
-   * 之前这里既没校验迁移合法性（`completed → paused` 会写进去，破坏状态机），
-   * 也没重试（与循环收尾竞争时把 `VersionConflictError` 抛给调用方）。
-   */
-  async pause(taskId: string): Promise<void> {
-    const result = await updateTaskWithRetry(
-      this.store,
-      taskId,
-      { status: 'paused' },
-      {
-        stopIf: (state) =>
-          state.status === 'paused' || !canTransition(state.status, 'paused').allowed,
-      },
-    )
-    if (!result.applied) {
-      await this.appendEvent(taskId, 'task.warning', {
-        reason: 'pause_ignored',
-        status: result.state.status,
-        detail: result.reason,
-      })
-      return
-    }
-    await this.appendEvent(taskId, 'task.status_changed', {
-      from: result.previous?.status ?? result.state.status,
-      to: 'paused',
-    })
-  }
-
-  /**
-   * 取消：记录"取消请求"并把状态推进到 `cancelling`，由主循环收口为 `cancelled`。
-   *
-   * 为什么不直接写 `cancelled`：`executing → cancelled` **不在状态机迁移表里**
-   * （必须经 `cancelling`）。直接写会让库停在 executing、而调用方以为已取消；
-   * 之后 `--continue` 还会把它当成可恢复任务再跑一遍。
-   *
-   * 取消是**幂等**的：任务已在 `cancelling` 或已到终态时不再改状态，只留一条告警，
-   * 不抛错 —— 用户连点两次取消不该收到一个异常。
-   */
-  async cancel(taskId: string, reason = 'cancelled by user'): Promise<void> {
-    const result = await updateTaskWithRetry(
-      this.store,
-      taskId,
-      { status: 'cancelling', cancelRequestedAt: this.now().toISOString() },
-      {
-        stopIf: (state) =>
-          isTerminalStatus(state.status) ||
-          state.status === 'cancelling' ||
-          !canTransition(state.status, 'cancelling').allowed,
-      },
-    )
-    if (!result.applied) {
-      await this.appendEvent(taskId, 'task.warning', {
-        reason: 'cancel_ignored',
-        status: result.state.status,
-        detail: result.reason,
-      })
-      return
-    }
-    await this.appendEvent(taskId, 'task.cancelled', { reason, phase: 'requested' })
-  }
-
-  /** 恢复：先检查未闭合的工具调用，再决定重跑 / 查证 / 标记未知。 */
-  async resume(
-    taskId: string,
-  ): Promise<{ resumed: boolean; openCalls: number; unknownOutcomes: string[] }> {
-    this.assertModelConfigured()
-    const initial = await this.store.getTask(taskId)
-    if (!initial) throw new AppError('INVALID_INPUT', `Task not found: ${taskId}`)
-    if (!sameWorkspace(initial.workspaceRoot, this.workspaceRoot)) {
-      throw new AppError(
-        'INVALID_INPUT',
-        `Task ${taskId} belongs to workspace ${initial.workspaceRoot}, not ${this.workspaceRoot}. ` +
-          `Resume it from that directory (for example \`mod -C "${initial.workspaceRoot}" --resume ${taskId}\`).`,
-      )
-    }
-
-    /**
-     * A stale status is not proof that the previous process is gone. Acquire the
-     * same lease used by run() before mutating anything; this prevents a second
-     * runtime from re-queueing a task whose original executor is still alive.
-     *
-     * Keep the lease after a successful resume. run() uses this runtime's owner
-     * id, so it can adopt the lease without opening a race between resume and run.
-     */
-    const acquired = await this.store.acquireTaskLease(
-      taskId,
-      this.leaseOwnerId,
-      TASK_LEASE_TTL_MS,
-      this.now(),
-    )
-    if (!acquired) {
-      throw new AppError(
-        'INVALID_INPUT',
-        `Task ${taskId} is still leased by another Runtime. Wait for it to finish or its lease to expire before resuming.`,
-        { details: { taskId, reason: 'active_task_lease' } },
-      )
-    }
-
-    let keepLease = false
-    try {
-      const state = await this.store.getTask(taskId)
-      if (!state) throw new AppError('INVALID_INPUT', `Task not found: ${taskId}`)
-
-      /**
-       * A killed process leaves the task in an active state. The lease above
-       * proves no live Runtime owns it, so these states can now safely re-enter
-       * the queue. Terminal states remain non-resumable.
-       */
-      const interrupted = INTERRUPTED_TASK_STATUSES.has(state.status)
-      if (state.status === 'cancelling') {
-        await updateTaskWithRetry(
-          this.store,
-          taskId,
-          { status: 'cancelled' },
-          { stopIf: (current) => isTerminalStatus(current.status) },
-        )
-        await this.appendEvent(taskId, 'task.status_changed', {
-          from: 'cancelling',
-          to: 'cancelled',
-          reason: 'closed_dangling_cancelling',
-        })
-        throw new AppError(
-          'INVALID_INPUT',
-          `Task ${taskId} had a pending cancel request; it is now closed as cancelled`,
-        )
-      }
-      if (!isResumable(state.status) && !interrupted) {
-        throw new AppError(
-          'INVALID_INPUT',
-          `Task ${taskId} is in status "${state.status}" and cannot be resumed`,
-        )
-      }
-
-      await this.store.expireApprovals(this.now())
-      const openCalls = await this.store.openToolCalls(taskId)
-      const unknownOutcomes: string[] = []
-      for (const call of openCalls) {
-        if (call.idempotency === 'safe') {
-          // Read-only tools may be replayed safely after the process restart.
-          continue
-        }
-        // Never replay an external side effect whose outcome cannot be established.
-        await this.store.finishToolCall(call.id, {
-          status: 'outcome_unknown',
-          finishedAt: this.now().toISOString(),
-          errorCode: 'PROCESS_INTERRUPTED',
-        })
-        unknownOutcomes.push(call.id)
-      }
-
-      const requeued = await updateTaskWithRetry(
-        this.store,
-        taskId,
-        { status: 'queued' },
-        {
-          stopIf: (current) =>
-            isTerminalStatus(current.status) ||
-            current.status === 'cancelling' ||
-            (!isResumable(current.status) && !INTERRUPTED_TASK_STATUSES.has(current.status)),
-        },
-      )
-      await this.appendEvent(taskId, 'task.status_changed', {
-        from: state.status,
-        to: 'queued',
-        reason: interrupted ? 'recovered_after_process_exit' : 'resume_requested',
-        openCalls: openCalls.length,
-        unknownOutcomes,
-      })
-      keepLease = requeued.applied
-      return { resumed: requeued.applied, openCalls: openCalls.length, unknownOutcomes }
-    } finally {
-      if (!keepLease) {
-        await this.store.releaseTaskLease(taskId, this.leaseOwnerId).catch(() => false)
-      }
-    }
-  }
-
-  /**
-   * 审批决策。
-   *
-   * 审批**只生效一次**且与 `parameterHash` 绑定：批准 `npm test` 不等于批准
-   * `npm install lodash`。参数变了必须重新问。
-   *
-   * 过期判定放在**决策这一刻**做，而不是只依赖后台清理：`expireApprovals()`
-   * 之前没有任何调用方，30 分钟的 TTL 等于一句注释。用户半夜批了、用户第二天
-   * 才回来点允许，这个动作已经不该再被执行了。
-   *
-   * @returns `expired` 表示审批已过期、什么都没生效；调用方应停在审批点让用户重发。
-   */
-  async decideApproval(
-    approvalId: string,
-    decision: 'allowed' | 'denied',
-    by: string,
-    options?: { parameterHash?: string; reason?: string },
-  ): Promise<'allowed' | 'denied' | 'expired'> {
-    await this.store.expireApprovals(this.now())
-    const approval = await this.store.getApproval(approvalId)
-    if (!approval) throw new AppError('INVALID_INPUT', `Approval not found: ${approvalId}`)
-    if (approval.status === 'expired') {
-      await this.appendEvent(approval.taskId, 'approval.expired', {
-        approvalId,
-        tool: approval.toolName,
-        expiresAt: approval.expiresAt,
-      })
-      return 'expired'
-    }
-    if (options?.parameterHash && options.parameterHash !== approval.parameterHash) {
-      throw new AppError(
-        'APPROVAL_DENIED',
-        'Parameter hash mismatch: the action changed since it was requested. Re-approval is required.',
-      )
-    }
-    const record = await this.store.decideApproval(approvalId, decision, by, options?.reason)
-    if (decision === 'allowed') {
-      // 会话级放行：只在本会话有效、不写回配置，且按 parameterHash 记账
-      this.policy.grantSessionAllowHash(approval.toolName, approval.parameterHash)
-    }
-    await this.appendEvent(approval.taskId, 'approval.decided', {
-      approvalId,
-      tool: approval.toolName,
-      decision,
-      by,
-      parameterHash: approval.parameterHash,
-    })
-    void record
-    return decision
-  }
-
-  /**
-   * 校验一次带参数的动作是否已被批准（审批绑定参数的具体落点）。
-   *
-   * 只查「会话级放行表」：批准动作在 `decideApproval` 里已经写入该表，
-   * 而 store 层保证审批**只生效一次**（重复 decide 直接报错），
-   * 所以这里不需要再去查审批记录 —— 查到 `pending` 恰恰说明还没批。
-   * 判定按 `parameterHash` 而非参数对象，换键序不能绕过（shared/hash.ts）。
-   */
-  async isApproved(toolName: string, args: Record<string, unknown>): Promise<boolean> {
-    return this.policy.hasSessionAllow(toolName, args)
-  }
-
-  /**
    * 只读取回工作区 diff（`/diff`、交付报告用）。
    *
    * 走的是**同一个沙箱通道**，不另外开一条 exec 路径 —— 否则"给 CLI 看一眼 diff"
@@ -1744,7 +1160,7 @@ export class AgentRuntime {
       },
       search,
       tools: this.registry.names(),
-      mcpServers: [...this.mcpServerStatus],
+      mcpServers: [...this.capabilities.mcpServerStatus],
       discoveredChecks: discoverChecks(packageJson).map((c) => ({ id: c.id, command: c.command })),
       settingsLayers: {
         ...(this.settings.mode ? { mode: this.settings.mode } : {}),
@@ -1778,20 +1194,11 @@ export class AgentRuntime {
   }
 
   async close(options: { closeStore?: boolean } = {}): Promise<void> {
-    for (const client of this.mcpClients) await client.close()
-    this.mcpClients.length = 0
+    for (const client of this.capabilities.mcpClients) await client.close()
+    this.capabilities.mcpClients.length = 0
     if (options.closeStore !== false) await this.store.close()
   }
 }
-
-export interface McpServerStatus {
-  name: string
-  connected: boolean
-  /** 已注册的工具名；连接失败时为空。 */
-  tools?: string[]
-  error?: string
-}
-
 export interface DoctorReport {
   workspaceRoot: string
   node: string
@@ -1821,81 +1228,6 @@ export interface DoctorReport {
     askRules: number
   }
   policyVersion: string
-}
-
-/**
- * 两个工作区根是否指向同一处。
- *
- * Windows 的盘符与路径大小写不敏感，而 `TaskState.workspaceRoot` 可能来自
- * 上一个会话的 `path.resolve` 结果；直接字符串比较会把同一个目录判成两处，
- * 把本来能续跑的任务挡掉。
- */
-function sameWorkspace(left: string, right: string): boolean {
-  const a = path.resolve(left)
-  const b = path.resolve(right)
-  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b
-}
-
-/** 计划文件的人类可读渲染；骨架与完整计划共用一套格式，diff 更直观。 */
-function renderPlanMarkdown(taskId: string, plan: ExecutionPlan | undefined, now: Date): string {
-  const progress = plan ? planProgress(plan) : undefined
-  const lines = [
-    `# 执行计划 · ${taskId}`,
-    '',
-    `- 状态：${plan ? (progress?.done === progress?.steps ? '已完成' : '执行中') : '草拟中'}`,
-    ...(plan
-      ? [`- 修订：v${plan.revision}`, `- 进度：${progress?.done}/${progress?.steps} 完成`]
-      : []),
-    `- 更新时间：${now.toISOString()}`,
-    '',
-  ]
-  if (!plan) {
-    lines.push(
-      '## 摘要',
-      '',
-      '（等待模型提交：`plan.exit_plan_mode`）',
-      '',
-      '## 步骤',
-      '',
-      '- [ ] 提交后会在这里列出步骤、依赖、完成标准与风险',
-      '',
-    )
-    return lines.join('\n')
-  }
-  lines.push('## 摘要', '', plan.summary || '（未填写）', '')
-  if (plan.assumptions.length > 0) {
-    lines.push('## 假设', '', ...plan.assumptions.map((item) => `- ${item}`), '')
-  }
-  lines.push('## 步骤', '')
-  for (const step of plan.steps) {
-    // 计划文件是给人 review 的：勾选框直接反映步骤状态，不用再去翻事件流
-    const box = step.status === 'done' ? '[x]' : step.status === 'blocked' ? '[!]' : '[ ]'
-    const marker = step.status === 'in_progress' ? '（进行中）' : ''
-    lines.push(`- ${box} ${step.id}：${step.objective}${marker}`)
-    if (step.dependencies.length > 0) lines.push(`  - 依赖：${step.dependencies.join(', ')}`)
-    lines.push(`  - 风险：${step.risk}`)
-    if (step.status !== 'pending') lines.push(`  - 状态：${step.status}`)
-    if (step.note) lines.push(`  - 备注：${step.note}`)
-    if (step.filesLikelyAffected.length > 0)
-      lines.push(`  - 可能改动：${step.filesLikelyAffected.join(', ')}`)
-    if (step.toolsAllowed.length > 0) lines.push(`  - 工具：${step.toolsAllowed.join(', ')}`)
-    for (const criterion of step.doneWhen) lines.push(`  - 完成标准：${criterion}`)
-  }
-  lines.push('')
-  if (plan.validation.length > 0) {
-    // 这里曾经直接插值 `item`，写进计划文件的是 `[object Object]`：
-    // 验证项是对象（command / purpose / required），必须显式摊平。
-    lines.push(
-      '## 验证',
-      '',
-      ...plan.validation.map((item) => {
-        const optional = item.required ? '' : '（可选）'
-        return `- \`${item.command.join(' ')}\`${optional} — ${item.purpose}`
-      }),
-      '',
-    )
-  }
-  return lines.join('\n')
 }
 
 /**
@@ -2011,3 +1343,64 @@ async function readPackageJson(cwd: string): Promise<unknown> {
 }
 
 export { os }
+/** 计划文件的人类可读渲染；骨架与完整计划共用一套格式，diff 更直观。 */
+function renderPlanMarkdown(taskId: string, plan: ExecutionPlan | undefined, now: Date): string {
+  const progress = plan ? planProgress(plan) : undefined
+  const lines = [
+    `# 执行计划 · ${taskId}`,
+    '',
+    `- 状态：${plan ? (progress?.done === progress?.steps ? '已完成' : '执行中') : '草拟中'}`,
+    ...(plan
+      ? [`- 修订：v${plan.revision}`, `- 进度：${progress?.done}/${progress?.steps} 完成`]
+      : []),
+    `- 更新时间：${now.toISOString()}`,
+    '',
+  ]
+  if (!plan) {
+    lines.push(
+      '## 摘要',
+      '',
+      '（等待模型提交：`plan.exit_plan_mode`）',
+      '',
+      '## 步骤',
+      '',
+      '- [ ] 提交后会在这里列出步骤、依赖、完成标准与风险',
+      '',
+    )
+    return lines.join('\n')
+  }
+  lines.push('## 摘要', '', plan.summary || '（未填写）', '')
+  if (plan.assumptions.length > 0) {
+    lines.push('## 假设', '', ...plan.assumptions.map((item) => `- ${item}`), '')
+  }
+  lines.push('## 步骤', '')
+  for (const step of plan.steps) {
+    // 计划文件是给人 review 的：勾选框直接反映步骤状态，不用再去翻事件流
+    const box = step.status === 'done' ? '[x]' : step.status === 'blocked' ? '[!]' : '[ ]'
+    const marker = step.status === 'in_progress' ? '（进行中）' : ''
+    lines.push(`- ${box} ${step.id}：${step.objective}${marker}`)
+    if (step.dependencies.length > 0) lines.push(`  - 依赖：${step.dependencies.join(', ')}`)
+    lines.push(`  - 风险：${step.risk}`)
+    if (step.status !== 'pending') lines.push(`  - 状态：${step.status}`)
+    if (step.note) lines.push(`  - 备注：${step.note}`)
+    if (step.filesLikelyAffected.length > 0)
+      lines.push(`  - 可能改动：${step.filesLikelyAffected.join(', ')}`)
+    if (step.toolsAllowed.length > 0) lines.push(`  - 工具：${step.toolsAllowed.join(', ')}`)
+    for (const criterion of step.doneWhen) lines.push(`  - 完成标准：${criterion}`)
+  }
+  lines.push('')
+  if (plan.validation.length > 0) {
+    // 这里曾经直接插值 `item`，写进计划文件的是 `[object Object]`：
+    // 验证项是对象（command / purpose / required），必须显式摊平。
+    lines.push(
+      '## 验证',
+      '',
+      ...plan.validation.map((item) => {
+        const optional = item.required ? '' : '（可选）'
+        return `- \`${item.command.join(' ')}\`${optional} — ${item.purpose}`
+      }),
+      '',
+    )
+  }
+  return lines.join('\n')
+}
