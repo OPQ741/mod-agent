@@ -155,7 +155,7 @@ describe('worktree: structured diff', () => {
 })
 
 describe('worktree: hunk review', () => {
-  it('只拒绝被选中的 hunk，保留同一文件中的其它改动', async () => {
+  it('只拒绝被选中的 hunk，保留同一文件中的其它改动', { timeout: 90_000 }, async () => {
     const repo = await initRepo()
     const info = await createWorktree({ cwd: repo, taskId: 'hunk-review' })
     created.push(info)

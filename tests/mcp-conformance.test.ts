@@ -65,7 +65,7 @@ async function connectFixture() {
       command: process.execPath,
       args: [FIXTURE],
       env: { MCP_PROBE_FILE: probeFile },
-      timeoutMs: 20_000,
+      timeoutMs: 60_000,
     },
     ws.root,
   )
@@ -74,64 +74,74 @@ async function connectFixture() {
 }
 
 describe('MCP 契约 · 官方 SDK server 作为对端', () => {
-  it('握手用 initialize + notifications/initialized，并接受 server 回的协议版本', async () => {
-    const { ws, client, probeFile } = await connectFixture()
-    try {
-      const probe = await readProbe(probeFile)
-      const init = probe.find((r) => r.direction === 'in' && r.message.method === 'initialize')
-      expect(init).toBeDefined()
-      // 锁住我们实际发出去的握手参数：client 声称支持的协议版本变了吗？
-      expect(init?.message.params).toMatchObject({
-        protocolVersion: '2024-11-05',
-        clientInfo: { name: 'mod-agent' },
-      })
-      expect(
-        probe.some((r) => r.direction === 'in' && r.message.method === 'notifications/initialized'),
-      ).toBe(true)
-      // server（官方 SDK）回了它支持的版本；客户端不因版本号不同而失败，tools/list 已成功
-      const initResult = probe.find((r) => r.direction === 'out' && r.message.id === 1)
-      expect(typeof initResult?.message.result?.protocolVersion).toBe('string')
-    } finally {
-      await client.close()
-      await ws.cleanup()
-    }
-  })
-
-  it('官方 SDK 生成的工具 schema 能被解析，并通过本地 JSON Schema 校验', async () => {
-    const { ws, client, tools } = await connectFixture()
-    try {
-      expect(tools.map((tool) => tool.name).sort()).toEqual(['boom', 'echo', 'mixed'])
-
-      const echo = tools.find((tool) => tool.name === 'echo')
-      expect(echo?.inputSchema).toMatchObject({
-        type: 'object',
-        properties: { text: { type: 'string' } },
-        required: ['text'],
-      })
-
-      // 关键：SDK 会带上 `$schema` 这类我们不主动生成的键，本地校验器不能因此拒绝
-      const tool = createMcpTool({
-        serverName: 'sdk',
-        definition: echo!,
-        client,
-      })
-      const result = (await tool.execute({ text: 'hi' }, {} as never)) as {
-        text: string
-        isError: boolean
+  it(
+    '握手用 initialize + notifications/initialized，并接受 server 回的协议版本',
+    { timeout: 120_000 },
+    async () => {
+      const { ws, client, probeFile } = await connectFixture()
+      try {
+        const probe = await readProbe(probeFile)
+        const init = probe.find((r) => r.direction === 'in' && r.message.method === 'initialize')
+        expect(init).toBeDefined()
+        // 锁住我们实际发出去的握手参数：client 声称支持的协议版本变了吗？
+        expect(init?.message.params).toMatchObject({
+          protocolVersion: '2024-11-05',
+          clientInfo: { name: 'mod-agent' },
+        })
+        expect(
+          probe.some(
+            (r) => r.direction === 'in' && r.message.method === 'notifications/initialized',
+          ),
+        ).toBe(true)
+        // server（官方 SDK）回了它支持的版本；客户端不因版本号不同而失败，tools/list 已成功
+        const initResult = probe.find((r) => r.direction === 'out' && r.message.id === 1)
+        expect(typeof initResult?.message.result?.protocolVersion).toBe('string')
+      } finally {
+        await client.close()
+        await ws.cleanup()
       }
-      expect(result.text).toContain('ECHO:hi')
-      expect(result.text).toContain('UNTRUSTED EXTERNAL CONTENT')
-      expect(result.isError).toBe(false)
+    },
+  )
 
-      await expect(tool.execute({ text: 42 }, {} as never)).rejects.toThrow(/Invalid arguments/u)
-      await expect(tool.execute({}, {} as never)).rejects.toThrow(/Invalid arguments/u)
-    } finally {
-      await client.close()
-      await ws.cleanup()
-    }
-  })
+  it(
+    '官方 SDK 生成的工具 schema 能被解析，并通过本地 JSON Schema 校验',
+    { timeout: 120_000 },
+    async () => {
+      const { ws, client, tools } = await connectFixture()
+      try {
+        expect(tools.map((tool) => tool.name).sort()).toEqual(['boom', 'echo', 'mixed'])
 
-  it('工具级错误与未知工具分开表达：一个进 isError，一个抛错', async () => {
+        const echo = tools.find((tool) => tool.name === 'echo')
+        expect(echo?.inputSchema).toMatchObject({
+          type: 'object',
+          properties: { text: { type: 'string' } },
+          required: ['text'],
+        })
+
+        // 关键：SDK 会带上 `$schema` 这类我们不主动生成的键，本地校验器不能因此拒绝
+        const tool = createMcpTool({
+          serverName: 'sdk',
+          definition: echo!,
+          client,
+        })
+        const result = (await tool.execute({ text: 'hi' }, {} as never)) as {
+          text: string
+          isError: boolean
+        }
+        expect(result.text).toContain('ECHO:hi')
+        expect(result.text).toContain('UNTRUSTED EXTERNAL CONTENT')
+        expect(result.isError).toBe(false)
+
+        await expect(tool.execute({ text: 42 }, {} as never)).rejects.toThrow(/Invalid arguments/u)
+        await expect(tool.execute({}, {} as never)).rejects.toThrow(/Invalid arguments/u)
+      } finally {
+        await client.close()
+        await ws.cleanup()
+      }
+    },
+  )
+
+  it('工具级错误与未知工具分开表达：一个进 isError，一个抛错', { timeout: 120_000 }, async () => {
     const { ws, client, probeFile } = await connectFixture()
     try {
       const boom = await client.callTool('boom', {})
@@ -170,7 +180,7 @@ describe('MCP 契约 · 官方 SDK server 作为对端', () => {
 })
 
 describe('MCP 契约 · 官方 SDK Streamable HTTP server 作为对端', () => {
-  it('会话协商、工具调用与 stdio 走同一套语义', async () => {
+  it('会话协商、工具调用与 stdio 走同一套语义', { timeout: 120_000 }, async () => {
     const ws = await createTempWorkspace()
     const probeFile = path.join(ws.root, 'probe.jsonl')
     const endpointFile = path.join(ws.root, 'endpoint.txt')
@@ -196,7 +206,7 @@ describe('MCP 契约 · 官方 SDK Streamable HTTP server 作为对端', () => {
           url: endpoint,
           // fixture 只监听 127.0.0.1；私网守卫默认拒绝，这里必须显式放开
           allowPrivateNetwork: true,
-          timeoutMs: 20_000,
+          timeoutMs: 60_000,
         },
         ws.root,
       )
@@ -227,9 +237,16 @@ describe('MCP 契约 · 官方 SDK Streamable HTTP server 作为对端', () => {
   })
 })
 
-/** 等 fixture 把监听地址写出来；进程提前退出时报错并带上 stderr，避免干等超时。 */
+/**
+ * 等 fixture 把监听地址写出来；进程提前退出时报错并带上 stderr，避免干等超时。
+ *
+ * 45s 而不是 15s：这条用例会 `spawn(process.execPath)` 起一个真进程并加载 MCP SDK，
+ * 全量跑时几十个 worker 同时抢 CPU，冷启动能被拖到 15s 以上（单独跑这个文件只要 2.5s），
+ * 现象是"fixture 未就绪、stderr 为空"——进程没报错，只是还没起来。
+ * 上限要留在用例自身的 120s 之下，也留够后面的握手时间，报错才指向真正卡住的那一步。
+ */
 async function waitForEndpoint(file: string, stderr: () => string): Promise<string> {
-  const deadline = Date.now() + 15_000
+  const deadline = Date.now() + 45_000
   while (Date.now() < deadline) {
     const text = await fs.readFile(file, 'utf8').catch(() => '')
     if (text.trim().length > 0) return text.trim()
