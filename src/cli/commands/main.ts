@@ -15,7 +15,7 @@ import type { CommandDeps } from './deps'
 export function registerMainCommand(program: Command, deps: CommandDeps, version: string): void {
   program
     .name('mod')
-    .description('mod-agent：人在环上的 AI Coding Agent CLI')
+    .description('mod-agent：一个简单易用的 AI Coding Agent CLI')
     .version(version, '-V, --version', '输出版本号')
     .argument('[prompt...]', '需求；不给则进入交互模式')
     .option('-p, --print <prompt>', 'headless：单次跑到底，结果打到 stdout')

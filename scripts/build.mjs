@@ -100,6 +100,15 @@ async function bundle(target, { declarations = false } = {}) {
           // 内核里有 `await import('./system-prompt')` 这类内部动态导入。
           // 不显式关掉代码分割，rolldown 会把它拆成 chunk，产物就不再是单文件了。
           codeSplitting: false,
+          // Vite 8 的库模式（ES 格式）把压缩固化成 `{ compress: true, mangle: true, codegen: false }`：
+          // 只做压缩与改名，不跑 codegen，换行和缩进全部保留（产物仍有上万行）。
+          // 这里显式打开 codegen（默认 removeWhitespace: true），产出的才是真正的单行压缩文件。
+          minify: { compress: true, mangle: true, codegen: true },
+          // sourcemap 不带 sourcesContent：只保留"压缩后行列 → 源码文件:行列"的映射，
+          // 两份 map 从各 ~1.7MB 降到 ~0.5MB（原本占 dist 体积的大头）。栈依然能还原到
+          // src/*.ts 的具体行；本地有源码时 Node 会直接读磁盘显示该行代码，
+          // 发布后只是少了代码片段，诊断能力不受影响。
+          sourcemapExcludeSources: true,
         },
       },
     },
@@ -138,6 +147,9 @@ async function checkJs() {
     cli.includes('setSourceMapsEnabled'),
     'dist/cli/main.js 打开了 source map 还原（压缩后栈才有源码行号）',
   )
+  // 源码缩进用制表符，模板字符串里只有空格缩进：出现 `\n\t` 说明 codegen 压缩被关掉了
+  // （Vite 库模式的默认行为），产物又会退回上万行的半压缩形态。
+  await check(!cli.includes('\n\t'), 'dist/cli/main.js 已移除空白（codegen 压缩生效）')
 }
 
 async function checkTypes() {
