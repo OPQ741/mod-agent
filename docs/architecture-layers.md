@@ -168,12 +168,12 @@ flowchart TD
 
 四类最常见改动的固定动作，漏一步就会在 CI 或 review 里被打回。
 
-| 改动            | 必须动的层                                                               | 验收                                                     |
-| --------------- | ------------------------------------------------------------------------ | -------------------------------------------------------- |
-| 加一个内置工具  | L4（`tools/builtin` + registry）+ 声明 `risk` / `idempotency`            | `tests/tools.test.ts`；新风险标签要同步 L6 策略          |
-| 加一个事件      | L3/L7 无感；`shared/contracts.ts` 的 `TASK_EVENT_TYPES` + 载荷 + emit 点 | `tests/event-contract.test.ts` 双向校验（类型 ⇄ 发送点） |
-| 加一个 provider | L3（`adapter-registry` + `capabilities`）                                | 流式与非流式结果逐字段相等；`ScriptedProvider` 回放      |
-| 加一个前端      | L1（`sdk/` 或 `cli/`），只许 import `runtime`                            | `sdk` 由 lint 强制；`cli` 靠 review                      |
+| 改动            | 必须动的层                                                               | 验收                                                            |
+| --------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| 加一个内置工具  | L4（`tools/builtin` + registry）+ 声明 `risk` / `idempotency`            | `tests/tools/tools.test.ts`；新风险标签要同步 L6 策略           |
+| 加一个事件      | L3/L7 无感；`shared/contracts.ts` 的 `TASK_EVENT_TYPES` + 载荷 + emit 点 | `tests/shared/event-contract.test.ts` 双向校验（类型 ⇄ 发送点） |
+| 加一个 provider | L3（`adapter-registry` + `capabilities`）                                | 流式与非流式结果逐字段相等；`ScriptedProvider` 回放             |
+| 加一个前端      | L1（`sdk/` 或 `cli/`），只许 import `runtime`                            | `sdk` 由 lint 强制；`cli` 靠 review                             |
 
 ## 7. 与既有文档的关系
 

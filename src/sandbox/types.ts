@@ -17,7 +17,7 @@ import type {
  * 让"能不能断网"成为可查询的事实，不必从错误码反推。受限子进程后端做不到网络隔离，
  * 它的"默认 none"只是意图拦截。调用方据此决定默认档位与是否允许 `none`。
  */
-export interface SandboxCapabilities {
+interface SandboxCapabilities {
   /** 能否真正阻断网络出口，启发式拒绝不算。 */
   networkIsolation: boolean
   /** 能否限制文件系统可见性（只有授权工作区可见/可写）。 */

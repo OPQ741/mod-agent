@@ -38,7 +38,7 @@ export interface WorktreeInfo {
   baseCommit: string
 }
 
-export interface CreateWorktreeOptions {
+interface CreateWorktreeOptions {
   /** 任意位于目标仓库内的目录。 */
   cwd: string
   /** 任务标识，用于生成人类可读的分支 / 目录名；省略则随机。 */
@@ -160,7 +160,7 @@ export async function listWorktrees(repoRoot: string): Promise<WorktreeInfo[]> {
   return out
 }
 
-export interface WorktreeStatus {
+interface WorktreeStatus {
   /** 是否有未提交改动（含未跟踪文件）。 */
   dirty: boolean
   /** `git status --porcelain` 的行数。 */
@@ -224,7 +224,7 @@ export async function worktreeDiff(
   return [tracked, ...patches].filter((part) => part.trim().length > 0).join('\n')
 }
 
-export interface WorktreeDiffHunk {
+interface WorktreeDiffHunk {
   index: number
   header: string
   oldStart: number
@@ -240,7 +240,7 @@ export interface WorktreeDiffHunk {
   patchHash: string
 }
 
-export interface WorktreeDiffFile {
+interface WorktreeDiffFile {
   path: string
   oldPath: string | null
   newPath: string | null
@@ -252,7 +252,7 @@ export interface WorktreeDiffFile {
   patch: string
 }
 
-export interface WorktreeDiffDocument {
+interface WorktreeDiffDocument {
   files: WorktreeDiffFile[]
   additions: number
   deletions: number

@@ -32,7 +32,7 @@ import os from 'node:os'
  * Schema
  * ------------------------------------------------------------------ */
 
-export const PermissionRuleSchema = z.string().min(1)
+const PermissionRuleSchema = z.string().min(1)
 
 /**
  * 端点 URL 校验定义在 shared/url.ts，model 的 credentials / profiles 共用，
@@ -60,7 +60,7 @@ export const PROVIDER_CHOICES = 'anthropic | openai-compat'
  *
  * 单独导出，settings 与插件 bundle（`src/plugins/manifest.ts`）共用同一份 schema。
  */
-export const McpServerConfigSchema = z.union([
+const McpServerConfigSchema = z.union([
   z
     .object({
       transport: z.literal('stdio').optional(),
@@ -87,7 +87,7 @@ export const McpServerConfigSchema = z.union([
 export const McpServersSchema = z.record(z.string(), McpServerConfigSchema)
 
 /** 工作区信任与 MCP 启动指纹（存放在用户级 settings.json 的 `trust` 字段）。 */
-export const TrustEntrySchema = z
+const TrustEntrySchema = z
   .object({
     workspaceRoot: z.string().min(1),
     serverName: z.string().min(1),
@@ -95,15 +95,12 @@ export const TrustEntrySchema = z
   })
   .strict()
 
-export const TrustSchema = z
+const TrustSchema = z
   .object({
     workspaces: z.array(z.string().min(1)).default([]),
     entries: z.array(TrustEntrySchema).default([]),
   })
   .strict()
-
-export type TrustEntry = z.infer<typeof TrustEntrySchema>
-export type TrustSettings = z.infer<typeof TrustSchema>
 
 export const SettingsSchema = z.object({
   /**
@@ -387,7 +384,7 @@ const ARRAY_KEYS: ReadonlySet<string> = new Set([
  * 分层合并
  * ------------------------------------------------------------------ */
 
-export type SettingsLayerName = 'managed' | 'cli' | 'team' | 'user' | 'project'
+type SettingsLayerName = 'managed' | 'cli' | 'team' | 'user' | 'project'
 
 export interface SettingsLayer {
   name: SettingsLayerName
@@ -544,7 +541,7 @@ function writePath(root: Record<string, unknown>, parts: readonly string[], valu
  * 加载
  * ------------------------------------------------------------------ */
 
-export interface LoadSettingsOptions {
+interface LoadSettingsOptions {
   cwd: string
   /** 命令行 --settings，可以是文件路径或内联 JSON。 */
   cliSettings?: string
@@ -745,7 +742,7 @@ export async function saveModelProfiles(
  * 需要清掉残留的 `extraQuery.api-version` 与 `api-key` 鉴权风格。
  * 合并语义里 `undefined` 表示"没提到"，所以删除单独用 `null`。
  */
-export type SettingsPatch = {
+type SettingsPatch = {
   [K in keyof SettingsInput]?: SettingsInput[K] | null
 }
 

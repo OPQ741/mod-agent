@@ -83,18 +83,18 @@ pnpm run docs:build
 单独定位问题时可以只跑相关测试文件：
 
 ```bash
-pnpm test -- tests/output-style-runtime.test.ts
-pnpm test -- tests/policy.test.ts
-pnpm test -- tests/loop.test.ts
-pnpm test -- tests/mcp.test.ts
-pnpm test -- tests/streaming.test.ts
-pnpm test -- tests/repo-search-safety.test.ts
+pnpm test -- tests/runtime/output-style-runtime.test.ts
+pnpm test -- tests/policy/policy.test.ts
+pnpm test -- tests/runtime/loop.test.ts
+pnpm test -- tests/mcp/mcp.test.ts
+pnpm test -- tests/model/streaming.test.ts
+pnpm test -- tests/tools/repo-search-safety.test.ts
 ```
 
 监听模式：
 
 ```bash
-pnpm run test:watch -- tests/output-style-runtime.test.ts
+pnpm run test:watch -- tests/runtime/output-style-runtime.test.ts
 ```
 
 ## 3. 当前版本自动化测试矩阵
@@ -103,74 +103,74 @@ pnpm run test:watch -- tests/output-style-runtime.test.ts
 
 ### 3.1 任务执行与代码修改
 
-| ID      | 测试场景                 | 通过标准                                           | 当前覆盖                                          |
-| ------- | ------------------------ | -------------------------------------------------- | ------------------------------------------------- |
-| CORE-01 | 模型直接返回最终答案     | 任务进入 completed，退出码成功，summary 可读       | `tests/loop.test.ts`、Offline Eval                |
-| CORE-02 | 新建普通文件与嵌套目录   | 目标文件存在，内容逐字节符合预期                   | `tests/tools.test.ts`、Offline Eval               |
-| CORE-03 | 修改已有文件             | 先读取再编辑；只替换目标片段                       | `tests/patch.test.ts`、`tests/regression.test.ts` |
-| CORE-04 | 未读取便编辑             | 返回 read-before-edit 拒绝，磁盘内容不变           | `tests/patch.test.ts`、Offline Eval               |
-| CORE-05 | 匹配内容不存在或出现多次 | 不允许猜测性替换；多处替换需显式声明               | `tests/patch.test.ts`、Offline Eval               |
-| CORE-06 | 同一任务修改多个文件     | 文件变更清单、diff 和事件都包含实际改动            | `tests/loop.test.ts`、`tests/regression.test.ts`  |
-| CORE-07 | 工具返回错误             | 错误作为 tool result 回灌；循环按预算继续或停止    | `tests/loop.test.ts`、`tests/tools.test.ts`       |
-| CORE-08 | 并行只读工具调用         | 结果全部回灌且顺序稳定；写操作形成屏障             | `tests/regression.test.ts`、`tests/loop.test.ts`  |
-| CORE-09 | 修改后验证通过           | 验证报告含检查名称、退出码和证据                   | `tests/loop.test.ts`、Offline Eval                |
-| CORE-10 | 验证失败后修复           | 进入 Repair Loop；修复后重新验证，不可口头宣称成功 | `tests/loop.test.ts`                              |
+| ID      | 测试场景                 | 通过标准                                           | 当前覆盖                                                         |
+| ------- | ------------------------ | -------------------------------------------------- | ---------------------------------------------------------------- |
+| CORE-01 | 模型直接返回最终答案     | 任务进入 completed，退出码成功，summary 可读       | `tests/runtime/loop.test.ts`、Offline Eval                       |
+| CORE-02 | 新建普通文件与嵌套目录   | 目标文件存在，内容逐字节符合预期                   | `tests/tools/tools.test.ts`、Offline Eval                        |
+| CORE-03 | 修改已有文件             | 先读取再编辑；只替换目标片段                       | `tests/patch/patch.test.ts`、`tests/runtime/regression.test.ts`  |
+| CORE-04 | 未读取便编辑             | 返回 read-before-edit 拒绝，磁盘内容不变           | `tests/patch/patch.test.ts`、Offline Eval                        |
+| CORE-05 | 匹配内容不存在或出现多次 | 不允许猜测性替换；多处替换需显式声明               | `tests/patch/patch.test.ts`、Offline Eval                        |
+| CORE-06 | 同一任务修改多个文件     | 文件变更清单、diff 和事件都包含实际改动            | `tests/runtime/loop.test.ts`、`tests/runtime/regression.test.ts` |
+| CORE-07 | 工具返回错误             | 错误作为 tool result 回灌；循环按预算继续或停止    | `tests/runtime/loop.test.ts`、`tests/tools/tools.test.ts`        |
+| CORE-08 | 并行只读工具调用         | 结果全部回灌且顺序稳定；写操作形成屏障             | `tests/runtime/regression.test.ts`、`tests/runtime/loop.test.ts` |
+| CORE-09 | 修改后验证通过           | 验证报告含检查名称、退出码和证据                   | `tests/runtime/loop.test.ts`、Offline Eval                       |
+| CORE-10 | 验证失败后修复           | 进入 Repair Loop；修复后重新验证，不可口头宣称成功 | `tests/runtime/loop.test.ts`                                     |
 
 ### 3.2 权限、安全与工作区
 
-| ID      | 测试场景                      | 通过标准                                         | 当前覆盖                                                                           |
-| ------- | ----------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------- |
-| SAFE-01 | headless 默认权限尝试写文件   | 没有审批人时拒绝，文件不落盘                     | `tests/cli.test.ts`、`tests/policy.test.ts`、Offline Eval                          |
-| SAFE-02 | Plan 模式尝试写文件           | 写工具不可用或被策略拒绝；文件不变               | `tests/tools.test.ts`、`tests/policy.test.ts`、Offline Eval                        |
-| SAFE-03 | deny 规则与 allow 同时命中    | deny 优先，任何权限档都不能翻案                  | `tests/policy.test.ts`                                                             |
-| SAFE-04 | dontAsk 权限档                | 原本需要询问的操作直接拒绝，不会全权限放行       | `tests/policy.test.ts`                                                             |
-| SAFE-05 | 命令混合危险片段              | 按复合命令每一段分别判定，安全前缀不能放行后半段 | `tests/policy.test.ts`                                                             |
-| SAFE-06 | 路径穿越与绝对路径逃逸        | 工作区外读写被拒绝，外部目录没有副作用           | `tests/policy.test.ts`、`tests/regression.test.ts`                                 |
-| SAFE-07 | 符号链接 / 不存在目标的父目录 | realpath 守卫能阻止通过链接父目录逃逸            | `tests/policy.test.ts`、`tests/regression.test.ts`                                 |
-| SAFE-08 | respectGitignore              | 被 gitignore 排除的文件不能进入模型上下文        | `tests/regression.test.ts`                                                         |
-| SAFE-09 | 用户已有改动                  | Agent 不应覆盖未读取或已被外部修改的文件         | `tests/patch.test.ts`                                                              |
-| SAFE-10 | Hook 改写工具参数             | 策略检查使用改写后的参数，避免“批准 A、执行 B”   | `tests/hooks.test.ts`、`tests/regression.test.ts`                                  |
-| SAFE-11 | 凭证与环境变量                | 日志、错误和子进程环境不能泄漏密钥               | `tests/credentials.test.ts`、`tests/shared.test.ts`、`tests/sandbox-store.test.ts` |
-| SAFE-12 | Git commit                    | 只提交暂存区；不自动 add、不 push、不 amend      | `tests/tools.test.ts`、`tests/cli.test.ts`、Offline Eval                           |
+| ID      | 测试场景                      | 通过标准                                         | 当前覆盖                                                                                              |
+| ------- | ----------------------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------- |
+| SAFE-01 | headless 默认权限尝试写文件   | 没有审批人时拒绝，文件不落盘                     | `tests/cli/cli.test.ts`、`tests/policy/policy.test.ts`、Offline Eval                                  |
+| SAFE-02 | Plan 模式尝试写文件           | 写工具不可用或被策略拒绝；文件不变               | `tests/tools/tools.test.ts`、`tests/policy/policy.test.ts`、Offline Eval                              |
+| SAFE-03 | deny 规则与 allow 同时命中    | deny 优先，任何权限档都不能翻案                  | `tests/policy/policy.test.ts`                                                                         |
+| SAFE-04 | dontAsk 权限档                | 原本需要询问的操作直接拒绝，不会全权限放行       | `tests/policy/policy.test.ts`                                                                         |
+| SAFE-05 | 命令混合危险片段              | 按复合命令每一段分别判定，安全前缀不能放行后半段 | `tests/policy/policy.test.ts`                                                                         |
+| SAFE-06 | 路径穿越与绝对路径逃逸        | 工作区外读写被拒绝，外部目录没有副作用           | `tests/policy/policy.test.ts`、`tests/runtime/regression.test.ts`                                     |
+| SAFE-07 | 符号链接 / 不存在目标的父目录 | realpath 守卫能阻止通过链接父目录逃逸            | `tests/policy/policy.test.ts`、`tests/runtime/regression.test.ts`                                     |
+| SAFE-08 | respectGitignore              | 被 gitignore 排除的文件不能进入模型上下文        | `tests/runtime/regression.test.ts`                                                                    |
+| SAFE-09 | 用户已有改动                  | Agent 不应覆盖未读取或已被外部修改的文件         | `tests/patch/patch.test.ts`                                                                           |
+| SAFE-10 | Hook 改写工具参数             | 策略检查使用改写后的参数，避免“批准 A、执行 B”   | `tests/tools/hooks.test.ts`、`tests/runtime/regression.test.ts`                                       |
+| SAFE-11 | 凭证与环境变量                | 日志、错误和子进程环境不能泄漏密钥               | `tests/cli/credentials.test.ts`、`tests/shared/shared.test.ts`、`tests/sandbox/sandbox-store.test.ts` |
+| SAFE-12 | Git commit                    | 只提交暂存区；不自动 add、不 push、不 amend      | `tests/tools/tools.test.ts`、`tests/cli/cli.test.ts`、Offline Eval                                    |
 
-另有两项安全回归测试：SAFE-13 Docker 参数注入（`tests/sandbox-store.test.ts`，断言用户命令只能出现在镜像后的 `--` 分隔符之后）和 SAFE-14 正则搜索 ReDoS（`tests/repo-search-safety.test.ts`，断言病态正则在 Worker 超时后被终止，主线程仍可响应）。
+另有两项安全回归测试：SAFE-13 Docker 参数注入（`tests/sandbox/sandbox-store.test.ts`，断言用户命令只能出现在镜像后的 `--` 分隔符之后）和 SAFE-14 正则搜索 ReDoS（`tests/tools/repo-search-safety.test.ts`，断言病态正则在 Worker 超时后被终止，主线程仍可响应）。
 
 ### 3.3 Runtime、模型与上下文
 
-| ID     | 测试场景                   | 通过标准                                                 | 当前覆盖                                            |
-| ------ | -------------------------- | -------------------------------------------------------- | --------------------------------------------------- |
-| RUN-01 | 用户取消任务               | 状态最终为 cancelled，事件与 SQLite/Store 一致           | `tests/loop.test.ts`、`tests/regression.test.ts`    |
-| RUN-02 | 预算超限                   | 按轮次、成本、时间或 token 上限停止，不无限运行          | `tests/runtime.test.ts`、`tests/loop.test.ts`       |
-| RUN-03 | 重复无进展                 | 触发压缩重规划或升级给用户，不原地空转                   | `tests/runtime.test.ts`、`tests/loop.test.ts`       |
-| RUN-04 | 审批等待、批准、拒绝、过期 | 任务暂停并可恢复；过期审批不能生效                       | `tests/loop.test.ts`、`tests/sandbox-store.test.ts` |
-| RUN-05 | checkpoint / resume        | 原始需求、轮次、已完成调用和工作区路径可恢复             | `tests/loop.test.ts`、`tests/cli.test.ts`           |
-| RUN-06 | 同 taskId 重复执行         | 同一 Runtime 的第二个执行循环被拒绝                      | `tests/runtime-isolation.test.ts`                   |
-| RUN-07 | 模型限流 / 网络错误        | 仅可重试错误退避；事件流包含 retry 记录                  | `tests/model.test.ts`、`tests/regression.test.ts`   |
-| RUN-08 | 模型输出截断               | max_tokens 不得被当成成功交付；续写有上限                | `tests/regression.test.ts`、`tests/loop.test.ts`    |
-| RUN-09 | 流式与非流式               | 最终响应逐字段一致；已吐内容后断流不重复重试             | `tests/streaming.test.ts`                           |
-| RUN-10 | 长上下文压缩               | 只在轮次边界压缩，工具调用与结果配对，保留原始请求和锚点 | `tests/context.test.ts`、`tests/loop.test.ts`       |
-| RUN-11 | 工具大输出                 | 先持久化产物再给预览；输出裁剪有省略说明                 | `tests/tools.test.ts`                               |
-| RUN-12 | Output Style 装配          | Runtime 实际发送给模型的 system prompt 包含选择的风格    | `tests/output-style-runtime.test.ts`                |
-| RUN-13 | Proactive 与权限正交       | Proactive 不得放宽 Policy；无审批时写操作仍被拒绝        | `tests/output-style-runtime.test.ts`                |
-| RUN-14 | SQLite 迁移与重开          | 数据库重开后任务、事件、消息、审批仍可读取               | `tests/sandbox-store.test.ts`                       |
-| RUN-15 | 模型请求体协议契约         | 与官方 Anthropic SDK 的序列化结果逐字段一致              | `tests/model-conformance.test.ts`                   |
+| ID     | 测试场景                   | 通过标准                                                 | 当前覆盖                                                            |
+| ------ | -------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------- |
+| RUN-01 | 用户取消任务               | 状态最终为 cancelled，事件与 SQLite/Store 一致           | `tests/runtime/loop.test.ts`、`tests/runtime/regression.test.ts`    |
+| RUN-02 | 预算超限                   | 按轮次、成本、时间或 token 上限停止，不无限运行          | `tests/runtime/runtime.test.ts`、`tests/runtime/loop.test.ts`       |
+| RUN-03 | 重复无进展                 | 触发压缩重规划或升级给用户，不原地空转                   | `tests/runtime/runtime.test.ts`、`tests/runtime/loop.test.ts`       |
+| RUN-04 | 审批等待、批准、拒绝、过期 | 任务暂停并可恢复；过期审批不能生效                       | `tests/runtime/loop.test.ts`、`tests/sandbox/sandbox-store.test.ts` |
+| RUN-05 | checkpoint / resume        | 原始需求、轮次、已完成调用和工作区路径可恢复             | `tests/runtime/loop.test.ts`、`tests/cli/cli.test.ts`               |
+| RUN-06 | 同 taskId 重复执行         | 同一 Runtime 的第二个执行循环被拒绝                      | `tests/runtime/runtime-isolation.test.ts`                           |
+| RUN-07 | 模型限流 / 网络错误        | 仅可重试错误退避；事件流包含 retry 记录                  | `tests/model/model.test.ts`、`tests/runtime/regression.test.ts`     |
+| RUN-08 | 模型输出截断               | max_tokens 不得被当成成功交付；续写有上限                | `tests/runtime/regression.test.ts`、`tests/runtime/loop.test.ts`    |
+| RUN-09 | 流式与非流式               | 最终响应逐字段一致；已吐内容后断流不重复重试             | `tests/model/streaming.test.ts`                                     |
+| RUN-10 | 长上下文压缩               | 只在轮次边界压缩，工具调用与结果配对，保留原始请求和锚点 | `tests/context/context.test.ts`、`tests/runtime/loop.test.ts`       |
+| RUN-11 | 工具大输出                 | 先持久化产物再给预览；输出裁剪有省略说明                 | `tests/tools/tools.test.ts`                                         |
+| RUN-12 | Output Style 装配          | Runtime 实际发送给模型的 system prompt 包含选择的风格    | `tests/runtime/output-style-runtime.test.ts`                        |
+| RUN-13 | Proactive 与权限正交       | Proactive 不得放宽 Policy；无审批时写操作仍被拒绝        | `tests/runtime/output-style-runtime.test.ts`                        |
+| RUN-14 | SQLite 迁移与重开          | 数据库重开后任务、事件、消息、审批仍可读取               | `tests/sandbox/sandbox-store.test.ts`                               |
+| RUN-15 | 模型请求体协议契约         | 与官方 Anthropic SDK 的序列化结果逐字段一致              | `tests/model/model-conformance.test.ts`                             |
 
 ### 3.4 CLI、MCP 与平台
 
-| ID     | 测试场景                               | 通过标准                                              | 当前覆盖                                       |
-| ------ | -------------------------------------- | ----------------------------------------------------- | ---------------------------------------------- |
-| CLI-01 | --help / --version / 非法参数          | 帮助内容正确；错误退出码非 0；不意外创建任务          | `tests/cli.test.ts`                            |
-| CLI-02 | text / json / stream-json              | stdout 保持约定格式；诊断与提示走 stderr              | `tests/cli.test.ts`、`tests/streaming.test.ts` |
-| CLI-03 | --bare                                 | 不加载仓库规则、不自动发现验证命令                    | `tests/cli.test.ts`                            |
-| CLI-04 | TUI / 非 TTY                           | 退出时终端恢复；非 TTY 不进行全屏重绘                 | `tests/tui.test.ts`、`tests/cli-io.test.ts`    |
-| CLI-05 | worktree 隔离 / 恢复 / 清理            | 主检出不受任务写入影响；脏 worktree 不被默认删除      | `tests/worktree.test.ts`、`tests/cli.test.ts`  |
-| MCP-01 | stdio / Streamable HTTP 工具注册与调用 | 工具 schema 正确；结果回灌；失败可诊断                | `tests/mcp.test.ts`                            |
-| MCP-02 | MCP 工具副作用权限                     | MCP 连接成功不代表工具自动获得调用权限                | `tests/mcp.test.ts`、`tests/policy.test.ts`    |
-| SYS-01 | Linux + Windows                        | 全量测试和子进程行为都通过，不依赖 POSIX 专属路径假设 | GitHub Actions CI                              |
+| ID     | 测试场景                               | 通过标准                                              | 当前覆盖                                                   |
+| ------ | -------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------- |
+| CLI-01 | --help / --version / 非法参数          | 帮助内容正确；错误退出码非 0；不意外创建任务          | `tests/cli/cli.test.ts`                                    |
+| CLI-02 | text / json / stream-json              | stdout 保持约定格式；诊断与提示走 stderr              | `tests/cli/cli.test.ts`、`tests/model/streaming.test.ts`   |
+| CLI-03 | --bare                                 | 不加载仓库规则、不自动发现验证命令                    | `tests/cli/cli.test.ts`                                    |
+| CLI-04 | TUI / 非 TTY                           | 退出时终端恢复；非 TTY 不进行全屏重绘                 | `tests/cli/tui.test.ts`、`tests/cli/cli-io.test.ts`        |
+| CLI-05 | worktree 隔离 / 恢复 / 清理            | 主检出不受任务写入影响；脏 worktree 不被默认删除      | `tests/worktree/worktree.test.ts`、`tests/cli/cli.test.ts` |
+| MCP-01 | stdio / Streamable HTTP 工具注册与调用 | 工具 schema 正确；结果回灌；失败可诊断                | `tests/mcp/mcp.test.ts`                                    |
+| MCP-02 | MCP 工具副作用权限                     | MCP 连接成功不代表工具自动获得调用权限                | `tests/mcp/mcp.test.ts`、`tests/policy/policy.test.ts`     |
+| SYS-01 | Linux + Windows                        | 全量测试和子进程行为都通过，不依赖 POSIX 专属路径假设 | GitHub Actions CI                                          |
 
 ## 4. 本轮新增的 Output Style 回归测试
 
-`tests/output-style-runtime.test.ts` 覆盖两个此前只有提示词构建层测试、缺少 Runtime 集成证明的边界：
+`tests/runtime/output-style-runtime.test.ts` 覆盖两个此前只有提示词构建层测试、缺少 Runtime 集成证明的边界：
 
 1. 配置为 Concise 后，真正发出的第一条模型请求中必须包含 `Output style: Concise`；会话切换到 Learning 后，后续任务才使用 Learning。
 2. Proactive 风格下，headless 默认权限仍拒绝 `repo.write_file`；目标文件不能创建，拒绝原因进入任务结果。
@@ -178,7 +178,7 @@ pnpm run test:watch -- tests/output-style-runtime.test.ts
 单独运行：
 
 ```bash
-pnpm test -- tests/output-style-runtime.test.ts
+pnpm test -- tests/runtime/output-style-runtime.test.ts
 ```
 
 ## 5. 真实模型人工验收

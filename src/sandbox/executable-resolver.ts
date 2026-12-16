@@ -42,7 +42,7 @@ const CMD_HOSTILE = /[&|<>^"!%()\r\n]/
 /** 需要经 `cmd.exe` 包装的扩展名。 */
 const BATCH_EXTENSIONS = new Set(['.bat', '.cmd'])
 
-export interface ExecutableResolution {
+interface ExecutableResolution {
   /** 真正交给 `spawn` 的可执行文件。 */
   command: string
   /** 真正交给 `spawn` 的参数（`.cmd` 时是 `cmd.exe` 的开关 + 完整命令行）。 */
@@ -53,7 +53,7 @@ export interface ExecutableResolution {
   shimPath?: string
 }
 
-export interface ResolveOptions {
+interface ResolveOptions {
   platform?: NodeJS.Platform
   env?: NodeJS.ProcessEnv
   /** 解析相对可执行文件名的基准目录（默认当前进程 cwd）。 */

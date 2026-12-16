@@ -45,9 +45,9 @@ const CommandRunInputSchema = z.object({
    */
   networkProfile: NetworkProfileSchema.optional(),
 })
-export type CommandRunInput = z.infer<typeof CommandRunInputSchema>
+type CommandRunInput = z.infer<typeof CommandRunInputSchema>
 
-export interface CommandLimits {
+interface CommandLimits {
   defaultTimeoutMs: number
   maxTimeoutMs: number
 }
@@ -145,7 +145,7 @@ const TestRunInputSchema = z.object({
   filter: z.string().optional(),
   timeoutMs: z.number().int().positive().optional(),
 })
-export type TestRunInput = z.infer<typeof TestRunInputSchema>
+type TestRunInput = z.infer<typeof TestRunInputSchema>
 
 export interface DiscoveredCheck {
   id: string

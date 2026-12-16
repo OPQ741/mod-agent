@@ -38,7 +38,7 @@
 | T-12 | ORM      | Drizzle（可选）              | 无                                                                                                                                       | 不做                |
 | T-13 | 沙箱     | Docker + OS Sandbox          | `sandbox/docker.ts` 与 `sandbox/restricted.ts` 双后端；`buildDockerArgs` 含 cap-drop / read-only / tmpfs / 限额；CI `docker-sandbox` job | 保持默认；补证据    |
 | T-14 | 进程     | child_process / PTY          | `sandbox/process-runner.ts` 走 `spawn(executable, args[])`，不经 shell                                                                   | 保持；PTY 可选      |
-| T-15 | MCP      | 官方 TypeScript SDK          | `mcp/client.ts` 自研；官方 SDK 当对端跑 `tests/mcp-conformance.test.ts`                                                                  | 不作 transport      |
+| T-15 | MCP      | 官方 TypeScript SDK          | `mcp/client.ts` 自研；官方 SDK 当对端跑 `tests/mcp/mcp-conformance.test.ts`                                                              | 不作 transport      |
 | T-16 | 测试     | Vitest                       | 62 个测试文件；`--script` 离线回放，`pnpm test` 不烧 API                                                                                 | 保持                |
 | T-17 | E2E      | Playwright                   | `evals/` 39 个 CLI 子进程场景；无 Playwright                                                                                             | 新增（Phase 4）     |
 | T-18 | 日志     | Pino                         | `observability/logger.ts` 自研，写入口统一过 `redactSecrets` + `Metrics`                                                                 | 不引                |
@@ -53,7 +53,7 @@
 
 ### P0 · 沙箱证据闭环（挂到 roadmap Phase 2 验收）{#p0}
 
-现状：Docker 硬化参数已经写死在 `buildDockerArgs`（`--cap-drop=ALL`、`no-new-privileges`、`--read-only`、三处有上限的 tmpfs、`--pids-limit`、`--memory`、`--cpus`、按属主传 `--user`），CI 的 `docker-sandbox` job 也真的跑 `tests/sandbox-docker.integration.test.ts`（文件系统隔离、断网、掉能力、取消时回收容器）。
+现状：Docker 硬化参数已经写死在 `buildDockerArgs`（`--cap-drop=ALL`、`no-new-privileges`、`--read-only`、三处有上限的 tmpfs、`--pids-limit`、`--memory`、`--cpus`、按属主传 `--user`），CI 的 `docker-sandbox` job 也真的跑 `tests/sandbox/sandbox-docker.integration.test.ts`（文件系统隔离、断网、掉能力、取消时回收容器）。
 
 缺的是"证据能对上口径"这三处：
 
@@ -104,7 +104,7 @@
 
 验收：
 
-- [x] `tests/doctor.test.ts` 断言五个字段，并覆盖两条边界：宿主后端不假装有容器限额、容器内 root 必须触发警告
+- [x] `tests/cli/doctor.test.ts` 断言五个字段，并覆盖两条边界：宿主后端不假装有容器限额、容器内 root 必须触发警告
 - [x] 未装 Docker 的机器上 `doctor` 不崩：沙箱选择失败转成 `formatSandboxUnavailableReport`（报原因 / 结论 / 两条修复路径），`exit=1` 表示环境不达标而不是解析崩
 - [x] `rg` 缺失时 `repo.search_text` 响应 `engine: "builtin"`，`doctor` 的 `检索` 行同步提示"安装 ripgrep 后自动切回"
 - [x] 本机实跑 `mod doctor`：restricted 档显示"宿主执行，无容器镜像 / 限额"，docker 档显示镜像 / `/mnt/c/…` 挂载 / `none` 网络 / `root(no-uid-mapping)` / 限额；`检索` 行在容器档如实报"内置 walk（容器里没有 rg）"
@@ -137,7 +137,7 @@ T3.0 基线（2026-12-14 实测，rg 15.2.0）：`evals/index-baseline.json` 20 
 
 保留的验收（改道后仍有效）：
 
-- [x] `repo.search_text` 按相关性排序而非字典序，且 rg 与内置扫描两条路形状一致（`tests/tools.test.ts`、`tests/tools-builtin-edges.test.ts` 各一例）
+- [x] `repo.search_text` 按相关性排序而非字典序，且 rg 与内置扫描两条路形状一致（`tests/tools/tools.test.ts`、`tests/tools/tools-builtin-edges.test.ts` 各一例）
 - [ ] 探测失败时整体降级为 `LIKE` / 自研倒排，并记 `index.backend`，不静默半失败（仅当真的引入索引时适用）
 - [ ] `PRAGMA integrity_check` 或行数与文件数对不上时 drop 重建，且重建不阻塞主循环（同上）
 - [x] 相对纯 `rg` 基线有可测提升（同一份 20 条：精度@3 25% → 95%，召回@5 35% → 95%）
@@ -148,7 +148,7 @@ T3.0 基线（2026-12-14 实测，rg 15.2.0）：`evals/index-baseline.json` 20 
 
 调用边增量（2026-12-14，`repo.impact` 升级）：原先 `repo.impact` 只做反向导入图——谁 import 了变更文件。本轮在 Repo Map 索引里加 AST 解析：导入绑定（具名 / 命名空间 / 默认，跳过 `import type` 与类型仅命名项）+ 调用点（`foo(...)`、`ns.foo(...)`、`obj.method(...)`），解析到导入绑定后建调用边。impact 的 BFS 同时走导入边与调用边，受影响文件带 `invoked`：`true` 表示真的调用了变更模块，`false` 表示只是 import / 引用。
 
-- [x] 三种调用点（直接标识符、命名空间成员、具名对象方法）都建边，`tests/repo-impact.test.ts` 覆盖
+- [x] 三种调用点（直接标识符、命名空间成员、具名对象方法）都建边，`tests/tools/repo-impact.test.ts` 覆盖
 - [x] `import type` 不产生依赖边；纯类型使用者不出现在 `affected`
 - [x] 传递调用链到达：`A → B → C` 变更时，C 的调用方也被标出（depth 递增）
 - [ ] 符号级回溯（未开工）：barrel `export { x } from './core'` 上的调用，沿符号定义追到 `core` 定义文件；依赖符号索引的增量缓存，排到下一增量
@@ -189,7 +189,7 @@ T-13 Docker 保持"默认子进程 + 显式 Docker"。ADR 决策 3 已定，不�
 
 T-14 PTY 可选。当前 `spawn(executable, args[])` 不经 shell，生命周期与输出上限都有；PTY 只对交互式命令有价值，且是原生模块。做成 optionalDependency 比做成默认依赖更符合分发形态。
 
-T-15 MCP 继续自研。`mcp/http-security.ts` 要先解析 DNS、核对私网段、pin 到 socket 的 `lookup`、且不跟随重定向；官方 SDK 的 transport 抽象表达不了"校验后 pin"。曾提议"用官方 SDK 替换 transport"——撤回：已用 SDK 起对端跑 `tests/mcp-conformance.test.ts`（4 条，锁线格式），这是更便宜的防漂移方式。复核触发：自研 Client 连续两个版本跟不上 spec。
+T-15 MCP 继续自研。`mcp/http-security.ts` 要先解析 DNS、核对私网段、pin 到 socket 的 `lookup`、且不跟随重定向；官方 SDK 的 transport 抽象表达不了"校验后 pin"。曾提议"用官方 SDK 替换 transport"——撤回：已用 SDK 起对端跑 `tests/mcp/mcp-conformance.test.ts`（4 条，锁线格式），这是更便宜的防漂移方式。复核触发：自研 Client 连续两个版本跟不上 spec。
 
 T-18 Pino 不引。`logger.ts` 已在写入口统一过 `redactSecrets`，pino 的 `redact` 路径收益已被覆盖；剩下的 child logger 与 transport 现在没有多目标 sink 需求。曾提议"P1 换成 Pino"——撤回，理由与 ADR 决策 5 一致。触发条件：需要日志轮转、多路 sink、或采样降噪。
 

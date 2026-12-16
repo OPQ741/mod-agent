@@ -11,7 +11,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
-export interface StatementSyncLike {
+interface StatementSyncLike {
   run(...params: unknown[]): unknown
   get(...params: unknown[]): unknown
   all(...params: unknown[]): unknown[]
@@ -24,7 +24,7 @@ export interface DatabaseSyncLike {
 }
 
 /** 打开结果。判别式联合，`!opened.db` 之后 `reason` 必为字符串。 */
-export type OpenDatabaseResult =
+type OpenDatabaseResult =
   { db: DatabaseSyncLike; reason?: undefined } | { db?: undefined; reason: string }
 
 /** 驱动不可用时的版本提示。和 `package.json` 的 `engines.node` 一起看。 */

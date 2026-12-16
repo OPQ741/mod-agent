@@ -16,7 +16,7 @@ import { sha256 } from '../shared/hash'
 import type { Budget } from '../shared/contracts'
 
 /** 一次观测：工具 + 参数指纹 + 结果指纹。 */
-export interface Observation {
+interface Observation {
   toolName: string
   argsFingerprint: string
   resultFingerprint: string
@@ -26,7 +26,7 @@ export interface Observation {
   errorCode?: string
 }
 
-export interface ProgressVerdict {
+interface ProgressVerdict {
   progressing: boolean
   reason: string
   /** 重复次数，供诊断文案使用。 */

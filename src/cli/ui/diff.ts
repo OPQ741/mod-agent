@@ -14,7 +14,7 @@
 import type { Palette } from './color'
 import { truncateToWidth } from './text'
 
-export interface DiffRenderOptions {
+interface DiffRenderOptions {
   /** 终端列宽；行内容按 `columns - 2` 裁剪（留出行首标记与缩进）。 */
   columns: number
   palette: Palette
@@ -23,7 +23,7 @@ export interface DiffRenderOptions {
 }
 
 /** 默认展示行数：约一屏。 */
-export const DEFAULT_DIFF_LINES = 40
+const DEFAULT_DIFF_LINES = 40
 
 /**
  * 把 unified diff 文本渲染成若干终端行（已上色、已裁剪）。

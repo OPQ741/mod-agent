@@ -17,14 +17,14 @@ import { AppError } from '../shared/errors'
 import { contentHash } from '../shared/hash'
 import type { EditSession } from '../shared/contracts'
 
-export interface ReadRecord {
+interface ReadRecord {
   mtimeMs: number
   /** 读取时的内容 hash，用于 patch 的基准校验。 */
   hash: string
   readAt: number
 }
 
-export interface ReplaceEditInput {
+interface ReplaceEditInput {
   path: string
   oldString: string
   newString: string
@@ -34,7 +34,7 @@ export interface ReplaceEditInput {
   expectedMatches?: number
 }
 
-export interface EditOutcome {
+interface EditOutcome {
   path: string
   /** 应用后的完整内容。 */
   content: string
@@ -309,7 +309,7 @@ async function fileExists(target: string): Promise<boolean> {
   }
 }
 
-export function countLines(text: string): number {
+function countLines(text: string): number {
   if (text.length === 0) return 0
   // 末尾换行不计作一行：`"a\n"` 是 1 行。
   const withoutTrailingNewline = text.endsWith('\n') ? text.slice(0, -1) : text
@@ -352,7 +352,7 @@ export function validateStructuredFile(
   return { ok: true }
 }
 
-export function stripJsonComments(text: string): string {
+function stripJsonComments(text: string): string {
   let out = ''
   let inString = false
   let escaped = false

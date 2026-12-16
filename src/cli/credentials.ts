@@ -22,15 +22,15 @@ const CredentialSlotSchema = z
   .trim()
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/)
 
-export const StoredCredentialsSchema = z
+const StoredCredentialsSchema = z
   .object({
     keys: z.record(CredentialSlotSchema, z.string().trim().min(1).max(4_096)),
   })
   .strict()
 
-export type StoredCredentials = z.infer<typeof StoredCredentialsSchema>
+type StoredCredentials = z.infer<typeof StoredCredentialsSchema>
 
-export interface LoadedCredentials {
+interface LoadedCredentials {
   /** 文件路径（不包含内容）。 */
   path: string
   /** 解析成功时的值；文件不存在或损坏时为 undefined。 */
@@ -74,12 +74,12 @@ export async function loadCredentials(homeDir: string = os.homedir()): Promise<L
   }
 }
 
-export interface SaveCredentialsInput {
+interface SaveCredentialsInput {
   provider: StoredProviderId
   apiKey: string
 }
 
-export interface SaveProfileCredentialInput {
+interface SaveProfileCredentialInput {
   credentialRef: string
   apiKey: string
 }

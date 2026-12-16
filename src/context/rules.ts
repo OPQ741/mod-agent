@@ -16,7 +16,7 @@ import { estimateTokens } from '../shared/tokens'
 export const RULE_FILE_NAMES: ReadonlyArray<string> = ['AGENTS.md', 'CLAUDE.md']
 const MAX_IMPORT_DEPTH = 4
 
-export interface LoadedRuleFile {
+interface LoadedRuleFile {
   path: string
   sha256: string
   /** 距离工作区根的层级，越大越靠近被编辑文件（拼接时排在后面）。 */
@@ -24,7 +24,7 @@ export interface LoadedRuleFile {
   content: string
 }
 
-export interface RulesBundle {
+interface RulesBundle {
   files: LoadedRuleFile[]
   /** 按顺序拼接后的正文（根在前，就近在后）。 */
   combined: string

@@ -22,7 +22,7 @@ import type { CliIo } from './io'
 import { displayCredentialsPath, saveCredentials, type StoredProviderId } from './credentials'
 import { resolveProvider, type ProviderResolution } from './provider'
 
-export interface FirstRunSetupOptions {
+interface FirstRunSetupOptions {
   io: CliIo
   homeDir?: string
   settings: Settings
@@ -32,7 +32,7 @@ export interface FirstRunSetupOptions {
   defaultProvider: StoredProviderId
 }
 
-export interface FirstRunSetupResult {
+interface FirstRunSetupResult {
   resolution: ProviderResolution
   /** 需要合并回本次运行配置的字段（文件已写入同一份）。 */
   patch: SettingsInput

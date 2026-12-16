@@ -68,7 +68,7 @@ const FIND_DANGEROUS_ARGS: ReadonlySet<string> = new Set([
   '-okdir',
 ])
 
-export interface CommandSegment {
+interface CommandSegment {
   /** 剥离 wrapper 之后实际被执行的程序名。 */
   executable: string
   args: string[]

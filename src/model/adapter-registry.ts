@@ -12,9 +12,9 @@ import { OpenAICompatProvider } from './providers/openai-compat'
 import type { ModelAuthStyle } from '../shared/transport'
 import type { ModelPricing, ModelProvider } from './types'
 
-export type ModelAdapterId = 'anthropic' | 'openai-compat'
+type ModelAdapterId = 'anthropic' | 'openai-compat'
 
-export interface ModelAdapterConfig {
+interface ModelAdapterConfig {
   apiKey?: string
   baseUrl?: string
   /** 鉴权头风格；省略时按协议取默认值。 */
@@ -26,7 +26,7 @@ export interface ModelAdapterConfig {
   pricing: ModelPricing
 }
 
-export interface ModelAdapter {
+interface ModelAdapter {
   readonly id: ModelAdapterId
   readonly protocol: 'anthropic-messages' | 'openai-chat-completions'
   create(config: ModelAdapterConfig): ModelProvider
@@ -34,7 +34,7 @@ export interface ModelAdapter {
 
 const adapters = new Map<ModelAdapterId, ModelAdapter>()
 
-export function registerModelAdapter(adapter: ModelAdapter): void {
+function registerModelAdapter(adapter: ModelAdapter): void {
   if (adapters.has(adapter.id)) {
     throw new Error(`Model adapter "${adapter.id}" is already registered`)
   }

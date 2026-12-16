@@ -3,7 +3,7 @@
  * 产出可读的 unified diff 与结构化 hunk。
  */
 
-export interface DiffHunk {
+interface DiffHunk {
   oldStart: number
   oldLines: number
   newStart: number
@@ -11,14 +11,14 @@ export interface DiffHunk {
   lines: Array<{ type: 'context' | 'add' | 'remove'; text: string }>
 }
 
-export interface FileDiff {
+interface FileDiff {
   path: string
   hunks: DiffHunk[]
   additions: number
   deletions: number
 }
 
-export interface DiffSummary {
+interface DiffSummary {
   files: FileDiff[]
   totalAdditions: number
   totalDeletions: number
@@ -80,7 +80,7 @@ export function formatAll(diffs: readonly FileDiff[]): string {
   return diffs.map((d) => formatUnifiedDiff(d)).join('')
 }
 
-export interface DiffBudget {
+interface DiffBudget {
   /** 最多保留的 diff 行数（含 hunk 头与上下文行）。 */
   maxLines?: number
   /** 最多保留的字符数；行数没超但单行极长时仍会被截断。 */
@@ -88,7 +88,7 @@ export interface DiffBudget {
 }
 
 /** 事件与终端共用的行数、字符数上限。 */
-export const DEFAULT_EVENT_DIFF_BUDGET: Required<DiffBudget> = {
+const DEFAULT_EVENT_DIFF_BUDGET: Required<DiffBudget> = {
   maxLines: 120,
   maxChars: 8_000,
 }
@@ -128,7 +128,7 @@ type Op =
 /**
  * LCS 动态规划。超大文件（n*m 超过 16M）退化为整段替换，避免 O(n²) 内存。
  */
-export function lcsDiff(before: readonly string[], after: readonly string[]): Op[] {
+function lcsDiff(before: readonly string[], after: readonly string[]): Op[] {
   const n = before.length
   const m = after.length
   if (n * m > 16_000_000) {

@@ -34,7 +34,7 @@ export interface PlanController {
 }
 
 /** 提交结果。`status` 区分"首次提交"与"修订"，事件消费端按它选 `plan_ready` / `plan_updated`。 */
-export interface SubmittedPlan {
+interface SubmittedPlan {
   status: 'submitted' | 'revised'
   /** 修订号；首次提交为 1。 */
   revision: number
@@ -67,7 +67,7 @@ export function planProgress(plan: ExecutionPlan): {
 const EnterPlanModeInputSchema = z.object({
   reason: z.string().min(1, 'explain why planning is needed'),
 })
-export type EnterPlanModeInput = z.infer<typeof EnterPlanModeInputSchema>
+type EnterPlanModeInput = z.infer<typeof EnterPlanModeInputSchema>
 
 export function createEnterPlanModeTool(controller: PlanController): AgentTool<EnterPlanModeInput> {
   return {
@@ -102,7 +102,7 @@ export function createEnterPlanModeTool(controller: PlanController): AgentTool<E
 const ExitPlanModeInputSchema = z.object({
   plan: ExecutionPlanSchema,
 })
-export type ExitPlanModeInput = z.infer<typeof ExitPlanModeInputSchema>
+type ExitPlanModeInput = z.infer<typeof ExitPlanModeInputSchema>
 
 export function createExitPlanModeTool(controller: PlanController): AgentTool<ExitPlanModeInput> {
   return {
@@ -210,7 +210,7 @@ const ToolSearchInputSchema = z.object({
   query: z.string().min(1),
   limit: z.number().int().positive().max(20).default(5),
 })
-export type ToolSearchInput = z.infer<typeof ToolSearchInputSchema>
+type ToolSearchInput = z.infer<typeof ToolSearchInputSchema>
 
 export interface DeferredToolEntry {
   name: string

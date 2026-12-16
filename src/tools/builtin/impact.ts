@@ -25,9 +25,9 @@ const RepoImpactInputSchema = z.object({
   maxDepth: z.number().int().min(1).max(5).default(3),
   limit: z.number().int().min(1).max(100).default(30),
 })
-export type RepoImpactInput = z.infer<typeof RepoImpactInputSchema>
+type RepoImpactInput = z.infer<typeof RepoImpactInputSchema>
 
-export interface RepoImpactDeps {
+interface RepoImpactDeps {
   workspaceRoot: string
   excludeDirs: readonly string[]
 }

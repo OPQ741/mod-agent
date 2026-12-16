@@ -64,7 +64,7 @@ export interface Checkpoint {
   createdAt: string
 }
 
-export type ApprovalStatus = 'pending' | 'allowed' | 'denied' | 'expired'
+type ApprovalStatus = 'pending' | 'allowed' | 'denied' | 'expired'
 
 export interface ApprovalRecord {
   id: string

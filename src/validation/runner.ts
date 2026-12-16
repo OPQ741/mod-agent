@@ -15,7 +15,7 @@ import type { CommandRequestInput, CommandResult, ValidationReport } from '../sh
 import { AppError } from '../shared/errors'
 import { extractFailureSummary } from '../shared/failure-summary'
 
-export type CheckKind = 'format' | 'typecheck' | 'lint' | 'test' | 'build'
+type CheckKind = 'format' | 'typecheck' | 'lint' | 'test' | 'build'
 
 /**
  * 单条验证命令的超时。策略判定与实际 kill 使用同一个值，避免批准值与执行值不一致。
@@ -39,7 +39,7 @@ export interface ValidationCheck {
   source?: 'user' | 'discovered'
 }
 
-export interface RunCheckContext {
+interface RunCheckContext {
   runCommand: (req: CommandRequestInput) => Promise<CommandResult>
   /**
    * 执行前的授权检查（策略判定）。抛错记为 `blocked`（没能验证），不记为 `failed`，

@@ -22,7 +22,7 @@ const DEFAULT_BACKOFF: readonly number[] = [0, 5, 20]
 /** 默认重试次数上限。并发写入者只有两个，3 次足够，再多说明是逻辑错误。 */
 const DEFAULT_RETRIES = 3
 
-export interface TaskWriteOptions {
+interface TaskWriteOptions {
   /** 每次重读后判定，为真则不写，直接返回现状。例如 `(state) => isTerminalStatus(state.status)`。 */
   stopIf?: (state: TaskState) => boolean
   /** 冲突重试次数，默认 3。 */
@@ -37,7 +37,7 @@ export interface TaskWriteOptions {
  * 原子写的结果。用判别式联合，失败时一定带 `reason`，
  * 调用方判断 `!result.applied` 后可直接使用。
  */
-export type TaskWriteResult =
+type TaskWriteResult =
   | {
       applied: true
       state: TaskState
@@ -102,7 +102,7 @@ function delay(ms: number): Promise<void> {
 }
 
 /** 原子迁移的结果：`applied` 为真时 `event` 与状态是在同一个事务里落库的。 */
-export type TransitionWriteResult =
+type TransitionWriteResult =
   | (Extract<TaskWriteResult, { applied: true }> & { event: TaskEvent })
   | Extract<TaskWriteResult, { applied: false }>
 

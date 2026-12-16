@@ -44,7 +44,6 @@ mod-agent/
 ├── package.json
 ├── tsconfig.json
 ├── vitest.config.ts
-├── vite.config.ts
 ├── AGENTS.md
 └── README.md
 ```
@@ -77,7 +76,7 @@ flowchart LR
 | 路径              | 角色                                                                                              | 谁消费                                              |
 | ----------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
 | `src/`            | 运行时实现（113 个 TS 文件，见 [codebase-map](./codebase-map.md)）                                | `scripts/build.mjs`、`tests/`、`evals/`             |
-| `tests/`          | 62 个测试文件（Vitest，离线）                                                                     | `pnpm test`、`pnpm run test:coverage`               |
+| `tests/`          | 65 个测试文件（按模块分包，Vitest，离线）                                                         | `pnpm test`、`pnpm run test:coverage`               |
 | `evals/`          | `cases.json`（39 个端到端场景）、`run.mjs`、`mock-llm/`（Mock 模型 E2E）、`math/`、检索基线数据集 | `pnpm run eval`、`pnpm run eval:mock`、CI eval job  |
 | `docs/`           | VitePress 文档站（29 页）+ `audit/`（13 份档案，不进构建）+ `public/`                             | `pnpm run docs`、`pnpm run docs:build`、deploy-docs |
 | `scripts/`        | 构建 / 校验（`verify/`）/ 压测（`bench/`）脚本（§4）                                              | `package.json` scripts、`.husky`、CI                |
@@ -88,7 +87,7 @@ flowchart LR
 | `.vscode/`        | 团队共享的 `settings.json` / `extensions.json`                                                    | 编辑器                                              |
 | `.mod/`           | 运行时产物（交付报告等）；只有 `.mod/settings.json` 入库                                          | CLI 运行时                                          |
 | `dist/`           | 构建产物（gitignore）                                                                             | `bin` / `main` / `types`、evals、bench、CI 冒烟     |
-| `coverage/`       | 覆盖率报告（gitignore）                                                                           | CI 上传 `coverage-lcov`                             |
+| `artifacts/`      | 本地生成产物（覆盖率报告、运行日志等，gitignore）                                                 | `pnpm run test:coverage`、CI 上传 `coverage-lcov`   |
 | `node_modules/`   | pnpm 的虚拟存储与链接（gitignore）                                                                | 所有工具链                                          |
 | `.workbuddy-ai/`  | 外部工具的项目记忆（gitignore，与 mod-agent 无关）                                                | 外部工具                                            |
 | `docker-install/` | 本机装 Docker 时留下的日志（`*.log` 被忽略，未入库）                                              | 无（可随时删除）                                    |
@@ -103,7 +102,7 @@ flowchart LR
 | `pnpm-lock.yaml`                       | **唯一**锁文件（npm / yarn 会被 `preinstall` 拦下）                                       | CI `--frozen-lockfile`                              |
 | `pnpm-workspace.yaml`                  | pnpm 设置（`overrides`）；pnpm 11 起设置只从这里读                                        | `pnpm run lint:package`                             |
 | `tsconfig.json`                        | 15 项严格档位 + include 覆盖面（档位是契约，只许收紧）                                    | `pnpm run lint:tsconfig`、`typecheck`               |
-| `eslint.config.mjs`                    | flat config，类型感知规则；只做 `...boundaryConfigs()` 展开                               | `pnpm run lint:eslint`                              |
+| `eslint.config.mjs`                    | flat config（类型感知规则 + 全局忽略）；分层规则经 `...boundaryConfigs()` 展开            | `pnpm run lint:eslint`                              |
 | `eslint.boundaries.mjs`                | 分层依赖规则表（谁能 import 谁）                                                          | 同上                                                |
 | `.prettierrc.json` / `.prettierignore` | 格式口径（100 列、无分号、单引号、LF）                                                    | `pnpm run format:check`                             |
 | `.markdownlint-cli2.jsonc`             | Markdown 规则（中文长行、HTML、锚点等按需放宽）                                           | `pnpm run lint:md`                                  |
@@ -190,15 +189,15 @@ flowchart LR
 
 ## 7. 不入库的生成物
 
-| 路径                              | 来源                           | 为什么不入库                   |
-| --------------------------------- | ------------------------------ | ------------------------------ |
-| `dist/`                           | `pnpm run build`               | 构建产物，可重建               |
-| `coverage/`                       | `pnpm run test:coverage`       | 报告，CI 以 artifact 保存 7 天 |
-| `docs/.vitepress/{cache,dist}`    | `pnpm run docs` / `docs:build` | VitePress 缓存与站点产物       |
-| `node_modules/`                   | `pnpm install`                 | 依赖                           |
-| `.mod/*`（除 `settings.json`）    | CLI 运行时                     | 会话产物、交付报告             |
-| `.workbuddy-ai/`                  | 外部工具                       | 与仓库无关                     |
-| `*.log`、`**/.tmp/`、`.research/` | 各类本地过程文件               | 临时                           |
+| 路径                              | 来源                           | 为什么不入库                                  |
+| --------------------------------- | ------------------------------ | --------------------------------------------- |
+| `dist/`                           | `pnpm run build`               | 构建产物，可重建                              |
+| `artifacts/`                      | `pnpm run test:coverage` 等    | 覆盖率报告/运行日志，CI 以 artifact 保存 7 天 |
+| `docs/.vitepress/{cache,dist}`    | `pnpm run docs` / `docs:build` | VitePress 缓存与站点产物                      |
+| `node_modules/`                   | `pnpm install`                 | 依赖                                          |
+| `.mod/*`（除 `settings.json`）    | CLI 运行时                     | 会话产物、交付报告                            |
+| `.workbuddy-ai/`                  | 外部工具                       | 与仓库无关                                    |
+| `*.log`、`**/.tmp/`、`.research/` | 各类本地过程文件               | 临时                                          |
 
 ## 8. 改动 → 门禁矩阵
 

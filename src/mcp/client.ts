@@ -61,13 +61,13 @@ export interface McpConnection {
   close(): Promise<void>
 }
 
-export interface McpToolDefinition {
+interface McpToolDefinition {
   name: string
   description?: string
   inputSchema?: JsonSchemaObject
 }
 
-export interface McpCallResult {
+interface McpCallResult {
   text: string
   isError: boolean
 }
@@ -120,7 +120,7 @@ const REMOTE_CREDENTIAL_TEMPLATE_NAMES: ReadonlySet<string> = new Set([
 
 const TEMPLATE_PATTERN = /\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g
 
-export interface ExpandTemplateOptions {
+interface ExpandTemplateOptions {
   env?: NodeJS.ProcessEnv
   /** true 时套用远端凭据黑名单。 */
   remote?: boolean
@@ -177,7 +177,7 @@ export function resolveHttpConfig(
   }
 }
 
-export class McpClient implements McpConnection {
+class McpClient implements McpConnection {
   private child: ChildProcessWithoutNullStreams | undefined
   private readonly pending = new Map<number, Pending>()
   private nextId = 1
@@ -530,7 +530,7 @@ function httpError(response: McpHttpResponse, text: string): string {
  * `application/json` 直接解析；`text/event-stream` 从 `data:` 事件里找匹配 id 的消息。
  * 不匹配 id 的通知（例如进度）直接忽略。
  */
-export function parseHttpPayload(text: string, id: number): unknown {
+function parseHttpPayload(text: string, id: number): unknown {
   const trimmed = text.trim()
   if (trimmed.startsWith('{')) return JSON.parse(trimmed)
   const messages: unknown[] = []

@@ -10,7 +10,7 @@
 
 import type { OutputStyle, TaskMode } from '../shared/contracts'
 
-export interface StaticPromptOptions {
+interface StaticPromptOptions {
   /** 工具清单（分区排序后的最终下发集合）。 */
   toolNames: string[]
   /** 各工具的专属使用指南（内聚于工具，由工具自己提供）。 */
@@ -118,7 +118,7 @@ export function buildStaticSystemPrompt(options: StaticPromptOptions): string {
   return sections.join('\n\n')
 }
 
-export interface DynamicContext {
+interface DynamicContext {
   cwd: string
   workspaceRoot: string
   platform: NodeJS.Platform

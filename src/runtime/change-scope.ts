@@ -12,7 +12,7 @@ export interface ChangeScopeLimits {
   maxChangedLines?: number
 }
 
-export interface ChangeScopeInput {
+interface ChangeScopeInput {
   fileCount: number
   limits: ChangeScopeLimits
 }

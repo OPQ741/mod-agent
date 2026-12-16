@@ -253,4 +253,4 @@ docs/                   # VitePress 站点：docs/*.md 是正文；audit/ 是档
 - `sandbox/command` 不知道 Agent 的提示词，只执行收到且通过策略的结构化请求；
 - `context` 返回的每个证据片段都带来源、路径、行范围、hash；
 - `store` 通过事务同时做状态转换与事件追加；
-- Provider SDK、MCP SDK 版本在锁文件中固定，升级时跑契约与安全回归；自研 MCP 客户端不依赖官方 SDK，但**测试**里有官方 SDK 对端（`tests/mcp-conformance.test.ts`），协议漂移会先在那里变红。
+- Provider SDK、MCP SDK 版本在锁文件中固定，升级时跑契约与安全回归；自研 MCP 客户端不依赖官方 SDK，但**测试**里有官方 SDK 对端（`tests/mcp/mcp-conformance.test.ts`），协议漂移会先在那里变红。

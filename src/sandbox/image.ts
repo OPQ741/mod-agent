@@ -15,7 +15,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
-export interface SandboxImageChoice {
+interface SandboxImageChoice {
   image: string
   /** 人读的选择理由，进 `coverage` 与 doctor，方便追查为什么用这个镜像。 */
   reason: string

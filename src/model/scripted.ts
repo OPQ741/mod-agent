@@ -29,7 +29,7 @@ import {
  *
  * `Decision` 只能表达单个调用，并行调用需要单独的脚本步类型。
  */
-export interface ParallelToolUseStep {
+interface ParallelToolUseStep {
   type: 'parallel_tool_use'
   calls: ReadonlyArray<{
     toolName: string
@@ -44,7 +44,7 @@ export interface ParallelToolUseStep {
  * `Decision` 只有 tool_use / final / ask 三种语义结果，
  * `max_tokens` / `error` / `unknown` 等传输层结束原因要用这个步类型重放。
  */
-export interface RawResponseStep {
+interface RawResponseStep {
   type: 'raw'
   text?: string
   toolCalls?: ReadonlyArray<{
@@ -62,7 +62,7 @@ export type ScriptStep =
   | RawResponseStep
   | ((request: ModelRequest, stepIndex: number) => Decision | ParallelToolUseStep | RawResponseStep)
 
-export interface ScriptedProviderOptions {
+interface ScriptedProviderOptions {
   /** 每步产生的"输出 token 数"，用于让预算测试可复现。 */
   tokensPerStep?: number
   /** 期望的模型名，仅用于日志与事件。 */

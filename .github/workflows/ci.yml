@@ -51,11 +51,12 @@ jobs:
         # 入口字段、engines、lint 汇总，以及"唯一包管理器是 pnpm"这组契约。
         run: pnpm run lint:package
 
-      - name: Markdown, docs links & AGENTS.md commands
+      - name: Markdown, docs links, AGENTS.md commands & AI entry
         run: |
           pnpm run lint:md
           pnpm run lint:links
           pnpm run lint:agents
+          pnpm run lint:ai
 
       - name: Prettier check
         run: pnpm run format:check
@@ -97,7 +98,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-lcov
-          path: coverage/lcov.info
+          path: artifacts/coverage/lcov.info
           if-no-files-found: ignore
           retention-days: 7
 
@@ -121,7 +122,7 @@ jobs:
       - name: Verify real OS-level isolation
         env:
           MOD_AGENT_DOCKER_INTEGRATION: '1'
-        run: pnpm exec vitest run tests/sandbox-docker.integration.test.ts
+        run: pnpm exec vitest run tests/sandbox/sandbox-docker.integration.test.ts
 
   build:
     name: Build

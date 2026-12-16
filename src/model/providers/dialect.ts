@@ -17,9 +17,9 @@
 
 import { AppError } from '../../shared/errors'
 
-export type MaxTokensField = 'max_tokens' | 'max_completion_tokens' | 'none'
+type MaxTokensField = 'max_tokens' | 'max_completion_tokens' | 'none'
 
-export type DegradableParam = 'stream_options' | 'max_tokens' | 'temperature' | 'reasoning_effort'
+type DegradableParam = 'stream_options' | 'max_tokens' | 'temperature' | 'reasoning_effort'
 
 export interface OpenAIDialect {
   /** 是否发送 `stream_options: { include_usage: true }`。 */

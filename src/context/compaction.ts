@@ -20,7 +20,7 @@ import type { ContentBlock, ModelMessage } from '../model/types'
 import { messageToText } from '../model/types'
 import { buildContinuationPrompt } from './system-prompt'
 
-export interface CompactionOptions {
+interface CompactionOptions {
   contextWindowTokens: number
   /** 占用比例超过这个值即触发（默认 0.8）。 */
   threshold?: number
@@ -30,7 +30,7 @@ export interface CompactionOptions {
   summarizer?: (messages: readonly ModelMessage[]) => Promise<string>
 }
 
-export interface CompactionResult {
+interface CompactionResult {
   messages: ModelMessage[]
   compacted: boolean
   /** 被折叠的 observation 数量。 */
@@ -240,7 +240,7 @@ function toolTarget(input: Record<string, unknown> | undefined): string | undefi
  *
  * 保留 `file:line`、错误码、artifact uri，模型事后才知道读过什么、哪里失败、完整输出在哪。
  */
-export function foldObservation(
+function foldObservation(
   text: string,
   meta: { toolName?: string; target?: string; isError?: boolean } = {},
 ): string {
@@ -258,7 +258,7 @@ export function foldObservation(
 }
 
 /** 被折叠的 tool_use：只留"调了什么、落在哪"，参数全丢。 */
-export function foldToolCall(meta: ToolCallMeta): string {
+function foldToolCall(meta: ToolCallMeta): string {
   const target = toolTarget(meta.input)
   return `[folded tool call] ${meta.name}${target ? `(${oneLineDigest(target)})` : ''}`
 }
@@ -339,7 +339,7 @@ function containsOnlyToolUse(message: ModelMessage): boolean {
 const MAX_DIGEST = 120
 
 /** 把一段 observation 压成一行摘要。 */
-export function oneLineDigest(text: string): string {
+function oneLineDigest(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim()
   if (flat.length <= MAX_DIGEST) return flat
   return `${flat.slice(0, MAX_DIGEST)}…`

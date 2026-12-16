@@ -21,7 +21,7 @@ import type { Logger } from '../observability/logger'
 import type { ToolHooks } from './executor'
 
 /** 钩子类型：决定它能做什么、失败后怎么处置。 */
-export type HookKind =
+type HookKind =
   /** 只观察，不改变执行；异常 fail-open。 */
   | 'observer'
   /** 改写入参；异常 fail-closed（拿不到确定入参就不能执行）。 */
@@ -31,24 +31,24 @@ export type HookKind =
   /** 审计记录；异常 fail-open（记录失败不应阻断业务）。 */
   | 'audit'
 
-export interface PreToolHookContext {
+interface PreToolHookContext {
   toolName: string
   args: Record<string, unknown>
 }
 
-export interface PostToolHookContext {
+interface PostToolHookContext {
   toolName: string
   args: Record<string, unknown>
   result: ToolExecutionResult
 }
 
-export interface PreToolHookResult {
+interface PreToolHookResult {
   block?: boolean
   reason?: string
   updatedInput?: Record<string, unknown>
 }
 
-export interface PostToolHookResult {
+interface PostToolHookResult {
   additionalContext?: string
   replaceOutput?: unknown
 }
@@ -69,7 +69,7 @@ export interface HookDefinition {
   ) => Promise<PostToolHookResult | void> | PostToolHookResult | void
 }
 
-export interface HookManagerOptions {
+interface HookManagerOptions {
   hooks: readonly HookDefinition[]
   logger?: Logger
 }

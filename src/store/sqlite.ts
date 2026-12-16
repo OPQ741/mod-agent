@@ -206,8 +206,7 @@ function ensureColumnOn(db: DatabaseSyncLike, table: string, column: string, ddl
 }
 
 /** 打开结果，与 `OpenDatabaseResult` 同构：要么拿到 store，要么拿到降级原因。 */
-export type OpenResult =
-  { store: SqliteStore; reason?: undefined } | { store?: undefined; reason: string }
+type OpenResult = { store: SqliteStore; reason?: undefined } | { store?: undefined; reason: string }
 
 export class SqliteStore implements Store {
   readonly kind = 'sqlite' as const
@@ -861,7 +860,7 @@ export class SqliteStore implements Store {
  * 工厂与行映射
  * ------------------------------------------------------------------ */
 
-export interface CreateStoreResult {
+interface CreateStoreResult {
   store: Store
   /** SQLite 不可用时的降级说明，有值表示已回落。 */
   degradedReason?: string

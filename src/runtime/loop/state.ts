@@ -22,7 +22,7 @@ import type { ProgressGuard } from '../progress'
 import type { Store } from '../../store/types'
 
 /** `store.getTask()` 的返回值里，主循环实际用到的那几个字段。 */
-export interface LoopTaskSnapshot {
+interface LoopTaskSnapshot {
   userRequest: string
   workspaceRoot: string
   messages: readonly ModelMessage[]

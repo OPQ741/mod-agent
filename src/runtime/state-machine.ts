@@ -42,7 +42,7 @@ const TRANSITIONS: Readonly<Record<TaskStatus, readonly TaskStatus[]>> = {
   expired: [],
 }
 
-export interface TransitionCheck {
+interface TransitionCheck {
   allowed: boolean
   reason?: string
 }

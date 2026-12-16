@@ -44,7 +44,7 @@ const EXPORT_LIST_RE = /export\s+(?:type\s+)?\{([^}]+)\}/gu
 const IMPORT_RE = /\bfrom\s+["']([^"']+)["']/gu
 const REQUIRE_RE = /\brequire\s*\(\s*["']([^"']+)["']\s*\)/gu
 
-export interface RepoMapOptions {
+interface RepoMapOptions {
   maxTokens?: number
   maxFiles?: number
   minFiles?: number
@@ -53,7 +53,7 @@ export interface RepoMapOptions {
   signal?: AbortSignal
 }
 
-export interface RepoMapFile {
+interface RepoMapFile {
   /** 相对仓库根，统一用 `/`。 */
   path: string
   symbols: string[]
@@ -75,13 +75,13 @@ interface CallSite {
   member?: string
 }
 
-export interface RepoMapStats {
+interface RepoMapStats {
   scanned: number
   parsed: number
   reused: number
 }
 
-export interface RepoMapResult {
+interface RepoMapResult {
   /** 已渲染好的 `<repo-map>` 块；仓库太小或没有可索引文件时为空串。 */
   text: string
   files: RepoMapFile[]
@@ -570,7 +570,7 @@ function pageRank(files: readonly RepoMapFile[]): Map<string, number> {
   return ranks
 }
 
-export function renderRepoMap(
+function renderRepoMap(
   files: readonly RepoMapFile[],
   ranked: readonly { path: string; score: number }[],
   maxTokens: number,

@@ -36,7 +36,7 @@ export interface CliIo {
   close(): void
 }
 
-export interface ProcessIoOptions {
+interface ProcessIoOptions {
   stdout?: (text: string) => void
   stderr?: (text: string) => void
   input?: NodeJS.ReadableStream

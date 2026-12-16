@@ -9,12 +9,11 @@
 
 import { promises as fs, realpathSync } from 'node:fs'
 import path from 'node:path'
-import os from 'node:os'
 import { AppError } from '../shared/errors'
 import { errnoCode } from '../shared/guards'
 import { matchesBypassImmunePath } from './rules'
 
-export interface PathGuardOptions {
+interface PathGuardOptions {
   workspaceRoot: string
   /** 允许读写的额外根目录（如 shadow snapshot 目录）。 */
   additionalReadRoots?: readonly string[]
@@ -23,7 +22,7 @@ export interface PathGuardOptions {
   gitignorePatterns?: readonly string[]
 }
 
-export interface ResolvedPath {
+interface ResolvedPath {
   /** realpath 解析后的绝对路径（文件不存在时返回 lexical resolve 结果）。 */
   real: string
   /** 是否落在工作区内。 */
@@ -339,10 +338,6 @@ export async function loadGitignorePatterns(root: string): Promise<string[]> {
     }
   }
   return patterns
-}
-
-export function defaultHome(): string {
-  return os.homedir()
 }
 
 /* ------------------------------------------------------------------ *

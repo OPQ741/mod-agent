@@ -24,10 +24,10 @@ const MAX_FILES = 2_000
 const MAX_SYMBOLS = 2_000
 const CACHE_TTL_MS = 2_000
 
-export type SymbolKind =
+type SymbolKind =
   'function' | 'class' | 'interface' | 'type' | 'enum' | 'variable' | 'method' | 'property'
 
-export interface SymbolRecord {
+interface SymbolRecord {
   name: string
   qualifiedName: string
   kind: SymbolKind
@@ -45,13 +45,13 @@ const SymbolQuerySchema = z.object({
     .optional(),
   limit: z.number().int().positive().max(100).default(30),
 })
-export type SymbolQuery = z.infer<typeof SymbolQuerySchema>
+type SymbolQuery = z.infer<typeof SymbolQuerySchema>
 
 const DefinitionQuerySchema = z.object({
   symbol: z.string().min(1).max(200).describe('精确符号名，也支持 Class.method'),
   limit: z.number().int().positive().max(20).default(5),
 })
-export type DefinitionQuery = z.infer<typeof DefinitionQuerySchema>
+type DefinitionQuery = z.infer<typeof DefinitionQuerySchema>
 
 interface CachedFileSymbols {
   mtimeMs: number
@@ -68,7 +68,7 @@ interface CachedIndex {
   files: Map<string, CachedFileSymbols>
 }
 
-export interface SymbolIndexDeps {
+interface SymbolIndexDeps {
   workspaceRoot: string
   pathGuard: PathGuard
   excludeDirs: readonly string[]
@@ -355,6 +355,3 @@ export function createDefinitionTool(deps: SymbolIndexDeps): AgentTool<Definitio
     },
   }
 }
-
-// keep the public contract import explicit for DTS consumers
-export type SymbolTool = AgentTool<SymbolQuery>

@@ -19,11 +19,10 @@
  */
 
 import path from 'node:path'
-import os from 'node:os'
 
 export type RuleEffect = 'allow' | 'ask' | 'deny'
 
-export type RuleKind = 'all' | 'exact' | 'prefix' | 'glob' | 'domain' | 'param'
+type RuleKind = 'all' | 'exact' | 'prefix' | 'glob' | 'domain' | 'param'
 
 export interface PermissionRule {
   raw: string
@@ -218,13 +217,13 @@ export function matchGlob(
 }
 
 /** 统一分隔符与盘符大小写，供纯字符串匹配使用。 */
-export function normalizePath(value: string): string {
+function normalizePath(value: string): string {
   return value
     .replace(/\\/g, '/')
     .replace(/^([A-Za-z]):\//, (_all, drive: string) => `${drive.toLowerCase()}:/`)
 }
 
-export function globToRegExp(pattern: string): RegExp {
+function globToRegExp(pattern: string): RegExp {
   let out = '^'
   let i = 0
   while (i < pattern.length) {
@@ -317,7 +316,7 @@ export function matchParam(rule: PermissionRule, args: Record<string, unknown>):
 /**
  * bypass-immune 高危路径（security.md §4.2）。`bypassPermissions` 下也不豁免。
  */
-export const BYPASS_IMMUNE_PATH_GLOBS: ReadonlyArray<string> = [
+const BYPASS_IMMUNE_PATH_GLOBS: ReadonlyArray<string> = [
   '**/.env',
   '**/.env.*',
   '**/id_rsa',
@@ -363,7 +362,7 @@ export function matchesBypassImmunePath(absolutePath: string): boolean {
 }
 
 /** bypass-immune 命令前缀：`bypassPermissions` 也拦。 */
-export const BYPASS_IMMUNE_COMMANDS: ReadonlyArray<string> = [
+const BYPASS_IMMUNE_COMMANDS: ReadonlyArray<string> = [
   'sudo',
   'su',
   'rm',
@@ -380,8 +379,4 @@ export const BYPASS_IMMUNE_COMMANDS: ReadonlyArray<string> = [
 
 export function matchesBypassImmuneCommand(executable: string): boolean {
   return BYPASS_IMMUNE_COMMANDS.includes(executable)
-}
-
-export function homeDir(): string {
-  return os.homedir()
 }

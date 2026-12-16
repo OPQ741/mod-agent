@@ -26,7 +26,7 @@ import { createPalette, detectColorSupport, type Palette } from './color'
 import { renderDiffBlock } from './diff'
 import { fit, stripAnsi, wrapPlain, displayWidth } from './text'
 
-export interface TuiOptions {
+interface TuiOptions {
   workspace: string
   mode: string
   /** 测试可固定尺寸；生产环境跟随 `process.stdout.columns/rows`。 */

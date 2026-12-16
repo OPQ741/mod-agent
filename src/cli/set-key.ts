@@ -19,7 +19,7 @@ import { displayCredentialsPath, saveCredentials, type StoredProviderId } from '
 import type { CliIo } from './io'
 import { normalizeProviderId, resolveProvider } from './provider'
 
-export interface SetKeyInput {
+interface SetKeyInput {
   io: CliIo
   env: NodeJS.ProcessEnv
   cwd: string

@@ -18,9 +18,9 @@ import { resolveModelProfile } from '../model/catalog'
 import { DecisionSchema } from '../shared/contracts'
 import { credentialsFilePath, displayCredentialsPath, loadCredentials } from './credentials'
 
-export type ProviderId = 'anthropic' | 'openai-compat' | 'scripted'
+type ProviderId = 'anthropic' | 'openai-compat' | 'scripted'
 
-export type CredentialSource = 'env' | 'profile' | 'file' | 'none'
+type CredentialSource = 'env' | 'profile' | 'file' | 'none'
 
 export interface ProviderAuth {
   id: ProviderId
@@ -57,7 +57,7 @@ export interface ProviderResolution extends ProviderAuth {
   provider: ModelProvider
 }
 
-export interface ResolveProviderOptions {
+interface ResolveProviderOptions {
   settings: Settings
   env: NodeJS.ProcessEnv
   /** 离线脚本（回放用）：给了就优先走 scripted。 */

@@ -29,7 +29,7 @@ export function stripAnsi(text: string): string {
 }
 
 /** 单个码点的终端列宽：CJK / 全角 / emoji 占 2 列，其余 1 列。 */
-export function charWidth(char: string): number {
+function charWidth(char: string): number {
   const code = char.codePointAt(0) ?? 0
   return code >= 0x1100 &&
     (code <= 0x115f ||

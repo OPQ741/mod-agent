@@ -711,7 +711,7 @@ export async function* runToolBatch(
       // 计划要交回主循环，进检查点和下一轮上下文。
       if (submitted.plan) rt.s.activePlan = submitted.plan
       // 首次提交与后续修订用两种事件，消费端据此区分“范围变了”和“同一份计划在推进”。
-      // 两个 emit 各写字面量：tests/event-contract.test.ts 靠扫描字面量确认事件有发送点。
+      // 两个 emit 各写字面量：tests/shared/event-contract.test.ts 靠扫描字面量确认事件有发送点。
       const payload = {
         revision: submitted.revision ?? submitted.plan?.revision ?? 0,
         steps: submitted.steps ?? 0,

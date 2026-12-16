@@ -10,7 +10,7 @@ on:
       - 'src/store/**'
       - 'src/tools/**'
       - 'src/context/**'
-      - 'tests/tui.test.ts'
+      - 'tests/cli/tui.test.ts'
       - 'scripts/bench/bench-tui.mjs'
       - 'scripts/bench/bench-agent.mjs'
       - 'package.json'

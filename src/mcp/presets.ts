@@ -8,9 +8,7 @@
 
 import type { McpHttpConfig, McpServerConfig, McpStdioConfig } from './client'
 
-export type McpPresetName = 'browser' | 'github'
-
-export interface ResolvedMcpServers {
+interface ResolvedMcpServers {
   servers: Record<string, McpServerConfig>
   /** 预设被跳过或降级的原因，进日志/doctor。 */
   warnings: string[]

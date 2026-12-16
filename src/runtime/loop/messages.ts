@@ -78,7 +78,7 @@ export function closeDanglingToolUses(messages: ModelMessage[]): boolean {
   return true
 }
 
-export interface CompletedToolCall {
+interface CompletedToolCall {
   id: string
   name: string
   input: Record<string, unknown>

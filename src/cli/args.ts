@@ -81,13 +81,13 @@ export async function findResumableTask(
   return candidates[0]?.id
 }
 
-export interface ModelOverrideInput {
+interface ModelOverrideInput {
   model?: string
   provider?: string
   baseUrl?: string
 }
 
-export type ModelOverrideResult = { ok: true; settings: Settings } | { ok: false; error: string }
+type ModelOverrideResult = { ok: true; settings: Settings } | { ok: false; error: string }
 
 /**
  * 命令行上的模型选择：`--model` / `--provider` / `--base-url`。

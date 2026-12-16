@@ -36,7 +36,7 @@ import {
   type GlobalOptions,
 } from '../args'
 
-export interface ExecuteMainInput {
+interface ExecuteMainInput {
   promptArgs: string[]
   options: GlobalOptions
   io: CliIo

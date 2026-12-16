@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import { defineConfig } from 'vitest/config'
 
 /**
- * 测试里 `--version` 必须看到真实的 package.json 版本（`tests/cli.test.ts` 有断言），
+ * 测试里 `--version` 必须看到真实的 package.json 版本（`tests/cli/cli.test.ts` 有断言），
  * 而生产构建的版本号是构建期注入的常量。这里注入同一个值，让两条路径行为一致。
  */
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
@@ -16,7 +16,7 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
  * 这样"测试失败"永远意味着代码有问题，不会是网络或环境抖动。
  *
  * `define` 只为对齐一件事：`--version` 在生产构建里读的是构建期注入的常量
- * （`tests/cli.test.ts` 断言它等于 package.json 的版本），这里注入同一个值。
+ * （`tests/cli/cli.test.ts` 断言它等于 package.json 的版本），这里注入同一个值。
  */
 export default defineConfig({
   define: {
@@ -54,6 +54,8 @@ export default defineConfig({
      */
     coverage: {
       provider: 'v8',
+      // 生成的覆盖率报告不属于源码，统一落到 gitignore 的 artifacts/ 下
+      reportsDirectory: 'artifacts/coverage',
       reporter: ['text-summary', 'lcov'],
       include: ['src/**/*.ts'],
       // 纯 re-export 的门面文件没有可执行逻辑，计入分母只会让数字好看

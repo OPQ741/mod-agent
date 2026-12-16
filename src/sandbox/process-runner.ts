@@ -15,7 +15,7 @@ import { AppError } from '../shared/errors'
 import { filterEnv, isSensitiveEnvName, stripAnsi, DEFAULT_ENV_ALLOWLIST } from '../shared/sanitize'
 import { resolveExecutable } from './executable-resolver'
 
-export interface RunProcessOptions {
+interface RunProcessOptions {
   /** 单条命令的字节硬顶，超过即截断并标 truncated。 */
   maxOutputChars: number
   /** 会话内累计输出字节上限，超过即 kill。 */

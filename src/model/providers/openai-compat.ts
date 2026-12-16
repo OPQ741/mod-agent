@@ -35,7 +35,7 @@ import { parseSseJson, readSseEvents } from './streaming'
 /** 兼容旧入口，保留从本模块导出。 */
 export { parseArgsSafely }
 
-export interface OpenAICompatOptions {
+interface OpenAICompatOptions {
   baseUrl: string
   apiKey?: string
   /**

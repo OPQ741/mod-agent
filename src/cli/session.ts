@@ -31,7 +31,7 @@ import { loadModelProfiles } from '../config/settings'
 import { saveUserSettings } from '../config/settings'
 import { defaultAuthStyle } from '../shared/transport'
 
-export interface SessionOptions {
+interface SessionOptions {
   workspaceRoot: string
   settings: Settings
   provider: ModelProvider
@@ -54,7 +54,7 @@ export interface SessionOptions {
   now?: () => Date
 }
 
-export interface RunOnceOptions {
+interface RunOnceOptions {
   prompt: string
   mode?: TaskMode
   budget?: Partial<Budget>

@@ -8,10 +8,10 @@
 import type { Budget, BudgetUsage } from '../shared/contracts'
 import { AppError } from '../shared/errors'
 
-export type BudgetDimension =
+type BudgetDimension =
   'rounds' | 'toolCalls' | 'costUsd' | 'wallClockMs' | 'inputTokens' | 'repairRounds'
 
-export interface BudgetViolation {
+interface BudgetViolation {
   dimension: BudgetDimension
   limit: number
   actual: number
@@ -108,7 +108,7 @@ export function budgetPressure(
 }
 
 /** 一层预算覆盖。配置层由 Zod `.optional()` 推断，键可能存在但值为 `undefined`，所以不用 `Partial<Budget>`。 */
-export type BudgetLayer = { [K in keyof Budget]?: Budget[K] | undefined }
+type BudgetLayer = { [K in keyof Budget]?: Budget[K] | undefined }
 
 /**
  * 逐层合并预算：`base` 打底，后面的层依次覆盖，只覆盖给了值的键。

@@ -7,8 +7,7 @@
 
 import { isRecord } from '../../shared/guards'
 
-export type ParsedToolArgs =
-  { ok: true; value: Record<string, unknown> } | { ok: false; error: string }
+type ParsedToolArgs = { ok: true; value: Record<string, unknown> } | { ok: false; error: string }
 
 /**
  * 解析工具参数。

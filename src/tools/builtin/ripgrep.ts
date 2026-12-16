@@ -2,7 +2,7 @@
  * `repo.search_text` 的可选加速路径（ADR 2026-12-10 · 决策 2）。
  *
  * 为什么加：内置实现只按目录名过滤，不读 `.gitignore`，且把每个候选文件整体
- * 读进内存再匹配。大仓库里这会把预算花在 `coverage/`、`dist/` 这类产物上，并把
+ * 读进内存再匹配。大仓库里这会把预算花在 `artifacts/`、`dist/` 这类产物上，并把
  * 真结果挤出预算。ripgrep 默认尊重 `.gitignore`、跳过二进制、按行流式匹配，正好
  * 补这三个缺口。
  *
@@ -28,9 +28,9 @@ const RG_SEARCH_TIMEOUT_MS = 20_000
 const MAX_LINE_CHARS = 200
 
 /** 与 `ToolExecutionContext.runCommand` 完全同型，避免参数类型漂移。 */
-export type RunCommand = ToolExecutionContext['runCommand']
+type RunCommand = ToolExecutionContext['runCommand']
 
-export interface RipgrepSearchInput {
+interface RipgrepSearchInput {
   runCommand: RunCommand
   /** 已通过 pathGuard 解析的搜索根目录；rg 以它为 cwd，输出相对路径。 */
   root: string
@@ -43,13 +43,13 @@ export interface RipgrepSearchInput {
   withLines: boolean
 }
 
-export interface RipgrepHit {
+interface RipgrepHit {
   file: string
   count: number
   lines: string[]
 }
 
-export interface RipgrepSearchResult {
+interface RipgrepSearchResult {
   hits: RipgrepHit[]
   capped: boolean
   /** rg 的输出被命令层硬上限截断——结果不完整，调用方应按"收窄查询"处理。 */

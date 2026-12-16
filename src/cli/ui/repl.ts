@@ -20,7 +20,7 @@ import type { CliIo } from '../io'
 import type { TuiIo } from './tui'
 import type { CliSession } from '../session'
 
-export interface ReplOptions {
+interface ReplOptions {
   session: CliSession
   io: CliIo
   mode: TaskMode

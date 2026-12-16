@@ -31,18 +31,6 @@ export function newEventId(taskId: string, seq: number): string {
   return `${taskId}:${seq}`
 }
 
-export function newSessionId(): string {
-  return `sess_${randomToken(16)}`
-}
-
-export function newApprovalId(): string {
-  return `apr_${randomToken(12)}`
-}
-
-export function newArtifactId(): string {
-  return `art_${randomToken(12)}`
-}
-
 export function newCheckpointId(): string {
   return `ckpt_${randomToken(12)}`
 }

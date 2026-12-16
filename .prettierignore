@@ -5,17 +5,20 @@ node_modules/
 dist/
 build/
 out/
-coverage/
+artifacts/
 docs/.vitepress/cache/
 docs/.vitepress/dist/
 
 # 本地研究/辅助数据，不入库
 .research/
 .workbuddy/
+.workbuddy-ai/
 
-# 临时文件
+# 临时文件 / 运行时产物
 temp/
 tmp/
+**/.tmp/
+.mod/
 
 # 锁文件（由包管理器生成，重排会与 pnpm 自己的写入格式打架）
 package-lock.json

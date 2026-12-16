@@ -19,13 +19,7 @@ export function estimateTokens(text: string): number {
   return Math.ceil(cjk + rest / 3.6)
 }
 
-/** 按字符数硬截，不做单词切分。 */
-export function clipChars(text: string, maxChars: number): string {
-  if (text.length <= maxChars) return text
-  return text.slice(0, maxChars)
-}
-
-export interface ClipResult {
+interface ClipResult {
   text: string
   truncated: boolean
   /** 被丢弃的字符数，让模型知道丢了多少。 */

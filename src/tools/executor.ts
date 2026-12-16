@@ -31,7 +31,6 @@ import type {
 import { AppError, toAppError } from '../shared/errors'
 import { clipByTokens, estimateTokens } from '../shared/tokens'
 import { redactSecrets } from '../shared/sanitize'
-import { newCallId } from '../shared/ids'
 import { parameterHash } from '../shared/hash'
 import type { PolicyDecision } from '../policy/engine'
 import type { ToolRegistry } from './registry'
@@ -49,7 +48,7 @@ export interface ToolHooks {
   }) => Promise<{ additionalContext?: string; replaceOutput?: unknown } | void>
 }
 
-export interface ApprovalRequestInfo {
+interface ApprovalRequestInfo {
   toolName: string
   args: Record<string, unknown>
   parameterHash: string
@@ -62,7 +61,7 @@ export type ExecutionOutcome =
   | { kind: 'result'; result: ToolExecutionResult }
   | { kind: 'approval'; approval: ApprovalRequestInfo; result: ToolExecutionResult }
 
-export interface ToolExecutorOptions {
+interface ToolExecutorOptions {
   registry: ToolRegistry
   hooks?: ToolHooks
   policyVersion: string
@@ -486,7 +485,7 @@ export function failedResult(
   }
 }
 
-export function renderOutput(output: unknown): string {
+function renderOutput(output: unknown): string {
   if (output === undefined || output === null) return ''
   if (typeof output === 'string') return output
   try {
@@ -497,7 +496,7 @@ export function renderOutput(output: unknown): string {
   }
 }
 
-export function formatZodError(error: z.ZodError): string {
+function formatZodError(error: z.ZodError): string {
   return error.issues
     .slice(0, 6)
     .map((issue) => {
@@ -536,10 +535,6 @@ export function renderCommandResult(result: CommandResult): {
     exitCode: result.exitCode,
     truncated: result.truncated,
   }
-}
-
-export function newCallIdSafe(): string {
-  return newCallId()
 }
 
 export { parameterHash }

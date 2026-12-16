@@ -33,9 +33,9 @@ export const MAX_STREAM_RECOVERIES = 1
  * 长命令增量输出的合并间隔。200ms 是实时感与落库量的折中：跑 30 秒的构建
  * 最多 150 条事件。
  */
-export const PROGRESS_TICK_MS = 200
+const PROGRESS_TICK_MS = 200
 /** 单条 `tool.progress` 的正文上限，超出的部分截断（完整输出仍在 `tool.completed`）。 */
-export const PROGRESS_CHUNK_CHARS = 4_000
+const PROGRESS_CHUNK_CHARS = 4_000
 
 /** 等一个 tick；命令结束时由 `Promise.race` 提前唤醒，不会真的等满。 */
 export function progressTick(): Promise<void> {

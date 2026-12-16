@@ -32,7 +32,7 @@ const MAX_SKILL_BODY_CHARS = 40_000
 /** 指纹取 sha256 前 16 位。 */
 const FINGERPRINT_CHARS = 16
 
-export type SkillSourceKind = 'project' | 'user' | 'extra' | 'plugin'
+type SkillSourceKind = 'project' | 'user' | 'extra' | 'plugin'
 
 export interface SkillRoot {
   kind: SkillSourceKind
@@ -60,7 +60,7 @@ export interface ProjectSkill {
 }
 
 /** 同名技能被更高优先级的根覆盖。 */
-export interface SkillShadow {
+interface SkillShadow {
   name: string
   /** 实际生效的来源。 */
   winner: string
@@ -70,13 +70,13 @@ export interface SkillShadow {
   sameContent: boolean
 }
 
-export interface SkillDiscovery {
+interface SkillDiscovery {
   skills: ProjectSkill[]
   shadowed: SkillShadow[]
   roots: SkillRoot[]
 }
 
-export interface SkillRootOptions {
+interface SkillRootOptions {
   workspaceRoot: string
   homeDir?: string
   env?: NodeJS.ProcessEnv

@@ -25,7 +25,7 @@ const AbsolutePath = z
     message: 'path must be an absolute path (relative paths are never accepted)',
   })
 
-export interface EditToolDeps {
+interface EditToolDeps {
   pathGuard: PathGuard
 }
 
@@ -40,7 +40,7 @@ const EditFileInputSchema = z.object({
   /** 显式放开批量替换；默认要求恰好匹配一次。 */
   allowMultiple: z.boolean().default(false),
 })
-export type EditFileInput = z.infer<typeof EditFileInputSchema>
+type EditFileInput = z.infer<typeof EditFileInputSchema>
 
 export function createEditFileTool(deps: EditToolDeps): AgentTool<EditFileInput> {
   return {
@@ -107,7 +107,7 @@ const WriteFileInputSchema = z.object({
   /** 大文件整写上限（字节）。 */
   maxBytes: z.number().int().positive().max(2_000_000).default(64_000),
 })
-export type WriteFileInput = z.infer<typeof WriteFileInputSchema>
+type WriteFileInput = z.infer<typeof WriteFileInputSchema>
 
 export function createWriteFileTool(deps: EditToolDeps): AgentTool<WriteFileInput> {
   return {

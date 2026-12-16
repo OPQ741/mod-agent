@@ -91,7 +91,7 @@ export const ERROR_CODES = [
   'INTERNAL_ERROR',
 ] as const
 
-export type ErrorCode = (typeof ERROR_CODES)[number]
+type ErrorCode = (typeof ERROR_CODES)[number]
 
 /** 可自动重试的错误：网络抖动、限流、过载。其余一律不自动重试。 */
 export const RETRYABLE: ReadonlySet<ErrorCode> = new Set<ErrorCode>([

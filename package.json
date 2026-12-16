@@ -60,6 +60,7 @@
     "cli": "node dist/cli/main.js",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:coverage:log": "node -e \"require('node:fs').mkdirSync('artifacts',{recursive:true})\" && vitest run --coverage > artifacts/coverage-run.log 2>&1",
     "test:watch": "vitest",
     "eval": "pnpm run build && node evals/run.mjs",
     "eval:mock": "pnpm run build && node evals/mock-llm/run.mjs",

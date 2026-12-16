@@ -131,10 +131,7 @@ export const TransportFields = {
     .optional(),
 } as const
 
-export const TransportSchema = z.object(TransportFields).strict()
-export type TransportFieldsInput = z.input<typeof TransportSchema>
-
-export interface TransportSelection {
+interface TransportSelection {
   authStyle?: ModelAuthStyle | undefined
   extraHeaders?: Readonly<Record<string, string>> | undefined
   extraQuery?: Readonly<Record<string, string>> | undefined

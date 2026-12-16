@@ -14,7 +14,7 @@ import type { AgentTool, PermissionMode, TaskMode } from '../shared/contracts'
 import { assertConvertible } from '../shared/json-schema'
 import type { ToolSpec } from '../shared/tool-spec'
 
-export interface RegisteredTool {
+interface RegisteredTool {
   tool: AgentTool
   /** 来源：builtin / mcp:<server> / plugin:<name> */
   origin: string
@@ -22,7 +22,7 @@ export interface RegisteredTool {
   disabledByPolicy: boolean
 }
 
-export interface AssembleOptions {
+interface AssembleOptions {
   taskMode: TaskMode
   permissionMode: PermissionMode
   /** 已被 tool_search 激活的延迟加载工具名。 */
@@ -37,7 +37,7 @@ export interface AssembleOptions {
   includeDeferredSchemas?: boolean
 }
 
-export interface AssembledToolset {
+interface AssembledToolset {
   /** 下发给模型的完整工具规格。 */
   specs: ToolSpec[]
   /** 本轮可被执行的工具名。 */

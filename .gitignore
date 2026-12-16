@@ -19,8 +19,8 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# test / coverage
-coverage/
+# test / coverage：本地生成产物（覆盖率报告、coverage-run.log 等）统一落 artifacts/
+artifacts/
 .nyc_output/
 
 # editor / IDE
@@ -42,6 +42,8 @@ Desktop.ini
 .research/
 
 # 临时文件
+temp/
+tmp/
 **/.tmp/
 
 # VitePress 缓存与构建产物

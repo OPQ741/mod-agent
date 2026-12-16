@@ -18,7 +18,7 @@ import type { LoopRuntime, StageResult } from './state'
 import type { TurnContext } from './context'
 
 /** 模型阶段的产物：要么拿到响应，要么按阶段语义结束本轮。 */
-export type ModelStep = { kind: 'response'; response: ModelResponse } | StageResult
+type ModelStep = { kind: 'response'; response: ModelResponse } | StageResult
 
 export async function* callModel(
   rt: LoopRuntime,

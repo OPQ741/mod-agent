@@ -24,7 +24,7 @@ function requireProvider(raw: string): 'anthropic' | 'openai-compat' {
   return provider
 }
 
-export interface ModelCommandContext {
+interface ModelCommandContext {
   io: CliIo
   env: NodeJS.ProcessEnv
   homeDir?: string

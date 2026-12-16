@@ -17,7 +17,7 @@
 import type { AutoClassifier, PolicyRequest } from './engine'
 import { isUnresolvableShape, parseCommandSegments, usesSudo } from './command'
 
-export interface AutoClassifierOptions {
+interface AutoClassifierOptions {
   /** 档位内是否自动放行工作区写入（默认 true，对应"安全编辑"）。 */
   allowWorkspaceWrites?: boolean
   /**

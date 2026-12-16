@@ -24,7 +24,7 @@ export interface LogRecord {
   data?: Record<string, unknown>
 }
 
-export interface LoggerOptions {
+interface LoggerOptions {
   level?: LogLevel
   /** 结构化输出流；默认 stderr（stdout 留给 headless 的机器可读输出）。 */
   sink?: (line: string) => void

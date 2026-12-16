@@ -54,7 +54,7 @@ export function parseRetryAfter(response: Response): number | undefined {
   return undefined
 }
 
-export interface PostJsonOptions {
+interface PostJsonOptions {
   url: string
   headers: Record<string, string>
   body: unknown

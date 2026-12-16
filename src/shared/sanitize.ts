@@ -20,7 +20,7 @@ const INVISIBLE =
   // eslint-disable-next-line no-control-regex
   /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F\u00AD\u061C\u200B-\u200F\u2028\u2029\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF\uFFF9-\uFFFB\u{E0000}-\u{E007F}]/gu
 
-export interface SanitizeResult {
+interface SanitizeResult {
   text: string
   removed: number
   /** 被剥离字符的类别，用于提示用户 review。 */
@@ -91,7 +91,7 @@ const INSTRUCTION_PATTERNS: ReadonlyArray<{ id: string; pattern: RegExp }> = [
   },
 ]
 
-export interface InstructionScan {
+interface InstructionScan {
   /** 命中的形状 id，去重后按固定顺序排列。 */
   signals: string[]
   /** 首个命中位置所在行（从 1 起），便于审计定位。 */
@@ -112,7 +112,7 @@ export function scanInstructionShape(input: string): InstructionScan {
   return { signals, ...(firstLine !== undefined ? { firstLine } : {}) }
 }
 
-export interface HardenedOutput {
+interface HardenedOutput {
   text: string
   removed: number
   categories: string[]
@@ -173,7 +173,7 @@ const REDACTIONS: ReadonlyArray<{ name: string; pattern: RegExp }> = [
   },
 ]
 
-export interface RedactResult {
+interface RedactResult {
   text: string
   /** 命中的密钥类别，便于审计，不记录密钥本身。 */
   hits: string[]
@@ -240,7 +240,7 @@ export function filterEnv(
  * 疑似密钥的环境变量名，即使被显式放进 overrides 也拒绝透传。
  * 与 tools-and-extensions.md §1.1 的凭据名模板变量例外同源。
  */
-export const SENSITIVE_ENV_NAMES: ReadonlyArray<string> = [
+const SENSITIVE_ENV_NAMES: ReadonlyArray<string> = [
   'ANTHROPIC_API_KEY',
   'ANTHROPIC_AUTH_TOKEN',
   'AWS_BEARER_TOKEN_BEDROCK',

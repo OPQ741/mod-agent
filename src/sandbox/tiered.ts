@@ -76,7 +76,7 @@ const LIGHT_FLAGS: ReadonlySet<string> = new Set([
 ])
 const COUNT_FLAG = /^-\d+$/u
 
-export type SandboxTier = 'light' | 'isolated'
+type SandboxTier = 'light' | 'isolated'
 
 /**
  * 判定一条命令该走哪一档。
@@ -109,7 +109,7 @@ export function routeSandboxTier(
   return 'light'
 }
 
-export interface TieredSandboxOptions {
+interface TieredSandboxOptions {
   light: SandboxBackend
   isolated: SandboxBackend
 }

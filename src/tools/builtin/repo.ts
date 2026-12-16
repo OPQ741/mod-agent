@@ -30,7 +30,7 @@ const AbsolutePath = z
     message: 'path must be an absolute path (relative paths are never accepted)',
   })
 
-export interface RepoToolContext {
+interface RepoToolContext {
   pathGuard: PathGuard
   /** 排除目录。 */
   excludeDirs: readonly string[]
@@ -53,7 +53,7 @@ const ListFilesInputSchema = z.object({
   extension: z.string().optional(),
   limit: z.number().int().positive().max(500).default(200),
 })
-export type ListFilesInput = z.infer<typeof ListFilesInputSchema>
+type ListFilesInput = z.infer<typeof ListFilesInputSchema>
 
 export function createListFilesTool(deps: RepoToolContext): AgentTool<ListFilesInput> {
   return {
@@ -180,7 +180,7 @@ const ReadFileInputSchema = z.object({
   /** 显式覆盖 256KB 硬顶（Claude Code 的 allow_large 语义）。 */
   allowLarge: z.boolean().default(false),
 })
-export type ReadFileInput = z.infer<typeof ReadFileInputSchema>
+type ReadFileInput = z.infer<typeof ReadFileInputSchema>
 
 export function createReadFileTool(
   deps: RepoToolContext,
@@ -302,7 +302,7 @@ const SearchTextInputSchema = z.object({
   maxResults: z.number().int().positive().max(500).default(50),
   caseSensitive: z.boolean().default(true),
 })
-export type SearchTextInput = z.infer<typeof SearchTextInputSchema>
+type SearchTextInput = z.infer<typeof SearchTextInputSchema>
 
 interface SearchFile {
   file: string
@@ -675,7 +675,7 @@ export function createSearchTextTool(deps: RepoToolContext): AgentTool<SearchTex
 const GitStatusInputSchema = z.object({
   path: AbsolutePath,
 })
-export type GitStatusInput = z.infer<typeof GitStatusInputSchema>
+type GitStatusInput = z.infer<typeof GitStatusInputSchema>
 
 export function createGitStatusTool(deps: RepoToolContext): AgentTool<GitStatusInput> {
   return {
@@ -726,7 +726,7 @@ const ReadDiffInputSchema = z.object({
   /** 是否包含未提交的暂存改动。 */
   staged: z.boolean().default(false),
 })
-export type ReadDiffInput = z.infer<typeof ReadDiffInputSchema>
+type ReadDiffInput = z.infer<typeof ReadDiffInputSchema>
 
 export function createReadDiffTool(deps: RepoToolContext): AgentTool<ReadDiffInput> {
   return {
@@ -809,7 +809,7 @@ const GitStageInputSchema = z.object({
    */
   files: z.array(AbsolutePath).min(1).max(200),
 })
-export type GitStageInput = z.infer<typeof GitStageInputSchema>
+type GitStageInput = z.infer<typeof GitStageInputSchema>
 
 /**
  * 把绝对文件路径转成 `git add -- <pathspec>` 的相对形式。
@@ -915,7 +915,7 @@ const GitCommitInputSchema = z.object({
   /** 允许空提交（默认不允许：没有暂存改动就拒绝，避免误以为已经提交）。 */
   allowEmpty: z.boolean().default(false),
 })
-export type GitCommitInput = z.infer<typeof GitCommitInputSchema>
+type GitCommitInput = z.infer<typeof GitCommitInputSchema>
 
 /**
  * 只做 commit：不暂存、不 push、不 amend。

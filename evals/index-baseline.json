@@ -95,14 +95,14 @@
     {
       "id": "q13",
       "terms": ["pids", "limit"],
-      "expected": "src/sandbox/index.ts",
+      "expected": "src/sandbox/docker.ts",
       "category": "concept",
       "why": "容器 pids 限额参数"
     },
     {
       "id": "q14",
       "terms": ["沙箱", "挂载"],
-      "expected": "src/sandbox/index.ts",
+      "expected": "src/sandbox/docker.ts",
       "category": "concept",
       "why": "中文查询：沙箱挂载源"
     },
@@ -123,14 +123,14 @@
     {
       "id": "q17",
       "terms": ["no-new-privileges"],
-      "expected": "src/sandbox/index.ts",
+      "expected": "src/sandbox/docker.ts",
       "category": "symbol",
       "why": "容器加固参数"
     },
     {
       "id": "q18",
       "terms": ["sse", "parse"],
-      "expected": "src/model/streaming.ts",
+      "expected": "src/model/providers/streaming.ts",
       "category": "hard",
       "why": "SSE 事件解析（测试与文档篇幅远大于实现）"
     },

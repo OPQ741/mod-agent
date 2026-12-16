@@ -63,6 +63,3 @@ export function createPalette(enabled: boolean): Palette {
     badge: (text) => chalk.inverse(text),
   }
 }
-
-/** 测试与 headless 路径用的无色实例，避免各处重复写 `createPalette(false)`。 */
-export const plainPalette: Palette = createPalette(false)

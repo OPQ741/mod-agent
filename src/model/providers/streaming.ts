@@ -14,7 +14,7 @@ export type { ModelDelta, ModelStreamChunk } from '../types'
 export { isModelStreamEnd } from '../types'
 
 /** 一条 SSE 事件：`event:` 名（可选）与拼接后的 `data:` 正文。 */
-export interface SseEvent {
+interface SseEvent {
   event?: string
   data: string
 }

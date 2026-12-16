@@ -52,7 +52,7 @@ export interface CreateTaskInput {
  * 生命周期层需要的宿主能力。模型配置校验、事件写入、租约 TTL 这三项
  * 分属别的层（L3 / L7 / 并发契约），所以留在 runtime。
  */
-export interface LifecycleDeps {
+interface LifecycleDeps {
   store: Store
   settings: Settings
   workspaceRoot: string

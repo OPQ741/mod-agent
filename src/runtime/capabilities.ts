@@ -69,7 +69,7 @@ export interface TaskScopedState {
  * 装配层需要的宿主能力。四个回调（任务级运行态、子代理派生、计划落盘、
  * `package.json` 读取）是与 runtime 之间唯一的耦合面，它们带任务或文件系统语义，留在 runtime。
  */
-export interface CapabilityDeps {
+interface CapabilityDeps {
   workspaceRoot: string
   settings: Settings
   registry: ToolRegistry

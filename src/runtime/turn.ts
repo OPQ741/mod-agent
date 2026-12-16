@@ -39,7 +39,7 @@ import type { TaskScopedState } from './capabilities'
 import type { RunOptions } from './runtime'
 
 /** 执行层需要的宿主能力；可变项一律是 getter，避免拿到过期引用。 */
-export interface TurnDeps {
+interface TurnDeps {
   store: Store
   settings: Settings
   workspaceRoot: string

@@ -18,7 +18,7 @@ import path from 'node:path'
 import type { McpServerConfig } from '../mcp/client'
 import { PluginManifestSchema, type PluginManifest } from './manifest'
 
-export type PluginSource = 'project' | 'user'
+type PluginSource = 'project' | 'user'
 
 export interface PluginBundle {
   name: string
@@ -32,13 +32,13 @@ export interface PluginBundle {
   skillRoots: string[]
 }
 
-export interface PluginDiscovery {
+interface PluginDiscovery {
   bundles: PluginBundle[]
   /** 与 bundle 有关、但不足以让启动失败的问题。 */
   warnings: string[]
 }
 
-export interface PluginDiscoveryOptions {
+interface PluginDiscoveryOptions {
   workspaceRoot: string
   homeDir?: string
   /** 便于测试；默认 `process.env`。 */

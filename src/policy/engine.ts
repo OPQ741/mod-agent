@@ -55,7 +55,7 @@ export interface PolicyDecision {
 }
 
 /** 判定的核心三要素：档位裁决函数只产出这些字段，超时/网络/hash 由调用方补齐。 */
-export interface DecisionCore {
+interface DecisionCore {
   effect: RuleEffect
   reason: string
   matchedRule?: string

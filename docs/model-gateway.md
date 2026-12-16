@@ -127,7 +127,7 @@ mod models add --id azure --provider openai-compat --model gpt-4o \
 
 ### 1.7 协议契约测试：官方 SDK 当对端
 
-适配器继续自研（零运行时依赖，见 [ADR 2026-12-10](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md)），但"自己拼的 JSON 是不是 Anthropic 的形状"不能只靠读文档断言。`tests/model-conformance.test.ts` 把 `@anthropic-ai/sdk` 当测试对端（devDependency）：用 SDK 的 `fetch` 注入点在进程内截获它生成的请求体，再与 `AnthropicProvider` 的请求体逐字段比对，不触网。
+适配器继续自研（零运行时依赖，见 [ADR 2026-12-10](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md)），但"自己拼的 JSON 是不是 Anthropic 的形状"不能只靠读文档断言。`tests/model/model-conformance.test.ts` 把 `@anthropic-ai/sdk` 当测试对端（devDependency）：用 SDK 的 `fetch` 注入点在进程内截获它生成的请求体，再与 `AnthropicProvider` 的请求体逐字段比对，不触网。
 
 锁住的是这些容易静默漂移的细节：`input_schema`（不是 `inputSchema`）、`tool_use` / `tool_result` 的 `tool_use_id` 配对、`stream` 只是一个布尔开关、两个 `cache_control` 断点的位置与形状。SDK 升级后若协议变了，这条测试先红，不等线上 400；生产构建不会因此多一个依赖。
 

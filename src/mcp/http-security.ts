@@ -10,14 +10,14 @@ import { request as httpRequest, type IncomingMessage, type RequestOptions } fro
 import { request as httpsRequest } from 'node:https'
 import { isIP } from 'node:net'
 
-export interface McpDnsAddress {
+interface McpDnsAddress {
   address: string
   family: number
 }
 
-export type McpDnsResolver = (hostname: string) => Promise<readonly McpDnsAddress[]>
+type McpDnsResolver = (hostname: string) => Promise<readonly McpDnsAddress[]>
 
-export interface ResolvedMcpHttpTarget {
+interface ResolvedMcpHttpTarget {
   url: URL
   addresses: readonly McpDnsAddress[]
 }
@@ -274,7 +274,7 @@ function responseStatusText(response: IncomingMessage): string {
  * Send one request. Native http(s).request does not follow redirects; the
  * custom lookup pins the connection to the validated DNS result.
  */
-export async function requestMcpHttp(
+async function requestMcpHttp(
   method: 'GET' | 'POST',
   rawUrl: string,
   headers: Readonly<Record<string, string>>,

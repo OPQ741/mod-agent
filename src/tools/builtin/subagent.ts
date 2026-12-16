@@ -38,7 +38,7 @@ export interface SubagentResult {
   }
 }
 
-export interface SubagentRunner {
+interface SubagentRunner {
   spawn(input: SpawnInput, ctx: ToolExecutionContext): Promise<SubagentResult>
 }
 

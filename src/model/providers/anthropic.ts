@@ -32,7 +32,7 @@ import { buildAuthHeader, type ModelAuthStyle } from '../../shared/transport'
 import { parseSseJson, readSseEvents } from './streaming'
 import { isRecord } from '../../shared/guards'
 
-export interface AnthropicOptions {
+interface AnthropicOptions {
   baseUrl?: string
   apiKey?: string
   anthropicVersion?: string
