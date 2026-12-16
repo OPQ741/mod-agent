@@ -23,7 +23,7 @@
 ✓ 已就绪，供应商 Anthropic · 模型 claude-sonnet-4-5 · 模式 plan
 ```
 
-两个文件分工固定、互不重复：`~/.mod/credentials` 只存 API Key（按后端分槽，POSIX 权限 `0600`）；`~/.mod/settings.json` 存 `provider` / `baseUrl` / `model` 这类运行配置。Key 不会进入命令行参数、shell history、日志或 `doctor` 输出；环境变量仍然优先于本地文件。旧版本把 `provider` / `baseUrl` 也写在 credentials 里，下次启动会自动搬到 `settings.json` 并从凭证文件删除（settings 已有的值不覆盖），不用手工整理。
+两个文件分工固定、互不重复：`~/.mod/credentials` 只存 API Key（按后端分槽，POSIX 权限 `0600`）；`~/.mod/settings.json` 存 `provider` / `baseUrl` / `model` 这类运行配置。Key 不会进入命令行参数、shell history、日志或 `doctor` 输出；环境变量仍然优先于本地文件。
 
 首次进入一个包含 `.mod/settings.json` 或 `settings.local.json` 的仓库时，CLI 会询问是否加载这些团队/项目设置。可以只对本次运行信任，也可以保存为长期信任；这些文件可能包含权限规则、沙箱设置或 MCP 配置。headless 场景可显式传入 `--trust-workspace`，或在运行任务前执行 `mod trust --yes`；交互环境也可执行 `mod trust` 并确认。工作区信任只允许加载配置，不会自动启动 MCP Server：每个 MCP Server 首次启动仍需单独确认。长期信任保存在 `~/.mod/trust-store.json`；使用 `mod untrust` 可撤销工作区信任并清除该工作区保存的 Server 指纹。
 
@@ -266,8 +266,6 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 | `provider` / `baseUrl` / `model`             | settings 各层（用户 / 团队 / 项目 / `--settings` / 托管） | 命令行 `--provider` `--base-url` `--model` 只覆盖本次进程 |
 | `authStyle` / `extraHeaders` / `extraQuery`  | settings 各层，或由 `mod models use` 写入                 | 切档案时会整体重写：档案没声明的附加头/query 会被清掉     |
 | 其余（`mode`、`permissions`、`mcpServers`…） | settings 各层                                             | 合并规则见 [security.md §4.1](./security.md)              |
-
-旧版 `~/.mod/credentials` 里的 `provider` / `baseUrl` 已废弃：启动时会自动迁移到 `~/.mod/settings.json` 并从凭证文件删除；settings 已有值时以 settings 为准。`baseUrl` 是全局一份，装不下两个后端的端点，所以不属于当前后端的旧端点会留在凭证文件，切回那个后端时再迁移，不会被静默删掉。settings 解析失败时迁移整体跳过（既不写也不删），运行继续走旧字段，修好 JSON 后下次启动自动补齐。
 
 `baseUrl` 只接受 http(s)，写 `ftp://` 这类协议会让整个配置文件被跳过（原因写进警告），不会只生效一半；`https://user:pass@host` 这种内嵌凭证的写法同样被拒。
 

@@ -12,7 +12,6 @@ import { z } from 'zod'
 
 export const HttpUrlSchema = z
   .url()
-  .trim()
   .refine(
     (value) => {
       try {

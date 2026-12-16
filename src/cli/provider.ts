@@ -16,12 +16,7 @@ import type { ScriptStep } from '../model/scripted'
 import type { Settings } from '../config/settings'
 import { resolveModelProfile } from '../model/catalog'
 import { DecisionSchema } from '../shared/contracts'
-import {
-  credentialsFilePath,
-  displayCredentialsPath,
-  loadCredentials,
-  type StoredCredentials,
-} from './credentials'
+import { credentialsFilePath, displayCredentialsPath, loadCredentials } from './credentials'
 
 export type ProviderId = 'anthropic' | 'openai-compat' | 'scripted'
 
@@ -112,15 +107,7 @@ export async function resolveProvider(
     }
   }
 
-  const id = inferProviderId(settings, env, notes, saved?.provider)
-  // settings / 环境变量优先于凭证文件；提示一下，免得用户改了凭证文件却看不到效果。
-  if (saved?.provider && id !== saved.provider) {
-    notes.push(
-      `provider 以 ${id} 为准（来源：${providerSource(settings, env)}），凭证文件里保存的是 ${saved.provider}`,
-    )
-  } else if (!settings.provider && !env[CREDENTIAL_ENV.providerOverride] && saved?.provider) {
-    notes.push('provider 来自凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json')
-  }
+  const id = inferProviderId(settings, env, notes)
   if (id === 'anthropic') {
     const envKey = env[CREDENTIAL_ENV.anthropicKey]
     const profileKey = settings.credentialRef
@@ -130,8 +117,7 @@ export async function resolveProvider(
     const apiKey = envKey ?? profileKey ?? fileKey
     const settingsBaseUrl = settings.baseUrl
     const envBaseUrl = env[CREDENTIAL_ENV.anthropicBaseUrl]
-    const fileBaseUrl = saved?.anthropic?.baseUrl
-    const baseUrl = settingsBaseUrl ?? envBaseUrl ?? fileBaseUrl
+    const baseUrl = settingsBaseUrl ?? envBaseUrl
     // 在这里展开 `${ENV}`：变量缺失时直接报错，不发出空 `x-api-key` 换来难排查的 401。
     const transport = resolveTransport(
       {
@@ -142,11 +128,6 @@ export async function resolveProvider(
       env,
       'anthropic',
     )
-    if (settingsBaseUrl && fileBaseUrl && !sameUrl(settingsBaseUrl, fileBaseUrl)) {
-      notes.push(`settings.baseUrl 覆盖凭证文件里的 anthropic 端点（凭证文件里是 ${fileBaseUrl}）`)
-    } else if (!settingsBaseUrl && !envBaseUrl && fileBaseUrl) {
-      notes.push('端点是凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json')
-    }
     const credentialSource: CredentialSource = envKey
       ? 'env'
       : profileKey
@@ -194,8 +175,7 @@ export async function resolveProvider(
   const apiKey = envKey ?? profileKey ?? fileKey
   const settingsBaseUrl = settings.baseUrl
   const envBaseUrl = env[CREDENTIAL_ENV.openaiBaseUrl]
-  const fileBaseUrl = saved?.openai?.baseUrl
-  const baseUrl = settingsBaseUrl ?? envBaseUrl ?? fileBaseUrl ?? 'https://api.openai.com/v1'
+  const baseUrl = settingsBaseUrl ?? envBaseUrl ?? 'https://api.openai.com/v1'
   const transport = resolveTransport(
     {
       authStyle: settings.authStyle,
@@ -205,11 +185,6 @@ export async function resolveProvider(
     env,
     'openai-compat',
   )
-  if (settingsBaseUrl && fileBaseUrl && !sameUrl(settingsBaseUrl, fileBaseUrl)) {
-    notes.push(`settings.baseUrl 覆盖凭证文件里的 openai 端点（凭证文件里是 ${fileBaseUrl}）`)
-  } else if (!settingsBaseUrl && !envBaseUrl && fileBaseUrl) {
-    notes.push('端点是凭证文件里的废弃字段，下次启动会自动迁移到 ~/.mod/settings.json')
-  }
   const credentialSource: CredentialSource = envKey
     ? 'env'
     : profileKey
@@ -264,26 +239,10 @@ export function normalizeProviderId(input: string): Exclude<ProviderId, 'scripte
   return undefined
 }
 
-/** provider 的来源，用于覆盖提示。 */
-function providerSource(settings: Settings, env: NodeJS.ProcessEnv): string {
-  if (settings.provider) return 'settings.provider'
-  if (env[CREDENTIAL_ENV.providerOverride]) return CREDENTIAL_ENV.providerOverride
-  if (env[CREDENTIAL_ENV.anthropicKey] || env[CREDENTIAL_ENV.openaiKey]) {
-    return '环境变量里的 API Key'
-  }
-  return '模型名前缀'
-}
-
-/** 比较端点，忽略首尾空格和尾部斜杠。 */
-function sameUrl(a: string, b: string): boolean {
-  return a.trim().replace(/\/+$/, '') === b.trim().replace(/\/+$/, '')
-}
-
 function inferProviderId(
   settings: Settings,
   env: NodeJS.ProcessEnv,
   notes: string[],
-  savedProvider?: StoredCredentials['provider'],
 ): Exclude<ProviderId, 'scripted'> {
   const explicit = settings.provider ?? env[CREDENTIAL_ENV.providerOverride]
   if (explicit) {
@@ -298,8 +257,7 @@ function inferProviderId(
   if (hasAnthropicKey && !hasOpenAIKey) return 'anthropic'
   if (hasOpenAIKey && !hasAnthropicKey) return 'openai-compat'
 
-  // 其次用首次配置保存的 provider，最后按模型名前缀推断。
-  if (savedProvider) return savedProvider
+  // 最后按模型名前缀推断。
   const model = (settings.model ?? '').toLowerCase()
   if (
     model.startsWith('gpt') ||

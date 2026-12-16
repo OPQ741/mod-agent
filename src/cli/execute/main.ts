@@ -9,7 +9,6 @@ import path from 'node:path'
 import { promises as fs } from 'node:fs'
 
 import { applyScalarSettingsPatch, loadSettings } from '../../config/settings'
-import { migrateLegacyCredentials } from '../config-migration'
 import {
   OUTPUT_STYLES,
   OutputStyleSchema,
@@ -70,13 +69,6 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
     explicitTrust: options.trustWorkspace === true,
   })
 
-  /**
-   * 旧配置迁移要在读 settings 之前跑：它会把凭证文件里的 provider/baseUrl
-   * 补进 `~/.mod/settings.json` 并删掉旧字段。
-   */
-  const migration = await migrateLegacyCredentials(input.homeDir)
-  for (const note of migration.notes) io.err(`[配置] ${note}\n`)
-
   const loaded = await loadSettings({
     cwd: baseWorkspaceRoot,
     workspaceTrusted,
@@ -84,7 +76,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
   for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
-  logStartupStage('信任检查、旧配置迁移与配置加载')
+  logStartupStage('信任检查与配置加载')
 
   let settings = loaded.settings
   const modelOverrides = applyModelOverrides(settings, {
