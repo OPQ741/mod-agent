@@ -12,7 +12,6 @@
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 import { AgentRuntime } from '../src/runtime/runtime'
 import { MemoryStore } from '../src/store/memory'
@@ -24,7 +23,6 @@ import { EditEngine } from '../src/patch/edit'
 import { ToolRegistry } from '../src/tools/registry'
 import { ToolExecutor } from '../src/tools/executor'
 import { PolicyEngine } from '../src/policy/engine'
-import { ModelGateway } from '../src/model/gateway'
 import {
   DEFAULT_SETTINGS,
   SettingsSchema,
@@ -209,7 +207,7 @@ export function messageText(messages: ReadonlyArray<{ content: unknown }> | unde
  * ------------------------------------------------------------------ */
 
 /** 记录调用参数的命令运行器返回值。 */
-export type FakeCommandRunner = ((
+type FakeCommandRunner = ((
   req: CommandRequestInput,
   options?: { onOutput?: (chunk: CommandOutputChunk) => void },
 ) => Promise<CommandResult>) & {
@@ -298,31 +296,6 @@ export function makePolicyEngine(
     hasTty: true,
     ...extra,
   })
-}
-
-export function makeGateway(
-  provider: unknown,
-  overrides: Partial<ConstructorParameters<typeof ModelGateway>[0]> = {},
-) {
-  return new ModelGateway({
-    provider: provider as never,
-    sleep: async () => undefined,
-    random: () => 0,
-    ...overrides,
-  })
-}
-
-/* ------------------------------------------------------------------ *
- * 其它
- * ------------------------------------------------------------------ */
-
-export function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-/** 当前文件所在目录，测试里用来定位 fixture。 */
-export function currentDir(): string {
-  return path.dirname(fileURLToPath(import.meta.url))
 }
 
 export { MemoryStore, ScriptedProvider, noopLogger, Metrics, AppError, DEFAULT_SETTINGS }

@@ -1,7 +1,7 @@
 /**
  * 用**官方 SDK** 起一个 MCP server，作为自研 client 的对端（ADR 2026-12-10 · 决策 4）。
  *
- * 为什么要有这个 fixture：`tests/mcp.test.ts` 里的假 server 是手写的 JSON-RPC，
+ * 为什么要有这个 fixture：`tests/mcp/mcp.test.ts` 里的假 server 是手写的 JSON-RPC，
  * 和 client 出自同一个人、同一套理解——两边一起错的时候测不出来。这里换一个
  * 独立实现来当对端，握手、tools/list 的 schema 形状、错误码语义一旦漂移就会红。
  *
