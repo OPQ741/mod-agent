@@ -1,9 +1,8 @@
 /**
  * `doctor` 的人读渲染。
  *
- * CLI 的 `mod doctor` 与交互式 `/doctor` 必须说同一套话术：
- * - 一个是启动前的自检，一个是会话里的排查入口；
- * - 如果两边字段名不同，用户会以为是两种配置。
+ * `mod doctor` 与交互式 `/doctor` 使用同一套话术和字段名，
+ * 一个是启动前自检，一个是会话内排查。
  *
  * 这里只做文本渲染，不碰网络、不读凭证内容。
  */
@@ -27,8 +26,8 @@ function formatLimits(limits: SandboxResourceLimits | undefined): string {
 }
 
 /**
- * 搜索引擎状态：回退不是错误，但用户必须知道它为什么变慢、以及怎么修。
- * `rg` 装在容器外而命令跑在容器里时同样会走到这一支 —— 这是事实，不是误报。
+ * 搜索引擎状态：回退不是错误，但要告诉用户为什么变慢、怎么修。
+ * `rg` 装在容器外而命令跑在容器里时也会走到这一支。
  */
 function formatSearch(search: NonNullable<DoctorReport['search']>): string {
   return search.engine === 'ripgrep'
@@ -39,9 +38,9 @@ function formatSearch(search: NonNullable<DoctorReport['search']>): string {
 /**
  * 沙箱选择失败时的诊断块。
  *
- * 为什么不能只抛错：`requireIsolation=true` 而 Docker 不可用，正是最需要 doctor 的机器，
- * 但 Runtime 构造会 fail-closed 抛 SANDBOX_UNAVAILABLE。这里只报"为什么拒绝、怎么修"，
- * 绝不伪造一份 coverage —— 没跑起来的后端没有资格自述隔离。
+ * 不能只抛错：`requireIsolation=true` 而 Docker 不可用时，Runtime 构造会 fail-closed
+ * 抛 SANDBOX_UNAVAILABLE，这正是最需要 doctor 的场景。这里只报拒绝原因和修法，
+ * 不伪造 coverage。
  */
 export function formatSandboxUnavailableReport(input: {
   workspaceRoot: string
@@ -65,8 +64,7 @@ export function formatSandboxUnavailableReport(input: {
 /**
  * 传输层摘要。
  *
- * 只打印附加头的**名字**：它们的值可能是 `${ENV}` 展开出来的真凭证，
- * 回显到 `doctor` 等于把 key 写进终端回滚缓冲和日志采集。
+ * 只打印附加头的名字：值可能是 `${ENV}` 展开出的真实凭证，不能回显到终端和日志。
  */
 function formatTransport(transport: NonNullable<ProviderAuth['transport']>): string {
   const parts = [`auth=${transport.authStyle}`]
@@ -114,7 +112,7 @@ export function formatDoctorReport(
     ...report.sandbox.coverage.map((line) => `            ${line}`),
   ]
 
-  // 五项事实：镜像 / 挂载 / 网络档 / 容器用户 / 限额。缺这一组时用户只能读 coverage 文本猜。
+  // 五项事实：镜像 / 挂载 / 网络档 / 容器用户 / 限额。
   const facts = report.sandbox.facts
   if (facts) {
     lines.push(
@@ -140,7 +138,7 @@ export function formatDoctorReport(
   if (report.sandbox.degraded) {
     lines.push('安全警告  沙箱已降级到非 OS 隔离后端；不要将本次执行视为受隔离环境保护。')
   }
-  // 只写在代码注释里等于没写：root 是已知降级，但必须出现在用户看得见的那一屏。
+  // root 是已知降级，需要显示在用户可见的输出里。
   const containerUser = report.sandbox.facts?.containerUser
   if (containerUser?.kind === 'root') {
     const why =

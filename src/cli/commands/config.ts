@@ -1,6 +1,6 @@
 /**
- * `mod config *` 的注册。执行体在 `../execute/diagnostics.ts`，凭证写入走
- * 现成的 `../set-key.ts`。
+ * `mod config *` 的注册。执行体在 `../execute/diagnostics.ts`，凭证写入在
+ * `../set-key.ts`。
  */
 
 import type { Command } from 'commander'
@@ -52,11 +52,8 @@ export function registerConfigCommands(program: Command, deps: CommandDeps): voi
     )
     .action(async (options: { provider?: string }) => {
       const global = program.opts<GlobalOptions>()
-      /**
-       * `--provider` 同时也是全局参数（本次运行覆盖）。commander 会把它归到
-       * program 上，子命令自己那份通常收不到；两处取并集，写在 `config`
-       * 前后的形式都能用。
-       */
+      // --provider 同时是全局参数，commander 通常把它归到 program 上，
+      // 子命令收不到，所以两处都取，写在 config 前后都可用
       const provider = options.provider ?? global.provider
       deps.setExitCode(
         await executeConfigSetKey({

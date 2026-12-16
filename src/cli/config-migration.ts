@@ -1,15 +1,15 @@
 /**
  * 旧配置迁移：把凭证文件里的 `provider` / `baseUrl` 搬到 settings。
  *
- * 历史原因，这两个字段曾经同时存在于 `~/.mod/credentials` 与
- * `~/.mod/settings.json`，出现"改了文件却没生效"的静默覆盖。现在约定：
+ * `provider` / `baseUrl` 曾同时存在于 `~/.mod/credentials` 与 `~/.mod/settings.json`，
+ * 会出现改了文件却没生效的覆盖问题。现在约定：
  * - 凭证文件只存 API Key；
- * - `provider` / `baseUrl` / `model` 唯一归属 `~/.mod/settings.json`。
+ * - `provider` / `baseUrl` / `model` 只归属 `~/.mod/settings.json`。
  *
  * 迁移规则：
- * 1. settings 已有的值不动（显式配置优先，迁移只补空缺）；
- * 2. 端点只在它所属的后端就是当前生效后端时才搬，避免把 OpenAI 端点搬给 Anthropic；
- * 3. settings 解析失败时不写、也不删旧字段 —— 宁可继续用旧回退，也不覆盖用户配置。
+ * 1. settings 已有的值不动，迁移只补空缺；
+ * 2. 端点只在所属后端就是当前生效后端时才搬，避免把 OpenAI 端点搬给 Anthropic；
+ * 3. settings 解析失败时不写也不删旧字段，继续用旧回退。
  */
 
 import { existsSync } from 'node:fs'
@@ -76,8 +76,8 @@ export async function migrateLegacyCredentials(
   }
 
   /**
-   * 端点要跟"它属于哪个后端"对齐：settings 里已有 provider 时以它为准，
-   * 否则用凭证文件里保存的 provider。对不上就不搬 —— 搬错端点比不搬更糟。
+   * 端点要与所属后端对齐：settings 已有 provider 时以它为准，
+   * 否则用凭证文件里的 provider。对不上就不搬。
    */
   const effectiveProvider = existing.provider ?? legacyProvider
   const providerBaseUrl =
@@ -109,9 +109,8 @@ export async function migrateLegacyCredentials(
   }
 
   /**
-   * settings 只有一个全局 baseUrl，装不下"另一个后端"的端点。删掉它，用户
-   * 切回那个后端时配置就静默没了 —— 所以这类端点留在凭证文件，等它成为
-   * 生效后端时再迁移；其余废弃字段照常清理。
+   * settings 只有一个全局 baseUrl，装不下另一个后端的端点。这类端点留在凭证文件，
+   * 等它成为生效后端时再迁移；其余废弃字段照常清理。
    */
   const keepBaseUrl: CredentialSlot[] = []
   if (!existing.baseUrl) {
@@ -128,7 +127,7 @@ export async function migrateLegacyCredentials(
     changed = true
     notes.push('已从 ~/.mod/credentials 移除废弃的 provider/baseUrl：凭证文件只保留 API Key')
   }
-  // 只在本次真的动过文件时提示一次；否则每次启动都念一遍同一句，纯噪音
+  // 只在本次改动过文件时提示一次
   if (changed && keepBaseUrl.length > 0) {
     notes.push(
       `${keepBaseUrl.join(' / ')} 的旧端点暂未迁移（当前生效后端是 ${effectiveProvider ?? '未知'}），` +

@@ -1,9 +1,8 @@
 /**
  * CLI 的 I/O 抽象。
  *
- * 抽出来只有两个理由：headless 的输出必须是机器可读的干净 stdout（日志一律走 stderr），
- * 以及交互逻辑要能在测试里被替换成假的输入流 —— 否则"审批流程"这类关键路径
- * 根本没法自动化验证。
+ * 两个目的：headless 的 stdout 必须是机器可读的干净输出（日志一律走 stderr），
+ * 以及交互逻辑能在测试里换成假的输入流，便于自动化验证审批流程。
  */
 
 import readline from 'node:readline'
@@ -25,13 +24,13 @@ export interface CliIo {
   /** 可选结构化事件通道；全屏 TUI 用它维护消息 / 工具调用生命周期。 */
   event?(event: TaskEvent): void
   /**
-   * 问一行。**返回 null 表示输入已结束**（Ctrl-D / 非交互 / 已关闭），
-   * 这与"用户直接回车"必须区分开：前者要退出循环，后者只是空输入。
+   * 问一行。返回 null 表示输入已结束（Ctrl-D / 非交互 / 已关闭），
+   * 与用户直接回车（空输入）要区分：前者退出循环。
    */
   ask(question: string): Promise<string | null>
   /**
-   * 问一行但不回显。只用于首次配置粘贴 API Key 这类**不能出现在终端历史 /
-   * 截图里**的输入；非 TTY 返回 null，调用方应走非交互错误提示。
+   * 问一行但不回显，用于粘贴 API Key 这类不能留在终端历史或截图里的输入。
+   * 非 TTY 返回 null，调用方应给出非交互错误提示。
    */
   askSecret?(question: string): Promise<string | null>
   close(): void
@@ -56,12 +55,12 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
   let rl: readline.Interface | undefined
   let secretRl: readline.Interface | undefined
   let closed = false
-  /** 为 askSecret 临时关闭普通 readline 时，不要把整个 IO 标记成已关闭。 */
+  /** 为 askSecret 临时关闭普通 readline 时，不把整个 IO 标记成已关闭。 */
   const reopeningForSecret = new Set<readline.Interface>()
 
   const ensureRl = (): readline.Interface => {
     if (!rl) {
-      // 提示语也走 io.out：这样测试里能一并收集到，不会出现"断言里少了提示符"。
+      // 提示语也走 io.out，测试里能一并收集到。
       const output = new Writable({
         write(chunk, _encoding, callback) {
           writeOut(typeof chunk === 'string' ? chunk : String(chunk))
@@ -101,16 +100,16 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
     },
     async askSecret(question: string): Promise<string | null> {
       if (!isTty || closed) return null
-      // 同一 stdin 上不能同时挂两个 readline：普通 readline 会抢走下一行。
-      // 先把它关掉（但不标记整个 IO 关闭），secret 结束后下一次 ask 再重建。
+      // 同一 stdin 上不能同时挂两个 readline，普通 readline 会抢走下一行。
+      // 先关掉它（不标记整个 IO 关闭），secret 结束后下一次 ask 再重建。
       if (rl) {
         const current = rl
         reopeningForSecret.add(current)
         current.close()
         rl = undefined
       }
-      // 不传 output：readline 不会把输入回显到任何流；terminal:true 会把
-      // 终端切到 raw 模式，避免终端驱动自己把字符打出来。
+      // 不传 output，readline 不会回显输入；terminal:true 会把终端切到 raw 模式，
+      // 避免终端驱动自己把字符打出来。
       writeOut(question)
       const iface = readline.createInterface({ input, terminal: true })
       secretRl = iface
@@ -130,9 +129,8 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
       })
     },
     close(): void {
-      // 一旦关闭就不再允许后续 `ask()` 重新打开 readline：
-      // 否则 Ctrl-C / Ctrl-D 关掉的输入流会在下一轮循环里“复活”，
-      // 用户看到的是进程卡住、再按一次才退。
+      // 关闭后不再允许 `ask()` 重新打开 readline，
+      // 否则 Ctrl-C / Ctrl-D 关掉的输入流会在下一轮循环复活，表现为进程卡住。
       closed = true
       secretRl?.close()
       secretRl = undefined
@@ -155,7 +153,7 @@ export function createMemoryIo(options: { isTty?: boolean; answers?: string[] } 
     out: (text) => outChunks.push(text),
     err: (text) => errChunks.push(text),
     async ask(): Promise<string | null> {
-      // 允许显式放入空串（模拟"直接回车"），只有答案耗尽才表示输入结束
+      // 允许显式放入空串（模拟直接回车），答案耗尽才表示输入结束
       if (answers.length === 0) return null
       return answers.shift() ?? null
     },

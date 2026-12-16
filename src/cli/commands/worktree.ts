@@ -1,8 +1,8 @@
 /**
  * `mod worktree *` 的注册。执行体在 `../execute/worktree.ts`。
  *
- * `diff` / `list` 的 `--json` 与 `reject-hunk` 的 `--patch-hash` 都是契约的一部分：
- * 前者给审查工具消费，后者防止误撤销新改动。改参数名会让下游静默失效。
+ * `diff` / `list` 的 `--json` 与 `reject-hunk` 的 `--patch-hash` 是对外契约，
+ * 审查工具依赖它们，改参数名要同步下游。
  */
 
 import type { Command } from 'commander'

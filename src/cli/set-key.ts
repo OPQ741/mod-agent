@@ -1,11 +1,11 @@
 /**
  * `mod config set-key`：交互式写入本地 API Key。
  *
- * 为什么需要这个子命令：Key 只能走环境变量或 `~/.mod/credentials`，而首次引导
- * 只在"完全没有凭证"时触发。Key 轮换、写坏、换槽位时，用户只剩手改 JSON 一条路。
+ * 背景：Key 只能走环境变量或 `~/.mod/credentials`，而首次引导只在完全没有凭证时触发。
+ * Key 轮换、写坏、换槽位时，用户只能手改 JSON。
  *
  * 边界：
- * - Key **不接受命令行参数**（会进进程列表与 shell history），只做隐藏输入；
+ * - Key 不接受命令行参数（会进进程列表与 shell history），只做隐藏输入；
  * - 不动 `settings.json`：provider / baseUrl / model 有各自的命令与归属；
  * - 不联网校验 Key，无效 Key 留给第一次真实请求暴露 401/403。
  */
@@ -92,7 +92,7 @@ export async function executeConfigSetKey(input: SetKeyInput): Promise<number> {
   try {
     await saveCredentials({ provider, apiKey }, input.homeDir)
   } catch (err) {
-    // 只报路径与原因，绝不把 Key 拼进错误
+    // 只报路径与原因，不把 Key 拼进错误
     input.io.err(
       `写入 ${displayCredentialsPath()} 失败：${err instanceof Error ? err.message : String(err)}\n`,
     )

@@ -1,8 +1,8 @@
 /**
  * 主命令（根命令 `mod [prompt...]`）的执行体。
  *
- * 命令注册在 `../commands/main.ts`；这里只负责"参数 → 配置 → session → 执行"，
- * 不碰 commander。拆开的原因见 docs/codebase-map.md §6.3。
+ * 命令注册在 `../commands/main.ts`；这里负责"参数 → 配置 → session → 执行"，
+ * 不碰 commander。拆分原因见 docs/codebase-map.md §6.3。
  */
 
 import path from 'node:path'
@@ -71,9 +71,8 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   })
 
   /**
-   * 旧配置迁移必须在读 settings 之前跑：它把凭证文件里的 provider/baseUrl
-   * 补进 `~/.mod/settings.json` 并删掉旧字段，先读后迁会让本次运行读到
-   * "字段刚被删、settings 还没带上"的中间态。
+   * 旧配置迁移要在读 settings 之前跑：它会把凭证文件里的 provider/baseUrl
+   * 补进 `~/.mod/settings.json` 并删掉旧字段。
    */
   const migration = await migrateLegacyCredentials(input.homeDir)
   for (const note of migration.notes) io.err(`[配置] ${note}\n`)
@@ -132,8 +131,8 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   /**
    * 独立 worktree：CLI 显式开关优先，其次读项目配置。
    *
-   * 会话与任务都跑在 worktree 里，但**状态文件留在主检出**：
-   * worktree 随时可能被删除，把任务历史写进去等于把历史一起删掉。
+   * 会话与任务都跑在 worktree 里，但状态文件留在主检出：
+   * worktree 可能被删除，任务历史不能跟着丢。
    */
   const stateFile = defaultStateFile(baseWorkspaceRoot, env, input.homeDir)
   let workspaceRoot = baseWorkspaceRoot
@@ -142,11 +141,8 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   const resuming = Boolean(options.resume || options.continue)
 
   /**
-   * 恢复必须回到**任务自己的**工作区，而不是当前 shell 所在目录。
-   *
-   * 状态库在主检出（或 ~/.mod），任务记录里有 `workspaceRoot`；用主检出开
-   * runtime 去恢复一个 worktree 任务，会让所有路径守卫、验证命令与 diff
-   * 全部落到错误目录。这里先读记录，再决定 session 的 workspaceRoot。
+   * 恢复时使用任务记录里的 `workspaceRoot`，不用当前 shell 目录。
+   * worktree 任务若在主检出恢复，路径守卫、验证命令与 diff 会指向错误目录。
    */
   if (options.resume) {
     const opened = await SqliteStore.open(stateFile)
@@ -203,9 +199,9 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   logStartupStage('Provider 与凭证解析')
 
   /**
-   * 首次运行引导只发生在“真实 TTY + 交互模式 + 必需凭证缺失”三者同时成立时。
-   * 引导放在建 worktree / 建 session 之前：用户中途取消不会留下空检出。
-   * 非 TTY 与 headless 继续走原来的快速失败，不弹任何问题。
+   * 首次运行引导仅在真实 TTY、交互模式且缺少必需凭证时触发。
+   * 放在建 worktree / session 之前，中途取消不会留下空检出。
+   * 非 TTY 与 headless 直接失败，不提问。
    */
   if (interactive && missingRequiredCredentials && io.isTty && input.isOutputTty !== false) {
     const firstRun = await runFirstRunSetup({
@@ -218,26 +214,23 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
     })
     if (firstRun) {
       resolution = firstRun.resolution
-      // 引导把 provider/baseUrl/model 写进了 settings，本次运行也要立刻生效
+      // 引导已把 provider/baseUrl/model 写进 settings，本次运行立即生效
       settings = applyScalarSettingsPatch(settings, firstRun.patch)
       missingRequiredCredentials = resolution.authRequired && !resolution.credentialsPresent
     }
   }
 
   for (const note of resolution.notes) {
-    // 缺必需凭证时，下面会打印完整的人读说明；这里不再重复一行"缺少凭证"
+    // 缺必需凭证时，下面会打印完整说明，这里不再重复
     if (missingRequiredCredentials && note.startsWith('缺少模型凭证')) continue
     io.err(`[模型] ${note}\n`)
   }
 
   /**
-   * 非交互路径（headless / resume / continue）在创建 worktree 前就预检凭证：
-   * 缺 key 时任务根本发不出去，先建一个空检出只会留下垃圾目录。
-   *
-   * 交互模式不能在这里退出：用户还需要 `/help`、`/doctor`、`/diff` 这些
-   * 不需要模型凭证的本地命令来排查。
-   *
-   * 空 prompt 先不拦：那属于参数错误，应该由后面的"缺少需求"提示处理。
+   * 非交互路径（headless / resume / continue）在创建 worktree 前预检凭证，
+   * 缺 key 时不建空检出。
+   * 交互模式不在这里退出，`/help`、`/doctor`、`/diff` 等本地命令不需要凭证。
+   * 空 prompt 不拦截，由后面的"缺少需求"提示处理。
    */
   if (
     !interactive &&
@@ -248,7 +241,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
     return EXIT_ERROR
   }
 
-  // 模型解析成功后再建 worktree：前面的失败不该在仓库旁边留下一个空检出
+  // 模型解析成功后再建 worktree，前面失败时不留空检出
   if (wantWorktree && !resuming) {
     try {
       worktree = await createWorktree({ cwd: baseWorkspaceRoot })
@@ -262,8 +255,8 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   }
 
   /**
-   * 交互模式默认使用 scrollback-first transcript：保留终端历史、方便复制与滚动；
-   * 全屏替代屏幕仍可通过 --fullscreen 显式启用。非 TTY / --no-tui 不写控制序列。
+   * 交互模式默认用 scrollback transcript，保留终端历史；
+   * --fullscreen 使用备用屏幕。非 TTY 或 --no-tui 不写控制序列。
    */
   const tuiEnabled =
     interactive && options.tui !== false && io.isTty && process.stdout.isTTY === true
@@ -295,7 +288,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
       ...(input.now ? { now: input.now } : {}),
     })
   } catch (err) {
-    // TUI 已经切到备用屏幕；open 失败必须先把终端还原，再让上层报错
+    // TUI 可能已切到备用屏幕，先还原终端
     tui?.close()
     throw err
   }
@@ -303,7 +296,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
 
   try {
     const budget = buildBudgetOverride(options)
-    // --bare：无人值守最小面 —— 不读仓库规则、不自动跑验证
+    // --bare：无人值守最小面，不读仓库规则、不自动跑验证
     const bare = options.bare === true
     const runOptions = {
       ...(mode ? { mode } : {}),

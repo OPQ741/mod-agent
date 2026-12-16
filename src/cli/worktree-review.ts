@@ -79,10 +79,7 @@ function findTarget(infos: WorktreeInfo[], cwd: string, target: string): Worktre
   )
 }
 
-/**
- * Interactive, conservative review loop. Accepting a hunk leaves it untouched;
- * rejecting reverses only the exact patch snapshot shown to the user.
- */
+/** 逐个 Hunk 交互审查：接受不改动文件，拒绝只撤销展示给用户的那份补丁快照。 */
 export async function runWorktreeReview(input: WorktreeReviewInput): Promise<number> {
   if (!input.io.isTty) {
     input.io.err(

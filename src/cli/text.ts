@@ -1,9 +1,8 @@
 /**
  * 终端文本度量与裁剪。
  *
- * 从 `tui.ts` 抽出来的唯一原因：diff 渲染也要按**显示宽度**裁剪（CJK 字符占两列），
- * 宽度算法留两份必然漂移 —— 一份按字符数、一份按列数，宽字符行就会错位。
- * 这里只做纯字符串处理，不碰 stdout，也不认识事件。
+ * 从 `tui.ts` 抽出，供 TUI 与 diff 渲染共用同一套按显示宽度（CJK 占两列）裁剪的算法。
+ * 只做纯字符串处理，不碰 stdout，也不认识事件。
  */
 
 /** 去掉一切 ANSI / 控制序列，用于计算显示宽度。 */
@@ -71,7 +70,7 @@ export function fit(text: string, width: number): string {
   return `${out}…${' '.repeat(Math.max(0, width - used - 1))}`
 }
 
-/** 按列宽折行，不补空格（只用于"从尾部倒着收集视口"的场景）。 */
+/** 按列宽折行，不补空格（用于从尾部倒着收集视口）。 */
 export function wrapPlain(text: string, width: number): string[] {
   const lines: string[] = []
   let current = ''
@@ -91,10 +90,8 @@ export function wrapPlain(text: string, width: number): string[] {
 }
 
 /**
- * 截断到列宽并补省略号；返回**纯文本**（原有颜色一并剥掉）。
- *
- * 调用方必须按"先裁剪、后上色"的顺序使用，否则省略号会被算进颜色里、
- * 宽度也不再准确。
+ * 截断到列宽并补省略号，返回纯文本（原有颜色会被剥掉）。
+ * 调用方应先裁剪再上色，省略号和宽度才算得准。
  */
 export function truncateToWidth(text: string, width: number): string {
   if (width <= 0) return ''

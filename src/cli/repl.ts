@@ -2,8 +2,8 @@
  * 交互式会话（REPL）。
  *
  * 交互模式与 `--print` 跑的是同一条 `session.runOnce()`，区别只在谁回答审批：
- * 这里把人接进来，`--print` 里是"一律拒绝"。两条路径共用同一个驱动器，
- * 所以"交互下能做的事"和"headless 下能做的事"不会长成两套语义。
+ * 交互模式由人回答，`--print` 一律拒绝。两条路径共用同一个驱动器，
+ * 交互与 headless 的语义保持一致。
  */
 
 import { EXIT_BLOCKED, EXIT_OK, type DriveResult } from '../runtime/driver'
@@ -59,10 +59,10 @@ export async function runRepl(options: ReplOptions): Promise<number> {
   let last: { taskId: string; result: DriveResult } | undefined
 
   /**
-   * 模型没准备好不是"任务失败"，而是"还没开始"。
+   * 模型没准备好属于"还没开始"，不算任务失败。
    *
-   * 两种原因都收口在这里：缺凭证、缺模型名。都不创建任务、不打印轮次/费用、
-   * 不退出 REPL —— 用户要先有 `/doctor`、`/model` 这些入口把配置补齐。
+   * 缺凭证、缺模型名都在这里处理：不创建任务、不打印轮次/费用、
+   * 不退出 REPL，用户需要 `/doctor`、`/model` 这些入口补齐配置。
    */
   const reportNotReady = (err: unknown): boolean => {
     if (!(err instanceof AppError)) return false

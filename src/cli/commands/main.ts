@@ -1,9 +1,8 @@
 /**
  * 根命令 `mod [prompt...]` 的注册。
  *
- * 这里只声明参数与 action 的转接；真正的执行在 `../execute/main.ts`。
- * `--worktree` 的显式性靠 `program.getOptionValueSource()` 区分，逻辑必须留在
- * 注册层：它读的是 commander 自己记录的值来源。
+ * 这里只声明参数并转交 action，执行在 `../execute/main.ts`。
+ * `--worktree` 是否显式传入靠 `program.getOptionValueSource()` 判断，只能在注册层读。
  */
 
 import type { Command } from 'commander'
@@ -43,18 +42,16 @@ export function registerMainCommand(program: Command, deps: CommandDeps, version
     .option('--resume <id>', '从检查点恢复指定任务')
     .option('--continue', '接着本工作区最近一个任务跑')
     /**
-     * 正负两条必须分开注册。写成 `--worktree / --no-worktree` 时 commander 只认前者，
-     * `--no-worktree` 会直接报 unknown option（14/15 都如此）。分开注册后，未传参时
-     * `worktree` 保持 undefined，`getOptionValueSource()` 才能区分"用户显式写了"与
-     * "没写、交给配置"。
+     * 正反两个开关分开注册：合写成 `--worktree / --no-worktree` 时 commander
+     * 只认前者，`--no-worktree` 报 unknown option（commander 14/15 均如此）。
+     * 分开后未传参时 `worktree` 保持 undefined，才能区分"显式指定"与"交给配置"。
      */
     .option('--worktree', '在独立 git worktree 中执行任务，改动不落在主检出')
     .option('--no-worktree', '不建 worktree，改动直接落在当前工作区')
     .option('--no-validation', '交付前不跑验证命令')
     /**
-     * 只注册否定形式。commander 里 `--no-stream` 会自动把 `stream` 字段声明为
-     * 默认 `true` 的布尔值；再额外注册一个 `--stream` 会与它争同一个字段，
-     * 得不偿失。"能流就流"本来就是默认，不需要一个显式开启的开关。
+     * 只注册否定形式。commander 会把 `stream` 字段默认设为 `true`，
+     * 再注册 `--stream` 会与它冲突。默认就是流式，不需要开启开关。
      */
     .option('--no-stream', '关闭流式：等完整响应再输出（回放、排查不认 SSE 的兼容端点时用）')
     .option('--no-tui', '关闭交互式终端增强，退回普通行式 REPL')
@@ -68,11 +65,7 @@ export function registerMainCommand(program: Command, deps: CommandDeps, version
       writeErr: (text) => deps.io.err(text),
     })
     .action(async (promptArgs: string[], options: GlobalOptions) => {
-      /**
-       * 只有用户**显式**写了 `--worktree` / `--no-worktree` 才把它当作用户意图；
-       * 没写时交给配置里的 `worktree` 决定。用 `getOptionValueSource` 区分两者，
-       * 否则"默认值 false"会覆盖项目配置里打开的 worktree。
-       */
+      // 只有显式写了 `--worktree` / `--no-worktree` 才算用户意图，其余交给配置里的 `worktree`。
       const worktreeExplicit =
         program.getOptionValueSource('worktree') === 'cli' ? options.worktree === true : undefined
       deps.setExitCode(

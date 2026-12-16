@@ -24,9 +24,8 @@ import {
 } from '../shared/transport'
 
 /**
- * 根命令的 `--provider` 与子命令共用同一套别名（`openai` / `claude` / `compat`）。
- * 不归一化会让 `mod --provider openai models add` 直接撞上 Zod 枚举，
- * 报成"档案无效"而不是"provider 非法"——所以这里统一收口一次。
+ * 根命令的 `--provider` 与子命令共用别名（`openai` / `claude` / `compat`）。
+ * 先归一化，`mod --provider openai models add` 才会报"provider 非法"而不是"档案无效"。
  */
 function requireProvider(raw: string): 'anthropic' | 'openai-compat' {
   const provider = normalizeProviderId(raw)
@@ -49,8 +48,7 @@ function collectPair(value: string, previous: string[]): string[] {
 /**
  * `name=value` → 记录。
  *
- * 以**第一个** `=` 切分：base64 / JWT 形态的值自身可能带 `=`，从第一个切
- * 才能保住它们（不切会让 `X-Foo=abc==` 变成键 `abc` 的垃圾）。
+ * 以第一个 `=` 切分，base64 / JWT 形态的值本身可能带 `=`（如 `X-Foo=abc==`）。
  */
 function parsePairs(entries: readonly string[], label: string): Record<string, string> {
   const out: Record<string, string> = {}
@@ -73,7 +71,7 @@ function requireAuthStyle(raw: string): ModelAuthStyle {
   return parsed.data
 }
 
-/** `--preset` 拼错时别只报"找不到"，直接把可选值摆在眼前。 */
+/** `--preset` 拼错时列出可选值。 */
 function requirePreset(raw: string): ModelPreset {
   const preset = findModelPreset(raw)
   if (!preset) throw new Error(`未知预设：${raw}（可选 ${presetIds()}）`)
@@ -81,11 +79,10 @@ function requirePreset(raw: string): ModelPreset {
 }
 
 /**
- * 没显式写 `--auth` 时该不该要求 Key。
+ * 没写 `--auth` 时是否要求 Key。
  *
- * 顺序是"预设优先、再按 provider 兜底"：anhtropic 原生端点没有匿名模式，
- * 而 openai-compat 涵盖本机 Ollama 这类匿名端点 —— 一刀切成 required 会让
- * 本地模型全线报缺 Key。预设能给出更准的答案（比如 Ollama 预设就是 false）。
+ * 预设优先，再按 provider 判断：Anthropic 原生端点必须有 Key，
+ * openai-compat 包含 Ollama 这类匿名端点，不能一律要求。
  */
 function defaultAuthMode(
   preset: ModelPreset | undefined,
@@ -130,9 +127,8 @@ async function testProfile(
   const envName = profile.provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY'
   const credentialPath = profile.provider === 'anthropic' ? 'anthropic.apiKey' : 'openai.apiKey'
   /**
-   * 传输层必须先解析：`authStyle: 'none'` 的匿名网关本来就不该有 key，
-   * 而 Azure 这类端点没有 `api-version` 一定 400 —— 少了这一步，
-   * `models test` 会把"配置问题"报成"鉴权失败"。
+   * 先解析传输层：`authStyle: 'none'` 的匿名网关不带 key，
+   * Azure 缺 `api-version` 会返回 400，这类配置问题不应报成鉴权失败。
    */
   let transport
   try {
@@ -164,9 +160,8 @@ async function testProfile(
   const list = await checkModelList(profile, headers, transport)
   if (!options?.probe) return list
   /**
-   * `/models` 通 ≠ 能干活。mod 的每一轮都依赖工具调用，一个只吐文本的后端
-   * 会让 agent 静默退化成"聊天机器人"，症状出现得比配置错误晚得多 ——
-   * 所以 Probe 专门验这一条：发一个只有工具、没有别的出口的最小请求。
+   * `/models` 通了不代表支持工具调用，而 mod 每轮都依赖它。
+   * 这里发一个只带工具的最小请求单独验证。
    */
   const probe = await probeToolCall(profile, headers, transport)
   const models = list.models ? { models: list.models } : {}
@@ -185,7 +180,7 @@ async function testProfile(
 }
 
 /**
- * `/models` 列表检查：只证明"能连上、鉴权对、地址对"，不产生推理费用。
+ * `/models` 列表检查：只验证能连上、鉴权和地址正确，不产生推理费用。
  */
 async function checkModelList(
   profile: ModelProfile,
@@ -213,8 +208,7 @@ async function checkModelList(
     let models: string[] | undefined
     try {
       const body: unknown = JSON.parse(response.text)
-      // 先落到 `unknown` 再逐层判形状，避免 `in` 把 `body.data` 拓宽成 `any`
-      // 后顺着 flatMap 一路回流，让整段模型名校验失去类型约束。
+      // 先按 unknown 逐层判形状，避免 `in` 把 `body.data` 拓宽成 any。
       const data = isRecord(body) ? body['data'] : undefined
       if (Array.isArray(data)) {
         models = data.flatMap((item) => {
@@ -223,7 +217,7 @@ async function checkModelList(
         })
       }
     } catch {
-      // 连接成功但没有可解析列表也不等同于模型推理成功。
+      // 列表无法解析，按没有列表处理。
     }
     if (models && !models.includes(profile.model)) {
       return {
@@ -249,10 +243,9 @@ async function checkModelList(
 }
 
 /**
- * 推理端点：与 `/models` 不同，这里要的是 `/chat/completions` 或 `/v1/messages`。
+ * 推理端点：`/chat/completions` 或 `/v1/messages`。
  *
- * Azure 是个例外：它的地址形如 `.../openai/deployments/<部署名>`，
- * 部署名后面直接跟 `chat/completions`，多补一层 `/v1` 必然 404。
+ * Azure 地址形如 `.../openai/deployments/<部署名>`，后面直接接 `chat/completions`，补 `/v1` 会 404。
  */
 function inferenceEndpoint(profile: ModelProfile): string {
   const url = new URL(profile.baseUrl)
@@ -280,10 +273,9 @@ const PROBE_PROMPT = '调用 ping 工具，把 value 设为 "ok"。不要用文�
 /**
  * 最小工具调用探测。
  *
- * 刻意**不发** `max_tokens` / `temperature`：这两个字段名在各家方言里不统一
- * （o 系列只认 `max_completion_tokens`，o1 拒收 `temperature`），探测的目的是
- * 验"能不能调工具"，不该被参数名问题误判成"这个后端不支持工具调用"。
- * Anthropic 侧另说：`max_tokens` 是必填字段，给它一个 128 的小值即可。
+ * OpenAI 兼容请求不发 `max_tokens` / `temperature`：各家字段不统一
+ * （o 系列只认 `max_completion_tokens`，o1 拒收 `temperature`）。
+ * Anthropic 的 `max_tokens` 必填，给 128。
  */
 async function probeToolCall(
   profile: ModelProfile,

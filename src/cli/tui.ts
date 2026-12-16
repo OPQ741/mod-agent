@@ -1,10 +1,9 @@
 /**
  * 全屏 TUI（无第三方依赖）。
  *
- * 为什么不用 Ink：仓库的依赖策略是"不擅自升级 / 新增依赖"，而交互层真正
- * 需要的只是**替代屏幕 + 分区重绘 + 行式输入** —— Node 自带的 ANSI 控制符
- * 足够。这里刻意把输入仍交给 readline（同一套 `CliIo.ask`），所以审批、斜杠
- * 命令、Ctrl-D 语义与行式 REPL 完全一致，不会长成两套交互逻辑。
+ * 不用 Ink：仓库不擅自新增依赖，而这里只需要备用屏幕、分区重绘和行式输入，
+ * Node 自带的 ANSI 控制符就够了。输入仍交给 readline（同一套 `CliIo.ask`），
+ * 审批、斜杠命令、Ctrl-D 语义与行式 REPL 保持一致。
  *
  * 屏幕布局：
  *
@@ -14,8 +13,8 @@
  *   ─────────────────────────────────────────
  *   > <正在输入>
  *
- * 关键约束：
- * - 正在读输入时**不重绘**，否则会把用户正在敲的字冲掉；
+ * 约束：
+ * - 正在读输入时不重绘，避免冲掉用户正在敲的字；
  * - 输出按 40ms 合并一帧，流式正文不会每个 token 重画一次；
  * - 退出时一定恢复光标与主屏幕（异常路径由 `close()` 兜底）。
  */
@@ -389,9 +388,9 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 /**
  * 剥掉不可信的终端控制序列后再写盘/写屏。
  *
- * `keepSgr` 为 true 时保留 SGR（`ESC [ ... m`）：本层自己上的颜色要能活着出去，
- * 而那批序列由 `color.ts` 生成，形状可控。其余控制序列（光标移动、清屏、
- * OSC 52 改剪贴板、DCS 字符串）一律剥掉 —— 模型正文与工具输出是不可信内容。
+ * `keepSgr` 为 true 时保留 SGR（`ESC [ ... m`），这些序列由 `color.ts` 生成，形状可控。
+ * 其余控制序列（光标移动、清屏、OSC 52 改剪贴板、DCS 字符串）全部剥掉，
+ * 因为模型正文与工具输出不可信。
  */
 function sanitizeTerminalText(text: string, options: { keepSgr?: boolean } = {}): string {
   const keepSgr = options.keepSgr === true
@@ -411,10 +410,7 @@ function sanitizeTerminalText(text: string, options: { keepSgr?: boolean } = {})
 }
 
 export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
-  /**
-   * 非 TTY 一律直通：调用方可能误判，但真正的保护在这里 ——
-   * 重定向到文件时绝不写控制符，也不进入备用屏幕。
-   */
+  // 非 TTY 直通：重定向到文件时不写控制符，也不进入备用屏幕。
   if (!base.isTty) {
     return {
       isTty: false,
@@ -437,7 +433,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let reading = false
   let closed = false
   let timer: NodeJS.Timeout | undefined
-  /** 备用屏整帧重绘：颜色必须在 `fit()` 之后套，否则会被宽度计算剥掉。 */
+  // 整帧重绘时颜色要在 `fit()` 之后套，否则会被宽度计算剥掉。
   const palette: Palette = createPalette(detectColorSupport(base))
   const entries: TuiEntry[] = []
   const messages = new Map<string, TuiMessage>()
@@ -516,7 +512,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     }
     entryOffset += removeCount
 
-    // 延迟压缩数组，避免高频事件下每次都 shift / splice 整个历史队列。
+    // 延迟压缩，避免高频事件下每次都 shift / splice。
     if (entryOffset >= MAX_TUI_ENTRIES) {
       entries.splice(0, entryOffset)
       entryOffset = 0
@@ -539,8 +535,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     schedule()
   }
 
-  // Event delivery may be retried by persistence / reconnect layers. Keep a bounded
-  // sliding window so replayed deltas do not append duplicate assistant text.
+  // 事件可能被持久化 / 重连层重发，用有界滑动窗口去重，避免重复追加助手文本。
   const seenEventIds = new Set<string>()
   const eventIdRing = new Array<string | undefined>(4_096).fill(undefined)
   const MAX_SEEN_EVENT_IDS = eventIdRing.length
@@ -721,8 +716,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const bodyRows = rows - 4
     const header = fit(` mod-agent  ${options.workspace} · ${mode} · ${status} `, columns)
     const divider = '─'.repeat(columns)
-    // 只从尾部收集当前视口需要的行，避免每次 token / resize 都重排全部历史。
-    // 历史条目仍受 MAX_TUI_ENTRIES 限制；视口渲染成本进一步收敛到 O(可见行)。
+    // 只从尾部收集视口需要的行，渲染成本与可见行数成正比。
     const visible: Array<{ text: string; tone: LogLine['tone'] }> = []
     for (let index = entries.length - 1; index >= 0 && visible.length < bodyRows; index -= 1) {
       const entry = entries[index]
@@ -744,8 +738,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       const fitted = fit(line.text, columns)
       body.push(line.tone === 'warn' ? palette.warn(fitted) : fitted)
     }
-    // footer 不能补齐整行：光标要停在提示符末尾，补齐会让输入从下一行开始。
-    // 行尾残留由 `\x1b[J` 擦掉，所以这里只需要给出提示符本身。
+    // footer 不补齐整行，光标要停在提示符末尾；行尾残留由 `\x1b[J` 擦除。
     const fittedFooter = fit(footerPrompt, columns).trimEnd()
     const footer =
       footerPrompt.endsWith(' ') && displayWidth(fittedFooter) < columns

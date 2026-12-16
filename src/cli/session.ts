@@ -2,9 +2,9 @@
  * CLI 会话：把 runtime 内核接到一个 I/O 上（ADR-7 CLI-first）。
  *
  * 三条输出纪律（usage.md §4 / agent-loop.md §6.3）：
- * 1. `--print` 的 stdout **只**放结果：事件、日志、审批提示一律走 stderr，
- *    否则 `mod --print ... --output-format json | jq` 会被诊断行打断；
- * 2. `stream-json` 每个事件一行，末尾再补一行 `type:"result"`，让消费端有明确的终态；
+ * 1. `--print` 的 stdout 只放结果，事件、日志、审批提示一律走 stderr，
+ *    以免 `mod --print ... --output-format json | jq` 被诊断行打断；
+ * 2. `stream-json` 每个事件一行，末尾补一行 `type:"result"` 作为终态；
  * 3. 退出码就是成败：0 成功、1 失败、2 被人打断或挡在审批上。
  */
 
@@ -74,11 +74,11 @@ export class CliSession {
   private readonly env: NodeJS.ProcessEnv
   private readonly homeDir: string | undefined
   /**
-   * 本次任务已经流式打到 stdout 的正文。
+   * 本次任务已流式写到 stdout 的正文。
    *
-   * 收尾时据此决定要不要再打印一遍 summary：流式场景下答案已经在生成过程中
-   * 逐段出现，末尾重复整段会让 `--print` 的输出看起来被"复读"了一遍。
-   * 中途取消也走这条判断 —— 半句话已经出现在 stdout，不能再补一句完整摘要。
+   * 收尾时据此决定是否再打印 summary：流式场景下答案已逐段输出，
+   * 再重复整段会让 `--print` 的输出重复一遍。
+   * 中途取消也走这条判断，stdout 已有半句话，不再补完整摘要。
    */
   private streamedText = ''
 
@@ -148,9 +148,9 @@ export class CliSession {
       authRequired: profile.authRequired,
       credentialRef: profile.credentialRef ?? profile.id,
       /**
-       * 传输层跟着档案走，且必须**覆盖**而不是"有则改之"：
-       * 上一个档案留下的 `api-key` 鉴权风格或 `api-version` query，套在新端点上
-       * 不会报错，只会送出一个不会被接受的请求。
+       * 传输层跟着档案走，并且要整体覆盖：
+       * 上一个档案留下的 `api-key` 鉴权风格或 `api-version` query 套在新端点上
+       * 不会报错，只会发出一个不被接受的请求。
        */
       authStyle: profile.authStyle ?? defaultAuthStyle(profile.provider),
       ...(profile.contextWindowTokens
@@ -164,7 +164,7 @@ export class CliSession {
       ...(profile.pricing ? { pricing: profile.pricing } : {}),
     }
     /**
-     * 档案没声明的附加头/query 必须**删掉**，不能留在展开结果里：
+     * 档案没声明的附加头/query 要删掉，不能留在展开结果里：
      * `...this.settings` 会把上一个档案的 `api-version` 带进本次运行。
      */
     if (profile.extraHeaders) nextSettings.extraHeaders = profile.extraHeaders
@@ -187,13 +187,13 @@ export class CliSession {
   }
 
   /**
-   * 交互式 `/model <id>`：在**同一后端内**切换模型。
+   * 交互式 `/model <id>`：在同一后端内切换模型。
    *
-   * 重新跑一遍 `resolveProvider` 而不是只改 model 字符串：计价器与端点都挂在
-   * provider 实例上，换个价位的模型不重建它，成本统计会一直按旧价算。
+   * 要重新跑 `resolveProvider`，不能只改 model 字符串：计价器与端点都挂在
+   * provider 实例上，不重建的话成本统计会一直按旧价格算。
    *
-   * 跨后端（Claude ↔ OpenAI 兼容）直接拒绝并给重启命令：悄悄把 gpt-4o 发到
-   * Anthropic 端点只会换回一个难解释的 4xx，不如在入口说清楚。
+   * 跨后端（Claude ↔ OpenAI 兼容）直接拒绝并给出重启命令，
+   * 否则把 gpt-4o 发到 Anthropic 端点只会得到难以解释的 4xx。
    */
   async switchModel(model: string): Promise<ProviderAuth> {
     const nextModel = model.trim()
@@ -230,7 +230,7 @@ export class CliSession {
     return !this.providerAuth.authRequired || this.providerAuth.credentialsPresent
   }
 
-  /** 在创建任务前预检，避免"缺 key 也先排队再失败"的假任务记录。 */
+  /** 在创建任务前预检，避免缺 key 时留下失败的假任务记录。 */
   assertModelReady(): void {
     const auth = this.providerAuth
     if (auth && !this.modelReady) {
@@ -243,11 +243,11 @@ export class CliSession {
       })
     }
     /**
-     * 模型名缺失同样是"还没开始"，而不是任务失败。
+     * 模型名缺失同样属于"还没开始"，不算任务失败。
      *
-     * 漏配时主循环会拿 `settings.model ?? "default"` 去发请求，网关回 404
-     * model_not_found —— 用户会以为 Key 或 Base URL 配错了。回放与 SDK 自带
-     * provider 不读这个字段，不能一起拦。
+     * 漏配时主循环会用 `settings.model ?? "default"` 发请求，网关返回 404
+     * model_not_found，用户会误以为 Key 或 Base URL 配错了。回放与 SDK 自带
+     * provider 不读这个字段，不在拦截范围内。
      */
     if (this.requiresExplicitModel) {
       throw new AppError('INVALID_INPUT', formatMissingModel(auth), {
@@ -256,7 +256,7 @@ export class CliSession {
     }
   }
 
-  /** 真实后端必须有模型名：`loop` 不会替用户挑默认模型。 */
+  /** 真实后端必须有模型名，`loop` 不会选默认模型。 */
   private get requiresExplicitModel(): boolean {
     const id = this.providerAuth?.id
     if (id !== 'anthropic' && id !== 'openai-compat') return false
@@ -351,9 +351,8 @@ export class CliSession {
         return
       }
       /**
-       * 流式正文写 stdout（它就是结果本身），其余事件写 stderr。
-       * 这样 `mod --print "..." > answer.txt` 拿到的是干净的答案，
-       * 而不是"答案 + 状态行"混在一起。
+       * 流式正文写 stdout（它就是结果本身），其余事件写 stderr，
+       * 这样 `mod --print "..." > answer.txt` 得到的是干净的答案。
        */
       if (event.type === 'agent.message_delta') {
         const text = deltaText(event)
@@ -400,7 +399,7 @@ export class CliSession {
       durationMs: result.durationMs,
       ...(result.usage ? { usage: result.usage } : {}),
       ...(result.pendingApproval ? { pendingApproval: result.pendingApproval } : {}),
-      // 正文已经流式打过了，末尾不再复读 summary
+      // 正文已流式输出，末尾不再重复 summary
       omitSummary: this.streamedText.length > 0,
     })
     if (text.length > 0) this.io.out(`${text}\n`)

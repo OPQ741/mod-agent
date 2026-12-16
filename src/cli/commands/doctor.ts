@@ -15,14 +15,14 @@ export function registerDoctorCommand(program: Command, deps: CommandDeps): void
     .option('--json', '输出 JSON')
     .action(async (options: { json?: boolean }) => {
       const global = program.opts<GlobalOptions>()
-      // `--settings` 与 `-C` 一样会被子命令吞掉，得回 program 上取
+      // `--settings` 与 `-C` 一样会被子命令吞掉，要回 program 上取
       const settings = program.opts<{ settings?: string }>().settings
       deps.setExitCode(
         await executeDoctor({
           io: deps.io,
           env: deps.env,
           cwd: resolveCwd(options, program, deps.cwd),
-          // 选项包声明成 `?: T`，所以只把"真的给了值"的键放进去
+          // 选项包声明成 `?: T`，只放入实际给了值的键
           ...(settings !== undefined ? { cliSettings: settings } : {}),
           ...(global.model !== undefined ? { model: global.model } : {}),
           ...(global.provider !== undefined ? { provider: global.provider } : {}),

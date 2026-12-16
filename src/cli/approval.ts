@@ -1,15 +1,14 @@
 /**
  * 审批交互（security.md §4.4）。
  *
- * 三档选择，语义必须稳定：
- *   1) 允许一次 —— 只放行**这个参数**这一回；
- *   2) 本会话放行 —— 同一工具 + 同一参数在本进程内不再问；
- *   3) 拒绝 —— 把错误回喂给模型，让它换条路走。
+ * 三档选择：
+ *   1) 允许一次：只放行这一次的这组参数；
+ *   2) 本会话放行：同一工具和同一参数在本进程内不再询问；
+ *   3) 拒绝：把错误回喂给模型，让它换条路。
  *
- * 两处 fail-closed：
- * - 默认值是 **3) 拒绝**，回车或超时都按拒绝算；
- * - 非 TTY（headless / CI）**一律拒绝**，因为"无人值守"不等于"自动同意"。
- *   想无人值守地放行，唯一的途径是在配置里写 allow 规则，让它走策略而不是交互。
+ * 默认 fail-closed：
+ * - 默认值是 3) 拒绝，回车或超时都按拒绝处理；
+ * - 非 TTY（headless / CI）一律拒绝。无人值守要放行，只能在配置里写 allow 规则走策略。
  */
 
 import { existsSync } from 'node:fs'
@@ -27,7 +26,7 @@ export function createInteractivePrompter(io: CliIo): ApprovalResolver {
     io.err(`       参数指纹：${request.parameterHash}（参数变了会重新问）`)
     io.err('')
     io.err('  1) 允许一次   2) 本会话放行   3) 拒绝')
-    // 输入结束（Ctrl-D）与直接回车一样按拒绝处理 —— 拿不到明确同意就不动
+    // 输入结束（Ctrl-D）与直接回车一样按拒绝处理
     const answer = (await io.ask('选择 [默认 3]：'))?.trim() ?? ''
     switch (answer) {
       case '1':
@@ -185,7 +184,7 @@ export async function resolveWorkspaceTrust(
   )
   if (storeError) io.err('  信任记录不可用；本次可以临时信任，但无法保存长期信任。\n')
   io.err('  1) 仅本次加载   2) 始终信任此工作区   3) 不加载项目设置\n')
-  // NFKC 归一化：中文输入法下输入的 "２" 是全角字符，不归一化会被当成无法识别的输入
+  // NFKC 归一化：中文输入法下的全角 "２" 要能识别为 2
   const answer = ((await io.ask('选择 [默认 3]：')) ?? '').normalize('NFKC').trim()
   if (answer === '1') {
     io.err(

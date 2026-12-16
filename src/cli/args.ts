@@ -1,8 +1,8 @@
 /**
  * 命令行参数与执行模块共用的小工具。
  *
- * 这里的函数必须保持无副作用、可单测：它们只做参数解析、路径与预算换算、错误分流，
- * 不碰 runtime。命令注册与 `execute*` 都从这里取，避免把同一段逻辑抄两遍。
+ * 这里的函数保持无副作用、可单测：只做参数解析、路径与预算换算、错误分流，不碰 runtime。
+ * 命令注册与 `execute*` 共用。
  */
 
 import os from 'node:os'
@@ -48,12 +48,10 @@ export interface GlobalOptions {
 }
 
 /**
- * 解析子命令真正该用的工作区目录。
+ * 解析子命令实际使用的工作区目录。
  *
- * commander 的一个坑：`-C` 声明在 program 上时，写 `mod doctor -C <dir>` 会**被子命令
- * 吞掉** —— 子命令的 options 里是空的，值跑到 `program.opts()` 里去了。
- * 于是 doctor/config 会一直诊断当前目录：看起来在查工作区 A，实际查的是 B，
- * 而输出里那行"工作区"还会让人误以为生效了。两处都取一遍才不会漏。
+ * commander 的行为：`-C` 声明在 program 上时，`mod doctor -C <dir>` 的值会出现在
+ * `program.opts()` 而不是子命令的 options 里，所以两处都要取。
  */
 export function resolveCwd(subOptions: unknown, program: Command, fallback: string): string {
   const own = isRecord(subOptions) ? stringField(subOptions, 'cwd') : undefined
@@ -61,7 +59,7 @@ export function resolveCwd(subOptions: unknown, program: Command, fallback: stri
   return own ?? global ?? fallback
 }
 
-/** 状态文件落在工作区外：不要把会话数据库写进用户的仓库。 */
+/** 状态文件放在工作区外，避免把会话数据库写进用户仓库。 */
 export function defaultStateFile(
   _workspaceRoot: string,
   env: NodeJS.ProcessEnv,
@@ -94,9 +92,8 @@ export type ModelOverrideResult = { ok: true; settings: Settings } | { ok: false
 /**
  * 命令行上的模型选择：`--model` / `--provider` / `--base-url`。
  *
- * 三者都只覆盖**本次进程**的生效值，不写回任何配置文件；想长期生效写进
- * `settings.json`（`model` / `provider` / `baseUrl`）。凭证绝不在这里出现，
- * 否则会进进程列表与 shell history（security.md §5）。
+ * 三者只覆盖本次进程的值，不写回配置文件；长期生效写进 `settings.json`。
+ * 凭证不走命令行，避免进入进程列表与 shell history（security.md §5）。
  */
 export function applyModelOverrides(
   settings: Settings,
@@ -126,7 +123,7 @@ export function applyModelOverrides(
   return { ok: true, settings: next }
 }
 
-/** 端点只接受 http(s)：别的协议到不了任何模型服务，早点报错好过 30 秒超时。 */
+/** 端点只接受 http(s)，其他协议直接报错，不等超时。 */
 function parseBaseUrl(raw: string): { ok: true; value: string } | { ok: false; error: string } {
   const trimmed = raw.trim()
   if (trimmed.length === 0) return { ok: false, error: '--base-url 不能为空' }
@@ -141,7 +138,7 @@ function parseBaseUrl(raw: string): { ok: true; value: string } | { ok: false; e
   try {
     url = new URL(trimmed)
   } catch {
-    // 不回显原文：用户可能把 user:pass 拼在地址里，错误信息不该抄一遍
+    // 不回显原文，地址里可能带 user:pass
     return { ok: false, error: '--base-url 不是合法地址（需要 http(s) URL）' }
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
@@ -177,11 +174,10 @@ export function reportFailure(io: CliIo, err: unknown): number {
   const appError = err instanceof AppError ? err : undefined
   const message = err instanceof Error ? err.message : String(err)
   /**
-   * 凭证缺失的 message 已经是完整的人读说明（含设置命令与自检入口），
-   * 再套一层 `[失败] MODEL_AUTH_FAILED` 只会把它压成一行。
+   * 凭证缺失的 message 本身就是完整说明（含设置命令与自检入口），不再套错误码前缀。
    */
   if (appError?.details?.reason === 'missing_model') {
-    // 未指定模型同样是"还没开始"，整段说明直接给用户，不压成一行错误码
+    // 未指定模型时同样直接输出完整说明
     io.err(`${message}\n`)
     return EXIT_ERROR
   }
@@ -210,9 +206,8 @@ export function isCommanderError(err: unknown): err is { exitCode: number; code:
 /**
  * 版本号由构建期注入（`scripts/build.mjs` 读 `package.json` 的 version）。
  *
- * 不保留"运行时按 `import.meta.url` 找 package.json"的写法：打包后入口可能被挪到
- * `dist/cli/` 之外的层级，相对路径会指向不存在的位置，而失败又是静默降级成
- * `0.0.0-dev`，等于版本号悄悄错掉。未注入时（vitest 之外的裸跑）退回占位值。
+ * 不在运行时按 `import.meta.url` 找 package.json：打包后入口层级会变，
+ * 路径失效时会静默降级成 `0.0.0-dev`。未注入时退回占位值。
  */
 declare const __MOD_AGENT_VERSION__: string
 

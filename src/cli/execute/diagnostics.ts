@@ -1,8 +1,8 @@
 /**
  * `mod trust` / `mod doctor` / `mod config *` 的执行体。
  *
- * 命令注册在 `../commands/trust.ts` 与 `../commands/config.ts`；这里只负责诊断与配置
- * 读取。`doctor` 与正式运行共用同一个状态库路径，否则报告说的不是"真正会用的存储"。
+ * 命令注册在 `../commands/trust.ts` 与 `../commands/config.ts`，这里只负责诊断与
+ * 配置读取。`doctor` 与正式运行共用同一个状态库路径。
  */
 
 import path from 'node:path'
@@ -98,10 +98,7 @@ export async function executeDoctor(input: {
     ...(input.cliSettings ? { cliSettings: input.cliSettings } : {}),
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
-  /**
-   * 全局的 `--model` / `--provider` / `--base-url` 在诊断命令上同样生效：
-   * 用户排查"我传的参数到底有没有被读到"时，`doctor` 就是那个答案。
-   */
+  // 全局的 --model / --provider / --base-url 在 doctor 上同样生效，便于确认参数是否被读到
   const overrides = applyModelOverrides(loaded.settings, {
     ...(input.model ? { model: input.model } : {}),
     ...(input.provider ? { provider: input.provider } : {}),
@@ -112,7 +109,7 @@ export async function executeDoctor(input: {
     return EXIT_ERROR
   }
   const settings = applyWorkspaceSandboxPolicy(overrides.settings, workspaceTrusted)
-  // doctor 只诊断，不真的去调模型：给一个不带凭证的 provider，避免误触发网络请求
+  // doctor 不调用模型，避免触发网络请求
   const resolution = await resolveProvider({
     settings,
     env,
@@ -128,16 +125,13 @@ export async function executeDoctor(input: {
       env,
       io,
       format: 'text',
-      // doctor 要报告**真实**会用到的存储，所以指向与正式运行同一个状态文件
+      // 与正式运行使用同一个状态文件
       sqliteFile: defaultStateFile(workspaceRoot, env, input.homeDir),
       ...(input.homeDir ? { homeDir: input.homeDir } : {}),
     })
   } catch (error) {
-    /**
-     * `requireIsolation=true` + Docker 不可用时，Runtime 构造会 fail-closed 抛错。
-     * 但"沙箱起不来"恰恰是用户跑 doctor 的理由，所以这里转成一份不依赖后端的诊断，
-     * 而不是把同一句话再抛一遍让用户自己去猜。
-     */
+    // requireIsolation=true 且 Docker 不可用时 Runtime 构造会抛错。
+    // 这正是用户跑 doctor 的场景，所以输出一份不依赖沙箱后端的诊断。
     if (error instanceof AppError && error.code === 'SANDBOX_UNAVAILABLE') {
       if (input.asJson) {
         io.out(
@@ -169,7 +163,7 @@ export async function executeDoctor(input: {
     }
     throw error
   }
-  // 上面的 catch 分支全部 return / throw，走到这里必然已开出会话；这道判断只为类型收窄。
+  // 仅为类型收窄
   if (!session) return EXIT_ERROR
   try {
     const report = await session.doctor()
@@ -186,11 +180,7 @@ export async function executeDoctor(input: {
       notes: resolution.notes,
     }
     if (input.asJson) {
-      /**
-       * 实际生效的窗口与单价：压缩阈值与预算门禁都按这两个值算。
-       * doctor 必须把"用的是配置还是画像"说清楚，否则用户看到 128k 的模型
-       * 却以为还在按 200k 压缩，就无从判断该不该改配置。
-       */
+      // 实际生效的窗口与单价，压缩阈值与预算门禁按这两个值算。附上来源（配置或画像）便于核对。
       const profile = resolveModelProfile(settings.model)
       const contextWindowTokens = resolveContextWindowTokens(
         settings.limits.contextWindowTokens,
@@ -240,7 +230,7 @@ export async function executeConfig(input: {
     ...(input.cliSettings ? { cliSettings: input.cliSettings } : {}),
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
   })
-  /** 全局覆盖项同样体现在 `config show`：它展示的是"这次运行真正会用的值"。 */
+  // 全局覆盖项也体现在 config show 中
   const overrides = applyModelOverrides(loaded.settings, {
     ...(input.model ? { model: input.model } : {}),
     ...(input.provider ? { provider: input.provider } : {}),
@@ -252,13 +242,9 @@ export async function executeConfig(input: {
   }
   const settings = overrides.settings
   if (input.asJson) {
-    /**
-     * 分层只输出"名字 + 来源"，**不带每层原始 values**。
-     *
-     * values 是文件原文：用户误把 apiKey / MCP args 里的 token 写进配置时，
-     * 这里会把它们原样抄进 stdout（进而进日志、截图、issue）。生效值已经在
-     * `settings` 里给出，且那是经过 schema 收敛、不含凭证字段的结果。
-     */
+    // 分层只输出名字与来源，不输出每层原始 values：values 是文件原文，
+    // 若用户把 apiKey 或 MCP args 里的 token 写进配置，会被打到 stdout。
+    // 生效值已在 settings 里，经 schema 收敛且不含凭证字段。
     input.io.out(
       `${JSON.stringify(
         {
@@ -281,11 +267,7 @@ export async function executeConfig(input: {
   return EXIT_OK
 }
 
-/**
- * `mod config validate`：校验当前可见配置层并报告字段错误。
- *
- * 这是原来写在命令注册里的内联逻辑，搬出来才能让 `commands/config.ts` 只做参数接线。
- */
+/** `mod config validate` */
 export async function executeConfigValidate(input: {
   io: CliIo
   cwd: string
@@ -326,7 +308,7 @@ export async function executeConfigValidate(input: {
   }
 }
 
-/** `mod config path`：只打印固定路径，不读文件，也不校验。 */
+/** `mod config path`：只打印固定路径，不读文件。 */
 export function executeConfigPath(io: CliIo): number {
   io.out('settings     ~/.mod/settings.json\n')
   io.out('models       ~/.mod/models.json\n')

@@ -1,9 +1,9 @@
 /**
  * 模型 Provider 装配。
  *
- * 一条硬规矩（security.md §5）：**凭证只从配置或环境变量读，绝不做命令行参数** ——
- * 否则密钥会直接出现在进程列表和 shell history 里。所以这里没有 `--api-key` 这种东西，
- * `doctor` 也只报告"有 / 没有"，从不回显内容。
+ * 凭证只从配置文件或环境变量读取，不提供 `--api-key` 之类的命令行参数
+ * （security.md §5），避免密钥出现在进程列表和 shell history 里。
+ * `doctor` 只报告有无，不回显内容。
  */
 
 import { promises as fs } from 'node:fs'
@@ -31,7 +31,7 @@ export interface ProviderAuth {
   id: ProviderId
   /** 是否拿到了该后端需要的凭证（只报有无，不含内容）。 */
   credentialsPresent: boolean
-  /** 该后端是否**必须**有凭证；OpenAI 兼容端点可能允许匿名。 */
+  /** 该后端是否必须有凭证；OpenAI 兼容端点可能允许匿名。 */
   authRequired: boolean
   /** 凭证来自环境变量、本地文件还是完全没有。 */
   credentialSource?: CredentialSource
@@ -46,10 +46,10 @@ export interface ProviderAuth {
   /** 本次实际使用的端点（不含凭证），用于诊断与 `/model` 展示。 */
   baseUrl?: string
   /**
-   * 传输层摘要（诊断用）：只带鉴权风格、附加头**名字**与 query 键值。
+   * 传输层摘要（诊断用）：只含鉴权风格、附加头名字和 query 键值。
    *
-   * 附加头的**值永远不进这里** —— 它们可能来自 `${ENV}` 展开，回显等于把凭证
-   * 打进 `doctor` 输出与日志。query 值可以展示：schema 已保证它不是凭证。
+   * 附加头的值不放进来：它可能由 `${ENV}` 展开而来，回显会把凭证带进
+   * `doctor` 输出和日志。query 值可以展示，schema 已保证它不是凭证。
    */
   transport?: {
     authStyle: ModelAuthStyle
@@ -71,7 +71,7 @@ export interface ResolveProviderOptions {
   homeDir?: string
 }
 
-/** 环境变量里的凭证名，集中一处，避免散落到各命令里。 */
+/** 凭证相关的环境变量名。 */
 export const CREDENTIAL_ENV = {
   anthropicKey: 'ANTHROPIC_API_KEY',
   anthropicBaseUrl: 'ANTHROPIC_BASE_URL',
@@ -91,12 +91,7 @@ export async function resolveProvider(
   if (stored.error) {
     notes.push(`${displayCredentialsPath()} 无法读取：${stored.error}`)
   }
-  /**
-   * 费用单价：显式配置 > 模型画像参考价。
-   *
-   * 放在这里统一求值，而不是让每个 provider 自己查模型名 —— provider 只知道协议，
-   * 不该知道"这个模型卖多少钱"。
-   */
+  // 费用单价：显式配置优先，其次是模型画像的参考价。在这里统一求值，provider 只管协议。
   const pricing = settings.pricing ?? resolveModelProfile(settings.model).pricing
 
   if (options.script && options.script.length > 0) {
@@ -104,7 +99,7 @@ export async function resolveProvider(
     return {
       provider: new ScriptedProvider(options.script, {
         model: settings.model ?? 'scripted',
-        // 回放也走流式：否则 CLI 的流式渲染路径只能用真实端点验证，离线测试覆盖不到
+        // 回放也走流式，离线测试才能覆盖 CLI 的流式渲染路径
         streaming: true,
         pricing,
       }),
@@ -118,10 +113,7 @@ export async function resolveProvider(
   }
 
   const id = inferProviderId(settings, env, notes, saved?.provider)
-  /**
-   * 两份配置各存了 provider 时，settings / 环境变量永远赢。
-   * 不解释的话，用户改了凭证文件里的 provider 会看起来"没生效"。
-   */
+  // settings / 环境变量优先于凭证文件；提示一下，免得用户改了凭证文件却看不到效果。
   if (saved?.provider && id !== saved.provider) {
     notes.push(
       `provider 以 ${id} 为准（来源：${providerSource(settings, env)}），凭证文件里保存的是 ${saved.provider}`,
@@ -140,10 +132,7 @@ export async function resolveProvider(
     const envBaseUrl = env[CREDENTIAL_ENV.anthropicBaseUrl]
     const fileBaseUrl = saved?.anthropic?.baseUrl
     const baseUrl = settingsBaseUrl ?? envBaseUrl ?? fileBaseUrl
-    /**
-     * 传输层在同一次解析里完成 `${ENV}` 展开：缺变量要在这里就报错，
-     * 而不是发出一个空 `x-api-key` 去换一个难归因的 401。
-     */
+    // 在这里展开 `${ENV}`：变量缺失时直接报错，不发出空 `x-api-key` 换来难排查的 401。
     const transport = resolveTransport(
       {
         authStyle: settings.authStyle,
@@ -181,7 +170,7 @@ export async function resolveProvider(
       }),
       id,
       credentialsPresent: Boolean(apiKey),
-      // `authStyle: 'none'` 明确表示"网关侧已鉴权"，此时缺 Key 不算未就绪
+      // `authStyle: 'none'` 表示网关侧已鉴权，缺 Key 不算未就绪
       authRequired: transport.authStyle !== 'none',
       credentialSource,
       credentialsPath: credentialsFilePath(homeDir),
@@ -265,9 +254,7 @@ export async function resolveProvider(
 
 /**
  * 把用户输入的 provider 名归一化成内置后端 id。
- *
- * 命令行 `--provider`、环境变量与 settings 都走这一处：三个入口各写一份前缀匹配，
- * 迟早出现 "anthropic" 能识别、"claude" 不能识别的分裂。
+ * `--provider`、环境变量和 settings 共用这一处，保证三个入口的识别结果一致。
  */
 export function normalizeProviderId(input: string): Exclude<ProviderId, 'scripted'> | undefined {
   const normalized = input.trim().toLowerCase()
@@ -277,7 +264,7 @@ export function normalizeProviderId(input: string): Exclude<ProviderId, 'scripte
   return undefined
 }
 
-/** 说明 provider 是谁定的，用于覆盖提示。 */
+/** provider 的来源，用于覆盖提示。 */
 function providerSource(settings: Settings, env: NodeJS.ProcessEnv): string {
   if (settings.provider) return 'settings.provider'
   if (env[CREDENTIAL_ENV.providerOverride]) return CREDENTIAL_ENV.providerOverride
@@ -287,7 +274,7 @@ function providerSource(settings: Settings, env: NodeJS.ProcessEnv): string {
   return '模型名前缀'
 }
 
-/** 端点比较：只忽略首尾空格与尾部斜杠，不把等价地址报成冲突。 */
+/** 比较端点，忽略首尾空格和尾部斜杠。 */
 function sameUrl(a: string, b: string): boolean {
   return a.trim().replace(/\/+$/, '') === b.trim().replace(/\/+$/, '')
 }
@@ -305,13 +292,13 @@ function inferProviderId(
     notes.push(`未知 provider "${explicit}"，按模型名推断`)
   }
 
-  // 没有显式 provider 时，环境变量里只有一个 Key 就说明用户想用哪个后端。
+  // 没有显式 provider 时，环境变量里只有一个 Key，就用对应的后端。
   const hasAnthropicKey = Boolean(env[CREDENTIAL_ENV.anthropicKey])
   const hasOpenAIKey = Boolean(env[CREDENTIAL_ENV.openaiKey])
   if (hasAnthropicKey && !hasOpenAIKey) return 'anthropic'
   if (hasOpenAIKey && !hasAnthropicKey) return 'openai-compat'
 
-  // 再次是首次配置保存的 provider，最后才按模型名前缀推断。
+  // 其次用首次配置保存的 provider，最后按模型名前缀推断。
   if (savedProvider) return savedProvider
   const model = (settings.model ?? '').toLowerCase()
   if (
@@ -328,8 +315,8 @@ function inferProviderId(
 /**
  * 读取离线脚本文件（回放模式）。
  *
- * 文件内容是一串 `Decision`（tool_use / final / ask）。用它可以在完全不联网、
- * 不花一分钱的前提下把 CLI 与循环端到端跑一遍，CI 里尤其重要。
+ * 内容是一串 `Decision`（tool_use / final / ask），用来在不联网的情况下
+ * 端到端跑通 CLI 与主循环，主要给 CI 用。
  */
 export async function loadScriptFile(file: string): Promise<ScriptStep[]> {
   const raw = await fs.readFile(file, 'utf8')
@@ -346,9 +333,7 @@ export async function loadScriptFile(file: string): Promise<ScriptStep[]> {
 
 /**
  * 凭证缺失时给用户的可操作说明。
- *
- * 放在这里而不是 provider 内部：provider 只负责协议，不该知道
- * "用户当前用的是 PowerShell 还是 bash"，也不该把环境变量名重复写一遍。
+ * 放在这里而不是 provider 内部，provider 不需要知道用户用的是 PowerShell 还是 bash。
  */
 export function formatMissingCredentials(auth: ProviderAuth): string {
   const envName = auth.credentialEnv ?? '对应后端的 API Key'
@@ -370,12 +355,9 @@ export function formatMissingCredentials(auth: ProviderAuth): string {
 /**
  * 未指定模型时给用户的可操作说明。
  *
- * 凭证文件只存 `apiKey` / `baseUrl`，没有模型字段（模型名不属于凭证）。漏配时
- * 主循环会退化成发 `"default"`，网关回一个 404 —— 看起来像"Key 或 Base URL 配错了"，
- * 实际原因完全不同。所以这里在创建任务前就拦下来，并把模型 id 的查询入口写清楚。
- *
- * 刻意不给默认模型：同一个 claude-sonnet 在直连、代理、自建端点上名字各不相同，
- * 猜一个只会在下一次请求里继续 404。
+ * 凭证文件不存模型名。漏配时主循环会发出 `"default"`，网关返回 404，
+ * 容易被误认为 Key 或 Base URL 配错，所以在创建任务前拦下并给出查询模型 id 的方法。
+ * 不提供默认模型：同一个模型在直连、代理、自建端点上的名字各不相同。
  */
 export function formatMissingModel(auth?: ProviderAuth): string {
   const endpoint = auth?.baseUrl ?? '(后端默认端点)'

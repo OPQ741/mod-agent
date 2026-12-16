@@ -1,7 +1,7 @@
 /**
  * `mod worktree *` 子命令的执行体。
  *
- * 只做"调用 worktree 模块 + 输出"，命令注册在 `../commands/worktree.ts`。
+ * 命令注册在 `../commands/worktree.ts`。
  */
 
 import path from 'node:path'
@@ -33,10 +33,7 @@ export async function executeWorktreeList(input: {
 
   try {
     const items = await listWorktrees(repoRoot)
-    /**
-     * 列表要带上"敢不敢删"的信息：只有路径和分支的话，用户还得逐个 cd 进去
-     * 跑 git status 才知道这个检出能不能清掉。
-     */
+    // 附带清理状态，免得逐个目录跑 git status
     const enriched = await Promise.all(
       items.map(async (item) => ({ ...item, status: await worktreeStatus(item) })),
     )
@@ -92,8 +89,7 @@ export async function executeWorktreeDiff(input: {
       for (const info of candidates) input.io.err(`  ${info.branch} · ${info.path}\n`)
       return EXIT_ERROR
     }
-    // 上面已排除 0 与 >1；`noUncheckedIndexedAccess` 下索引访问仍然是可能 undefined，
-    // 所以这里再做一次显式判断，而不是用 `as` 把它说成一定存在。
+    // noUncheckedIndexedAccess 下索引结果可能是 undefined，这里收窄类型
     const info = candidates[0]
     if (!info) return EXIT_ERROR
     if (input.asJson && input.stat) {
@@ -206,7 +202,7 @@ export async function executeWorktreeClean(input: {
         )
         continue
       }
-      /** 有未合并提交时保留分支：删 checkout 可以，删提交不行。 */
+      // 有未合并提交时保留分支，只删 checkout
       const removeBranch = status.unmergedCommits === 0
       await removeWorktree(info, { removeBranch })
       input.io.out(

@@ -1,13 +1,13 @@
 /**
  * 交互式首次运行引导。
  *
- * 只在真实 TTY、交互模式、且当前 provider 必须凭证但没拿到时触发。
- * 非交互 / CI 绝不弹问，直接沿用现有的可操作错误提示。
+ * 只在真实 TTY、交互模式、且当前 provider 需要凭证但没拿到时触发。
+ * 非交互 / CI 不弹问，沿用现有的错误提示。
  *
- * 写入分工（与 settings/credentials 的归属一致）：
- * - API Key → `~/.mod/credentials`（0600、不回显、只在隐藏输入里收）；
- * - provider / baseUrl / model → `~/.mod/settings.json`（与手写配置同一处）。
- * settings 已有的字段不覆盖 —— 用户显式配置优先于引导。
+ * 写入分工：
+ * - API Key → `~/.mod/credentials`（0600、不回显）；
+ * - provider / baseUrl / model → `~/.mod/settings.json`。
+ * settings 已有的字段不覆盖，显式配置优先于引导。
  */
 
 import type { Settings } from '../config/settings'
@@ -57,8 +57,7 @@ export async function runFirstRunSetup(
   const secret = await io.askSecret(
     `? 粘贴 API Key（输入不回显，仅写入 ${displayCredentialsPath()}，不进命令行参数） `,
   )
-  // 隐藏输入走的是 raw 模式，没有回显也就没有换行；这里补一行，
-  // 否则后面的“已就绪”会接在提示符同一行。
+  // 隐藏输入没有回显也就没有换行，补一行避免后面的输出接在提示符后
   io.out('\n')
   if (secret === null) {
     io.err('已取消首次配置。\n')
@@ -70,10 +69,7 @@ export async function runFirstRunSetup(
     return undefined
   }
 
-  /**
-   * provider / baseUrl / model 只写 settings，且不覆盖已有值。
-   * 凭证文件里存不下这些字段，正是为了让它们只有一个家。
-   */
+  // provider / baseUrl / model 只写 settings，不覆盖已有值
   const patch: SettingsInput = {}
   if (!options.settings.provider) patch.provider = provider
 
@@ -94,7 +90,7 @@ export async function runFirstRunSetup(
   try {
     await saveCredentials({ provider, apiKey }, options.homeDir)
   } catch (err) {
-    // 这里只报告失败原因与路径，绝不把 apiKey 拼进错误
+    // 只报告失败原因与路径，不把 apiKey 拼进错误
     io.err(
       `写入 ${displayCredentialsPath()} 失败：${err instanceof Error ? err.message : String(err)}\n`,
     )
@@ -195,7 +191,7 @@ async function askOpenAiBaseUrl(io: CliIo): Promise<string | null> {
   return null
 }
 
-/** 模型 id 是唯一没法猜的配置：留空就明确跳过，由后续任务预检提示补。 */
+/** 模型 id 没法猜：留空则跳过，由后续任务预检提示补。 */
 async function askModelId(io: CliIo): Promise<string | undefined> {
   const answer = await io.ask('? 模型 id（回车跳过，可稍后用 /model 指定） ')
   if (answer === null) return undefined

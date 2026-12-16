@@ -1,11 +1,6 @@
 import type { CliIo } from '../io'
 
-/**
- * 命令注册模块共享的运行时依赖。
- *
- * 退出码统一通过 `setExitCode` 回传，避免每个注册函数各自持有并重写入口变量；
- * `homeDir` / `now` / `signal` 保持可选，测试注入与真实运行走同一套代码。
- */
+/** 命令注册模块共享的运行时依赖。退出码通过 `setExitCode` 回传，测试可注入 `homeDir` / `now` / `signal`。 */
 export interface CommandDeps {
   io: CliIo
   env: NodeJS.ProcessEnv

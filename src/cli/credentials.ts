@@ -1,16 +1,16 @@
 /**
  * 本地模型凭证文件。
  *
- * 为什么单独一个文件而不是塞进 settings.json：
+ * 单独成文件而不放进 settings.json：
  * - settings 会被 `mod config show` 打印，凭证不能走这条路径；
- * - 凭证需要更严格的权限与更小的读写面，避免任何配置诊断顺手把它带出来。
+ * - 凭证需要更严格的权限和更小的读写面。
  *
- * **这里只存 API Key**（按后端分槽）。`provider` / `baseUrl` 属于运行配置，
- * 唯一归属是 `~/.mod/settings.json`；旧版本曾写在这两个文件里，读取时仍兼容，
- * 由 `migrateLegacyCredentials()` 在下次启动搬走并从本文件删除。
+ * 这里只存 API Key（按后端分槽）。`provider` / `baseUrl` 属于运行配置，
+ * 归属 `~/.mod/settings.json`；旧版本写在本文件里的值读取时仍兼容，
+ * 由 `migrateLegacyCredentials()` 在下次启动搬走并删除。
  *
  * 文件位置固定为 `~/.mod/credentials`，不上命令行、不进仓库、不进日志。
- * 环境变量仍然优先：CI 用 env 覆盖，本地开发才落到这个文件。
+ * 环境变量优先：CI 用 env 覆盖，本地开发才落到这个文件。
  */
 
 import { promises as fs } from 'node:fs'
@@ -72,8 +72,8 @@ export function credentialsFilePath(homeDir: string = os.homedir()): string {
 /**
  * 读取凭证文件。
  *
- * 这里刻意不 throw：凭证缺失/损坏不应该让 CLI 在启动阶段崩掉，
- * 调用方会把它当成“没有文件”并给出引导；损坏原因单独放进 `error`。
+ * 不 throw：凭证缺失或损坏不应让 CLI 在启动阶段崩溃，
+ * 调用方按没有文件处理并给出引导；损坏原因放进 `error`。
  */
 export async function loadCredentials(homeDir: string = os.homedir()): Promise<LoadedCredentials> {
   const file = credentialsFilePath(homeDir)
@@ -128,7 +128,7 @@ export async function saveProfileCredential(
   return writeCredentials(next, homeDir)
 }
 
-/** 只保留 API Key 槽位：任何废弃字段（provider/baseUrl）都不再写回文件。 */
+/** 只保留 API Key 槽位，废弃字段（provider/baseUrl）不再写回。 */
 function withoutLegacyFields(values: StoredCredentials | undefined): StoredCredentials {
   const profiles = values?.profiles ? structuredClone(values.profiles) : undefined
   const next: StoredCredentials = { version: profiles ? 2 : 1 }
@@ -144,10 +144,10 @@ async function writeCredentials(values: StoredCredentials, homeDir: string): Pro
   const dir = path.dirname(file)
   await fs.mkdir(dir, { recursive: true, mode: 0o700 })
   await fs.chmod(dir, 0o700).catch(() => {
-    // Windows 上 chmod 对目录基本无效；不让权限设置挡住首次配置
+    // Windows 上 chmod 对目录基本无效，不让它挡住首次配置
   })
 
-  // 写入前用同一份 schema 校验：坏端点应当在落盘前被拒，而不是写进去后整份读不出来
+  // 写入前用同一份 schema 校验，坏端点在落盘前拒绝
   StoredCredentialsSchema.parse(values)
 
   const tmp = `${file}.${process.pid}.tmp`
@@ -166,7 +166,7 @@ async function writeCredentials(values: StoredCredentials, homeDir: string): Pro
  * 写入 / 更新凭证文件。
  *
  * 只写 Key：provider 只用来决定写哪个槽位，不落盘。更新时保留另一个后端的
- * Key，但会顺手丢掉旧版本留下的 provider/baseUrl（它们已迁到 settings）。
+ * Key，并丢掉旧版本遗留的 provider/baseUrl（已迁到 settings）。
  */
 export async function saveCredentials(
   input: SaveCredentialsInput,
@@ -185,11 +185,11 @@ export async function saveCredentials(
 /**
  * 删除旧版本遗留在凭证文件里的 `provider` / `baseUrl`。
  *
- * 返回是否真的改过文件。只在迁移成功（或 settings 已有对应值）后调用：
- * 先搬后删，失败时保留旧字段，运行行为不会因为迁移而变。
+ * 返回是否改动了文件。只在迁移成功（或 settings 已有对应值）后调用，
+ * 失败时保留旧字段。
  *
- * `keepBaseUrl` 里的后端端点会原样保留：settings 只有一个全局 `baseUrl`，
- * 装不下"另一个后端"的端点；直接删掉等于在用户切回该后端时静默丢失配置。
+ * `keepBaseUrl` 里的后端端点原样保留：settings 只有一个全局 `baseUrl`，
+ * 装不下另一个后端的端点。
  */
 export async function stripDeprecatedCredentialFields(
   homeDir: string = os.homedir(),
