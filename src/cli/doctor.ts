@@ -55,8 +55,8 @@ export function formatSandboxUnavailableReport(input: {
     '沙箱        unavailable（后端选择失败）',
     `隔离策略    ${input.settings.sandbox.requireIsolation ? '强制 OS 级隔离' : '启用 Docker'}`,
     `原因        ${input.message}`,
-    '结论        任务不会退回宿主执行（fail-closed）；这条报告不依赖任何沙箱后端',
-    '修复        启动 Docker（`docker info` 有返回即算可用）后重跑 `mod doctor`；或关闭 sandbox.requireIsolation / sandbox.enabled（会失去 OS 级隔离）',
+    '结论        任务不会退回宿主执行（fail-closed）',
+    '修复        启动 Docker 后重跑 mod doctor，或关闭 sandbox.requireIsolation / sandbox.enabled（失去 OS 级隔离）',
   ]
   return `${lines.join('\n')}\n`
 }
@@ -127,27 +127,25 @@ export function formatDoctorReport(
 
   if (report.sandbox.backend === 'restricted-subprocess') {
     lines.push(
-      '安全警告  当前不是 OS 级沙箱：命令仍可访问当前用户有权访问的文件和网络；仅有超时、进程树与输出限制。',
-      '建议      处理不可信仓库时，设置 sandbox.enabled=true 与 sandbox.requireIsolation=true；Docker 不可用时会拒绝执行。',
+      '安全警告  当前不是 OS 级沙箱：命令可访问当前用户的文件和网络，仅有超时与输出限制',
+      '建议      不可信仓库请设置 sandbox.enabled=true 与 sandbox.requireIsolation=true',
     )
   } else if (report.sandbox.backend === 'tiered-light-isolated') {
     lines.push(
-      '安全提示  容器命令具备文件系统/网络隔离；只读 Git 检查仍在宿主机运行，不具备这两项隔离。设置 sandbox.requireIsolation=true 可禁用宿主机轻档。',
+      '安全提示  容器命令有文件系统/网络隔离，只读 Git 检查在宿主机运行；sandbox.requireIsolation=true 可禁用后者',
     )
   }
   if (report.sandbox.degraded) {
-    lines.push('安全警告  沙箱已降级到非 OS 隔离后端；不要将本次执行视为受隔离环境保护。')
+    lines.push('安全警告  沙箱已降级为非 OS 隔离后端')
   }
   // root 是已知降级，需要显示在用户可见的输出里。
   const containerUser = report.sandbox.facts?.containerUser
   if (containerUser?.kind === 'root') {
     const why =
       containerUser.reason === 'workspace-owned-by-root'
-        ? '工作区属主就是 root（当前以 root 身份运行），容器内跟着是 root'
-        : '宿主平台没有 uid 映射（win32）'
-    lines.push(
-      `安全警告  容器内以 root 运行：${why}。文件系统隔离、掉能力与 no-new-privileges 仍生效，不要把「容器内 root」读成「没有隔离」。`,
-    )
+        ? '工作区属主是 root'
+        : '宿主平台无 uid 映射（win32）'
+    lines.push(`安全警告  容器内以 root 运行：${why}；文件系统隔离与权限限制仍生效`)
   }
 
   for (const server of report.mcpServers) {
@@ -168,7 +166,7 @@ export function formatDoctorReport(
       settings.limits.contextWindowTokens
         ? '配置覆盖'
         : profile.id === 'default'
-          ? '未知模型默认回退，需核实'
+          ? '未知模型，按默认值'
           : `画像 ${profile.id}`
     }）`,
     `计费单价    $${pricing.inputUsdPerMTok}/M 输入 · $${pricing.outputUsdPerMTok}/M 输出（${
@@ -190,14 +188,12 @@ export function formatDoctorReport(
   )
 
   if (!settings.model && (auth.id === 'anthropic' || auth.id === 'openai-compat')) {
-    lines.push(
-      '提示        未指定模型：任务会在创建前被拦下；用 --model 或 settings.json 的 model 指定',
-    )
+    lines.push('提示        未指定模型：用 --model 或 settings.json 的 model 指定')
   }
 
   if (!auth.credentialsPresent && auth.authRequired) {
     lines.push(
-      `修复        设置 ${auth.credentialEnv ?? '对应 API Key'}，或在交互式首次启动时写入 ~/.mod/credentials`,
+      `修复        设置 ${auth.credentialEnv ?? '对应 API Key'}，或写入 ~/.mod/credentials`,
     )
   }
 

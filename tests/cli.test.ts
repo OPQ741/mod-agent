@@ -545,10 +545,9 @@ describe('CLI · doctor 与 config', () => {
 
     expect(result.code).toBe(EXIT_ERROR)
     expect(result.stdout).toBe('')
-    expect(result.stderr).toContain('[未配置模型凭证]')
+    expect(result.stderr).toContain('未配置模型凭证')
     expect(result.stderr).toContain('ANTHROPIC_API_KEY')
-    expect(result.stderr).toContain('npm run cli')
-    expect(result.stderr).toContain('/doctor')
+    expect(result.stderr).toContain('mod doctor')
     // 预检发生在 createTask 之前：不应该出现 queued / executing 这类假状态
     expect(result.stderr).not.toContain('queued')
     expect(result.stderr).not.toContain('executing')
@@ -575,7 +574,7 @@ describe('CLI · doctor 与 config', () => {
     expect(result.stdout).toContain('凭证 缺失')
     expect(result.stdout).toContain('ANTHROPIC_API_KEY')
     expect(result.stdout).not.toContain('"workspaceRoot"')
-    expect(result.stderr).toContain('[未配置模型凭证]')
+    expect(result.stderr).toContain('未配置模型凭证')
     expect(result.stderr).not.toContain('queued')
     expect(result.stderr).not.toContain('executing')
   })
@@ -622,7 +621,7 @@ describe('CLI · doctor 与 config', () => {
     })
 
     expect(result.code).toBe(EXIT_OK)
-    expect(result.stdout).toContain('已跳过首次配置')
+    expect(result.stdout).toContain('已跳过配置')
     await expect(fs.access(path.join(homeDir, '.mod', 'credentials'))).rejects.toThrow()
   })
 
@@ -636,7 +635,7 @@ describe('CLI · doctor 与 config', () => {
     })
 
     expect(result.code).toBe(EXIT_OK)
-    expect(result.stdout).toContain('供应商 OpenAI 兼容')
+    expect(result.stdout).toContain('已就绪：OpenAI 兼容')
     expect(result.stdout).not.toContain('sk-openai-first-run')
 
     const raw = await fs.readFile(path.join(homeDir, '.mod', 'credentials'), 'utf8')
@@ -958,9 +957,9 @@ describe('CLI · 自定义模型与端点', () => {
       env: { OPENAI_API_KEY: 'sk-test' },
     })
     expect(result.code).toBe(EXIT_ERROR)
-    expect(result.stderr).toContain('[未指定模型]')
+    expect(result.stderr).toContain('未指定模型')
     expect(result.stderr).toContain('--model')
-    expect(result.stderr).toContain('.mod/settings.json')
+    expect(result.stderr).toContain('settings.json')
     expect(result.stderr).toContain('/model')
     // 预检发生在 createTask 之前：不该留下一条 queued/executing 的假任务
     expect(result.stderr).not.toContain('queued')
@@ -977,7 +976,7 @@ describe('CLI · 自定义模型与端点', () => {
       answers: ['解释一下', '/model deepseek-chat', '/exit'],
     })
     expect(result.code).toBe(EXIT_OK)
-    expect(result.stderr).toContain('[未指定模型]')
+    expect(result.stderr).toContain('未指定模型')
     expect(result.stdout).toContain('已切换：模型 deepseek-chat')
   })
 })
@@ -1028,7 +1027,7 @@ describe('CLI · 未知模型画像诊断', () => {
     const { cwd, homeDir } = await setup()
     const result = await run(['--model', 'my-local-qwen', 'doctor'], { cwd, homeDir })
     expect(result.code).toBe(EXIT_OK)
-    expect(result.stdout).toContain('未知模型默认回退')
+    expect(result.stdout).toContain('未知模型，按默认值')
     // 画像里没有核实过的价格时，doctor 必须说"未核实"，而不是给出一个像报价的数字
     expect(result.stdout).toContain('未核实：默认估算，不代表真实价格')
   })
@@ -1247,7 +1246,7 @@ describe('CLI · models Profile 管理', () => {
     expect((await run(['models', 'use', 'hosted'], { cwd, homeDir })).code).toBe(EXIT_OK)
     const request = await run(['--print', 'hello'], { cwd, homeDir })
     expect(request.code).toBe(EXIT_ERROR)
-    expect(request.stderr).toContain('[未配置模型凭证]')
+    expect(request.stderr).toContain('未配置模型凭证')
     expect(request.stderr).toContain('OPENAI_API_KEY')
   })
 

@@ -339,16 +339,10 @@ export function formatMissingCredentials(auth: ProviderAuth): string {
   const envName = auth.credentialEnv ?? '对应后端的 API Key'
   const credentialsPath = displayCredentialsPath()
   return [
-    '[未配置模型凭证]',
-    `当前后端：${auth.id}`,
-    `需要：环境变量 ${envName}，或本地文件 ${credentialsPath}`,
-    '',
-    '交互式运行会在首次启动时引导写入；非交互 / CI 用环境变量：',
-    `  $env:${envName} = "..."`,
-    '  npm run cli',
-    '',
-    '自检：/doctor（已启动会话内）或 mod doctor（新终端）',
-    '说明：ask / plan / edit / autopilot 都需要模型凭证；/help、/doctor、/diff 等本地命令不需要。',
+    `未配置模型凭证（后端 ${auth.id}）`,
+    `设置环境变量 ${envName}，或写入 ${credentialsPath}。`,
+    '交互运行首次启动会引导配置；CI 请用环境变量。',
+    '排查：mod doctor',
   ].join('\n')
 }
 
@@ -362,16 +356,11 @@ export function formatMissingCredentials(auth: ProviderAuth): string {
 export function formatMissingModel(auth?: ProviderAuth): string {
   const endpoint = auth?.baseUrl ?? '(后端默认端点)'
   return [
-    '[未指定模型]',
-    `当前后端：${auth?.id ?? 'unknown'} · 端点 ${endpoint}`,
-    '请求里没有模型名可用（此前会退化成 "default"，多数网关直接回 404 model_not_found）。',
-    '',
-    '任选一种方式指定模型 id：',
+    `未指定模型（后端 ${auth?.id ?? 'unknown'} · 端点 ${endpoint}）`,
+    '指定方式：',
     '  mod --model <模型 id>',
-    `  在 ~/.mod/settings.json 里写 "model": "<模型 id>"（项目级用 .mod/settings.json）`,
+    '  settings.json 里写 "model": "<模型 id>"',
     '  会话内 /model <模型 id>',
-    '',
-    '不知道模型 id：OpenAI 兼容端点通常可列，GET <baseUrl>/v1/models，带同一个 Key。',
-    '自检：mod doctor 看“模型窗口”一行是否已是具体模型。',
+    'OpenAI 兼容端点可用 GET <baseUrl>/v1/models 查询可用 id。',
   ].join('\n')
 }

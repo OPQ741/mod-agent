@@ -50,13 +50,11 @@ export async function runFirstRunSetup(
   if (!provider) return undefined
 
   if (!io.askSecret) {
-    io.err('当前终端不支持隐藏输入，无法安全地粘贴 API Key；请改用环境变量。\n')
+    io.err('终端不支持隐藏输入，请改用环境变量设置 API Key。\n')
     return undefined
   }
 
-  const secret = await io.askSecret(
-    `? 粘贴 API Key（输入不回显，仅写入 ${displayCredentialsPath()}，不进命令行参数） `,
-  )
+  const secret = await io.askSecret(`? API Key（不回显，保存到 ${displayCredentialsPath()}） `)
   // 隐藏输入没有回显也就没有换行，补一行避免后面的输出接在提示符后
   io.out('\n')
   if (secret === null) {
@@ -65,7 +63,7 @@ export async function runFirstRunSetup(
   }
   const apiKey = secret.trim()
   if (apiKey.length === 0) {
-    io.out('已跳过首次配置；稍后可用 /doctor 查看配置状态。\n')
+    io.out('已跳过配置，可稍后用 /doctor 查看。\n')
     return undefined
   }
 
@@ -103,7 +101,7 @@ export async function runFirstRunSetup(
     } catch (err) {
       io.err(
         `写入 ${displaySettingsPath()} 失败：${err instanceof Error ? err.message : String(err)}；` +
-          'Key 已保存，provider/baseUrl 请手动补上。\n',
+          'Key 已保存，请手动补上 provider/baseUrl。\n',
       )
     }
   }
@@ -115,7 +113,7 @@ export async function runFirstRunSetup(
   })
   if (resolution.authRequired && !resolution.credentialsPresent) {
     io.err(
-      `凭证已写入，但当前配置仍解析到 ${resolution.id}，没有读到它的 Key；请检查 settings.provider / MOD_AGENT_PROVIDER，或运行 /doctor。\n`,
+      `Key 已保存，但当前后端 ${resolution.id} 仍读不到凭证；检查 settings.provider / MOD_AGENT_PROVIDER，或运行 /doctor。\n`,
     )
     return undefined
   }
@@ -128,12 +126,9 @@ export async function runFirstRunSetup(
         : resolution.id
   const effectiveModel = patch.model ?? options.settings.model
   io.out(
-    `✓ 已就绪，供应商 ${providerLabel} · 模型 ${effectiveModel ?? '未指定（用 /model 或 --model 补上）'} · 模式 ${options.mode}\n`,
+    `✓ 已就绪：${providerLabel} · ${effectiveModel ?? '未指定模型（用 /model 或 --model 设置）'} · ${options.mode}\n`,
   )
-  io.out(
-    `凭证只写入 ${displayCredentialsPath()}（权限 0600，Key 不回显）；` +
-      `provider/baseUrl/model 写入 ${displaySettingsPath()}。\n`,
-  )
+  io.out(`Key 保存在 ${displayCredentialsPath()}，其余配置在 ${displaySettingsPath()}。\n`)
   return { resolution, patch }
 }
 
@@ -157,12 +152,12 @@ async function chooseProvider(
       return 'openai-compat'
     }
     if (normalized === '0' || normalized === 'skip' || normalized === 's') {
-      io.out('已跳过首次配置；稍后可用 /doctor 查看配置状态。\n')
+      io.out('已跳过配置，可稍后用 /doctor 查看。\n')
       return undefined
     }
     io.err('请输入 1、2 或 0。\n')
   }
-  io.err('连续三次输入无法识别，已跳过首次配置。\n')
+  io.err('输入无效，已跳过配置。\n')
   return undefined
 }
 
@@ -179,7 +174,7 @@ async function askOpenAiBaseUrl(io: CliIo): Promise<string | null> {
         continue
       }
       if (parsed.username || parsed.password) {
-        io.err('Base URL 不要内嵌用户名/密码；凭证只放环境变量或逐次输入。\n')
+        io.err('Base URL 不能包含用户名或密码。\n')
         continue
       }
       return trimmed.replace(/\/+$/, '')
@@ -187,13 +182,13 @@ async function askOpenAiBaseUrl(io: CliIo): Promise<string | null> {
       io.err('Base URL 不是合法地址。\n')
     }
   }
-  io.err('Base URL 连续三次不合法，已取消首次配置。\n')
+  io.err('Base URL 无效，已取消配置。\n')
   return null
 }
 
 /** 模型 id 没法猜：留空则跳过，由后续任务预检提示补。 */
 async function askModelId(io: CliIo): Promise<string | undefined> {
-  const answer = await io.ask('? 模型 id（回车跳过，可稍后用 /model 指定） ')
+  const answer = await io.ask('? 模型 id（回车跳过） ')
   if (answer === null) return undefined
   const trimmed = answer.trim()
   return trimmed.length > 0 ? trimmed : undefined

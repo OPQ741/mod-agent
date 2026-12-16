@@ -64,7 +64,7 @@ describe('runFirstRunSetup · 取消与跳过', () => {
   it('选择 0 → 打印跳过提示，不写文件', async () => {
     const { result, io, home } = await runSetup({ answers: ['0'] })
     expect(result).toBeUndefined()
-    expect(io.stdoutText()).toContain('已跳过首次配置')
+    expect(io.stdoutText()).toContain('已跳过配置')
     await expect(fs.stat(credentialsFilePath(home))).rejects.toThrow()
   })
 
@@ -85,7 +85,7 @@ describe('runFirstRunSetup · 取消与跳过', () => {
   it('连续三次无法识别 → 跳过，不进入 Key 输入', async () => {
     const { result, io } = await runSetup({ answers: ['x', 'y', 'z'] })
     expect(result).toBeUndefined()
-    expect(io.stderrText()).toContain('连续三次输入无法识别')
+    expect(io.stderrText()).toContain('输入无效，已跳过配置')
   })
 
   it('非法输入后改选 2 → 继续 OpenAI 分支', async () => {
@@ -116,7 +116,7 @@ describe('runFirstRunSetup · 隐藏输入能力', () => {
   it('空白 Key → 视为跳过，不写文件', async () => {
     const { result, io, home } = await runSetup({ answers: ['1', '   '] })
     expect(result).toBeUndefined()
-    expect(io.stdoutText()).toContain('已跳过首次配置')
+    expect(io.stdoutText()).toContain('已跳过配置')
     await expect(fs.stat(credentialsFilePath(home))).rejects.toThrow()
   })
 })
@@ -142,7 +142,7 @@ describe('runFirstRunSetup · Base URL 与模型', () => {
       answers: ['2', 'sk-openai', 'http://user:pass@example.com/v1', ''],
     })
     expect(result?.patch.baseUrl).toBe('https://api.openai.com/v1')
-    expect(io.stderrText()).toContain('不要内嵌用户名/密码')
+    expect(io.stderrText()).toContain('Base URL 不能包含用户名或密码')
   })
 
   it('连续三次非法 Base URL → 取消，不写凭证', async () => {
@@ -150,7 +150,7 @@ describe('runFirstRunSetup · Base URL 与模型', () => {
       answers: ['2', 'sk-openai', 'ftp://a', 'not a url', 'http://u:p@b'],
     })
     expect(result).toBeUndefined()
-    expect(io.stderrText()).toContain('连续三次不合法')
+    expect(io.stderrText()).toContain('Base URL 无效')
     await expect(fs.stat(credentialsFilePath(home))).rejects.toThrow()
   })
 
@@ -201,6 +201,6 @@ describe('runFirstRunSetup · 写盘与配置不一致', () => {
       settings: { provider: 'openai-compat', model: 'gpt-4o', authRequired: true },
     })
     expect(result).toBeUndefined()
-    expect(io.stderrText()).toContain('凭证已写入，但当前配置仍解析到 openai-compat')
+    expect(io.stderrText()).toContain('当前后端 openai-compat 仍读不到凭证')
   })
 })

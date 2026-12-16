@@ -42,7 +42,7 @@ describe('doctor sandbox safety messaging', () => {
       ...DEFAULT_SETTINGS,
       sandbox: { ...DEFAULT_SETTINGS.sandbox, enabled: true },
     })
-    expect(output).toContain('只读 Git 检查仍在宿主机运行')
+    expect(output).toContain('只读 Git 检查在宿主机运行')
   })
 
   it('warns when an explicitly enabled sandbox has degraded', () => {
@@ -127,7 +127,7 @@ describe('doctor when the sandbox backend cannot be selected', () => {
     expect(output).toContain('沙箱        unavailable（后端选择失败）')
     expect(output).toContain('隔离策略    强制 OS 级隔离')
     expect(output).toContain('fail-closed')
-    expect(output).toContain('docker info')
+    expect(output).toContain('启动 Docker')
     expect(output).toContain('sandbox.requireIsolation')
     // 起不来的后端没有资格自述隔离
     expect(output).not.toContain('镜像')
