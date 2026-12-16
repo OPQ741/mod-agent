@@ -15,7 +15,8 @@ import { beforeEach, afterEach, describe, expect, it } from 'vitest'
 
 import { createMcpStartupApprover, resolveWorkspaceTrust } from '../src/cli/approval'
 import { createMemoryIo } from '../src/cli/io'
-import { TrustStore, type McpServerStartupRequest } from '../src/mcp/trust'
+import type { McpServerStartupRequest } from '../src/mcp/trust'
+import { TrustStore } from '../src/config/trust-store'
 import { createTempWorkspace, type TempWorkspace } from './helpers'
 
 const FINGERPRINT = 'a'.repeat(64)
@@ -156,7 +157,7 @@ describe('approval · MCP 启动审批', () => {
 
   it('信任记录损坏：提示后仍可临时放行，但"始终信任"必须失败且不启动', async () => {
     await fs.mkdir(path.join(home.root, '.mod'), { recursive: true })
-    await fs.writeFile(path.join(home.root, '.mod', 'trust-store.json'), '{broken', 'utf8')
+    await fs.writeFile(path.join(home.root, '.mod', 'settings.json'), '{broken', 'utf8')
 
     const temp = createMemoryIo({ isTty: true, answers: ['1'] })
     await expect(
@@ -243,7 +244,7 @@ describe('approval · 工作区信任', () => {
       resolveWorkspaceTrust(always, { workspaceRoot: workspace.root, homeDir: home.root }),
     ).resolves.toBe(true)
     expect(always.stderrText()).toContain('已保存当前工作区信任。')
-    expect(always.stderrText()).toContain('~/.mod/trust-store.json')
+    expect(always.stderrText()).toContain('~/.mod/settings.json')
     await expect(new TrustStore(home.root).isWorkspaceTrusted(workspace.root)).resolves.toBe(true)
   })
 
@@ -273,7 +274,7 @@ describe('approval · 工作区信任', () => {
   it('信任记录损坏：提示不可用；选择 2 时明确不保存、不加载', async () => {
     await writeProjectSettings()
     await fs.mkdir(path.join(home.root, '.mod'), { recursive: true })
-    await fs.writeFile(path.join(home.root, '.mod', 'trust-store.json'), '{oops', 'utf8')
+    await fs.writeFile(path.join(home.root, '.mod', 'settings.json'), '{oops', 'utf8')
 
     const io = createMemoryIo({ isTty: true, answers: ['2'] })
     await expect(
@@ -285,7 +286,7 @@ describe('approval · 工作区信任', () => {
 
   it('explicitTrust 但信任记录损坏：保存失败，按未信任处理', async () => {
     await fs.mkdir(path.join(home.root, '.mod'), { recursive: true })
-    await fs.writeFile(path.join(home.root, '.mod', 'trust-store.json'), '{oops', 'utf8')
+    await fs.writeFile(path.join(home.root, '.mod', 'settings.json'), '{oops', 'utf8')
     const io = createMemoryIo({ isTty: false })
     await expect(
       resolveWorkspaceTrust(io, {

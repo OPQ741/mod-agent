@@ -1,7 +1,7 @@
 /**
  * `mod config set-key`：交互式写入本地 API Key。
  *
- * 背景：Key 只能走环境变量或 `~/.mod/credentials`，而首次引导只在完全没有凭证时触发。
+ * 背景：Key 只能走环境变量或 `~/.mod/credentials.json`，而首次引导只在完全没有凭证时触发。
  * Key 轮换、写坏、换槽位时，用户只能手改 JSON。
  *
  * 边界：
@@ -67,7 +67,7 @@ export async function executeConfigSetKey(input: SetKeyInput): Promise<number> {
   if (!input.io.isTty || !input.io.askSecret) {
     input.io.err(
       '当前终端不支持隐藏输入；请改用环境变量（ANTHROPIC_API_KEY / OPENAI_API_KEY），' +
-        '或手动写入 ~/.mod/credentials。\n',
+        '或手动写入 ~/.mod/credentials.json。\n',
     )
     return EXIT_ERROR
   }

@@ -33,14 +33,14 @@ async function readJson(file: string): Promise<Record<string, unknown>> {
 }
 
 describe('本地凭证文件', () => {
-  it('写入 ~/.mod/credentials 后可读回，且不把 Key 放进目录名或元数据', async () => {
+  it('写入 ~/.mod/credentials.json 后可读回，且不把 Key 放进目录名或元数据', async () => {
     const home = await tempHome()
     const file = await saveCredentials({ provider: 'anthropic', apiKey: 'sk-ant-test-key' }, home)
 
     expect(file).toBe(credentialsFilePath(home))
     const loaded = await loadCredentials(home)
     expect(loaded.error).toBeUndefined()
-    expect(loaded.values?.anthropic?.apiKey).toBe('sk-ant-test-key')
+    expect(loaded.values?.keys?.anthropic).toBe('sk-ant-test-key')
 
     if (process.platform !== 'win32') {
       const stat = await fs.stat(file)
@@ -54,18 +54,21 @@ describe('本地凭证文件', () => {
     await saveCredentials({ provider: 'openai-compat', apiKey: 'oai-key' }, home)
 
     const loaded = await loadCredentials(home)
-    expect(loaded.values?.anthropic?.apiKey).toBe('ant-key')
-    expect(loaded.values?.openai?.apiKey).toBe('oai-key')
+    expect(loaded.values?.keys?.anthropic).toBe('ant-key')
+    expect(loaded.values?.keys?.['openai-compat']).toBe('oai-key')
 
     const raw = await readJson(credentialsFilePath(home))
-    expect(raw.provider).toBeUndefined()
-    expect((raw.openai as Record<string, unknown> | undefined)?.baseUrl).toBeUndefined()
+    expect(Object.keys(raw)).toEqual(['keys'])
+    const keys = raw.keys as Record<string, unknown>
+    expect(keys.anthropic).toBe('ant-key')
+    expect(keys['openai-compat']).toBe('oai-key')
+    expect(JSON.stringify(raw)).not.toContain('baseUrl')
   })
 
   it('损坏文件只返回错误，不会把文件内容带进错误消息', async () => {
     const home = await tempHome()
     await fs.mkdir(path.join(home, '.mod'), { recursive: true })
-    await fs.writeFile(path.join(home, '.mod', 'credentials'), 'not-json sk-secret', 'utf8')
+    await fs.writeFile(path.join(home, '.mod', 'credentials.json'), 'not-json sk-secret', 'utf8')
 
     const loaded = await loadCredentials(home)
     expect(loaded.values).toBeUndefined()
@@ -73,17 +76,16 @@ describe('本地凭证文件', () => {
     expect(loaded.error).not.toContain('sk-secret')
   })
 
-  it('按 Profile 独立保存凭证，且不覆盖其它 Profile 或旧 Provider Key', async () => {
+  it('按 Profile 独立保存凭证，且不覆盖其它 Profile 或 Provider Key', async () => {
     const home = await tempHome()
-    await saveCredentials({ provider: 'openai-compat', apiKey: 'legacy-openai-key' }, home)
+    await saveCredentials({ provider: 'openai-compat', apiKey: 'provider-openai-key' }, home)
     await saveProfileCredential({ credentialRef: 'deepseek', apiKey: 'deepseek-key' }, home)
     await saveProfileCredential({ credentialRef: 'siliconflow', apiKey: 'siliconflow-key' }, home)
 
     const loaded = await loadCredentials(home)
-    expect(loaded.values?.version).toBe(2)
-    expect(loaded.values?.openai?.apiKey).toBe('legacy-openai-key')
-    expect(loaded.values?.profiles?.deepseek?.apiKey).toBe('deepseek-key')
-    expect(loaded.values?.profiles?.siliconflow?.apiKey).toBe('siliconflow-key')
+    expect(loaded.values?.keys?.['openai-compat']).toBe('provider-openai-key')
+    expect(loaded.values?.keys?.deepseek).toBe('deepseek-key')
+    expect(loaded.values?.keys?.siliconflow).toBe('siliconflow-key')
 
     const deepseek = await resolveProvider({
       settings: {
@@ -120,7 +122,7 @@ describe('本地凭证文件', () => {
     await expect(
       saveProfileCredential({ credentialRef: '../escape', apiKey: 'bad' }, home),
     ).rejects.toThrow(/credentialRef/)
-    expect((await loadCredentials(home)).values?.openai?.apiKey).toBe('keep-me')
+    expect((await loadCredentials(home)).values?.keys?.['openai-compat']).toBe('keep-me')
   })
 
   it('Provider 级凭证更新遇到损坏文件时拒绝覆盖，避免丢失其它 Profile Key', async () => {

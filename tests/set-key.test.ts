@@ -118,9 +118,10 @@ describe('executeConfigSetKey · 写入成功', () => {
     expect(code).toBe(EXIT_OK)
 
     const raw = JSON.parse(await fs.readFile(credentialsFilePath(home), 'utf8')) as {
-      anthropic?: { apiKey?: string }
+      keys?: Record<string, string>
     }
-    expect(raw.anthropic?.apiKey).toBe('sk-ant-test')
+    expect(raw.keys?.anthropic).toBe('sk-ant-test')
+    expect(Object.keys(raw)).toEqual(['keys'])
     expect(io.stdoutText()).toContain('✓ API Key 已写入')
     expect(io.stdoutText()).toContain('后端 anthropic')
   })
@@ -132,9 +133,9 @@ describe('executeConfigSetKey · 写入成功', () => {
     })
     expect(code).toBe(EXIT_OK)
     const raw = JSON.parse(await fs.readFile(credentialsFilePath(home), 'utf8')) as {
-      anthropic?: { apiKey?: string }
+      keys?: Record<string, string>
     }
-    expect(raw.anthropic?.apiKey).toBe('sk-ant-from-settings')
+    expect(raw.keys?.anthropic).toBe('sk-ant-from-settings')
   })
 
   it('settings.provider 与写入槽位不一致时给出告警', async () => {
@@ -160,15 +161,15 @@ describe('executeConfigSetKey · 写入成功', () => {
       homeDir: blocker,
     })
     expect(code).toBe(EXIT_ERROR)
-    expect(io.stderrText()).toContain('写入 ~/.mod/credentials 失败')
+    expect(io.stderrText()).toContain('写入 ~/.mod/credentials.json 失败')
     expect(io.stderrText()).not.toContain(secret)
     expect(io.stdoutText()).not.toContain(secret)
   })
 
-  it('成功提示固定指向 ~/.mod/credentials，不拼入绝对 home 路径', async () => {
+  it('成功提示固定指向 ~/.mod/credentials.json，不拼入绝对 home 路径', async () => {
     const { code, io, home } = await runSetKey({ provider: 'anthropic', answers: ['sk-ant-test'] })
     expect(code).toBe(EXIT_OK)
-    expect(io.stdoutText()).toContain('~/.mod/credentials')
+    expect(io.stdoutText()).toContain('~/.mod/credentials.json')
     expect(io.stdoutText()).not.toContain(home)
   })
 })

@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerModelCommands } from '../src/cli/models-command'
 import { createMemoryIo } from '../src/cli/io'
 import { loadCredentials } from '../src/cli/credentials'
-import { loadModelProfiles } from '../src/model/profiles'
+import { loadModelProfiles } from '../src/config/settings'
 import { createTempWorkspace, type TempWorkspace } from './helpers'
 
 const http = vi.hoisted(() => ({ getMcpHttp: vi.fn(), postMcpHttp: vi.fn() }))
@@ -108,7 +108,7 @@ describe('models · list', () => {
 
   it('档案文件损坏时只报错并置退出码，不打印半截列表', async () => {
     await fs.mkdir(path.join(home.root, '.mod'), { recursive: true })
-    await fs.writeFile(path.join(home.root, '.mod', 'models.json'), '{bad json', 'utf8')
+    await fs.writeFile(path.join(home.root, '.mod', 'settings.json'), '{bad json', 'utf8')
     const { io, exitCodes } = await run(['models', 'list'])
     expect(io.stderrText()).toContain('不是合法 JSON')
     expect(exitCodes).toEqual([1])
@@ -120,7 +120,7 @@ describe('models · add', () => {
     const { io, exitCodes } = await run(['models', 'add', '--id', 'gw', '--model', 'gpt-4o'])
     expect(io.stderrText()).toContain('必须提供 --provider、--model 和 --base-url')
     expect(exitCodes).toEqual([1])
-    await expect(loadModelProfiles(home.root)).resolves.toEqual({ version: 1, profiles: [] })
+    await expect(loadModelProfiles(home.root)).resolves.toEqual({ profiles: [] })
   })
 
   it('--auth 只接受 required / optional', async () => {
@@ -217,7 +217,7 @@ describe('models · add', () => {
     // 不能退化成 Zod 的 "Invalid enum value" —— 用户看不懂，也定位不到是哪个参数
     expect(io.stderrText()).not.toContain('Invalid enum')
     expect(exitCodes).toEqual([1])
-    await expect(loadModelProfiles(home.root)).resolves.toEqual({ version: 1, profiles: [] })
+    await expect(loadModelProfiles(home.root)).resolves.toEqual({ profiles: [] })
   })
 
   it('非法 baseUrl（带 query 或非 http）由 schema 拦下，档案不落盘', async () => {
@@ -235,7 +235,7 @@ describe('models · add', () => {
     ])
     expect(io.stderrText()).toContain('模型档案无效或保存失败')
     expect(exitCodes).toEqual([1])
-    await expect(loadModelProfiles(home.root)).resolves.toEqual({ version: 1, profiles: [] })
+    await expect(loadModelProfiles(home.root)).resolves.toEqual({ profiles: [] })
   })
 })
 
@@ -252,7 +252,7 @@ describe('models · set-key', () => {
     expect(io.stderrText()).toContain('当前终端不支持隐藏输入')
     expect(exitCodes).toEqual([1])
     const credentials = await loadCredentials(home.root)
-    expect(credentials.values?.profiles).toBeUndefined()
+    expect(credentials.values?.keys).toBeUndefined()
   })
 
   it('Ctrl-D（null）视为取消，不改凭证', async () => {
@@ -270,7 +270,7 @@ describe('models · set-key', () => {
     expect(io.stderrText()).toContain('Key 不能为空，未修改凭证。')
     expect(exitCodes).toEqual([1])
     const credentials = await loadCredentials(home.root)
-    expect(credentials.values?.profiles).toBeUndefined()
+    expect(credentials.values?.keys).toBeUndefined()
   })
 
   it('成功写入 profile 专属凭证，且不覆盖另一个槽位', async () => {
@@ -291,11 +291,11 @@ describe('models · set-key', () => {
     await run(['models', 'set-key', 'other'], { isTty: true, answers: ['sk-other-key'] })
 
     const credentials = await loadCredentials(home.root)
-    expect(credentials.values?.profiles).toEqual({
-      gw: { apiKey: 'sk-gw-key' },
-      other: { apiKey: 'sk-other-key' },
+    expect(credentials.values?.keys).toEqual({
+      gw: 'sk-gw-key',
+      other: 'sk-other-key',
     })
-    expect(credentials.values?.version).toBe(2)
+    expect(Object.keys(credentials.values ?? {})).toEqual(['keys'])
   })
 })
 
@@ -376,7 +376,7 @@ describe('models · remove / use', () => {
     const ok = await run(['models', 'remove', 'gw'])
     expect(ok.io.stdoutText()).toContain('已删除模型档案 gw。不会删除 API Key。')
     const credentials = await loadCredentials(home.root)
-    expect(credentials.values?.profiles?.['gw']?.apiKey).toBe('sk-1')
+    expect(credentials.values?.keys?.gw).toBe('sk-1')
   })
 
   it('use 把档案写成用户级默认配置（settings.json），并打印落盘路径', async () => {
@@ -540,7 +540,7 @@ describe('models · test 的连通性判定', () => {
     ])
     const { io, exitCodes } = await run(['models', 'test', 'claude'])
     expect(io.stdoutText()).toContain('未找到 ANTHROPIC_API_KEY')
-    expect(io.stdoutText()).toContain('anthropic.apiKey')
+    expect(io.stdoutText()).toContain('keys.anthropic')
     expect(exitCodes).toEqual([1])
     expect(http.getMcpHttp).not.toHaveBeenCalled()
   })
@@ -587,7 +587,7 @@ describe('models · test 的连通性判定', () => {
   it('凭证文件损坏时明确说是凭证读取失败，而不是网络问题', async () => {
     await addProfile(['--auth', 'required'])
     await fs.mkdir(path.join(home.root, '.mod'), { recursive: true })
-    await fs.writeFile(path.join(home.root, '.mod', 'credentials'), '{oops', 'utf8')
+    await fs.writeFile(path.join(home.root, '.mod', 'credentials.json'), '{oops', 'utf8')
     const { io } = await testProfile()
     expect(io.stdoutText()).toContain('凭证文件读取失败：不是合法的 JSON')
     expect(http.getMcpHttp).not.toHaveBeenCalled()

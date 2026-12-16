@@ -131,7 +131,7 @@ function parseBaseUrl(raw: string): { ok: true; value: string } | { ok: false; e
   if (authority?.includes('@')) {
     return {
       ok: false,
-      error: '--base-url 不要内嵌用户名/密码：凭证只放环境变量或 ~/.mod/credentials',
+      error: '--base-url 不要内嵌用户名/密码：凭证只放环境变量或 ~/.mod/credentials.json',
     }
   }
   let url: URL
@@ -147,7 +147,7 @@ function parseBaseUrl(raw: string): { ok: true; value: string } | { ok: false; e
   if (url.username || url.password) {
     return {
       ok: false,
-      error: '--base-url 不要内嵌用户名/密码：凭证只放环境变量或 ~/.mod/credentials',
+      error: '--base-url 不要内嵌用户名/密码：凭证只放环境变量或 ~/.mod/credentials.json',
     }
   }
   return { ok: true, value: trimmed.replace(/\/+$/, '') }

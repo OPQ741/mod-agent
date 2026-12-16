@@ -26,7 +26,8 @@ import {
 import { AppError } from '../shared/errors'
 import { isRecord, stringField } from '../shared/guards'
 import { formatDoctorReport } from './doctor'
-import { loadModelProfiles, profileToSettingsPatch, type ModelProfile } from '../model/profiles'
+import { profileToSettingsPatch, type ModelProfile } from '../model/profiles'
+import { loadModelProfiles } from '../config/settings'
 import { saveUserSettings } from '../config/settings'
 import { defaultAuthStyle } from '../shared/transport'
 
@@ -40,6 +41,8 @@ export interface SessionOptions {
   format: OutputFormat
   /** 用户目录；用于读取和保存 MCP server 信任记录。 */
   homeDir?: string | undefined
+  /** 用户级 settings.json 的绝对路径；缺模型提示里展示给用户。 */
+  settingsPath?: string | undefined
   /** 解析凭证用的环境变量；默认 `process.env`，测试可注入。 */
   env?: NodeJS.ProcessEnv
   /** 存储文件；不给则用内存 store（进程一退就没了）。 */
@@ -73,6 +76,8 @@ export class CliSession {
   private providerAuth: ProviderAuth | undefined
   private readonly env: NodeJS.ProcessEnv
   private readonly homeDir: string | undefined
+  /** 用户级 settings.json 的绝对路径；缺模型提示里展示给用户。 */
+  private readonly settingsPath: string | undefined
   /**
    * 本次任务已流式写到 stdout 的正文。
    *
@@ -91,6 +96,7 @@ export class CliSession {
     providerAuth: ProviderAuth | undefined,
     env: NodeJS.ProcessEnv,
     homeDir: string | undefined,
+    settingsPath: string | undefined,
   ) {
     this.runtime = runtime
     this.metrics = metrics
@@ -100,6 +106,7 @@ export class CliSession {
     this.providerAuth = providerAuth
     this.env = env
     this.homeDir = homeDir
+    this.settingsPath = settingsPath
   }
 
   /** 当前会话使用的输出风格。 */
@@ -121,7 +128,7 @@ export class CliSession {
     return this.providerAuth
   }
 
-  /** 当前启用的模型 Profile 凭证引用（不包含 Key）。 */
+  /** 当前生效的模型 Profile 凭证引用（不包含 Key）。 */
   get activeCredentialRef(): string | undefined {
     return this.settings.credentialRef
   }
@@ -236,7 +243,7 @@ export class CliSession {
     // 模型名缺失同样在任务创建前拦截：主循环会发 `default`，网关回 404 model_not_found，
     // 容易被误认为 Key 或 Base URL 配错。回放与 SDK 自带 provider 不读该字段，不拦截。
     if (this.requiresExplicitModel) {
-      throw new AppError('INVALID_INPUT', formatMissingModel(auth), {
+      throw new AppError('INVALID_INPUT', formatMissingModel(auth, this.settingsPath), {
         details: { provider: auth?.id, baseUrl: auth?.baseUrl, reason: 'missing_model' },
       })
     }
@@ -279,6 +286,7 @@ export class CliSession {
       options.providerAuth,
       options.env ?? process.env,
       options.homeDir,
+      options.settingsPath,
     )
   }
 

@@ -11,7 +11,8 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 
-import { TrustStore, createMcpServerStartupRequest, fingerprintMcpServer } from '../src/mcp/trust'
+import { createMcpServerStartupRequest, fingerprintMcpServer } from '../src/mcp/trust'
+import { TrustStore } from '../src/config/trust-store'
 import { createTempWorkspace, type TempWorkspace } from './helpers'
 
 let ws: TempWorkspace
@@ -25,7 +26,7 @@ beforeEach(async () => {
   ws = await createTempWorkspace('mod-mcp-trust-')
   home = ws.abs('home')
   await fs.mkdir(home, { recursive: true })
-  trustFile = path.join(home, '.mod', 'trust-store.json')
+  trustFile = path.join(home, '.mod', 'settings.json')
   store = new TrustStore(home)
 })
 
@@ -35,7 +36,15 @@ afterEach(async () => {
 
 async function seed(value: unknown): Promise<void> {
   await fs.mkdir(path.dirname(trustFile), { recursive: true })
-  await fs.writeFile(trustFile, typeof value === 'string' ? value : JSON.stringify(value), 'utf8')
+  const text =
+    typeof value === 'string'
+      ? value
+      : JSON.stringify(
+          value !== null && typeof value === 'object' && 'trust' in value
+            ? value
+            : { trust: value },
+        )
+  await fs.writeFile(trustFile, text, 'utf8')
 }
 
 describe('TrustStore · 损坏与篡改的存储文件一律拒绝', () => {
@@ -44,20 +53,22 @@ describe('TrustStore · 损坏与篡改的存储文件一律拒绝', () => {
     await expect(store.isWorkspaceTrusted(ws.root)).rejects.toThrow(/invalid JSON/u)
   })
 
-  it('版本号不认识时拒绝（未来格式不能按旧语义读取）', async () => {
-    await seed({ version: 2, workspaces: [], entries: [] })
+  it('trust 字段不是对象时拒绝（未来格式不能按旧语义读取）', async () => {
+    await seed({ trust: [] })
     await expect(store.isWorkspaceTrusted(ws.root)).rejects.toThrow(
       /unsupported or invalid format/u,
     )
+    await seed({ trust: { workspaces: [], entries: [] }, model: 'keep-me' })
+    await expect(store.isWorkspaceTrusted(ws.root)).resolves.toBe(false)
   })
 
   it('entries 不是数组、workspaces 不是数组都算格式损坏', async () => {
-    await seed({ version: 1, workspaces: [], entries: {} })
+    await seed({ workspaces: [], entries: {} })
     await expect(store.isWorkspaceTrusted(ws.root)).rejects.toThrow(
       /unsupported or invalid format/u,
     )
 
-    await seed({ version: 1, workspaces: 'x', entries: [] })
+    await seed({ workspaces: 'x', entries: [] })
     // 外层格式校验先拦下；parseWorkspaceList 只面对 undefined 或已校验的数组
     await expect(store.isWorkspaceTrusted(ws.root)).rejects.toThrow(
       /unsupported or invalid format/u,
@@ -65,23 +76,21 @@ describe('TrustStore · 损坏与篡改的存储文件一律拒绝', () => {
   })
 
   it('workspaces 里混入非字符串 / 空串时拒绝', async () => {
-    await seed({ version: 1, workspaces: [123], entries: [] })
+    await seed({ workspaces: [123], entries: [] })
     await expect(store.isWorkspaceTrusted(ws.root)).rejects.toThrow(/invalid workspace entry/u)
 
-    await seed({ version: 1, workspaces: [''], entries: [] })
+    await seed({ workspaces: [''], entries: [] })
     await expect(store.isWorkspaceTrusted(ws.root)).rejects.toThrow(/invalid workspace entry/u)
   })
 
   it('entries 的字段缺失或指纹格式不对时拒绝', async () => {
     await seed({
-      version: 1,
       workspaces: [],
       entries: [{ workspaceRoot: ws.root, serverName: 'x', fingerprint: 'short' }],
     })
     await expect(store.isWorkspaceTrusted(ws.root)).rejects.toThrow(/invalid MCP entry/u)
 
     await seed({
-      version: 1,
       workspaces: [],
       entries: [{ workspaceRoot: '', serverName: 'x', fingerprint: FINGERPRINT }],
     })
@@ -90,13 +99,12 @@ describe('TrustStore · 损坏与篡改的存储文件一律拒绝', () => {
 
   it('workspaces 重复项去重后仍可命中（重复不是损坏）', async () => {
     const canonical = await fs.realpath(ws.root)
-    await seed({ version: 1, workspaces: [canonical, canonical], entries: [] })
+    await seed({ workspaces: [canonical, canonical], entries: [] })
     await expect(store.isWorkspaceTrusted(ws.root)).resolves.toBe(true)
   })
 
   it('条目总数超过上限时整份拒绝，而不是只读前 10000 条', async () => {
     await seed({
-      version: 1,
       workspaces: [],
       entries: Array.from({ length: 10_001 }, () => ({
         workspaceRoot: '/x',
@@ -117,7 +125,7 @@ describe('TrustStore · 损坏与篡改的存储文件一律拒绝', () => {
     await fs.mkdir(path.dirname(trustFile), { recursive: true })
     await fs.writeFile(
       ws.abs('real-trust.json'),
-      JSON.stringify({ version: 1, workspaces: [], entries: [] }),
+      JSON.stringify({ trust: { workspaces: [], entries: [] } }),
     )
     await fs.symlink(ws.abs('real-trust.json'), trustFile)
     await expect(store.isWorkspaceTrusted(ws.root)).rejects.toThrow(/not a symlink|regular file/u)
@@ -144,9 +152,22 @@ describe('TrustStore · 工作区信任生命周期', () => {
     await store.trustWorkspace(ws.root)
     await expect(fs.readFile(trustFile, 'utf8')).resolves.toBe(before)
 
-    const parsed = JSON.parse(before) as { version: number; workspaces: string[] }
-    expect(parsed.version).toBe(1)
-    expect(parsed.workspaces).toEqual([await fs.realpath(ws.root)])
+    const parsed = JSON.parse(before) as { trust: { workspaces: string[] } }
+    expect(parsed.trust.workspaces).toEqual([await fs.realpath(ws.root)])
+
+    // 只改 trust 字段，保留 settings.json 里的其它配置
+    await fs.writeFile(
+      trustFile,
+      JSON.stringify({ model: 'keep-me', trust: { workspaces: [], entries: [] } }),
+      'utf8',
+    )
+    await store.trustWorkspace(ws.root)
+    const withOther = JSON.parse(await fs.readFile(trustFile, 'utf8')) as {
+      model?: string
+      trust: { workspaces: string[] }
+    }
+    expect(withOther.model).toBe('keep-me')
+    expect(withOther.trust.workspaces).toEqual([await fs.realpath(ws.root)])
   })
 
   it('撤销工作区时同时撤销它授予的 MCP 信任；没有可撤销项时不写盘', async () => {
@@ -165,7 +186,6 @@ describe('TrustStore · 工作区信任生命周期', () => {
 
   it('达到 10000 条上限后拒绝新的工作区信任', async () => {
     await seed({
-      version: 1,
       workspaces: Array.from({ length: 10_000 }, (_, index) => `/w/${index}`),
       entries: [],
     })
@@ -192,8 +212,10 @@ describe('TrustStore · 服务器指纹', () => {
     await expect(store.isTrusted(ws.root, 'fs', FINGERPRINT)).resolves.toBe(false)
     await expect(store.isTrusted(ws.root, 'fs', next)).resolves.toBe(true)
 
-    const parsed = JSON.parse(await fs.readFile(trustFile, 'utf8')) as { entries: unknown[] }
-    expect(parsed.entries).toHaveLength(1)
+    const parsed = JSON.parse(await fs.readFile(trustFile, 'utf8')) as {
+      trust: { entries: unknown[] }
+    }
+    expect(parsed.trust.entries).toHaveLength(1)
   })
 
   it('指纹不匹配、服务器名不匹配、工作区不匹配都不算信任', async () => {
@@ -215,7 +237,6 @@ describe('TrustStore · 服务器指纹', () => {
 
   it('条目数 + 工作区数达到上限时拒绝新条目', async () => {
     await seed({
-      version: 1,
       workspaces: ['/w'],
       entries: Array.from({ length: 9_999 }, () => ({
         workspaceRoot: '/x',

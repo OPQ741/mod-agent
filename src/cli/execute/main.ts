@@ -8,7 +8,7 @@
 import path from 'node:path'
 import { promises as fs } from 'node:fs'
 
-import { applyScalarSettingsPatch, loadSettings } from '../../config/settings'
+import { applyScalarSettingsPatch, loadSettings, userSettingsPath } from '../../config/settings'
 import {
   OUTPUT_STYLES,
   OutputStyleSchema,
@@ -273,6 +273,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
       io: sessionIo,
       format,
       sqliteFile: stateFile,
+      settingsPath: userSettingsPath(input.homeDir),
       ...(input.homeDir ? { homeDir: input.homeDir } : {}),
       logLevel: options.verbose ? 'debug' : 'warn',
       hasTty: io.isTty,

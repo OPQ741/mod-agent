@@ -1,15 +1,9 @@
 import type { Command } from 'commander'
 import { EXIT_ERROR } from '../runtime/driver'
 import { isRecord, stringField } from '../shared/guards'
-import {
-  ModelProfileSchema,
-  loadModelProfiles,
-  profileToSettingsPatch,
-  saveModelProfiles,
-  type ModelProfile,
-} from '../model/profiles'
+import { ModelProfileSchema, profileToSettingsPatch, type ModelProfile } from '../model/profiles'
 import { MODEL_PRESETS, findModelPreset, presetIds, type ModelPreset } from '../model/presets'
-import { saveUserSettings } from '../config/settings'
+import { loadModelProfiles, saveModelProfiles, saveUserSettings } from '../config/settings'
 import { loadCredentials, saveProfileCredential } from './credentials'
 import type { CliIo } from './io'
 import { normalizeProviderId } from './provider'
@@ -109,14 +103,15 @@ async function testProfile(
 ): Promise<{ ok: boolean; message: string; models?: string[] }> {
   const stored = await loadCredentials(context.homeDir)
   if (stored.error) return { ok: false, message: `凭证文件读取失败：${stored.error}` }
-  const profileKey = stored.values?.profiles?.[profile.credentialRef ?? profile.id]?.apiKey
+  const profileKey = stored.values?.keys?.[profile.credentialRef ?? profile.id]
+  const providerKey = stored.values?.keys?.[profile.provider]
   const key =
     profile.provider === 'anthropic'
-      ? (context.env.ANTHROPIC_API_KEY ?? profileKey ?? stored.values?.anthropic?.apiKey)
-      : (context.env.OPENAI_API_KEY ?? profileKey ?? stored.values?.openai?.apiKey)
+      ? (context.env.ANTHROPIC_API_KEY ?? profileKey ?? providerKey)
+      : (context.env.OPENAI_API_KEY ?? profileKey ?? providerKey)
   const authRequired = profile.provider === 'anthropic' || profile.authRequired
   const envName = profile.provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY'
-  const credentialPath = profile.provider === 'anthropic' ? 'anthropic.apiKey' : 'openai.apiKey'
+  const credentialPath = `keys.${profile.provider}`
   // 先解析传输层：`authStyle: 'none'` 的匿名网关不带 key，缺 Azure `api-version` 属配置问题，不报成鉴权失败。
   let transport
   try {
@@ -138,7 +133,7 @@ async function testProfile(
       ok: false,
       message:
         `该 Profile 要求认证，但未找到 ${envName}、Profile 凭证（mod models set-key ${profile.id}）` +
-        `或 ~/.mod/credentials 中的 ${credentialPath}`,
+        `或 ~/.mod/credentials.json 中的 ${credentialPath}`,
     }
   }
   const headers: Record<string, string> = { accept: 'application/json', ...transport.headers }
@@ -352,7 +347,9 @@ function openAIToolCallNames(body: unknown): string[] {
 export function registerModelCommands(program: Command, context: ModelCommandContext): void {
   const models = program
     .command('models')
-    .description('管理可复用的模型连接档案（API Key 独立保存在 ~/.mod/credentials）')
+    .description(
+      '管理可复用的模型连接档案（存放在 ~/.mod/settings.json，API Key 在 ~/.mod/credentials.json）',
+    )
 
   models
     .command('list')
@@ -511,7 +508,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           const next = [...file.profiles]
           if (existing >= 0) next[existing] = candidate
           else next.push(candidate)
-          await saveModelProfiles({ version: 1, profiles: next }, context.homeDir)
+          await saveModelProfiles(next, context.homeDir)
           context.io.out(
             `已保存模型档案 ${candidate.id}（凭证槽位 ${candidate.credentialRef ?? candidate.id}）。` +
               `使用 mod models set-key ${candidate.id} 安全写入独立 API Key。\n`,
@@ -681,7 +678,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           })
           const next = [...file.profiles]
           next[index] = updated
-          await saveModelProfiles({ version: 1, profiles: next }, context.homeDir)
+          await saveModelProfiles(next, context.homeDir)
           context.io.out('已更新模型档案 ' + id + '\n')
         } catch (error) {
           context.io.err(
@@ -704,7 +701,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           context.setExitCode(EXIT_ERROR)
           return
         }
-        await saveModelProfiles({ version: 1, profiles: next }, context.homeDir)
+        await saveModelProfiles(next, context.homeDir)
         context.io.out(`已删除模型档案 ${id}。不会删除 API Key。\n`)
       } catch (error) {
         context.io.err(`${error instanceof Error ? error.message : String(error)}\n`)

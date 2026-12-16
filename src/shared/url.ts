@@ -36,5 +36,5 @@ export const HttpUrlSchema = z
         return false
       }
     },
-    { message: '端点里不要内嵌用户名/密码，凭证只放环境变量或 ~/.mod/credentials' },
+    { message: '端点里不要内嵌用户名/密码，凭证只放环境变量或 ~/.mod/credentials.json' },
   )

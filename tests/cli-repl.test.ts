@@ -294,7 +294,7 @@ describe('cli/repl · /models', () => {
       ['/models list', '/exit'],
       fakeSession({
         listModelProfiles: async () => {
-          throw new Error('模型配置 ~/.mod/models.json 不是合法 JSON')
+          throw new Error('模型配置 ~/.mod/settings.json 不是合法 JSON')
         },
       }),
     )

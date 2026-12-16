@@ -5,7 +5,7 @@
  * 非交互 / CI 不弹问，沿用现有的错误提示。
  *
  * 写入分工：
- * - API Key → `~/.mod/credentials`（0600、不回显）；
+ * - API Key → `~/.mod/credentials.json`（0600、不回显）；
  * - provider / baseUrl / model → `~/.mod/settings.json`。
  * settings 已有的字段不覆盖，显式配置优先于引导。
  */

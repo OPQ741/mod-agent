@@ -26,7 +26,8 @@ import {
   McpHttpClient,
 } from '../src/mcp/client'
 import { resolveMcpServers } from '../src/mcp/presets'
-import { createMcpServerStartupRequest, fingerprintMcpServer, TrustStore } from '../src/mcp/trust'
+import { createMcpServerStartupRequest, fingerprintMcpServer } from '../src/mcp/trust'
+import { TrustStore } from '../src/config/trust-store'
 import { createMcpStartupApprover, resolveWorkspaceTrust } from '../src/cli/approval'
 import type { CliIo } from '../src/cli/io'
 import { loadSettings } from '../src/config/settings'
@@ -678,7 +679,7 @@ describe('MCP · workspace trust', () => {
     ).toBe(false)
     expect(await store.isTrusted(home.root, 'demo', fingerprint)).toBe(false)
 
-    const persisted = await home.read('.mod/trust-store.json')
+    const persisted = await home.read('.mod/settings.json')
     expect(persisted).toContain(fingerprint)
     expect(persisted).not.toContain('private-token-value')
   })

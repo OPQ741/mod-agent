@@ -76,9 +76,9 @@ describe('runFirstRunSetup · 取消与跳过', () => {
     expect(result?.patch.provider).toBe('anthropic')
     expect(result?.patch.model).toBe('claude-model')
     const raw = JSON.parse(await fs.readFile(credentialsFilePath(home), 'utf8')) as {
-      anthropic?: { apiKey?: string }
+      keys?: Record<string, string>
     }
-    expect(raw.anthropic?.apiKey).toBe('sk-ant-default')
+    expect(raw.keys?.anthropic).toBe('sk-ant-default')
     expect(io.stdoutText()).not.toContain('sk-ant-default')
   })
 
@@ -173,7 +173,7 @@ describe('runFirstRunSetup · 写盘与配置不一致', () => {
       homeDir: blocker,
     })
     expect(result).toBeUndefined()
-    expect(io.stderrText()).toContain('写入 ~/.mod/credentials 失败')
+    expect(io.stderrText()).toContain('写入 ~/.mod/credentials.json 失败')
     expect(io.stderrText()).not.toContain(secret)
     expect(io.stdoutText()).not.toContain(secret)
   })
@@ -190,9 +190,9 @@ describe('runFirstRunSetup · 写盘与配置不一致', () => {
     expect(io.stderrText()).toContain('写入 ~/.mod/settings.json 失败')
     expect(io.stderrText()).toContain('Key 已保存')
     const raw = JSON.parse(await fs.readFile(credentialsFilePath(home.root), 'utf8')) as {
-      anthropic?: { apiKey?: string }
+      keys?: Record<string, string>
     }
-    expect(raw.anthropic?.apiKey).toBe('sk-ant-ok')
+    expect(raw.keys?.anthropic).toBe('sk-ant-ok')
   })
 
   it('写完后配置仍解析到另一个需要凭证的后端 → 明确报错并返回 undefined', async () => {

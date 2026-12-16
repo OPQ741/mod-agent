@@ -1,15 +1,12 @@
 /**
- * 本地模型凭证文件。
+ * 本地模型凭证文件 `~/.mod/credentials.json`。
  *
- * 单独成文件而不放进 settings.json：
- * - settings 会被 `mod config show` 打印，凭证不能走这条路径；
- * - 凭证需要更严格的权限和更小的读写面。
+ * 只存 API Key，按凭证槽位（credentialRef）组织：
+ * - 首次引导 / `mod config set-key` 写入 provider 槽位（`anthropic` / `openai-compat`）；
+ * - `mod models set-key <id>` 写入档案槽位（默认用档案 ID，可用 `credentialRef` 指定）。
  *
- * 这里只存 API Key（按后端分槽）。`provider` / `baseUrl` 属于运行配置，
- * 归属 `~/.mod/settings.json`。
- *
- * 文件位置固定为 `~/.mod/credentials`，不上命令行、不进仓库、不进日志。
- * 环境变量优先：CI 用 env 覆盖，本地开发才落到这个文件。
+ * 非密配置（provider / baseUrl / model / 档案 / 工作区信任）统一放在 `~/.mod/settings.json`。
+ * 文件不上命令行、不进仓库、不进日志。环境变量优先于本文件。
  */
 
 import { promises as fs } from 'node:fs'
@@ -20,25 +17,16 @@ import { errnoCode } from '../shared/guards'
 
 export type StoredProviderId = 'anthropic' | 'openai-compat'
 
-const StoredProviderSchema = z.object({
-  apiKey: z.string().min(1).optional(),
-})
+const CredentialSlotSchema = z
+  .string()
+  .trim()
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/)
 
-const ProfileCredentialSchema = z
+export const StoredCredentialsSchema = z
   .object({
-    apiKey: z.string().trim().min(1).max(4_096),
+    keys: z.record(CredentialSlotSchema, z.string().trim().min(1).max(4_096)),
   })
   .strict()
-
-export const StoredCredentialsSchema = z.object({
-  version: z.union([z.literal(1), z.literal(2)]).default(1),
-  anthropic: StoredProviderSchema.optional(),
-  openai: StoredProviderSchema.optional(),
-  /** 按 Model Profile 独立保存的凭证，避免多个 OpenAI-compatible 网关共用一个 Key。 */
-  profiles: z
-    .record(z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/), ProfileCredentialSchema)
-    .optional(),
-})
 
 export type StoredCredentials = z.infer<typeof StoredCredentialsSchema>
 
@@ -53,11 +41,11 @@ export interface LoadedCredentials {
 
 /** 展示给用户的固定路径，不暴露实际 HOME。 */
 export function displayCredentialsPath(): string {
-  return '~/.mod/credentials'
+  return '~/.mod/credentials.json'
 }
 
 export function credentialsFilePath(homeDir: string = os.homedir()): string {
-  return path.join(homeDir, '.mod', 'credentials')
+  return path.join(homeDir, '.mod', 'credentials.json')
 }
 
 /**
@@ -78,7 +66,8 @@ export async function loadCredentials(homeDir: string = os.homedir()): Promise<L
 
   try {
     const parsed = StoredCredentialsSchema.safeParse(JSON.parse(raw))
-    if (!parsed.success) return { path: file, error: '格式不合法（需要 version / API Key 字段）' }
+    if (!parsed.success)
+      return { path: file, error: '格式不合法（需要 keys: { "<槽位>": "<API Key>" }）' }
     return { path: file, values: parsed.data }
   } catch {
     return { path: file, error: '不是合法的 JSON' }
@@ -95,7 +84,7 @@ export interface SaveProfileCredentialInput {
   apiKey: string
 }
 
-/** Save one profile-scoped key without replacing provider-wide or other profile credentials. */
+/** 保存一个槽位的 Key，保留文件里其它槽位的 Key。 */
 export async function saveProfileCredential(
   input: SaveProfileCredentialInput,
   homeDir: string = os.homedir(),
@@ -108,24 +97,28 @@ export async function saveProfileCredential(
   if (apiKey.length === 0 || apiKey.length > 4_096) {
     throw new Error('API Key 不能为空且不能超过 4096 个字符')
   }
+  return saveKey(credentialRef, apiKey, homeDir)
+}
+
+/** 写入 provider 槽位（`anthropic` / `openai-compat`），保留其它 Key。 */
+export async function saveCredentials(
+  input: SaveCredentialsInput,
+  homeDir: string = os.homedir(),
+): Promise<string> {
+  const apiKey = input.apiKey.trim()
+  if (apiKey.length === 0 || apiKey.length > 4_096) {
+    throw new Error('API Key 不能为空且不能超过 4096 个字符')
+  }
+  return saveKey(input.provider, apiKey, homeDir)
+}
+
+async function saveKey(slot: string, apiKey: string, homeDir: string): Promise<string> {
   const existing = await loadCredentials(homeDir)
   if (existing.error) {
     throw new Error(`凭证文件无法安全更新：${existing.error}`)
   }
-  const next = buildCredentials(existing.values)
-  next.version = 2
-  next.profiles = { ...(next.profiles ?? {}), [credentialRef]: { apiKey } }
-  return writeCredentials(next, homeDir)
-}
-
-/** 从已有文件内容构造新的凭证对象：只保留 API Key 槽位。 */
-function buildCredentials(values: StoredCredentials | undefined): StoredCredentials {
-  const profiles = values?.profiles ? structuredClone(values.profiles) : undefined
-  const next: StoredCredentials = { version: profiles ? 2 : 1 }
-  if (values?.anthropic?.apiKey) next.anthropic = { apiKey: values.anthropic.apiKey }
-  if (values?.openai?.apiKey) next.openai = { apiKey: values.openai.apiKey }
-  if (profiles && Object.keys(profiles).length > 0) next.profiles = profiles
-  return next
+  const keys = { ...(existing.values?.keys ?? {}), [slot]: apiKey }
+  return writeCredentials({ keys }, homeDir)
 }
 
 /** 原子写：先写同目录临时文件，再 rename 覆盖，避免进程中断留下半截 JSON。 */
@@ -137,7 +130,7 @@ async function writeCredentials(values: StoredCredentials, homeDir: string): Pro
     // Windows 上 chmod 对目录基本无效，不让它挡住首次配置
   })
 
-  // 写入前用同一份 schema 校验，坏端点在落盘前拒绝
+  // 写入前用同一份 schema 校验，坏数据在落盘前拒绝
   StoredCredentialsSchema.parse(values)
 
   const tmp = `${file}.${process.pid}.tmp`
@@ -150,23 +143,4 @@ async function writeCredentials(values: StoredCredentials, homeDir: string): Pro
   } finally {
     await fs.rm(tmp, { force: true }).catch(() => undefined)
   }
-}
-
-/**
- * 写入 / 更新凭证文件。
- *
- * 只写 Key：provider 只用来决定写哪个槽位，不落盘。更新时保留另一个后端的 Key。
- */
-export async function saveCredentials(
-  input: SaveCredentialsInput,
-  homeDir: string = os.homedir(),
-): Promise<string> {
-  const existing = await loadCredentials(homeDir)
-  if (existing.error) {
-    throw new Error(`凭证文件无法安全更新：${existing.error}`)
-  }
-  const next = buildCredentials(existing.values)
-  if (input.provider === 'anthropic') next.anthropic = { apiKey: input.apiKey }
-  else next.openai = { apiKey: input.apiKey }
-  return writeCredentials(next, homeDir)
 }

@@ -13,7 +13,7 @@ import { type ModelAuthStyle, resolveTransport } from '../shared/transport'
 import { ScriptedProvider } from '../model/scripted'
 import type { ModelProvider } from '../model/types'
 import type { ScriptStep } from '../model/scripted'
-import type { Settings } from '../config/settings'
+import { normalizeProviderId, PROVIDER_CHOICES, type Settings } from '../config/settings'
 import { resolveModelProfile } from '../model/catalog'
 import { DecisionSchema } from '../shared/contracts'
 import { credentialsFilePath, displayCredentialsPath, loadCredentials } from './credentials'
@@ -110,10 +110,8 @@ export async function resolveProvider(
   const id = inferProviderId(settings, env, notes)
   if (id === 'anthropic') {
     const envKey = env[CREDENTIAL_ENV.anthropicKey]
-    const profileKey = settings.credentialRef
-      ? saved?.profiles?.[settings.credentialRef]?.apiKey
-      : undefined
-    const fileKey = saved?.anthropic?.apiKey
+    const profileKey = settings.credentialRef ? saved?.keys?.[settings.credentialRef] : undefined
+    const fileKey = saved?.keys?.anthropic
     const apiKey = envKey ?? profileKey ?? fileKey
     const settingsBaseUrl = settings.baseUrl
     const envBaseUrl = env[CREDENTIAL_ENV.anthropicBaseUrl]
@@ -168,10 +166,8 @@ export async function resolveProvider(
   }
 
   const envKey = env[CREDENTIAL_ENV.openaiKey]
-  const profileKey = settings.credentialRef
-    ? saved?.profiles?.[settings.credentialRef]?.apiKey
-    : undefined
-  const fileKey = saved?.openai?.apiKey
+  const profileKey = settings.credentialRef ? saved?.keys?.[settings.credentialRef] : undefined
+  const fileKey = saved?.keys?.['openai-compat']
   const apiKey = envKey ?? profileKey ?? fileKey
   const settingsBaseUrl = settings.baseUrl
   const envBaseUrl = env[CREDENTIAL_ENV.openaiBaseUrl]
@@ -196,7 +192,7 @@ export async function resolveProvider(
   if (!apiKey) {
     notes.push(
       authNeeded
-        ? `缺少模型凭证：该端点要求设置 ${CREDENTIAL_ENV.openaiKey} 或 ~/.mod/credentials`
+        ? `缺少模型凭证：该端点要求设置 ${CREDENTIAL_ENV.openaiKey} 或 ~/.mod/credentials.json`
         : `未设置 ${CREDENTIAL_ENV.openaiKey}（当前兼容端点配置为允许匿名）`,
     )
   }
@@ -228,16 +224,10 @@ export async function resolveProvider(
 }
 
 /**
- * 把用户输入的 provider 名归一化成内置后端 id。
- * `--provider`、环境变量和 settings 共用这一处，保证三个入口的识别结果一致。
+ * 归一化逻辑放在 config/settings.ts（配置加载要用同一套规则校验 provider）；
+ * 这里保留旧导出，调用方不用改 import。
  */
-export function normalizeProviderId(input: string): Exclude<ProviderId, 'scripted'> | undefined {
-  const normalized = input.trim().toLowerCase()
-  if (normalized.length === 0) return undefined
-  if (normalized.startsWith('anthropic') || normalized === 'claude') return 'anthropic'
-  if (normalized.startsWith('openai') || normalized === 'compat') return 'openai-compat'
-  return undefined
-}
+export { normalizeProviderId }
 
 function inferProviderId(
   settings: Settings,
@@ -248,7 +238,7 @@ function inferProviderId(
   if (explicit) {
     const normalized = normalizeProviderId(explicit)
     if (normalized) return normalized
-    notes.push(`未知 provider "${explicit}"，按模型名推断`)
+    notes.push(`未知 provider "${explicit}"（可选值：${PROVIDER_CHOICES}），按模型名推断`)
   }
 
   // 没有显式 provider 时，环境变量里只有一个 Key，就用对应的后端。
@@ -311,14 +301,16 @@ export function formatMissingCredentials(auth: ProviderAuth): string {
  * 容易被误认为 Key 或 Base URL 配错，所以在创建任务前拦下并给出查询模型 id 的方法。
  * 不提供默认模型：同一个模型在直连、代理、自建端点上的名字各不相同。
  */
-export function formatMissingModel(auth?: ProviderAuth): string {
+export function formatMissingModel(auth?: ProviderAuth, settingsPath?: string): string {
   const endpoint = auth?.baseUrl ?? '(后端默认端点)'
+  const file = settingsPath ?? '~/.mod/settings.json'
   return [
     `未指定模型（后端 ${auth?.id ?? 'unknown'} · 端点 ${endpoint}）`,
-    '指定方式：',
-    '  mod --model <模型 id>',
-    '  settings.json 里写 "model": "<模型 id>"',
-    '  会话内 /model <模型 id>',
+    `请修改配置文件 ${file}，加入：`,
+    '  "model": "<模型 id>"',
+    '其他方式：',
+    '  mod --model <模型 id>   （仅本次运行）',
+    '  /model <模型 id>        （会话内切换）',
     'OpenAI 兼容端点可用 GET <baseUrl>/v1/models 查询可用 id。',
   ].join('\n')
 }

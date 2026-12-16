@@ -2,14 +2,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {
-  ModelProfileSchema,
-  ModelProfilesFileSchema,
-  loadModelProfiles,
-  profileToSettingsPatch,
-  saveModelProfiles,
-} from '../src/model/profiles'
-import { saveUserSettings } from '../src/config/settings'
+import { ModelProfileSchema, profileToSettingsPatch } from '../src/model/profiles'
+import { loadModelProfiles, saveModelProfiles, saveUserSettings } from '../src/config/settings'
 import { removeTempDir } from './helpers'
 
 const tempDirs: string[] = []
@@ -53,37 +47,34 @@ describe('model profiles', () => {
     ).toBe(false)
   })
 
-  it('拒绝重复 ID 和错误的版本号', () => {
-    expect(
-      ModelProfilesFileSchema.safeParse({ version: 1, profiles: [validProfile, validProfile] })
-        .success,
-    ).toBe(false)
-    expect(ModelProfilesFileSchema.safeParse({ version: 2, profiles: [] }).success).toBe(false)
+  it('拒绝重复 ID', async () => {
+    const home = await tempHome()
+    await expect(saveModelProfiles([validProfile, validProfile], home)).rejects.toThrow(
+      /重复的 profile id/,
+    )
   })
 
-  it('原子持久化并读取模型档案', async () => {
+  it('原子持久化到 settings.json 并读取模型档案', async () => {
     const home = await tempHome()
-    await saveModelProfiles({ version: 1, profiles: [validProfile] }, home)
+    await saveModelProfiles([validProfile], home)
     const loaded = await loadModelProfiles(home)
     expect(loaded.profiles).toHaveLength(1)
     expect(loaded.profiles[0]?.model).toBe('deepseek-chat')
-    const persisted = await fs.readFile(path.join(home, '.mod', 'models.json'), 'utf8')
+    const persisted = await fs.readFile(path.join(home, '.mod', 'settings.json'), 'utf8')
+    expect(persisted).toContain('"profiles"')
     expect(persisted).not.toContain('apiKey')
   })
 
   it('启用 Profile 只更新用户 settings，不把凭证写进去', async () => {
     const home = await tempHome()
     await saveModelProfiles(
-      {
-        version: 1,
-        profiles: [
-          ModelProfileSchema.parse({
-            ...validProfile,
-            authRequired: true,
-            allowPrivateNetwork: true,
-          }),
-        ],
-      },
+      [
+        ModelProfileSchema.parse({
+          ...validProfile,
+          authRequired: true,
+          allowPrivateNetwork: true,
+        }),
+      ],
       home,
     )
     await saveUserSettings(
@@ -134,7 +125,7 @@ describe('model profiles', () => {
   it('损坏文件给出明确错误，不静默退回空列表', async () => {
     const home = await tempHome()
     await fs.mkdir(path.join(home, '.mod'), { recursive: true })
-    await fs.writeFile(path.join(home, '.mod', 'models.json'), '{broken', 'utf8')
+    await fs.writeFile(path.join(home, '.mod', 'settings.json'), '{broken', 'utf8')
     await expect(loadModelProfiles(home)).rejects.toThrow(/不是合法 JSON/)
   })
 })

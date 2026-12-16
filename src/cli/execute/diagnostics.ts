@@ -8,7 +8,7 @@
 import path from 'node:path'
 import { promises as fs } from 'node:fs'
 
-import { loadSettings } from '../../config/settings'
+import { loadModelProfiles, loadSettings, userSettingsPath } from '../../config/settings'
 import { EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from '../../runtime/driver'
 import type { CliIo } from '../io'
 import { formatDoctorReport, formatSandboxUnavailableReport } from '../doctor'
@@ -18,9 +18,8 @@ import { AppError } from '../../shared/errors'
 import { resolveWorkspaceTrust } from '../approval'
 import { resolveProvider } from '../provider'
 import { resolveContextWindowTokens, resolveModelProfile } from '../../model/catalog'
-import { loadModelProfiles } from '../../model/profiles'
 import { loadCredentials } from '../credentials'
-import { TrustStore } from '../../mcp/trust'
+import { TrustStore } from '../../config/trust-store'
 import { applyModelOverrides, defaultStateFile } from '../args'
 
 export async function executeWorkspaceTrust(input: {
@@ -125,6 +124,7 @@ export async function executeDoctor(input: {
       format: 'text',
       // 与正式运行使用同一个状态文件
       sqliteFile: defaultStateFile(workspaceRoot, env, input.homeDir),
+      settingsPath: userSettingsPath(input.homeDir),
       ...(input.homeDir ? { homeDir: input.homeDir } : {}),
     })
   } catch (error) {
@@ -196,7 +196,15 @@ export async function executeDoctor(input: {
         `${JSON.stringify({ ...report, credentials, model, warnings: loaded.warnings }, null, 2)}\n`,
       )
     } else {
-      io.out(formatDoctorReport(report, resolution, settings, loaded.warnings))
+      io.out(
+        formatDoctorReport(
+          report,
+          resolution,
+          settings,
+          loaded.warnings,
+          userSettingsPath(input.homeDir),
+        ),
+      )
     }
     return EXIT_OK
   } finally {
@@ -308,9 +316,8 @@ export async function executeConfigValidate(input: {
 
 /** `mod config path`：只打印固定路径，不读文件。 */
 export function executeConfigPath(io: CliIo): number {
-  io.out('settings     ~/.mod/settings.json\n')
-  io.out('models       ~/.mod/models.json\n')
-  io.out('credentials  ~/.mod/credentials（仅 API Key）\n')
+  io.out('settings     ~/.mod/settings.json（模型、档案、工作区信任等）\n')
+  io.out('credentials   ~/.mod/credentials.json（仅 API Key）\n')
   io.out('state        ~/.mod/state.sqlite\n')
   return EXIT_OK
 }

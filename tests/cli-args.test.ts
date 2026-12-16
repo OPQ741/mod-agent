@@ -168,7 +168,7 @@ describe('cli/args · applyModelOverrides', () => {
     const result = applyModelOverrides(base, { baseUrl: embedded })
     expect(result).toEqual({
       ok: false,
-      error: '--base-url 不要内嵌用户名/密码：凭证只放环境变量或 ~/.mod/credentials',
+      error: '--base-url 不要内嵌用户名/密码：凭证只放环境变量或 ~/.mod/credentials.json',
     })
     expect(JSON.stringify(result)).not.toContain('secret')
   })

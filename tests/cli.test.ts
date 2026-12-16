@@ -23,8 +23,9 @@ import { renderEventText, parseOutputFormat, buildJsonResult } from '../src/cli/
 import { createInteractivePrompter, createDenyResolver } from '../src/cli/approval'
 import { EXIT_ERROR, EXIT_OK, EXIT_BLOCKED } from '../src/runtime/driver'
 import { SqliteStore } from '../src/store/sqlite'
-import { TrustStore } from '../src/mcp/trust'
-import { ModelProfileSchema, saveModelProfiles } from '../src/model/profiles'
+import { TrustStore } from '../src/config/trust-store'
+import { ModelProfileSchema } from '../src/model/profiles'
+import { saveModelProfiles } from '../src/config/settings'
 import { saveProfileCredential } from '../src/cli/credentials'
 import { removeTempDir, type TempWorkspace } from './helpers'
 
@@ -594,15 +595,12 @@ describe('CLI · doctor 与 config', () => {
     expect(result.stdout).not.toContain('sk-ant-first-run')
     expect(result.stderr).not.toContain('sk-ant-first-run')
 
-    const file = path.join(homeDir, '.mod', 'credentials')
+    const file = path.join(homeDir, '.mod', 'credentials.json')
     const raw = await fs.readFile(file, 'utf8')
-    const parsed = JSON.parse(raw) as {
-      provider?: string
-      anthropic?: { apiKey?: string }
-    }
+    const parsed = JSON.parse(raw) as { keys?: Record<string, unknown> }
     // 凭证文件只放 Key：provider 的唯一归属是 settings.json
-    expect(parsed.provider).toBeUndefined()
-    expect(parsed.anthropic?.apiKey).toBe('sk-ant-first-run')
+    expect(Object.keys(parsed)).toEqual(['keys'])
+    expect(parsed.keys?.anthropic).toBe('sk-ant-first-run')
 
     const settings = JSON.parse(
       await fs.readFile(path.join(homeDir, '.mod', 'settings.json'), 'utf8'),
@@ -622,7 +620,7 @@ describe('CLI · doctor 与 config', () => {
 
     expect(result.code).toBe(EXIT_OK)
     expect(result.stdout).toContain('已跳过配置')
-    await expect(fs.access(path.join(homeDir, '.mod', 'credentials'))).rejects.toThrow()
+    await expect(fs.access(path.join(homeDir, '.mod', 'credentials.json'))).rejects.toThrow()
   })
 
   it('首次交互选择 OpenAI 兼容：Key 进 credentials，provider/Base URL 进 settings', async () => {
@@ -638,14 +636,11 @@ describe('CLI · doctor 与 config', () => {
     expect(result.stdout).toContain('已就绪：OpenAI 兼容')
     expect(result.stdout).not.toContain('sk-openai-first-run')
 
-    const raw = await fs.readFile(path.join(homeDir, '.mod', 'credentials'), 'utf8')
-    const parsed = JSON.parse(raw) as {
-      provider?: string
-      openai?: { apiKey?: string; baseUrl?: string }
-    }
-    expect(parsed.provider).toBeUndefined()
-    expect(parsed.openai?.apiKey).toBe('sk-openai-first-run')
-    expect(parsed.openai?.baseUrl).toBeUndefined()
+    const raw = await fs.readFile(path.join(homeDir, '.mod', 'credentials.json'), 'utf8')
+    const parsed = JSON.parse(raw) as { keys?: Record<string, unknown> }
+    expect(Object.keys(parsed)).toEqual(['keys'])
+    expect(parsed.keys?.['openai-compat']).toBe('sk-openai-first-run')
+    expect(raw).not.toContain('baseUrl')
 
     const settings = JSON.parse(
       await fs.readFile(path.join(homeDir, '.mod', 'settings.json'), 'utf8'),
@@ -806,10 +801,10 @@ describe('CLI · 自定义模型与端点', () => {
     expect(result.stderr).not.toContain('sk-ant-set-key')
 
     const parsed = JSON.parse(
-      await fs.readFile(path.join(homeDir, '.mod', 'credentials'), 'utf8'),
-    ) as { provider?: string; anthropic?: { apiKey?: string } }
-    expect(parsed.provider).toBeUndefined()
-    expect(parsed.anthropic?.apiKey).toBe('sk-ant-set-key')
+      await fs.readFile(path.join(homeDir, '.mod', 'credentials.json'), 'utf8'),
+    ) as { keys?: Record<string, unknown> }
+    expect(Object.keys(parsed)).toEqual(['keys'])
+    expect(parsed.keys?.anthropic).toBe('sk-ant-set-key')
   })
 
   it('config set-key --provider：写进指定槽位，并与 settings.provider 不一致时告警', async () => {
@@ -832,9 +827,9 @@ describe('CLI · 自定义模型与端点', () => {
     expect(result.stdout).toContain('后端 anthropic')
     expect(result.stderr).toContain('settings.provider 是 openai-compat')
     const parsed = JSON.parse(
-      await fs.readFile(path.join(homeDir, '.mod', 'credentials'), 'utf8'),
-    ) as { anthropic?: { apiKey?: string } }
-    expect(parsed.anthropic?.apiKey).toBe('sk-ant-other-slot')
+      await fs.readFile(path.join(homeDir, '.mod', 'credentials.json'), 'utf8'),
+    ) as { keys?: Record<string, unknown> }
+    expect(parsed.keys?.anthropic).toBe('sk-ant-other-slot')
   })
 
   it('config set-key 非交互：拒绝写入并指向环境变量', async () => {
@@ -844,7 +839,7 @@ describe('CLI · 自定义模型与端点', () => {
     expect(result.code).toBe(EXIT_ERROR)
     expect(result.stderr).toContain('不支持隐藏输入')
     expect(result.stderr).toContain('ANTHROPIC_API_KEY')
-    await expect(fs.access(path.join(homeDir, '.mod', 'credentials'))).rejects.toThrow()
+    await expect(fs.access(path.join(homeDir, '.mod', 'credentials.json'))).rejects.toThrow()
   })
 
   it('非法 --provider → 退出码 1，且说清可选值', async () => {
@@ -898,7 +893,7 @@ describe('CLI · 自定义模型与端点', () => {
       baseUrl: 'https://api.deepseek.com/v1',
       authRequired: true,
     })
-    await saveModelProfiles({ version: 1, profiles: [profile] }, homeDir)
+    await saveModelProfiles([profile], homeDir)
     await saveProfileCredential({ credentialRef: 'deepseek', apiKey: 'deepseek-test-key' }, homeDir)
 
     const result = await run(['--model', 'claude-sonnet-4'], {
@@ -961,6 +956,9 @@ describe('CLI · 自定义模型与端点', () => {
     expect(result.stderr).toContain('--model')
     expect(result.stderr).toContain('settings.json')
     expect(result.stderr).toContain('/model')
+    // 直接给出可修改的用户配置文件绝对路径与可复制的配置片段
+    expect(result.stderr).toContain(path.join(homeDir, '.mod', 'settings.json'))
+    expect(result.stderr).toContain('"model": "<模型 id>"')
     // 预检发生在 createTask 之前：不该留下一条 queued/executing 的假任务
     expect(result.stderr).not.toContain('queued')
     expect(result.stderr).not.toContain('executing')
@@ -995,7 +993,10 @@ describe('CLI · config validate/path', () => {
 
     const paths = await run(['config', 'path'], { cwd, homeDir })
     expect(paths.code).toBe(EXIT_OK)
-    expect(paths.stdout).toContain('~/.mod/models.json')
+    expect(paths.stdout).toContain('~/.mod/settings.json')
+    expect(paths.stdout).toContain('~/.mod/credentials.json')
+    expect(paths.stdout).not.toContain('models.json')
+    expect(paths.stdout).not.toContain('trust-store.json')
     expect(paths.stdout).not.toContain(homeDir)
   })
 
@@ -1012,10 +1013,26 @@ describe('CLI · config validate/path', () => {
     expect(result.stderr).toContain('配置校验未通过')
     expect(result.stderr).toContain('baseURL')
   })
+
+  it('provider 拼写错误：提示来源文件与合法取值，config validate 返回失败', async () => {
+    const { cwd, homeDir } = await setup()
+    const settingsFile = path.join(homeDir, '.mod', 'settings.json')
+    await fs.mkdir(path.dirname(settingsFile), { recursive: true })
+    await fs.writeFile(
+      settingsFile,
+      JSON.stringify({ provider: 'authropic', model: 'claude-sonnet-4' }),
+      'utf8',
+    )
+    const result = await run(['config', 'validate'], { cwd, homeDir })
+    expect(result.code).toBe(EXIT_ERROR)
+    expect(result.stderr).toContain(settingsFile)
+    expect(result.stderr).toContain('authropic')
+    expect(result.stderr).toContain('anthropic | openai-compat')
+  })
   it('validate 检测损坏的模型档案并返回失败退出码', async () => {
     const { cwd, homeDir } = await setup()
     await fs.mkdir(path.join(homeDir, '.mod'), { recursive: true })
-    await fs.writeFile(path.join(homeDir, '.mod', 'models.json'), '{broken', 'utf8')
+    await fs.writeFile(path.join(homeDir, '.mod', 'settings.json'), '{broken', 'utf8')
     const result = await run(['config', 'validate'], { cwd, homeDir })
     expect(result.code).toBe(EXIT_ERROR)
     expect(result.stderr).toContain('不是合法 JSON')
@@ -1126,9 +1143,9 @@ describe('CLI · models Profile 管理', () => {
     expect(setKey.stderr).not.toContain('sk-profile-secret')
 
     const credentials = JSON.parse(
-      await fs.readFile(path.join(homeDir, '.mod', 'credentials'), 'utf8'),
-    ) as { profiles?: Record<string, { apiKey?: string }> }
-    expect(credentials.profiles?.['deepseek-prod']?.apiKey).toBe('sk-profile-secret')
+      await fs.readFile(path.join(homeDir, '.mod', 'credentials.json'), 'utf8'),
+    ) as { keys?: Record<string, unknown> }
+    expect(credentials.keys?.['deepseek-prod']).toBe('sk-profile-secret')
 
     const use = await run(['models', 'use', 'deepseek'], { cwd, homeDir })
     expect(use.code).toBe(EXIT_OK)

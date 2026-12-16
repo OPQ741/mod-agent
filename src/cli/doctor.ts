@@ -79,6 +79,7 @@ export function formatDoctorReport(
   auth: ProviderAuth,
   settings: Settings,
   warnings: readonly string[] = [],
+  settingsPath?: string,
 ): string {
   const profile = resolveModelProfile(settings.model)
   const contextWindowTokens = resolveContextWindowTokens(
@@ -98,7 +99,7 @@ export function formatDoctorReport(
       : auth.credentialSource === 'profile'
         ? 'Model Profile 凭证'
         : auth.credentialSource === 'file'
-          ? '本地文件 ~/.mod/credentials'
+          ? '本地文件 ~/.mod/credentials.json'
           : '来源未知'
     : '无'
 
@@ -188,12 +189,14 @@ export function formatDoctorReport(
   )
 
   if (!settings.model && (auth.id === 'anthropic' || auth.id === 'openai-compat')) {
-    lines.push('提示        未指定模型：用 --model 或 settings.json 的 model 指定')
+    lines.push(
+      `提示        未指定模型：在 ${settingsPath ?? '~/.mod/settings.json'} 写入 "model"，或用 --model 指定`,
+    )
   }
 
   if (!auth.credentialsPresent && auth.authRequired) {
     lines.push(
-      `修复        设置 ${auth.credentialEnv ?? '对应 API Key'}，或写入 ~/.mod/credentials`,
+      `修复        设置 ${auth.credentialEnv ?? '对应 API Key'}，或写入 ~/.mod/credentials.json`,
     )
   }
 

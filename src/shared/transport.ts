@@ -6,8 +6,8 @@
  * Chat Completions 的请求体，但要求的头和版本参数各不相同，所以单独成层。
  *
  * 三条约束（security.md §5 的延伸）：
- * - 凭证只来自环境变量或 `~/.mod/credentials`，头和 query 的取值只允许字面量
- *   （非密）或 `${ENV_VAR}` 占位，`looksLikeSecret` 拦住把 key 直接写进 models.json。
+ * - 凭证只来自环境变量或 `~/.mod/credentials.json`，头和 query 的取值只允许字面量
+ *   （非密）或 `${ENV_VAR}` 占位，`looksLikeSecret` 拦住把 key 直接写进 settings.json。
  * - baseUrl 禁止带 query / fragment，版本参数写在 `extraQuery`，避免 token 混进 URL。
  * - `authorization` / `x-api-key` / `api-key` / `content-type` 由适配器管理，
  *   要换鉴权头改 `authStyle`，不允许两个来源写同一个头。
@@ -78,7 +78,8 @@ const TransportValueSchema = z
     if (looksLikeSecret(value)) {
       ctx.addIssue({
         code: 'custom',
-        message: '疑似凭证：配置里只允许写 ${ENV_VAR} 占位，凭证请放环境变量或 ~/.mod/credentials',
+        message:
+          '疑似凭证：配置里只允许写 ${ENV_VAR} 占位，凭证请放环境变量或 ~/.mod/credentials.json',
       })
     }
   })
@@ -187,7 +188,7 @@ function expandMap(
     if (value === undefined || value === '') {
       throw new AppError(
         'INVALID_INPUT',
-        `${label} ${name} 引用的环境变量 ${variable} 未设置；先导出它，或在 ~/.mod/credentials 配置凭证`,
+        `${label} ${name} 引用的环境变量 ${variable} 未设置；先导出它，或在 ~/.mod/credentials.json 配置凭证`,
       )
     }
     out[name] = value

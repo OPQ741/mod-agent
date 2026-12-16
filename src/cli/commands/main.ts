@@ -32,7 +32,7 @@ export function registerMainCommand(program: Command, deps: CommandDeps, version
     .option('--provider <id>', '指定后端：anthropic | openai-compat（含所有 OpenAI 兼容端点）')
     .option(
       '--base-url <url>',
-      '指定模型端点（代理 / 自建 / 兼容服务）；API Key 仍只走环境变量或 ~/.mod/credentials',
+      '指定模型端点（代理 / 自建 / 兼容服务）；API Key 仍只走环境变量或 ~/.mod/credentials.json',
     )
     .option('--settings <file|json>', '额外一层配置（文件或内联 JSON）')
     .option('--script <file>', '离线回放：按文件里的决策序列跑，不联网')

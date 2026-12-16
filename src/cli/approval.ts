@@ -15,7 +15,8 @@ import { existsSync } from 'node:fs'
 import path from 'node:path'
 import type { CliIo } from './io'
 import type { ApprovalResolution, ApprovalResolver, PendingApproval } from '../runtime/driver'
-import { TrustStore, type McpServerStartupRequest } from '../mcp/trust'
+import type { McpServerStartupRequest } from '../mcp/trust'
+import { TrustStore } from '../config/trust-store'
 
 export function createInteractivePrompter(io: CliIo): ApprovalResolver {
   return async (request: PendingApproval): Promise<ApprovalResolution> => {
@@ -197,7 +198,7 @@ export async function resolveWorkspaceTrust(
     }
     try {
       await store.trustWorkspace(options.workspaceRoot)
-      io.err('[工作区信任] 已保存当前工作区信任。（~/.mod/trust-store.json）\n')
+      io.err('[工作区信任] 已保存当前工作区信任。（~/.mod/settings.json）\n')
       return true
     } catch (error) {
       io.err(

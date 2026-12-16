@@ -15,7 +15,12 @@
 
 import { z } from 'zod'
 import { OutputStyleSchema } from '../shared/contracts'
-import { isRecord } from '../shared/guards'
+import { errnoCode, isRecord } from '../shared/guards'
+import {
+  ModelProfileSchema,
+  type ModelProfile,
+  type ModelProfileInput,
+} from '../shared/model-profiles'
 import { HttpUrlSchema } from '../shared/url'
 import { TransportFields } from '../shared/transport'
 import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -34,6 +39,21 @@ export const PermissionRuleSchema = z.string().min(1)
  * 避免 model 反向依赖 config。这里 re-export 给既有调用点。
  */
 export { HttpUrlSchema }
+
+/**
+ * 把用户输入的 provider 名归一化成内置后端 id。
+ * `--provider`、环境变量和 settings 共用这一处，保证三个入口的识别结果一致。
+ */
+export function normalizeProviderId(input: string): 'anthropic' | 'openai-compat' | undefined {
+  const normalized = input.trim().toLowerCase()
+  if (normalized.length === 0) return undefined
+  if (normalized.startsWith('anthropic') || normalized === 'claude') return 'anthropic'
+  if (normalized.startsWith('openai') || normalized === 'compat') return 'openai-compat'
+  return undefined
+}
+
+/** settings 里 `provider` 的合法取值提示。 */
+export const PROVIDER_CHOICES = 'anthropic | openai-compat'
 
 /**
  * 外部 MCP server 声明。
@@ -65,6 +85,25 @@ export const McpServerConfigSchema = z.union([
 ])
 
 export const McpServersSchema = z.record(z.string(), McpServerConfigSchema)
+
+/** 工作区信任与 MCP 启动指纹（存放在用户级 settings.json 的 `trust` 字段）。 */
+export const TrustEntrySchema = z
+  .object({
+    workspaceRoot: z.string().min(1),
+    serverName: z.string().min(1),
+    fingerprint: z.string().regex(/^[a-f0-9]{64}$/i),
+  })
+  .strict()
+
+export const TrustSchema = z
+  .object({
+    workspaces: z.array(z.string().min(1)).default([]),
+    entries: z.array(TrustEntrySchema).default([]),
+  })
+  .strict()
+
+export type TrustEntry = z.infer<typeof TrustEntrySchema>
+export type TrustSettings = z.infer<typeof TrustSchema>
 
 export const SettingsSchema = z.object({
   /**
@@ -270,6 +309,10 @@ export const SettingsSchema = z.object({
     ]),
   /** 环境变量白名单补充项。 */
   envAllowlist: z.array(z.string()).default([]),
+  /** 可复用的模型连接档案（用户级；API Key 存 `~/.mod/credentials.json`）。 */
+  profiles: z.array(ModelProfileSchema).default([]),
+  /** 工作区信任与 MCP 启动指纹（仅用户级 settings.json 生效）。 */
+  trust: TrustSchema.optional(),
 })
 export type Settings = z.infer<typeof SettingsSchema>
 export type SettingsInput = z.input<typeof SettingsSchema>
@@ -325,6 +368,7 @@ export const DEFAULT_SETTINGS: Settings = {
     'temp',
   ],
   envAllowlist: [],
+  profiles: [],
 }
 
 /** 需要跨层取并集的数组键（点分路径）。 */
@@ -520,7 +564,7 @@ export interface LoadedSettings {
  * settings 里不应出现凭证。
  *
  * SettingsSchema 会静默丢弃未知字段，写进 settings 的 key 既不报错也不生效，
- * 直到请求 401 才暴露，所以这里显式警告，提示改用环境变量或 `~/.mod/credentials`。
+ * 直到请求 401 才暴露，所以这里显式警告，提示改用环境变量或 `~/.mod/credentials.json`。
  */
 const CREDENTIAL_LIKE_KEY = /^(api[-_]?key|apikey|token|secret|password|credential|credentials)$/i
 
@@ -550,7 +594,22 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     const suspicious = credentialLikeKeys(values)
     if (suspicious.length === 0) return
     warnings.push(
-      `${source} 里出现疑似凭证字段 ${suspicious.join(', ')}：配置层不读取凭证，key 请改用环境变量或 ~/.mod/credentials`,
+      `${source} 里出现疑似凭证字段 ${suspicious.join(', ')}：配置层不读取凭证，key 请改用环境变量或 ~/.mod/credentials.json`,
+    )
+  }
+
+  /**
+   * provider 写错（如 `authropic`）此前只在运行时静默回退到按模型名推断，
+   * 用户看不到来源文件与合法取值。这里按层校验，`mod config validate` 也会因此失败。
+   */
+  const warnInvalidProvider = (values: SettingsInput, source: string): void => {
+    if (!isRecord(values)) return
+    const provider = values.provider
+    if (typeof provider !== 'string' || provider.trim().length === 0) return
+    if (normalizeProviderId(provider)) return
+    warnings.push(
+      `${source} 的 provider "${provider}" 无效，可选值为 ${PROVIDER_CHOICES}；` +
+        '当前会按模型名推断后端，请修改该文件。',
     )
   }
 
@@ -559,6 +618,7 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     const parsed = await readSettingsFile(managedPath)
     if (parsed.ok) {
       warnCredentialKeys(parsed.value, managedPath)
+      warnInvalidProvider(parsed.value, managedPath)
       layers.push({ name: 'managed', source: managedPath, values: parsed.value })
     } else {
       // managed 解析失败直接拒绝启动
@@ -572,6 +632,7 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     const parsed = await readSettingsInput(options.cliSettings)
     if (parsed.ok) {
       warnCredentialKeys(parsed.value, '--settings')
+      warnInvalidProvider(parsed.value, '--settings')
       const unknown = unknownSettingsKeys(parsed.value)
       if (unknown.length > 0) {
         warnings.push(
@@ -598,6 +659,7 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     const parsed = await readSettingsFile(file)
     if (parsed.ok) {
       warnCredentialKeys(parsed.value, file)
+      warnInvalidProvider(parsed.value, file)
       const unknown = unknownSettingsKeys(parsed.value)
       if (unknown.length > 0) {
         warnings.push(
@@ -619,6 +681,61 @@ export function userSettingsPath(homeDir: string = os.homedir()): string {
 /** 展示给用户的固定路径，不暴露真实 HOME。 */
 export function displaySettingsPath(): string {
   return '~/.mod/settings.json'
+}
+
+/**
+ * 读取用户 settings.json 里的模型档案（`profiles` 字段）。
+ * 文件不存在视为还没有档案；JSON 损坏或 schema 不合法时明确报错，不静默退回空列表。
+ */
+export async function loadModelProfiles(
+  homeDir: string = os.homedir(),
+): Promise<{ profiles: ModelProfile[] }> {
+  const file = userSettingsPath(homeDir)
+  let raw: string
+  try {
+    raw = await readFile(file, 'utf8')
+  } catch (error) {
+    if (errnoCode(error) === 'ENOENT') return { profiles: [] }
+    throw new Error(
+      `无法读取模型配置 ${file}: ${error instanceof Error ? error.message : String(error)}`,
+      { cause: error },
+    )
+  }
+  let json: unknown
+  try {
+    json = JSON.parse(raw)
+  } catch {
+    throw new Error(`模型配置 ${file} 不是合法 JSON；请备份后修复`)
+  }
+  if (!isRecord(json)) throw new Error(`模型配置 ${file} 必须是 JSON 对象`)
+  const parsed = z.array(ModelProfileSchema).safeParse(json.profiles ?? [])
+  if (!parsed.success) {
+    const detail = parsed.error.issues
+      .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
+      .join('; ')
+    throw new Error(`模型配置 ${file} 校验失败：${detail}`)
+  }
+  const seen = new Set<string>()
+  for (const profile of parsed.data) {
+    if (seen.has(profile.id))
+      throw new Error(`模型配置 ${file} 校验失败：重复的 profile id：${profile.id}`)
+    seen.add(profile.id)
+  }
+  return { profiles: parsed.data }
+}
+
+/** 写入用户 settings.json 的 `profiles` 字段，保留文件里的其它配置。 */
+export async function saveModelProfiles(
+  profiles: readonly ModelProfileInput[],
+  homeDir: string = os.homedir(),
+): Promise<string> {
+  const checked = z.array(ModelProfileSchema).parse(profiles)
+  const seen = new Set<string>()
+  for (const profile of checked) {
+    if (seen.has(profile.id)) throw new Error(`模型配置校验失败：重复的 profile id：${profile.id}`)
+    seen.add(profile.id)
+  }
+  return saveUserSettings({ profiles: checked }, homeDir)
 }
 
 /**
