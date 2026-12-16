@@ -5,7 +5,7 @@
  * 两边共用这里的解析，两个协议适配器互不依赖。
  */
 
-import { isRecord } from '../shared/guards'
+import { isRecord } from '../../shared/guards'
 
 export type ParsedToolArgs =
   { ok: true; value: Record<string, unknown> } | { ok: false; error: string }

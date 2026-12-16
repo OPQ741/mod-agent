@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 
 import { HttpUrlSchema, SettingsSchema, loadSettings } from '../src/config/settings'
-import { AnthropicProvider } from '../src/model/anthropic'
+import { AnthropicProvider } from '../src/model/providers/anthropic'
 import { AgentRuntime } from '../src/runtime/runtime'
 import { MemoryStore } from '../src/store/memory'
 import { Metrics, noopLogger } from '../src/observability/logger'

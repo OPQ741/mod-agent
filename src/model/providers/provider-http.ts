@@ -7,8 +7,8 @@
  * 这里不设超时。超时归网关（`gateway.ts` 用 AbortSignal 统一管），避免两个超时互相打断。
  */
 
-import { AppError } from '../shared/errors'
-import { appendQuery } from '../shared/transport'
+import { AppError } from '../../shared/errors'
+import { appendQuery } from '../../shared/transport'
 
 /**
  * HTTP 状态码 → 可重试性可由上层判断的 AppError。

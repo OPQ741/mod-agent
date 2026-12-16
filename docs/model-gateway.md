@@ -108,7 +108,7 @@ mod models add --id azure --provider openai-compat --model gpt-4o \
 
 传输解决了"请求怎么到达"，还剩一层：请求体里的字段名各家不统一。同一个 Chat Completions 形状，o 系列 / gpt-5 拒收 `max_tokens`（只认 `max_completion_tokens`）且拒收非默认 `temperature`；部分网关不认 `stream_options.include_usage`；`reasoning_effort` 只有一部分实现支持。把这些写死进适配器，接一个推理模型就 400 一次。
 
-策略分两层（`src/model/dialect.ts`）：
+策略分两层（`src/model/providers/dialect.ts`）：
 
 1. 按模型名预判：`^(o[1-9]|gpt-5)` 直接发 `max_completion_tokens` 且不发 `temperature`，省掉一次必然失败的往返。只猜这两个前缀——猜错要付一次重试，多猜只是多付；
 2. 按 400 降级：报错里必须同时出现参数名与否定词（`unsupported` / `does not support` / `unrecognized` / `unknown parameter` / `invalid`）才视为方言问题。`max_tokens is too large: 8192 > 4096` 不含否定词，原样抛给用户。把它当兼容问题重发，只会让真实配置错误多绕一圈、原因还被藏起来。
@@ -272,7 +272,7 @@ Anthropic 接口要求缓存点用 `cache_control` 标记，系统提示词里�
 
 走 SSE（Server-Sent Events）拿逐 token 事件，主要价值是**首字延迟（TTFT）**：用户在模型开始生成的几百毫秒内就看到内容，而不是等整段生成完。网关把各后端的 SSE 事件归一化为统一事件流：文本增量、工具块开始、参数增量、工具块完整、消息结束、用量、错误。异常时可从最近一次完成的工具块恢复，而非丢弃整轮。
 
-当前实现（`src/model/streaming.ts` + 两个 provider 的 `generateStream` + `ModelGateway.stream`）落的是其中最小可用的部分：
+当前实现（`src/model/providers/streaming.ts` + 两个 provider 的 `generateStream` + `ModelGateway.stream`）落的是其中最小可用的部分：
 
 - 归一化事件只有文本增量、工具块开始、参数增量、块结束与"最终响应"，`thinking` 增量单独一路（不渲染）；
 - 增量与非流式的**结果一致性由构造保证**：流式只负责把增量拼回与非流式同形状的原始响应，最后交给同一个 `parseXxxResponse`，不重写一遍映射；

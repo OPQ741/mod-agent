@@ -199,8 +199,8 @@ Hook 必须在策略判定之前：钩子能改写入参，先判定后执行会
 
 **6. ✅ 两个 provider 适配器的重复已消除（2026-12-10 落地）。** 抽了三个纯搬移模块，行为零变化：
 
-- `model/provider-http.ts`（103 行）——`classifyHttpError`、`parseRetryAfter`、`postJson()`，私有 `safeReadBody` / `isAbortError`。两个适配器的 `post()` 现在都是一次 `postJson({ url, headers, body, fetchImpl, signal })`：取消 → `MODEL_TIMEOUT`、网络 → `MODEL_NETWORK`、非 2xx → `classifyHttpError`，只有一份实现。文件头写明"不设超时，超时归网关"，避免和 `gateway.ts` 的 300 s 重复。
-- `model/message-blocks.ts`（27 行）——`stringifyBlocks(blocks: readonly TextualBlock[])`，用结构最小契约代替两套 `ContentBlock` 类型；`thinking` / `tool_use` 一律返回空串，和原实现一致。
+- `model/providers/provider-http.ts`（103 行）——`classifyHttpError`、`parseRetryAfter`、`postJson()`，私有 `safeReadBody` / `isAbortError`。两个适配器的 `post()` 现在都是一次 `postJson({ url, headers, body, fetchImpl, signal })`：取消 → `MODEL_TIMEOUT`、网络 → `MODEL_NETWORK`、非 2xx → `classifyHttpError`，只有一份实现。文件头写明"不设超时，超时归网关"，避免和 `gateway.ts` 的 300 s 重复。
+- `model/providers/message-blocks.ts`（27 行）——`stringifyBlocks(blocks: readonly TextualBlock[])`，用结构最小契约代替两套 `ContentBlock` 类型；`thinking` / `tool_use` 一律返回空串，和原实现一致。
 - `shared/casts.ts`（18 行）——`asRecord`、`numberOr`，同时收掉 `tools/executor.ts` 里的第三份 `asRecord`。
 
 顺带解开一处协议耦合：`anthropic.ts` 原本反过来从 `openai-compat.ts` 借 5 个 helper。结果两个适配器从 525 / 575 行降到 495 / 505 行，`model/` 净增 30 行但重复逻辑归零；`tests/model.test.ts` 的 `classifyHttpError` / `parseRetryAfter` 改从 `provider-http.js` 导入。校验：`npm run typecheck`、`npm test`（783 通过 / 4 跳过）、`npm run eval`（39/39，53.6 s）、`npm run lint` 全绿。纯搬移不改变任何可观测行为，上述校验即回归证据。

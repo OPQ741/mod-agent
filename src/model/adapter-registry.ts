@@ -7,8 +7,8 @@
  *
  * 传输参数（鉴权风格 / 附加头 / query）在这里只透传，属于配置而非协议。
  */
-import { AnthropicProvider } from './anthropic'
-import { OpenAICompatProvider } from './openai-compat'
+import { AnthropicProvider } from './providers/anthropic'
+import { OpenAICompatProvider } from './providers/openai-compat'
 import type { ModelAuthStyle } from '../shared/transport'
 import type { ModelPricing, ModelProvider } from './types'
 

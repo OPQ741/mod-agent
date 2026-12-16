@@ -15,7 +15,7 @@
  * 每个参数只会降级一次，全部降完后 `degrade` 返回 `undefined`，调用方抛出原始错误。
  */
 
-import { AppError } from '../shared/errors'
+import { AppError } from '../../shared/errors'
 
 export type MaxTokensField = 'max_tokens' | 'max_completion_tokens' | 'none'
 

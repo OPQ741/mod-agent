@@ -71,7 +71,7 @@ flowchart TD
   - `lifecycle.ts`（`TaskLifecycle`）：状态迁移，createTask / pause / cancel / resume / decideApproval / isApproved。`appendEvent` 故意留在门面，生命周期只拿回调写事件——"事件只能由 runtime 发"这条不变量必须有唯一落点。`TASK_LEASE_TTL_MS` 以 `leaseTtlMs` 注入，`run()` 与 `resume()` 必须同值，否则续跑会提前丢租约。
   - `turn.ts`（`TaskRunner`）：单次执行，`run()` 与 `runInternal()`。对外签名 `AsyncGenerator<TaskEvent, LoopOutcome, void>` 不变，门面只做 `return yield*` 委托——裸 `yield*` 会丢 `LoopOutcome`，消费端拿不到终止结果。
   - `capabilities.ts`（`CapabilityAssembler`）：能力装配，内置工具注册、插件包、项目技能、MCP server 探测。`isActive` / `hasPlan` 走 `peekTaskState` 而不是 `taskState`——查询不得顺手创建空状态。
-- **禁止依赖**：`cli`、`sdk`；不得 import `node:fs` / `node:child_process`（白名单两处：`loop/artifacts.ts` 落产物、`runtime.ts` 写计划文件与解析工作区路径）；不得直接引用 `model/anthropic`、`model/openai-compat`，只能经 `ModelGateway`。
+- **禁止依赖**：`cli`、`sdk`；不得 import `node:fs` / `node:child_process`（白名单两处：`loop/artifacts.ts` 落产物、`runtime.ts` 写计划文件与解析工作区路径）；不得直接引用 `model/providers/anthropic`、`model/providers/openai-compat`，只能经 `ModelGateway`。
 - **失败语义**：业务错误一律 `AppError` + `ErrorCode`；非法状态转换抛 `IllegalTransitionError`，不吞。拒绝次数达上限返回 `DENIAL_LIMIT_REACHED` 并让任务进 `failed`——这属于控制流，不做异常穿透。预算、无进展、取消、超时分别映射 `BUDGET_EXCEEDED` / `NO_PROGRESS` / `CANCELLED` / `TASK_EXPIRED`。终态只有四种：`completed` / `failed` / `cancelled` / `expired`。
 - **可观测事件**：`TASK_EVENT_TYPES` 的全部 emit 点都在 `runtime/loop/`（`events.ts` 提供 `emit` 与 seq 分配）。其他层只返回结果或回调，由 runtime 转成事件——包括模型层的 `retry.api`（gateway 通过 `onRetry` 回调交上来）和沙箱的输出增量。
 

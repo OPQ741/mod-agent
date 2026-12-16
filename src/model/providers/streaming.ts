@@ -8,10 +8,10 @@
  * 3. SSE 只做行解析，各后端的 `event:` 名与字段差异留在各自 provider 里。
  */
 
-import { isRecord } from '../shared/guards'
+import { isRecord } from '../../shared/guards'
 
-export type { ModelDelta, ModelStreamChunk } from './types'
-export { isModelStreamEnd } from './types'
+export type { ModelDelta, ModelStreamChunk } from '../types'
+export { isModelStreamEnd } from '../types'
 
 /** 一条 SSE 事件：`event:` 名（可选）与拼接后的 `data:` 正文。 */
 export interface SseEvent {

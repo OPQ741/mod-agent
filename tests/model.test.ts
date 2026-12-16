@@ -18,14 +18,14 @@ import {
   parseArgsSafely,
   parseOpenAIResponse,
   toOpenAIMessages,
-} from '../src/model/openai-compat'
-import { classifyHttpError, parseRetryAfter } from '../src/model/provider-http'
+} from '../src/model/providers/openai-compat'
+import { classifyHttpError, parseRetryAfter } from '../src/model/providers/provider-http'
 import {
   AnthropicProvider,
   mapStopReason,
   parseAnthropicResponse,
   toAnthropicMessage,
-} from '../src/model/anthropic'
+} from '../src/model/providers/anthropic'
 import { ScriptExhaustedError, ScriptedProvider, ask, final, toolUse } from '../src/model/scripted'
 import {
   estimateCost,

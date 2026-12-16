@@ -50,7 +50,7 @@ const BOUNDARIES = [
     files: ['src/runtime/**/*.ts'],
     forbidLayers: ['cli', 'sdk'],
     forbidBuiltins: ['node:fs', 'node:child_process'],
-    forbidFiles: ['../model/anthropic.js', '../model/openai-compat.js'],
+    forbidFiles: ['../model/providers/anthropic.js', '../model/providers/openai-compat.js'],
     reason: 'runtime 是内核，不得反向依赖前端（cli / sdk）。',
     builtinReason:
       'runtime 不得直接读盘或起子进程：workspace I/O 与命令执行都要经注入的接口（architecture.md §5）。',
@@ -65,7 +65,7 @@ const BOUNDARIES = [
     files: ['src/runtime/loop/artifacts.ts', 'src/runtime/runtime.ts'],
     forbidLayers: ['cli', 'sdk'],
     forbidBuiltins: ['node:child_process'],
-    forbidFiles: ['../model/anthropic.js', '../model/openai-compat.js'],
+    forbidFiles: ['../model/providers/anthropic.js', '../model/providers/openai-compat.js'],
     reason: 'runtime 是内核，不得反向依赖前端（cli / sdk）。',
     builtinReason: 'runtime 不得直接起子进程：命令执行一律经 sandbox（architecture.md §5）。',
     fileReason: 'runtime 只能经 ModelGateway 调模型，不得直接引用厂商适配器（ADR-6）。',

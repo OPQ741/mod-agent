@@ -13,11 +13,11 @@
 
 import { afterEach, describe, expect, it } from 'vitest'
 
-import { AnthropicProvider, parseAnthropicResponse } from '../src/model/anthropic'
-import { OpenAICompatProvider, parseOpenAIResponse } from '../src/model/openai-compat'
+import { AnthropicProvider, parseAnthropicResponse } from '../src/model/providers/anthropic'
+import { OpenAICompatProvider, parseOpenAIResponse } from '../src/model/providers/openai-compat'
 import { ModelGateway } from '../src/model/gateway'
 import { ScriptedProvider, final } from '../src/model/scripted'
-import { parseSseBlock, readSseEvents } from '../src/model/streaming'
+import { parseSseBlock, readSseEvents } from '../src/model/providers/streaming'
 import type { TaskEventPayload } from '../src/shared/contracts'
 import type {
   ModelProvider,

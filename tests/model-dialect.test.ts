@@ -11,8 +11,8 @@
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { degrade, initialDialect, unsupportedParam } from '../src/model/dialect'
-import { OpenAICompatProvider } from '../src/model/openai-compat'
+import { degrade, initialDialect, unsupportedParam } from '../src/model/providers/dialect'
+import { OpenAICompatProvider } from '../src/model/providers/openai-compat'
 import { AppError } from '../src/shared/errors'
 import { findModelPreset, MODEL_PRESETS } from '../src/model/presets'
 import type { ModelRequest } from '../src/model/types'

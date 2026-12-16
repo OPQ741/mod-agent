@@ -14,7 +14,7 @@
 import Anthropic, { type ClientOptions } from '@anthropic-ai/sdk'
 import { describe, expect, it } from 'vitest'
 
-import { AnthropicProvider } from '../src/model/anthropic'
+import { AnthropicProvider } from '../src/model/providers/anthropic'
 import type { ModelRequest } from '../src/model/types'
 
 const BASE_URL = 'http://127.0.0.1:1'

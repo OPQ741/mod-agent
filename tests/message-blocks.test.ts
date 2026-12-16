@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from 'vitest'
 
-import { stringifyBlocks } from '../src/model/message-blocks'
+import { stringifyBlocks } from '../src/model/providers/message-blocks'
 
 describe('stringifyBlocks', () => {
   it('text 与 tool_result 按原顺序用换行拼接', () => {

@@ -19,8 +19,8 @@ import {
   resolveTransport,
 } from '../src/shared/transport'
 import { ModelProfileSchema } from '../src/model/profiles'
-import { AnthropicProvider } from '../src/model/anthropic'
-import { OpenAICompatProvider } from '../src/model/openai-compat'
+import { AnthropicProvider } from '../src/model/providers/anthropic'
+import { OpenAICompatProvider } from '../src/model/providers/openai-compat'
 import { loadModelProfiles, saveUserSettings } from '../src/config/settings'
 import { registerModelCommands } from '../src/cli/models-command'
 import { createMemoryIo } from '../src/cli/io'

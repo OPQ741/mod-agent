@@ -8,9 +8,9 @@
  * 拼完整后才能 `JSON.parse`（model-gateway.md §1.2）。
  */
 
-import { asRecord, numberOr } from '../shared/casts'
-import { AppError } from '../shared/errors'
-import { estimateTokens } from '../shared/tokens'
+import { asRecord, numberOr } from '../../shared/casts'
+import { AppError } from '../../shared/errors'
+import { estimateTokens } from '../../shared/tokens'
 import {
   DEFAULT_PRICING,
   estimateCost,
@@ -24,11 +24,11 @@ import {
   type ModelUsage,
   type ModelPricing,
   type StopReason,
-} from './types'
+} from '../types'
 import { stringifyBlocks } from './message-blocks'
 import { parseArgsSafely } from './json-args'
 import { postJson } from './provider-http'
-import { buildAuthHeader, type ModelAuthStyle } from '../shared/transport'
+import { buildAuthHeader, type ModelAuthStyle } from '../../shared/transport'
 import { degrade, initialDialect, unsupportedParam, type OpenAIDialect } from './dialect'
 import { parseSseJson, readSseEvents } from './streaming'
 

@@ -38,8 +38,8 @@ export { parseOutputFormat, renderEventText, buildJsonResult } from './cli/rende
 /* 模型层 */
 export { ModelGateway, backoffDelay } from './model/gateway'
 export type { GatewayOptions, UsageTotals, ModelStreamEvent } from './model/gateway'
-export { AnthropicProvider } from './model/anthropic'
-export { OpenAICompatProvider } from './model/openai-compat'
+export { AnthropicProvider } from './model/providers/anthropic'
+export { OpenAICompatProvider } from './model/providers/openai-compat'
 export { ScriptedProvider, ScriptExhaustedError, toolUse, final, ask } from './model/scripted'
 export type { ScriptStep } from './model/scripted'
 export { estimateCost, DEFAULT_PRICING } from './model/types'

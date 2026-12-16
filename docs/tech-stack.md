@@ -22,30 +22,30 @@
 
 "证据"列指向代码位置；"裁决"只有四种：保持（已在用）、新增（有缺口且值得做）、暂缓（设触发条件）、不做。
 
-| #    | 领域     | 外部推荐                     | 仓库现状（证据）                                                                                                             | 裁决                |
-| ---- | -------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| T-01 | 运行时   | Node.js 22+                  | `engines.node >=22.12.0`、`.nvmrc` 22；`node:sqlite` 需 22.5+                                                                | 保持                |
-| T-02 | 语言     | TypeScript                   | `tsc --noEmit` strict，`verify-tsconfig-guard` 守门                                                                          | 保持                |
-| T-03 | 参数校验 | Zod                          | `config/settings.ts`、`shared/contracts.ts`、全部工具入参                                                                    | 保持                |
-| T-04 | CLI      | Commander                    | `cli/index.ts` 子命令注册 + `commands/`                                                                                      | 保持                |
-| T-05 | TUI      | Ink                          | `cli/tui.ts` 自研 ANSI 布局 + `cli/color.ts` 的 Chalk 着色；`TuiIo` 接口 + 备用屏/scrollback 两套实现                        | 暂缓                |
-| T-06 | 模型     | Anthropic SDK、OpenAI SDK    | `model/anthropic.ts`、`openai-compat.ts` 经 `provider-http` + `streaming` 手写 SSE；`@anthropic-ai/sdk` 仅在 devDependencies | 不作 transport      |
-| T-07 | 流式     | AsyncIterable                | `model/streaming.ts` + `runtime/loop/model-call.ts` 增量 flush                                                               | 保持                |
-| T-08 | 代码分析 | TS Compiler API、Tree-sitter | `context/repo-map.ts`、`tools/builtin/symbols.ts` 用编译器 API                                                               | TS 保持；语法制按需 |
-| T-09 | 搜索     | ripgrep                      | `tools/builtin/ripgrep.ts` 探测式调用 + 自研 `walk()` 回退，响应带 `engine`                                                  | 保持探测式          |
-| T-10 | 本地索引 | SQLite FTS5                  | 未实现；Node 22.23 实测 `CREATE VIRTUAL TABLE … USING fts5` 可用；T3.0 基线判定 `TOOLING_SUFFICIENT`，降级为条件触发         | 条件触发            |
-| T-11 | 持久化   | SQLite                       | `store/sqlite.ts` 928 行 + 内建 `MIGRATIONS`；`store/driver.ts` 是唯一 `import('node:sqlite')` 的地方                        | 保持                |
-| T-12 | ORM      | Drizzle（可选）              | 无                                                                                                                           | 不做                |
-| T-13 | 沙箱     | Docker + OS Sandbox          | `sandbox/index.ts` 双后端；`buildDockerArgs` 含 cap-drop / read-only / tmpfs / 限额；CI `docker-sandbox` job                 | 保持默认；补证据    |
-| T-14 | 进程     | child_process / PTY          | `sandbox/process-runner.ts` 走 `spawn(executable, args[])`，不经 shell                                                       | 保持；PTY 可选      |
-| T-15 | MCP      | 官方 TypeScript SDK          | `mcp/client.ts` 自研；官方 SDK 当对端跑 `tests/mcp-conformance.test.ts`                                                      | 不作 transport      |
-| T-16 | 测试     | Vitest                       | 62 个测试文件；`--script` 离线回放，`pnpm test` 不烧 API                                                                     | 保持                |
-| T-17 | E2E      | Playwright                   | `evals/` 39 个 CLI 子进程场景；无 Playwright                                                                                 | 新增（Phase 4）     |
-| T-18 | 日志     | Pino                         | `observability/logger.ts` 自研，写入口统一过 `redactSecrets` + `Metrics`                                                     | 不引                |
-| T-19 | Trace    | OpenTelemetry                | `LogRecord.traceId` 已透传；无 SDK                                                                                           | 暂缓（P2）          |
-| T-20 | Diff     | 自定义 Patch Engine          | `patch/edit.ts` + `patch/diff.ts`；read-before-edit / mtime / hash 校验是核心                                                | 保持                |
-| T-21 | Git      | simple-git / Git CLI         | `worktree/index.ts` 用 `execFile('git', …)` + `--porcelain` 解析                                                             | 保持 CLI            |
-| T-22 | 文档     | VitePress                    | `docs/` + `vitepress@2.0.0-alpha.21` + GitHub Pages 部署                                                                     | 保持                |
+| #    | 领域     | 外部推荐                     | 仓库现状（证据）                                                                                                                       | 裁决                |
+| ---- | -------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
+| T-01 | 运行时   | Node.js 22+                  | `engines.node >=22.12.0`、`.nvmrc` 22；`node:sqlite` 需 22.5+                                                                          | 保持                |
+| T-02 | 语言     | TypeScript                   | `tsc --noEmit` strict，`verify-tsconfig-guard` 守门                                                                                    | 保持                |
+| T-03 | 参数校验 | Zod                          | `config/settings.ts`、`shared/contracts.ts`、全部工具入参                                                                              | 保持                |
+| T-04 | CLI      | Commander                    | `cli/index.ts` 子命令注册 + `commands/`                                                                                                | 保持                |
+| T-05 | TUI      | Ink                          | `cli/tui.ts` 自研 ANSI 布局 + `cli/color.ts` 的 Chalk 着色；`TuiIo` 接口 + 备用屏/scrollback 两套实现                                  | 暂缓                |
+| T-06 | 模型     | Anthropic SDK、OpenAI SDK    | `model/providers/anthropic.ts`、`openai-compat.ts` 经 `provider-http` + `streaming` 手写 SSE；`@anthropic-ai/sdk` 仅在 devDependencies | 不作 transport      |
+| T-07 | 流式     | AsyncIterable                | `model/providers/streaming.ts` + `runtime/loop/model-call.ts` 增量 flush                                                               | 保持                |
+| T-08 | 代码分析 | TS Compiler API、Tree-sitter | `context/repo-map.ts`、`tools/builtin/symbols.ts` 用编译器 API                                                                         | TS 保持；语法制按需 |
+| T-09 | 搜索     | ripgrep                      | `tools/builtin/ripgrep.ts` 探测式调用 + 自研 `walk()` 回退，响应带 `engine`                                                            | 保持探测式          |
+| T-10 | 本地索引 | SQLite FTS5                  | 未实现；Node 22.23 实测 `CREATE VIRTUAL TABLE … USING fts5` 可用；T3.0 基线判定 `TOOLING_SUFFICIENT`，降级为条件触发                   | 条件触发            |
+| T-11 | 持久化   | SQLite                       | `store/sqlite.ts` 928 行 + 内建 `MIGRATIONS`；`store/driver.ts` 是唯一 `import('node:sqlite')` 的地方                                  | 保持                |
+| T-12 | ORM      | Drizzle（可选）              | 无                                                                                                                                     | 不做                |
+| T-13 | 沙箱     | Docker + OS Sandbox          | `sandbox/index.ts` 双后端；`buildDockerArgs` 含 cap-drop / read-only / tmpfs / 限额；CI `docker-sandbox` job                           | 保持默认；补证据    |
+| T-14 | 进程     | child_process / PTY          | `sandbox/process-runner.ts` 走 `spawn(executable, args[])`，不经 shell                                                                 | 保持；PTY 可选      |
+| T-15 | MCP      | 官方 TypeScript SDK          | `mcp/client.ts` 自研；官方 SDK 当对端跑 `tests/mcp-conformance.test.ts`                                                                | 不作 transport      |
+| T-16 | 测试     | Vitest                       | 62 个测试文件；`--script` 离线回放，`pnpm test` 不烧 API                                                                               | 保持                |
+| T-17 | E2E      | Playwright                   | `evals/` 39 个 CLI 子进程场景；无 Playwright                                                                                           | 新增（Phase 4）     |
+| T-18 | 日志     | Pino                         | `observability/logger.ts` 自研，写入口统一过 `redactSecrets` + `Metrics`                                                               | 不引                |
+| T-19 | Trace    | OpenTelemetry                | `LogRecord.traceId` 已透传；无 SDK                                                                                                     | 暂缓（P2）          |
+| T-20 | Diff     | 自定义 Patch Engine          | `patch/edit.ts` + `patch/diff.ts`；read-before-edit / mtime / hash 校验是核心                                                          | 保持                |
+| T-21 | Git      | simple-git / Git CLI         | `worktree/index.ts` 用 `execFile('git', …)` + `--porcelain` 解析                                                                       | 保持 CLI            |
+| T-22 | 文档     | VitePress                    | `docs/` + `vitepress@2.0.0-alpha.21` + GitHub Pages 部署                                                                               | 保持                |
 
 ## 2. 落地批次与验收清单 {#batches}
 

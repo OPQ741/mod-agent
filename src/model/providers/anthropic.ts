@@ -8,8 +8,8 @@
  * - 结束原因叫 `stop_reason`，缓存命中在 `usage.cache_read_input_tokens`。
  */
 
-import { asRecord, numberOr } from '../shared/casts'
-import { AppError } from '../shared/errors'
+import { asRecord, numberOr } from '../../shared/casts'
+import { AppError } from '../../shared/errors'
 import {
   DEFAULT_PRICING,
   estimateCost,
@@ -24,13 +24,13 @@ import {
   type ModelUsage,
   type ModelPricing,
   type StopReason,
-} from './types'
+} from '../types'
 import { parseArgsSafely } from './json-args'
 import { stringifyBlocks } from './message-blocks'
 import { postJson } from './provider-http'
-import { buildAuthHeader, type ModelAuthStyle } from '../shared/transport'
+import { buildAuthHeader, type ModelAuthStyle } from '../../shared/transport'
 import { parseSseJson, readSseEvents } from './streaming'
-import { isRecord } from '../shared/guards'
+import { isRecord } from '../../shared/guards'
 
 export interface AnthropicOptions {
   baseUrl?: string
