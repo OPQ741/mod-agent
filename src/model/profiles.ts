@@ -67,7 +67,7 @@ export const ModelProfilesFileSchema = z
     for (const profile of value.profiles) {
       if (seen.has(profile.id))
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: 'custom',
           path: ['profiles'],
           message: `重复的 profile id：${profile.id}`,
         })

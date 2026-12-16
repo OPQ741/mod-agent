@@ -362,7 +362,7 @@ function analyzeFile(
     if (ts.isImportDeclaration(node)) {
       const clause = node.importClause
       const specifier = ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : ''
-      if (clause?.isTypeOnly) {
+      if (clause?.phaseModifier === ts.SyntaxKind.TypeKeyword) {
         typeOnlySpecs.push(specifier)
         return
       }

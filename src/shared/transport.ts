@@ -77,7 +77,7 @@ const TransportValueSchema = z
     if (ENV_PLACEHOLDER.test(value)) return
     if (looksLikeSecret(value)) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: '疑似凭证：配置里只允许写 ${ENV_VAR} 占位，凭证请放环境变量或 ~/.mod/credentials',
       })
     }
@@ -97,7 +97,7 @@ export const TransportFields = {
       for (const name of Object.keys(headers)) {
         if (!HEADER_NAME.test(name)) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: 'custom',
             path: [name],
             message: `非法的请求头名：${name}`,
           })
@@ -105,7 +105,7 @@ export const TransportFields = {
         }
         if (RESERVED_HEADERS.has(name.toLowerCase())) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: 'custom',
             path: [name],
             message: `${name} 由适配器管理；请改用 authStyle 切换鉴权头`,
           })
@@ -120,7 +120,7 @@ export const TransportFields = {
       for (const name of Object.keys(query)) {
         if (!QUERY_NAME.test(name)) {
           ctx.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: 'custom',
             path: [name],
             message: `非法的 query 参数名：${name}`,
           })

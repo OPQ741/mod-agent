@@ -290,7 +290,7 @@ describe('shared/json-schema', () => {
     const schema = toJsonSchema(
       z.object({
         limit: z.number().int().default(10),
-        email: z.string().email(),
+        email: z.email(),
         label: z
           .string()
           .regex(/^[a-z]+$/)
