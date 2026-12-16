@@ -23,10 +23,7 @@ import {
   type ResolvedTransport,
 } from '../shared/transport'
 
-/**
- * 根命令的 `--provider` 与子命令共用别名（`openai` / `claude` / `compat`）。
- * 先归一化，`mod --provider openai models add` 才会报"provider 非法"而不是"档案无效"。
- */
+/** 根命令的 `--provider` 与子命令共用别名（`openai` / `claude` / `compat`），先归一化再校验。 */
 function requireProvider(raw: string): 'anthropic' | 'openai-compat' {
   const provider = normalizeProviderId(raw)
   if (!provider) throw new Error(`--provider 非法：${raw}（可选 anthropic | openai-compat）`)
@@ -45,11 +42,7 @@ function collectPair(value: string, previous: string[]): string[] {
   return [...previous, value]
 }
 
-/**
- * `name=value` → 记录。
- *
- * 以第一个 `=` 切分，base64 / JWT 形态的值本身可能带 `=`（如 `X-Foo=abc==`）。
- */
+/** `name=value` 转记录；以第一个 `=` 切分，值本身可能带 `=`（base64 / JWT）。 */
 function parsePairs(entries: readonly string[], label: string): Record<string, string> {
   const out: Record<string, string> = {}
   for (const entry of entries) {
@@ -79,10 +72,8 @@ function requirePreset(raw: string): ModelPreset {
 }
 
 /**
- * 没写 `--auth` 时是否要求 Key。
- *
- * 预设优先，再按 provider 判断：Anthropic 原生端点必须有 Key，
- * openai-compat 包含 Ollama 这类匿名端点，不能一律要求。
+ * 没写 `--auth` 时是否要求 Key。预设优先，再按 provider 判断：
+ * Anthropic 必须有 Key，openai-compat 可能是 Ollama 这类匿名端点。
  */
 function defaultAuthMode(
   preset: ModelPreset | undefined,
@@ -126,10 +117,7 @@ async function testProfile(
   const authRequired = profile.provider === 'anthropic' || profile.authRequired
   const envName = profile.provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY'
   const credentialPath = profile.provider === 'anthropic' ? 'anthropic.apiKey' : 'openai.apiKey'
-  /**
-   * 先解析传输层：`authStyle: 'none'` 的匿名网关不带 key，
-   * Azure 缺 `api-version` 会返回 400，这类配置问题不应报成鉴权失败。
-   */
+  // 先解析传输层：`authStyle: 'none'` 的匿名网关不带 key，缺 Azure `api-version` 属配置问题，不报成鉴权失败。
   let transport
   try {
     transport = resolveTransport(
@@ -159,10 +147,7 @@ async function testProfile(
 
   const list = await checkModelList(profile, headers, transport)
   if (!options?.probe) return list
-  /**
-   * `/models` 通了不代表支持工具调用，而 mod 每轮都依赖它。
-   * 这里发一个只带工具的最小请求单独验证。
-   */
+  // `/models` 通了不代表支持工具调用，所以再发一个只带工具的最小请求验证。
   const probe = await probeToolCall(profile, headers, transport)
   const models = list.models ? { models: list.models } : {}
   if (!probe.ok) {
@@ -179,9 +164,7 @@ async function testProfile(
   }
 }
 
-/**
- * `/models` 列表检查：只验证能连上、鉴权和地址正确，不产生推理费用。
- */
+/** `/models` 列表检查：只验证连通、鉴权和地址，不产生推理费用。 */
 async function checkModelList(
   profile: ModelProfile,
   headers: Record<string, string>,
@@ -244,8 +227,7 @@ async function checkModelList(
 
 /**
  * 推理端点：`/chat/completions` 或 `/v1/messages`。
- *
- * Azure 地址形如 `.../openai/deployments/<部署名>`，后面直接接 `chat/completions`，补 `/v1` 会 404。
+ * Azure 地址形如 `.../openai/deployments/<部署名>`，直接接 `chat/completions`，补 `/v1` 会 404。
  */
 function inferenceEndpoint(profile: ModelProfile): string {
   const url = new URL(profile.baseUrl)
@@ -271,10 +253,8 @@ const PROBE_TOOL_PARAMETERS = {
 const PROBE_PROMPT = '调用 ping 工具，把 value 设为 "ok"。不要用文字回答。'
 
 /**
- * 最小工具调用探测。
- *
- * OpenAI 兼容请求不发 `max_tokens` / `temperature`：各家字段不统一
- * （o 系列只认 `max_completion_tokens`，o1 拒收 `temperature`）。
+ * 最小工具调用探测。OpenAI 兼容请求不发 `max_tokens` / `temperature`：
+ * 各家字段不统一（o 系列只认 `max_completion_tokens`，o1 拒收 `temperature`）。
  * Anthropic 的 `max_tokens` 必填，给 128。
  */
 async function probeToolCall(

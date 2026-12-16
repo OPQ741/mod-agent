@@ -1,8 +1,6 @@
 /**
- * 流式增量与长命令进度的合并参数（从 `loop.ts` 搬出，纯搬移、行为不变）。
- *
- * 这些常量的取值都不是随手定的，理由就在下面每条的注释里：改大改小会直接影响
- * 落库量、首屏延迟和"看起来是否实时"。合并逻辑本身也在这里，见 `takeProgress`。
+ * 流式增量与长命令进度的合并参数。取值影响落库量、首屏延迟和实时感，改动前
+ * 看各常量的注释。合并逻辑见 `takeProgress`。
  */
 
 import type { CommandOutputChunk } from '../../shared/contracts'
@@ -19,29 +17,21 @@ export const OUTPUT_TRUNCATED_CONTINUE =
   'If the remaining work does not fit in one response, reply with a tool call that splits it.'
 
 /**
- * 流式增量的合并阈值。
- *
- * 每个 token 发一条事件会让事件表按 token 数量膨胀（一轮回答上千行），
- * 而事件是**落库**的，不是只往终端打。所以按"字符数或 chunk 数"攒一攒再发：
- * 首屏延迟最多几十毫秒，落库量降到几十条。
+ * 流式增量的合并阈值。事件会落库，逐 token 发会让事件表膨胀到上千行，
+ * 按字符数或 chunk 数攒一批再发，首屏延迟最多几十毫秒。
  */
 export const DELTA_FLUSH_CHARS = 160
 export const DELTA_FLUSH_CHUNKS = 8
 
 /**
- * 断流恢复次数上限（每个任务）。
- *
- * 恢复会重新向模型发一次请求；若网络持续抖动，"恢复 → 又断 → 再恢复"会变成
- * 一条烧钱又不出结果的死循环。一次足够：第一次用来保住已经完成的工具调用，
- * 第二次仍断说明链路真的不可用，应该失败并把原因交给用户，而不是继续重试。
+ * 断流恢复次数上限（每个任务）。一次用来保住已完成的工具调用，第二次仍断
+ * 说明链路不可用，应失败并交给用户，避免持续抖动时反复重试烧钱。
  */
 export const MAX_STREAM_RECOVERIES = 1
 
 /**
- * 长命令增量输出的合并间隔。
- *
- * 200ms 是"看起来是实时"与"落库量可接受"之间的折中：一个跑 30 秒的构建
- * 最多 150 条事件，而不是几千条；用户仍然能在一秒内看到进度在动。
+ * 长命令增量输出的合并间隔。200ms 是实时感与落库量的折中：跑 30 秒的构建
+ * 最多 150 条事件。
  */
 export const PROGRESS_TICK_MS = 200
 /** 单条 `tool.progress` 的正文上限，超出的部分截断（完整输出仍在 `tool.completed`）。 */
@@ -57,11 +47,9 @@ export function progressTick(): Promise<void> {
 }
 
 /**
- * 把缓冲里的片段按流合并、清洗、截断，转成可发的事件正文。
- *
- * 按流分开是因为 stdout / stderr 混在一起会让人读不出哪句是错误；
- * `stripAnsi` 在这里做（而不是沙箱逐块做）：逐块清洗会把跨块的半个转义
- * 序列当成正文发出去，合并后再清洗才认得完整序列。
+ * 把缓冲里的片段按流合并、清洗、截断，转成可发的事件正文。stdout / stderr
+ * 分开，免得读不出哪句是错误；`stripAnsi` 放在合并之后，逐块清洗会漏掉跨块
+ * 的转义序列。
  */
 export function takeProgress(
   queue: CommandOutputChunk[],

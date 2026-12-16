@@ -1,14 +1,14 @@
 /**
- * ⑦ 工具批处理与审批（从 `runTask` 抽出，行为不变）。
+ * ⑦ 工具批处理与审批（从 `runTask` 抽出）。
  *
- * 这是主循环里最长的一段，也是最不该留在编排函数里的一段：它要处理并行只读组、
- * 审批暂停、累计拒绝上限、进度守卫、变更范围守卫、`file.changed` 播报与计划回传。
+ * 覆盖并行只读组、审批暂停、累计拒绝上限、进度守卫、变更范围守卫、
+ * `file.changed` 播报与计划回传。
  *
- * 不变的硬约束（改这里之前先读）：
- * - assistant 消息**一次写入全部 tool_use**，任何提前退出都要把未执行的补成失败结果，
- *   否则这一批历史永久损坏（N 个 tool_use 必须对应 N 个 tool_result）；
- * - 审批是"存下请求就退出"，不是阻塞等待；恢复由调度器从同一检查点继续；
- * - 拒绝上限是唯一的"不许再试"信号，必须在组结束点收口，不能只回喂给模型。
+ * 约束：
+ * - assistant 消息一次写入全部 tool_use，任何提前退出都要把未执行的补成失败结果
+ *   （N 个 tool_use 必须对应 N 个 tool_result）；
+ * - 审批是“存下请求就退出”，恢复由调度器从同一检查点继续；
+ * - 拒绝上限必须在组结束点收口，不能只回喂给模型。
  */
 
 import type {
@@ -52,13 +52,8 @@ export async function* runToolBatch(
   const messages = rt.s.messages
   const changedFiles = rt.s.changedFiles
   /* ---- ⑦ 工具执行：本轮所有 tool_use 按序执行 ---- */
-  /**
-   * assistant 消息**一次写入全部 tool_use**，再逐条执行。
-   *
-   * 配对是硬约束：N 个 `tool_use` 必须对应 N 个 `tool_result`，缺一个后端就报错。
-   * 所以"提前退出"的每一条路径（审批、进度守卫、拒绝上限）都必须先把
-   * 未执行的那几条补成失败结果，否则这一批历史就永久损坏了。
-   */
+  // assistant 消息一次写入全部 tool_use，再逐条执行。提前退出的路径
+  // （审批、进度守卫、拒绝上限）要先把未执行的调用补成失败结果，保证配对完整。
   messages.push({
     role: 'assistant',
     content: batch.map((call) => ({
@@ -70,13 +65,8 @@ export async function* runToolBatch(
   })
 
   const batchResults: ContentBlock[] = []
-  /**
-   * 本批要额外对模型说的话（进度守卫的诊断、参数格式提示……）。
-   *
-   * 必须单独攒着、**在结果之后**追加成 text 块，不能塞成 `tool_result`：
-   * 一个 `tool_use` 只能有一个 `tool_result`，多补一条会让配对关系失效
-   * （后端按 id 找结果，看到两条会直接报错）。
-   */
+  // 本批要额外对模型说的话（进度守卫诊断、参数格式提示等）。在结果之后追加成
+  // text 块，不能做成 tool_result：一个 tool_use 只能对应一个 tool_result。
   const batchNotes: string[] = []
 
   /** 把 `from` 之后（含）尚未执行的调用补成失败结果，保证配对完整。 */
@@ -109,16 +99,11 @@ export async function* runToolBatch(
     await rt.flushMessages()
   }
 
-  /**
-   * 只读工具并发执行的边界。
-   *
-   * 只并行**连续、只读、`risk:"read"`、`isConcurrencySafe(args)` 为真、不产流**的调用：
-   * - 写操作 / 命令是屏障，前后所有调用都退回串行；
-   * - `auto` 档与显式 ask 规则下不并行：这些配置可能让只读调用也进入审批，
-   *   而"先执行再弹审批"会让模型看到已经发生的副作用，边界就破了；
-   * - deny 规则不阻止并行：被拒的只读调用会作为失败结果回灌，累计拒绝上限仍由组结束点收口；
-   * - 上限 6 条，避免一次模型返回几十个调用把所有文件描述符和事件表同时压满。
-   */
+  // 只读工具并发的边界：只并行连续、risk:"read"、isConcurrencySafe(args) 为真、不产流的调用。
+  // - 写操作和命令是屏障，前后都退回串行；
+  // - auto 档与显式 ask 规则下不并行，只读调用也可能进审批，先执行再审批会让副作用先发生；
+  // - deny 规则不阻止并行，被拒调用作为失败结果回灌，拒绝上限仍在组结束点收口；
+  // - 上限 6 条，避免几十个调用同时占满文件描述符和事件表。
   const parallelAllowed =
     rt.options.permissionMode !== 'auto' && (rt.deps.settings.permissions.ask?.length ?? 0) === 0
   const maxParallelReads = 6
@@ -232,8 +217,7 @@ export async function* runToolBatch(
 
       for (let g = 0; g < parallelGroup.length; g += 1) {
         const item = parallelGroup[g]
-        // 下标来自同一数组的 length，理论上不会缺；显式守卫是为了不写 `!`，
-        // 也让"数组被并发改动"这种未来改动立刻暴露成错误而不是崩溃在 later 行。
+        // 下标来自同一数组的 length，理论上不会缺；显式守卫是为了不写 `!`。
         if (!item) throw new AppError('INVALID_INPUT', 'parallel tool group index out of range')
         const callId = item.call.callId
         const settledItem = settled[g]
@@ -243,8 +227,8 @@ export async function* runToolBatch(
         const outcome = settledItem.value
         rt.s.usage.toolCalls += 1
 
-        // 已经决定停止后，后续 executor 若返回 approval，说明它并没有真的执行：
-        // 补一条"未执行"，不能谎报成成功，也不能留下一个假的 started 记录。
+        // 已决定停止后，后续 executor 若返回 approval，说明它没有真正执行：
+        // 补一条“未执行”，不谎报成功，也不留假的 started 记录。
         if (control && control.index < g) {
           if (outcome.kind === 'approval') {
             batchResults.push({
@@ -409,11 +393,8 @@ export async function* runToolBatch(
             reason: control.outcome.approval.reason,
           })
           rt.deps.metrics.increment('policy.decision.ask')
-          /**
-           * 不再这里单独写 `awaiting_approval`。那次写入不带事件，随后 `finish`
-           * 又因为"已经是目标状态"而拒绝转换 —— 结果是状态变了、事件流里却没记录。
-           * 统一交给 `finish`：状态与事件同事务落地，一条不少。
-           */
+          // 状态与事件统一交给 finish 在同一事务里落地；这里单独写一次
+          // awaiting_approval 会让 finish 因“已是目标状态”拒绝转换，事件就丢了。
           const settledTask = await rt.finish(
             'awaiting_approval',
             'approval_required',
@@ -461,12 +442,7 @@ export async function* runToolBatch(
     const callId = call.callId
     const tool = rt.deps.registry.get(call.toolName)
 
-    /**
-     * 参数 JSON 解析失败：**不执行**，回一条可读的错误。
-     *
-     * 之前这里是一句 `...(call.argsParseError ? {} : {})` —— 恒等空展开，
-     * 解析错误被完全丢弃，于是"参数是坏 JSON"的调用会拿着空对象去执行。
-     */
+    // 参数 JSON 解析失败：不执行，回一条可读的错误。
     if (call.argsParseError) {
       batchResults.push({
         type: 'tool_result',
@@ -480,19 +456,11 @@ export async function* runToolBatch(
       continue
     }
 
-    /**
-     * 工具**已注册但不在本轮工具表里** → 不执行，回一条可读的错误。
-     *
-     * 注意判据是 `tool` 存在：完全不存在的工具名交给执行器回 "Unknown tool"，
-     * 那条路径要保留 `tool.completed` 事件与 failed 计数（模型自编名字是可观测的）。
-     *
-     * 两种过滤来源要分开说，因为补救动作不同：
-     * - 延迟工具未激活 → 让模型先 `tool_search`；
-     * - 被任务模式/策略过滤 → 让模型换个做法，并计入 rt.s.permissionDenials。
-     *
-     * 放在 `tool.started` 之前：没有真正开始执行，就不该留下一条 started 记录，
-     * 否则崩溃恢复时会把它当成"可能已执行过的非幂等调用"。
-     */
+    // 工具已注册但不在本轮工具表里：不执行，回一条可读的错误。
+    // 完全不存在的工具名交给执行器回 "Unknown tool"，保留 tool.completed 事件与 failed 计数。
+    // 两种过滤来源补救动作不同：延迟工具未激活，让模型先 tool_search；
+    // 被任务模式或策略过滤，让模型换做法，并计入 rt.s.permissionDenials。
+    // 放在 tool.started 之前：没开始执行就不留 started 记录，崩溃恢复时不会把它当成已执行的非幂等调用。
     if (tool && !availableToolNames.has(call.toolName)) {
       const deferredNotActivated = tool?.deferred === true
       batchResults.push({
@@ -506,10 +474,7 @@ export async function* runToolBatch(
         isError: true,
       })
       rt.deps.metrics.increment('tool.unavailable')
-      /**
-       * 只有"被模式过滤"才算一次权限拒绝；延迟工具未激活是流程问题，
-       * 混进 rt.s.permissionDenials 会让交付报告多出一条并不存在的策略拒绝。
-       */
+      // 只有被模式过滤才算权限拒绝；延迟工具未激活算进去会让交付报告多出不存在的策略拒绝。
       if (!deferredNotActivated) {
         rt.deps.metrics.increment('policy.decision.deny')
         rt.s.permissionDenials.push({
@@ -531,14 +496,8 @@ export async function* runToolBatch(
     rt.deps.metrics.increment(`tool.invoked`)
     rt.deps.metrics.increment(`tool.${call.toolName}.invoked`)
 
-    /**
-     * 调用开始前先落一条 `started` 记录（ADR-2）。
-     *
-     * 这条记录是**崩溃恢复**唯一的判据：进程被杀时它仍是 started，恢复方据此
-     * 决定"重跑 / 查证 / 标记未知"（development-guide.md §5 第四件）。
-     * 不写它，`openToolCalls()` 永远为空，`outcome_unknown` 那条分支就是死代码 ——
-     * 恢复时会把一个"可能已经执行过、也可能没有"的非幂等动作当成没发生过。
-     */
+    // 调用开始前先落一条 started 记录（ADR-2），崩溃恢复靠它判断：
+    // 进程被杀时它仍是 started，恢复方据此决定重跑、查证或标记未知（development-guide.md §5）。
     await rt.deps.store.startToolCall({
       id: callId,
       taskId: rt.options.taskId,
@@ -551,28 +510,14 @@ export async function* runToolBatch(
       retryCount: 0,
     })
 
-    /**
-     * 本次调用**自己**改了哪些文件。
-     *
-     * 必须与累计集合分开：进度守卫按"每次观测改了哪些文件"判断是否在反复churn，
-     * 若传累计集合，改过一次文件之后每个只读调用都会被算成"又改了一次"，
-     * 四次调用后就会误报"这个文件已被重写 4 次"，把模型推进无意义的重新规划。
-     */
+    // 本次调用自己改了哪些文件，与累计集合分开：进度守卫按每次观测改了哪些文件判断是否反复改动，
+    // 传累计集合会让后续只读调用都被算成又改了一次，造成误报。
     const callChangedFiles = new Set<string>()
-    /**
-     * 本次调用改动的**前后内容**，用于给 `file.changed` 生成 diff。
-     *
-     * 只放在调用作用域里：diff 只在"这次调用刚改完"那一刻有意义，
-     * 任务级保留会让 800 行文件的内容在内存里留到任务结束。
-     */
+    // 本次调用改动的前后内容，用于生成 file.changed 的 diff。只放在调用作用域里，
+    // 任务级保留会让大文件内容一直留在内存。
     const callChangeDetails = new Map<string, FileChangeDetail>()
-    /**
-     * 本次命令调用的增量输出缓冲。
-     *
-     * 沙箱每来一块数据就往这里塞，主循环每 `PROGRESS_TICK_MS` 合并发出一次。
-     * 不做逐块 emit 的理由和 `agent.message_delta` 一样：事件要落库，
-     * `npm test` 一秒能吐几十块，逐块写会把事件表撑成日志流水。
-     */
+    // 命令调用的增量输出缓冲，主循环每 PROGRESS_TICK_MS 合并发出一次。
+    // 不逐块 emit：事件要落库，`npm test` 一秒能吐几十块。
     const progressQueue: CommandOutputChunk[] = []
     const execPromise = rt.deps.executor.execute({
       toolName: call.toolName,
@@ -589,18 +534,9 @@ export async function* runToolBatch(
         tool?.streamsOutput ? (chunk) => progressQueue.push(chunk) : undefined,
         (change) => callChangeDetails.set(change.path, change),
       ),
-      /**
-       * 策略判定的输入**必须在工具校验之后**再求值。
-       *
-       * `policyCommand` / `policyPaths` 读的是工具入参，而有些工具会在 `validate`
-       * 阶段把入参补全（例如 `test.run` 省略 command 时从 package.json 自动发现）。
-       * 若在 `execute` 之前用原始 args 先算一遍，策略批准的是"猜出来的那条命令"、
-       * 真正执行的却是"发现出来的那条"，审批与执行就对不上了 ——
-       * 这正是 ADR-8 要求"判定只认结构化请求"要防的那类偏差。
-       *
-       * 另外执行器会把 PreToolUse 钩子放在判定**之前**跑，
-       * 所以这里拿到的 `args` 已经是钩子改过、并重新校验过的最终入参。
-       */
+      // 策略判定的输入要在工具校验之后求值：有些工具在 validate 阶段补全入参
+      // （如 test.run 省略 command 时自动发现），用原始 args 判定会让审批与执行对不上（ADR-8）。
+      // 执行器把 PreToolUse 钩子放在判定之前，这里的 args 已是钩子改写并重新校验过的。
       decide: async (args) => {
         const command = tool?.policyCommand?.(args)
         return rt.deps.policy.evaluate({
@@ -618,17 +554,9 @@ export async function* runToolBatch(
       permissionMode: rt.options.permissionMode,
     })
 
-    /**
-     * 边执行边把长命令的输出抖出去（`tool.progress`）。
-     *
-     * 生成器在 `await` 期间无法 yield，所以不能直接 `await execute()`：
-     * 那样进度只能在命令**结束后**一次性补发，等于没有实时性。
-     * 这里让执行 Promise 自己跑，主循环最多等一个 tick 就醒一次 flush ——
-     * `Promise.race` 保证命令结束时立刻返回，短命令不会白等 200ms。
-     *
-     * 只有声明了 `streamsOutput` 的工具走这条路径：给每个只读调用都挂定时器，
-     * 会让它们在测试与交互里都多一份无意义的调度开销。
-     */
+    // 长命令边执行边输出进度（tool.progress）。生成器在 await 期间无法 yield，
+    // 所以不直接 await execute()：让执行 Promise 自己跑，主循环最多等一个 tick 就 flush 一次，
+    // Promise.race 保证命令结束时立即返回。只有声明 streamsOutput 的工具走这条路径。
     let outcome: ExecutionOutcome | undefined
     let execError: unknown
     if (tool?.streamsOutput) {
@@ -658,7 +586,7 @@ export async function* runToolBatch(
     for (const chunk of takeProgress(progressQueue)) {
       yield await rt.sink.emit('tool.progress', { callId, tool: call.toolName, ...chunk })
     }
-    // 上游可能抛任意值；这里统一成 AppError，主循环的 `instanceof AppError` 分流才有意义
+    // 上游可能抛任意值，统一成 AppError，主循环按 instanceof AppError 分流
     if (execError !== undefined) throw toAppError(execError)
     if (outcome === undefined) {
       throw new AppError('TOOL_FAILED', 'Tool execution finished without returning a result')
@@ -710,7 +638,7 @@ export async function* runToolBatch(
       })
       rt.deps.metrics.increment('policy.decision.ask')
 
-      // 状态转换交给 `finish` 原子完成（状态 + 事件同事务），这里不预写。
+      // 状态转换交给 finish 原子完成（状态 + 事件同事务）。
       const settled = await rt.finish(
         'awaiting_approval',
         'approval_required',
@@ -739,20 +667,16 @@ export async function* runToolBatch(
       ...(result.error ? { errorCode: result.error.code } : {}),
     })
 
-    // file.changed：事件流里必须能看到"改了哪个文件"，否则消费端只能等到最后
-    // 从 outcome.changedFiles 里一次性知道，中途无法做任何增量展示或拦截。
-    // 带上增删行数与有界 diff：终端要显示改了什么，但事件表不能装完整 diff。
+    // file.changed：事件流里要能中途看到改了哪个文件，不用等到最后。
+    // 带增删行数与有界 diff，事件表不装完整 diff。
     for (const file of changedFiles) {
       if (rt.s.emittedChangedFiles.has(file)) continue
       rt.s.emittedChangedFiles.add(file)
       yield await rt.sink.emit('file.changed', fileChangePayload(file, callChangeDetails), callId)
     }
 
-    /**
-     * 变更范围守卫：故意放在工具执行之后、下一轮之前。
-     * 如果等到交付才检查，模型已经把整个仓库改完了；这里一越界就停，
-     * 用户还能从检查点回退。
-     */
+    // 变更范围守卫放在工具执行之后、下一轮之前：等到交付再查，模型已经改完整个仓库，
+    // 这里越界就停，用户还能从检查点回退。
     const scopeViolation = await inspectChangeScope(
       rt.deps,
       rt.task.workspaceRoot,
@@ -784,16 +708,10 @@ export async function* runToolBatch(
     // 计划提交/修订成功 → 对外发一条可审计事件
     if (call.toolName === 'plan.exit_plan_mode' && result.status === 'succeeded') {
       const submitted = planSubmissionOf(result.output)
-      // 计划必须交回主循环：它要进检查点、进下一轮锚点与动态上下文。
+      // 计划要交回主循环，进检查点和下一轮上下文。
       if (submitted.plan) rt.s.activePlan = submitted.plan
-      /**
-       * 首次提交与后续修订走两种事件：消费端（CLI、审计、看板）关心的是
-       * "计划范围变了" 还是 "同一份计划在推进"，混成一个类型就把这两件事抹平了。
-       *
-       * 两个 `sink.emit` 各写一个字面量，而不是 `emit(cond ? a : b)`：
-       * `tests/event-contract.test.ts` 靠扫描字面量确认"声明的事件真有人发"，
-       * 动态拼接会让新事件绕过这道守卫。
-       */
+      // 首次提交与后续修订用两种事件，消费端据此区分“范围变了”和“同一份计划在推进”。
+      // 两个 emit 各写字面量：tests/event-contract.test.ts 靠扫描字面量确认事件有发送点。
       const payload = {
         revision: submitted.revision ?? submitted.plan?.revision ?? 0,
         steps: submitted.steps ?? 0,
@@ -818,13 +736,8 @@ export async function* runToolBatch(
       isError: result.status !== 'succeeded',
     })
 
-    /**
-     * 累计拒绝到上限：**这是唯一一条"不许再试"的终止信号**。
-     *
-     * 它必须在这里收口，不能只把结果回喂给模型 —— 模型的合理反应是"换个做法
-     * 再试"，于是拒绝数继续涨，任务无限空转。也不能像之前那样从策略层抛异常：
-     * 那会抛穿生成器，任务死在 `executing`，库里状态再也不会更新。
-     */
+    // 累计拒绝到上限是唯一的终止信号，要在这里收口。只回喂给模型的话，它会换个做法再试，
+    // 拒绝数继续涨，任务空转；从策略层抛异常则会穿出生成器，任务停在 executing。
     if (result.error?.code === 'DENIAL_LIMIT_REACHED') {
       closeBatch(index + 1, 'Not executed: the cumulative denial limit was reached.')
       await flushBatch()
@@ -868,7 +781,7 @@ export async function* runToolBatch(
         if (settled.event) yield settled.event
         return { kind: 'finished', outcome: settled.outcome }
       }
-      // 压成诊断重新规划，而不是放任它原地空转
+      // 压成诊断重新规划，避免原地空转
       batchNotes.push(
         `[progress-guard] ${appError.message}\n\n${diagnosis}\n\nForm a new hypothesis and change your approach.`,
       )
@@ -886,11 +799,8 @@ export async function* runToolBatch(
 /**
  * 组装 `file.changed` 的载荷。
  *
- * 只有拿到前后内容时才带 diff；拿不到（老路径、非本工具写入、跨任务恢复）就
- * 只报路径 —— 宁可少显示，也不能在事件里写一条"看起来完整、实则缺失"的 diff。
- *
- * diff 文本在离开内核前先脱敏：改一个 `.env` 也会走到这条路径，
- * 而事件表会被 `--resume` 与审计再次打印，事后擦已经晚了。
+ * 只有拿到前后内容才带 diff，拿不到（非本工具写入、跨任务恢复）只报路径。
+ * diff 文本先脱敏：改 `.env` 也会走到这里，事件表会被 `--resume` 与审计再次打印。
  */
 function fileChangePayload(
   file: string,
@@ -912,9 +822,8 @@ function fileChangePayload(
 /**
  * 计划工具的返回体。
  *
- * `result.output` 是工具自报的结构（`unknown`）。逐个字段读取、嵌套计划交给
- * `ExecutionPlanSchema` 校验，而不是整块 `as`：工具改了字段名时这里会退回默认值，
- * 而不是把半份计划塞进检查点和下一轮上下文。
+ * `result.output` 是工具自报的结构（unknown），逐字段读取，嵌套计划交给
+ * `ExecutionPlanSchema` 校验。字段名变了会退回默认值，不会把半份计划写进检查点。
  */
 function planSubmissionOf(output: unknown): {
   revised: boolean

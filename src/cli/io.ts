@@ -129,8 +129,7 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
       })
     },
     close(): void {
-      // 关闭后不再允许 `ask()` 重新打开 readline，
-      // 否则 Ctrl-C / Ctrl-D 关掉的输入流会在下一轮循环复活，表现为进程卡住。
+      // 关闭后 `ask()` 不再重开 readline，避免 Ctrl-C / Ctrl-D 关掉的输入流复活导致进程卡住。
       closed = true
       secretRl?.close()
       secretRl = undefined

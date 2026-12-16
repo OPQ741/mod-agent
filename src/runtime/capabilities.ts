@@ -1,12 +1,12 @@
 /**
  * 能力装配：内置工具、计划工具、技能、插件 bundle 与 MCP server。
  *
- * 从 `AgentRuntime` 抽出（docs/architecture-layers.md §2.2）：runtime 只负责推进任务，
- * 这一层只负责把能力面装出来。依赖是**单向**的——装配会回调 runtime 的任务级状态与
- * 子代理派生，runtime 不反向依赖装配的内部实现。
+ * 从 `AgentRuntime` 抽出（docs/architecture-layers.md §2.2）：runtime 推进任务，
+ * 这一层装配能力面。依赖单向：装配会回调 runtime 的任务级状态与子代理派生，
+ * runtime 不依赖装配的内部实现。
  *
- * 为什么不是"工具层"：`tools/` 只定义单个工具的契约与执行，这里决定**哪些**工具进表、
- * 以什么顺序注册、外部扩展（技能 / 插件 / MCP）如何合并。它属于编排，不属于工具。
+ * `tools/` 只定义单个工具的契约与执行；哪些工具进表、注册顺序、外部扩展
+ * （技能 / 插件 / MCP）如何合并由这里决定，属于编排。
  */
 
 import { AppError } from '../shared/errors'
@@ -61,21 +61,13 @@ export interface McpServerStatus {
 export interface TaskScopedState {
   planModeActive: boolean
   activatedDeferred: Set<string>
-  /**
-   * 本任务已经提交的计划。
-   *
-   * 存在 runtime 而不是只存在主循环里：`plan.exit_plan_mode` 的**修订**判定
-   * 与计划文件重写都发生在工具执行期，那时主循环的 `s.activePlan` 还没更新。
-   */
+  /** 本任务已提交的计划。`plan.exit_plan_mode` 的修订判定与计划文件重写发生在工具执行期，此时主循环的 `s.activePlan` 还没更新。 */
   activePlan?: ExecutionPlan
 }
 
 /**
- * 装配层需要的宿主能力。
- *
- * 四个回调是这一层与 runtime 之间**唯一**的耦合面：任务级运行态、子代理派生、
- * 计划落盘、`package.json` 读取。它们留在 runtime 是因为都持有任务或文件系统语义，
- * 搬进来会让装配层反过来变成第二个执行入口。
+ * 装配层需要的宿主能力。四个回调（任务级运行态、子代理派生、计划落盘、
+ * `package.json` 读取）是与 runtime 之间唯一的耦合面，它们带任务或文件系统语义，留在 runtime。
  */
 export interface CapabilityDeps {
   workspaceRoot: string
@@ -86,15 +78,11 @@ export interface CapabilityDeps {
   approveMcpServer?: (request: McpServerStartupRequest) => Promise<boolean>
   /** 任务级运行态（计划模式开关、已激活的延迟工具）。 */
   taskState: (taskId: string) => TaskScopedState
-  /** 只读探测：不存在时返回 undefined，**不**创建条目（`isActive` / `hasPlan` 用）。 */
+  /** 只读探测：不存在时返回 undefined，不创建条目（`isActive` / `hasPlan` 用）。 */
   peekTaskState: (taskId: string) => TaskScopedState | undefined
   /** 子代理派生：由 runtime 实现，装配层只把它注册成工具。 */
   spawnSubagent: (input: SpawnInput, ctx: ToolExecutionContext) => Promise<SubagentResult>
-  /**
-   * 计划文件落盘（`.mod/plans/<taskId>.md`）。
-   *
-   * 放在 runtime 而不是这里：写盘要过 `node:fs` 白名单，装配层不碰文件系统。
-   */
+  /** 计划文件落盘（`.mod/plans/<taskId>.md`）。写盘要过 `node:fs` 白名单，装配层不碰文件系统。 */
   writePlanFile: (taskId: string, plan?: ExecutionPlan) => Promise<string>
   /** 读 `package.json`，供 `test.run` 发现检查命令。 */
   readPackageJson: (cwd: string) => Promise<unknown>
@@ -165,11 +153,8 @@ export class CapabilityAssembler {
     this.registry.register(createGitStageTool(repoCtx))
     this.registry.register(createGitCommitTool(repoCtx))
 
-    /**
-     * 编辑工具不再持有引擎：它从 `ctx.editEngine` 取**当前任务**的会话。
-     * 工具是在 runtime 构造期注册的、任务是在运行期创建的，若在这里绑定一个
-     * 引擎实例，就等于把"一个任务一套已读表"变成"一个 runtime 一套"。
-     */
+    // 编辑工具从 `ctx.editEngine` 取当前任务的会话。工具在构造期注册，任务在运行期创建，
+    // 这里不能绑定引擎实例，否则已读表会变成按 runtime 共享。
     const editDeps = {
       pathGuard: this.pathGuard,
     }
@@ -229,11 +214,8 @@ export class CapabilityAssembler {
       submit: async (plan, taskId) => {
         const state = taskState(taskId)
         const previous = state.activePlan
-        /**
-         * 不在计划模式、也没有旧计划时拒绝：这条路径不是"执行中更新"，
-         * 而是想跳过读代码直接拿到计划态。工具层的 `validate` 会先拦一次，
-         * 这里再兜一次是因为控制器也可能被别的调用方直接驱动。
-         */
+        // 不在计划模式且没有旧计划时拒绝。工具层 `validate` 已拦过一次，
+        // 这里兜底是因为控制器也可能被其他调用方直接驱动。
         if (!state.planModeActive && !previous) {
           throw new AppError(
             'INVALID_INPUT',
@@ -242,7 +224,7 @@ export class CapabilityAssembler {
         }
         state.planModeActive = false
         const revision = (previous?.revision ?? 0) + 1
-        // 修订号与"步骤状态"都由这里归一化，不信模型传上来的 revision
+        // revision 由这里重新计算，不采用模型传入的值
         const normalized: ExecutionPlan = { ...plan, revision }
         state.activePlan = normalized
         const planFilePath = await this.deps.writePlanFile(taskId, normalized)
@@ -269,12 +251,7 @@ export class CapabilityAssembler {
     }
   }
 
-  /**
-   * 插件 bundle 只发现一次，技能与 MCP 两条装配路径共用同一份结果。
-   *
-   * 发现失败不阻塞启动：bundle 是可选扩展，坏掉的 manifest 只该出现在告警里，
-   * 不该让一个能正常工作的仓库起不来。
-   */
+  /** 插件 bundle 只发现一次，技能与 MCP 共用结果。发现失败只告警，不阻塞启动。 */
   private async loadPluginBundles(): Promise<PluginBundle[]> {
     if (this.pluginBundles) return this.pluginBundles
     try {
@@ -300,10 +277,8 @@ export class CapabilityAssembler {
     if (this.skillsLoaded) return
     this.skillsLoaded = true
     try {
-      /**
-       * 技能来自多个根，按优先级去重：project > user > MOD_AGENT_SKILLS_DIR > plugin。
-       * `.mod/` 不入库是有意为之，所以"共享技能"只能靠根目录，不能靠 `git add`。
-       */
+      // 技能来自多个根，按优先级去重：project > user > MOD_AGENT_SKILLS_DIR > plugin。
+      // `.mod/` 不入库，共享技能只能靠根目录。
       const plugins = await this.loadPluginBundles()
       const roots = resolveSkillRoots({
         workspaceRoot: this.workspaceRoot,
@@ -313,7 +288,7 @@ export class CapabilityAssembler {
       })
       const discovery = await discoverSkills(roots)
       for (const shadow of discovery.shadowed) {
-        // 内容一致 = 同一份技能被复制到多处，静默即可；内容不同必须留痕
+        // 内容一致说明只是复制到多处，不用告警
         if (shadow.sameContent) continue
         this.logger.warn('skills.shadowed', {
           name: shadow.name,
@@ -338,7 +313,7 @@ export class CapabilityAssembler {
       try {
         this.registry.registerWithLengthCheck(createProjectSkillTool(skill), 'skill')
       } catch (err) {
-        // 技能名过长等问题只丢掉这一个技能，不能让启动失败
+        // 技能名过长等问题只丢掉这一个技能
         this.logger.warn('skills.register_failed', {
           name,
           error: err instanceof Error ? err.message : String(err),
@@ -372,10 +347,8 @@ export class CapabilityAssembler {
     for (const warning of resolved.warnings) {
       this.logger.warn('mcp.preset_skipped', { reason: warning })
     }
-    /**
-     * bundle 里的 server 只能**补空**：settings 显式声明的同名 server 永远优先。
-     * 反向合并等于让安装进来的第三方配置替换用户手写的 command，那是提权路径。
-     */
+    // bundle 里的 server 只补空缺，settings 里的同名 server 优先，
+    // 避免第三方配置替换用户手写的 command。
     const merged = mergeBundleMcpServers(await this.loadPluginBundles(), resolved.servers)
     for (const conflict of merged.conflicts) {
       this.logger.warn('mcp.bundle_conflict', { reason: conflict })
@@ -412,7 +385,7 @@ export class CapabilityAssembler {
         const definitions = await client.connect()
         this.mcpClients.push(client)
         const registered: string[] = []
-        // 一个 server 声明的工具数不设上限会把工具表和系统提示词一起撑爆
+        // 限制单个 server 的工具数，避免撑大工具表和系统提示词
         const limit = 100
         if (definitions.length > limit) {
           this.logger.warn('mcp.too_many_tools', {
@@ -431,7 +404,7 @@ export class CapabilityAssembler {
             this.registry.registerWithLengthCheck(tool, 'mcp')
             registered.push(tool.name)
           } catch (err) {
-            // 超长工具名不能进工具表；显式记录，doctor 里能看到，而不是静默消失
+            // 超长工具名不能进工具表，记录下来供 doctor 查看
             this.logger.error('mcp.tool_registration_failed', {
               server: serverName,
               tool: tool.name,

@@ -1,8 +1,6 @@
 /**
- * ③ 模型决策（从 `runTask` 抽出，行为不变）。
- *
- * 这一阶段的全部难度都在"出错怎么办"，所以连同错误处理一起搬：
- * - 取消 → `cancelled` 终态（不是 failed，否则 `--continue` 会把它当成待修错误）；
+ * ③ 模型决策，连同错误处理一起放在这里：
+ * - 取消 → `cancelled` 终态（不是 failed，免得 `--continue` 把它当成待修错误）；
  * - 流式：增量按阈值合并成 `agent.message_delta`，退避重试转成 `retry.api`；
  * - `MODEL_STREAM_INTERRUPTED` → 把"已经完整收到"的工具调用补成合法历史，
  *   让模型下一轮重新决定（每任务最多一次，见 `MAX_STREAM_RECOVERIES`）。
@@ -30,26 +28,13 @@ export async function* callModel(
   /* ---- ③ 模型决策 ---- */
   rt.s.turns += 1
   rt.s.usage.rounds = rt.s.turns
-  /**
-   * 退避重试是**可观测事件**，不是只进日志的内部细节。
-   *
-   * `retry.api` 在契约里挂了很久却从未 emit：恢复时"据此判断退避时长"
-   * 那条注释等于没有依据。这里把网关的 `onRetry` 收进缓冲，
-   * 请求结束后按序补发 —— 退避期间生成器正在 await，发不出去；
-   * 但事件流里必须有这条记录，否则事后无法解释"那 30 秒在干什么"。
-   */
+  // 非流式下的退避重试先收进缓冲，请求结束后按序补发（退避期间生成器在 await，发不出去）。
+  // 事件流里需要这条记录，才能解释那段等待。
   const retryBuffer: RetryEvent[] = []
-  /**
-   * 两条分支都在 try 内赋值；"没有响应"的情况在分支里已经 throw，
-   * 但编译器看不到这条路径，所以用 definite assignment 断言兜住。
-   */
+  // 两条分支都在 try 内赋值，没有响应的情况已在分支里 throw，编译器看不到，用断言兜住。
   let response!: ModelResponse
-  /**
-   * 这一轮已经流式吐给用户的正文。
-   *
-   * 断流恢复要把它写回 assistant 历史：用户已经在屏幕上看到了这段文字，
-   * 如果历史里没有，模型下一轮会"不知道自己说过什么"而从头再讲一遍。
-   */
+  // 这一轮已流式吐给用户的正文。断流恢复要把它写回 assistant 历史，
+  // 否则模型下一轮不知道自己说过什么，会从头再讲一遍。
   let streamedText = ''
   try {
     const request: ModelRequest = {
@@ -60,20 +45,12 @@ export async function* callModel(
           : rt.options.systemPrompt,
       messages: turn.sentMessages.filter((m) => m.role !== 'system'),
       tools: turn.assembled.specs,
-      /**
-       * 装配阶段算好的断点位置，交给适配器决定要不要用。
-       * 传 0 没有意义（等于"没有内置工具"），适配器会按"全部可缓存"处理。
-       */
+      // 装配阶段算好的断点位置，交给适配器决定是否使用。
       cacheToolBreakpoint: turn.assembled.cacheBreakpoint,
       maxTokens: 8_192,
     }
 
-    /**
-     * 后端声明了流式就走流式，否则退回 `generate()`。
-     *
-     * 选择依据是**能力位**而不是"有没有提供方"：能力声明与实现一致，
-     * 否则会出现"以为有增量、实际等整段"的静默降级。
-     */
+    // 按能力位选择：后端声明了流式就走流式，否则退回 `generate()`。
     if (rt.deps.gateway.capabilities.streaming) {
       let pendingText = ''
       let pendingChunks = 0
@@ -101,7 +78,7 @@ export async function* callModel(
         }
       }
 
-      // 结尾残量必须发出去：否则用户看到的最后一句是缺的
+      // 结尾残量要发出去，否则用户看到的最后一句是缺的
       if (pendingText.length > 0) {
         yield await rt.sink.emit('agent.message_delta', { turn: rt.s.turns, text: pendingText })
       }
@@ -121,13 +98,8 @@ export async function* callModel(
     for (const retry of retryBuffer.splice(0, retryBuffer.length)) {
       yield await rt.sink.emit('retry.api', { ...retry })
     }
-    /**
-     * 取消必须落到 `cancelled`，不是 `failed`。
-     *
-     * 请求在飞或退避等待中被中断时，网关抛的是 `CANCELLED`；若不在这里分流，
-     * 用户按了一次停止就会得到一个"任务失败"的终态 —— 而失败会进失败统计、
-     * 让 `--continue` 把它当成需要修的错误。
-     */
+    // 取消落到 `cancelled` 而不是 `failed`：请求在飞或退避中被中断时网关抛 `CANCELLED`，
+    // 不分流的话用户按一次停止就会得到失败终态，并让 `--continue` 当成待修错误。
     if (rt.options.signal?.aborted) {
       yield await rt.sink.emit('task.warning', {
         reason: 'cancelled',
@@ -141,19 +113,12 @@ export async function* callModel(
     }
     const appError = toAppError(err, 'MODEL_INVALID_OUTPUT')
 
-    /**
-     * 断流恢复：把"断之前已经完整收到"的工具调用补成合法历史，让模型继续。
-     *
-     * 为什么值得单独一条路径：流式下模型经常先说一段结论、再调一串工具。
-     * 走开丢掉整轮，等于让用户看到"我说完了要动手"，然后任务直接失败 ——
-     * 那些已经完整的调用本来可以执行，只是被一次网络抖动废掉了。
-     *
-     * 三条约束：
-     * 1. 只补 `complete` 的调用（参数残缺的不执行，也不假装执行过）；
-     * 2. 补完立刻 `continue`，**不**在本轮执行这些工具 —— 历史里它们已经是
-     *    "未执行"的失败结果，交给模型重新决定，避免"历史说没执行、实际执行了"；
-     * 3. 每个任务最多恢复一次，防止抖动时无限循环。
-     */
+    // 断流恢复：把断之前已完整收到的工具调用补成合法历史，让模型继续，
+    // 免得一次网络抖动废掉整轮。约束：
+    // 1. 只补 `complete` 的调用，参数残缺的不执行，也不假装执行过；
+    // 2. 补完立刻 `continue`，不在本轮执行这些工具。历史里它们是"未执行"的失败结果，
+    //    由模型重新决定；
+    // 3. 每个任务最多恢复一次，防止抖动时无限循环。
     if (appError.code === 'MODEL_STREAM_INTERRUPTED') {
       const completed = readCompletedToolCalls(appError)
       if (completed.length > 0 && rt.s.streamRecoveries < MAX_STREAM_RECOVERIES) {

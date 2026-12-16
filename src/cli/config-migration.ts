@@ -75,10 +75,7 @@ export async function migrateLegacyCredentials(
     moved.push(`provider=${legacyProvider}`)
   }
 
-  /**
-   * 端点要与所属后端对齐：settings 已有 provider 时以它为准，
-   * 否则用凭证文件里的 provider。对不上就不搬。
-   */
+  // 端点要与所属后端对齐：优先用 settings 的 provider，没有再用凭证文件的；对不上就不搬。
   const effectiveProvider = existing.provider ?? legacyProvider
   const providerBaseUrl =
     effectiveProvider === 'anthropic'

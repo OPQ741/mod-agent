@@ -1,9 +1,6 @@
 /**
- * 主循环的装配件（从 `loop.ts` 搬出，纯搬移、行为不变）。
- *
- * 两个函数都是"给主循环打下手"：构造一次工具调用所需上下文、落检查点。
- * 它们不读主循环的局部状态，只吃 `deps` / `options` 与显式入参，
- * 因此可以脱离 `runTask` 单独读。
+ * 主循环的装配件：构造一次工具调用所需上下文、落检查点。
+ * 只吃 `deps` / `options` 与显式入参，不读主循环的局部状态。
  */
 
 import type {
@@ -80,12 +77,7 @@ export function buildToolContext(
   }
 }
 
-/**
- * 落检查点。
- *
- * 事件必须走 `sink` 而不是自己另算 seq：sink 内部维护自增序号并即时落库，
- * 另一条"读全量事件再 +1"的路径会和它算出同一个号，撞 `(task_id, seq)` 唯一约束。
- */
+/** 落检查点。事件走 `sink`，不要另算 seq，否则会和它撞 `(task_id, seq)` 唯一约束。 */
 export async function saveCheckpoint(
   deps: LoopDeps,
   options: LoopOptions,
@@ -102,28 +94,19 @@ export async function saveCheckpoint(
     taskId: options.taskId,
     version,
     status,
-    /**
-     * `completedStepIds` 记的是**计划步骤**的完成情况。计划本身带 `status`
-     * 之后这一列才有真数据：从 `plan.steps` 里挑 done 的 id，而不是沿用空数组。
-     * 没有传新计划的调用点（压缩前）沿用上一个检查点的值。
-     */
+    // `completedStepIds` 取自计划步骤里 status 为 done 的 id。
+    // 没传新计划的调用点（压缩前）沿用上一个检查点的值。
     completedStepIds: plan
       ? plan.steps.filter((step) => step.status === 'done').map((step) => step.id)
       : (existing?.completedStepIds ?? []),
     changedFiles: [...changedFiles],
     messageCount: messages.length,
-    /**
-     * 计划随检查点落库。
-     *
-     * 之前这里**从不写 `plan`**，于是 `plan.exit_plan_mode` 提交的结构化计划
-     * 只活在这一轮的 `task.plan_ready` 事件里：进程退出后再 `--resume`，
-     * 计划就没了，后续每一轮上下文也拿不到待办步骤。没有传新计划的调用点
-     * （比如压缩前的检查点）沿用上一个计划，不要凭空清空。
-     */
+    // 计划随检查点落库，`--resume` 后才拿得回结构化计划。
+    // 没传新计划的调用点（如压缩前）沿用上一个计划，不清空。
     ...(plan ? { plan } : existing?.plan ? { plan: existing.plan } : {}),
     createdAt: new Date().toISOString(),
   } satisfies Checkpoint
   await deps.store.saveCheckpoint(checkpoint)
-  // 返回事件由调用方 yield：异步函数里不能 yield，否则消费端永远看不到检查点
+  // 返回事件由调用方 yield，异步函数里不能 yield
   return sink.emit('checkpoint.created', { checkpointId: checkpoint.id, version })
 }

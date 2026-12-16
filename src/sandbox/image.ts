@@ -1,15 +1,14 @@
 /**
  * 容器镜像选择（security.md §3 / 沙箱分层）。
  *
- * 之前镜像写死 `node:22-alpine`：Node 项目能用，但
- * - 带原生扩展的项目在 musl 上装不起来 / 跑不起来（alpine 没有 glibc）；
- * - Python / Go / Rust 项目连解释器都没有，命令在容器里必然 `exit 127`。
+ * 镜像按项目类型选择，不再固定用 `node:22-alpine`：
+ * - 带原生扩展的项目在 musl 上装不上或跑不起来（alpine 没有 glibc）；
+ * - Python / Go / Rust 项目在 Node 镜像里没有解释器，命令会 `exit 127`。
  *
- * 这里做**最小可靠探测**：只看"项目根有哪些清单文件 / 有没有 `.node` 原生扩展"，
- * 不做依赖解析、不猜版本。探测不出就退回 Node 镜像 —— 错误应当是"可解释的失败"，
- * 而不是"猜一个镜像让用户 debug 半天"。
+ * 探测只看项目根有哪些清单文件、有没有 `.node` 原生扩展，不解析依赖，不猜版本。
+ * 探测不出就退回 Node 镜像，失败时原因可解释。
  *
- * 刻意不做的事：按 lockfile 里的 enginel版本严格选镜像（版本矩阵会随项目漂移）、
+ * 不做的事：按 lockfile 里的 engines 版本严格选镜像（版本矩阵会随项目漂移）、
  * 长驻容器复用（生命周期与清理规则要先在真实 Docker 环境验证）。
  */
 
@@ -18,7 +17,7 @@ import path from 'node:path'
 
 export interface SandboxImageChoice {
   image: string
-  /** 人读的选择理由，进 `coverage` 与 doctor，避免"为什么是这个镜像"无从查起。 */
+  /** 人读的选择理由，进 `coverage` 与 doctor，方便追查为什么用这个镜像。 */
   reason: string
 }
 
@@ -76,8 +75,8 @@ export async function selectSandboxImage(options: {
 /**
  * 扫 `node_modules` 找 `.node` 原生扩展。
  *
- * 有界扫描：最多 500 个条目、4 层目录。原生扩展通常在
- * `node_modules/<pkg>/build/Release/*.node`，4 层足够；命中即返回。
+ * 有界扫描：最多 500 个条目、4 层目录，命中即返回。
+ * 原生扩展通常在 `node_modules/<pkg>/build/Release/*.node`，4 层够用。
  */
 async function hasNativeAddon(root: string): Promise<boolean> {
   const nodeModules = path.join(root, 'node_modules')

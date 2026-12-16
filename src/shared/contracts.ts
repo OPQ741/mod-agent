@@ -1,12 +1,9 @@
 /**
  * 跨模块共享的契约定义（类型 + Zod schema）。
  *
- * 这一层是 ADR-8 与 ADR-3 的落点：
- * - 工具入参过 Zod（不靠提示词约束）；
- * - 命令拆成 `executable` + `args[]` 两个字段，而不是一整段字符串
- *   （否则策略引擎只能对字符串做正则，`&&` 串联与引号转义都能绕过去）。
- *
- * 字段命名沿用 docs/ 里已定义的名字，不新造一套。
+ * 工具入参一律过 Zod。命令拆成 `executable` + `args[]`，不用整段字符串，
+ * 否则策略引擎只能对字符串做正则，`&&` 串联和引号转义都能绕过去（ADR-8、ADR-3）。
+ * 字段命名沿用 docs/ 里已有的名字。
  */
 
 import { z } from 'zod'
@@ -20,14 +17,14 @@ import type { JsonSchemaObject } from './json-schema'
 export const TaskModeSchema = z.enum(['ask', 'plan', 'edit', 'autopilot'])
 export type TaskMode = z.infer<typeof TaskModeSchema>
 
-/** Output style changes response presentation, never tool or permission access. */
+/** 输出风格只影响回复的呈现，不影响工具和权限。 */
 export const OUTPUT_STYLES = ['default', 'proactive', 'concise', 'explanatory', 'learning'] as const
 export const OutputStyleSchema = z.enum(OUTPUT_STYLES)
 export type OutputStyle = z.infer<typeof OutputStyleSchema>
 
 /**
- * security.md §4.2：权限档位。与 TaskMode 是两个正交轴 ——
- * 模式决定"做不做"，档位决定"做的时候要不要问人"。
+ * security.md §4.2：权限档位。与 TaskMode 相互独立：
+ * 模式决定能不能做，档位决定做的时候要不要问人。
  */
 export const PermissionModeSchema = z.enum([
   'default',
@@ -80,13 +77,13 @@ export type ToolIdempotency = z.infer<typeof ToolIdempotencySchema>
 /**
  * 网络档位。
  *
- * - `none`：要求真正阻断出口。**只有具备内核级隔离的后端才能兑现**（Docker `--network none`）；
- *   受限子进程后端只能做"意图拦截"，见 `sandbox/index.ts` 的 `networkIntentGuard`。
- * - `package_registry` / `approved_domains`：允许特定出口（当前由策略层表达，沙箱不强制）。
- * - `inherit`：不承诺任何网络限制，继承宿主网络。受限子进程后端的默认档位。
+ * - `none`：要求真正阻断出口。只有内核级隔离的后端能做到（Docker `--network none`），
+ *   受限子进程后端只能做意图拦截，见 `sandbox/index.ts` 的 `networkIntentGuard`。
+ * - `package_registry` / `approved_domains`：允许特定出口，目前只由策略层表达，沙箱不强制。
+ * - `inherit`：不做任何网络限制，继承宿主网络，是受限子进程后端的默认档位。
  *
- * 之所以要有 `inherit`：默认值必须反映**实际防护能力**，而不是愿望。
- * 没有这一档时，"默认 none"等于让每个命令都声称自己被隔离了，而事实并非如此。
+ * 需要 `inherit` 是因为默认值得反映实际防护能力。若默认是 `none`，
+ * 没有网络隔离的后端也会声称命令被隔离了。
  */
 export const NetworkProfileSchema = z.enum([
   'none',
@@ -107,10 +104,7 @@ export const CommandRequestSchema = z.object({
   env: z.record(z.string(), z.string()).optional(),
   /** 默认与 `settings.limits.commandTimeoutMs` 对齐；省略时由 normalize 补齐。 */
   timeoutMs: z.number().int().positive().max(600_000).default(120_000),
-  /**
-   * 网络档位。**省略时由执行方按后端能力补齐**（见 `normalizeCommandRequest` 的 `defaults`）。
-   * 这里不写死 `none`：那会让"默认不许联网"成为一句与后端能力无关的口号。
-   */
+  /** 网络档位。省略时由执行方按后端能力补齐（见 `normalizeCommandRequest` 的 `defaults`），不在这里写死。 */
   networkProfile: NetworkProfileSchema.optional(),
   reason: z.string().min(1),
 })
@@ -118,17 +112,14 @@ export const CommandRequestSchema = z.object({
 export type CommandRequest = z.infer<typeof CommandRequestSchema> & {
   networkProfile: NetworkProfile
 }
-/**
- * 调用方视角的命令请求：`args` / `networkProfile` 可省略。
- * 执行前一律经 `normalizeCommandRequest()` 补默认值，避免"改一个默认值要同步改三处"。
- */
+/** 调用方传入的命令请求，`args` / `networkProfile` 可省略，执行前统一经 `normalizeCommandRequest()` 补默认值。 */
 export type CommandRequestInput = z.input<typeof CommandRequestSchema>
 
 /**
  * 补全默认值并做一次结构校验。
  *
- * `defaults.networkProfile` 由**沙箱后端**决定（Docker → `none`，受限子进程 → `inherit`），
- * 调用方不该自己猜。都没有时回落到 `inherit`：不承诺隔离，总比声称隔离却不做要好。
+ * `defaults.networkProfile` 由沙箱后端决定（Docker 为 `none`，受限子进程为 `inherit`）。
+ * 两边都没给时回落到 `inherit`，不声称隔离。
  */
 export function normalizeCommandRequest(
   input: CommandRequestInput,
@@ -158,8 +149,8 @@ export type CommandResult = z.infer<typeof CommandResultSchema>
 /**
  * 命令输出的一个增量片段（stdout / stderr 分开）。
  *
- * 与 `CommandResult` 的区别：这是**过程**（可能被截断、可能不完整、可能带 ANSI），
- * 结果则是执行结束后清洗过、受硬上限约束的终态。消费端不该把片段当成最终结果。
+ * 与 `CommandResult` 不同，片段是执行过程中的输出，可能被截断、不完整或带 ANSI。
+ * 最终结果以 `CommandResult` 为准。
  */
 export interface CommandOutputChunk {
   stream: 'stdout' | 'stderr'
@@ -207,7 +198,7 @@ export const ToolExecutionResultSchema = z.object({
 })
 export type ToolExecutionResult = z.infer<typeof ToolExecutionResultSchema>
 
-/** 工具输入的硬阈值（tools-and-extensions.md §2.5）—— 契约的一部分，不是实现细节。 */
+/** 工具输入的硬阈值（tools-and-extensions.md §2.5）。 */
 export interface ToolLimits {
   /** 单次返回的最大 token 数。 */
   maxOutputTokens: number
@@ -227,8 +218,7 @@ export const DEFAULT_TOOL_LIMITS: ToolLimits = {
  * 一次文件改动的前后内容。
  *
  * 由写文件的工具上报给主循环，用来生成 `file.changed` 事件里的 diff。
- * **不进模型上下文**：几百行 diff 塞进 tool_result 是纯浪费 token，
- * 模型需要时应该重新读文件，而不是读自己刚写的内容。
+ * 不进模型上下文，几百行 diff 放进 tool_result 只会浪费 token。
  */
 export interface FileChangeDetail {
   path: string
@@ -254,17 +244,14 @@ export interface ToolExecutionContext {
   /**
    * 长命令的增量输出回调。
    *
-   * 工具只负责"把沙箱吐出的片段转给主循环"，不做节流、不做展示决策 ——
-   * 节流与事件形状属于主循环（它知道事件要落库、知道多大的批量合适）。
-   * 不提供时工具照常执行，只是拿不到实时输出。
+   * 工具只把沙箱的输出片段转给主循环，节流和事件形状由主循环决定。
+   * 不提供时工具照常执行，只是没有实时输出。
    */
   onOutput?: (chunk: CommandOutputChunk) => void
   logger: ToolLogger
   /**
    * 记录本次调用读取了哪个文件（read-before-edit 的依据）。
-   *
-   * 第三个参数 `content` 不能省：已读表里还要存读取时的内容 hash，
-   * 供补丁基准校验用。少了它，记录只能记下 mtime。
+   * `content` 用来算读取时的内容 hash，补丁基准校验要用。
    */
   trackRead: (path: string, mtimeMs: number, content: string) => void
   /** 查询某文件是否已读、读取时的 mtime。 */
@@ -274,19 +261,17 @@ export interface ToolExecutionContext {
   /** 大结果落盘（返回可回取的 URI）。 */
   persistArtifact: (content: string, kind: string) => Promise<{ uri: string; sha256: string }>
   /**
-   * **当前任务**的编辑会话（read-before-edit 的唯一来源）。
+   * 当前任务的编辑会话，read-before-edit 以它为准。
    *
-   * 必须是任务级的，不能是 runtime 级的：同一个 REPL 里连续跑两个任务时，
-   * 任务 A 读过 `src/a.ts`、任务 B 没读就直接改 —— 若共用一张已读表，
-   * 任务 B 会被误判为"已经读过"，read-before-edit 在第二个任务上直接失效。
+   * 必须按任务隔离，不能挂在 runtime 上。同一个 REPL 连续跑两个任务时，
+   * 若共用已读表，任务 A 读过的文件会让任务 B 的未读直接编辑通过检查。
    */
   editEngine: EditSession
   /**
-   * 上报一次文件改动的**前后内容**，供主循环生成 diff 展示。
+   * 上报一次文件改动的前后内容，供主循环生成 diff。
    *
-   * 与 `trackWrite` 的分工：`trackWrite` 只记"改过这个路径"（用于已读表、
-   * 变更范围守卫），拿不到内容；这里要的是内容，用来算 diff。
-   * 不提供时工具照常写盘，只是终端看不到这次改动的 diff。
+   * `trackWrite` 只记录改过哪个路径（已读表、变更范围守卫用），这里带内容。
+   * 不提供时工具照常写盘，只是终端看不到 diff。
    */
   trackChange?: (change: FileChangeDetail) => void
 }
@@ -320,9 +305,8 @@ export interface EditOutcomeView {
 /**
  * 编辑会话接口。
  *
- * 定义在 shared 而不是 patch，是因为**工具层**要拿它（`ToolExecutionContext`），
- * 而 shared 不能反向依赖 patch。实现类在 `patch/edit.ts`，用 `implements`
- * 强制两边签名同步，避免契约与实现各写一份形状。
+ * 接口放在 shared 是因为 `ToolExecutionContext` 要引用它，而 shared 不能依赖 patch。
+ * 实现类在 `patch/edit.ts`，用 `implements` 保证签名一致。
  */
 export interface EditSession {
   recordRead(absolutePath: string, mtimeMs: number, content: string): void
@@ -349,16 +333,15 @@ export interface AgentTool<I = unknown> {
   name: string
   description: string
   /**
-   * 入参 schema。第二个类型参数使用 `unknown`，允许字段带 `.default()` /
-   * `.optional()`（此时输入类型与输出类型不同）。
+   * 入参 schema。第二个类型参数用 `unknown`，因为字段带 `.default()` /
+   * `.optional()` 时输入和输出类型不同。
    */
   inputSchema: z.ZodType<I, unknown>
   /**
-   * 外部工具（MCP）的真实 JSON Schema。
+   * 外部工具（MCP）的原始 JSON Schema。
    *
-   * Zod 只负责把"入参是个对象"守住；外部 schema 才是下发给模型、并用于
-   * 独立校验的那一份。不塞进 Zod 是因为外部 schema 可能包含 Zod 表达不了的
-   * 组合（oneOf、$ref），硬转只会静默丢约束。
+   * 下发给模型并用于独立校验的是这一份，Zod 只保证入参是对象。
+   * 外部 schema 可能带 oneOf、$ref 这类 Zod 表达不了的写法，硬转会悄悄丢掉约束。
    */
   externalInputSchema?: JsonSchemaObject
   outputSchema?: z.ZodType
@@ -375,26 +358,24 @@ export interface AgentTool<I = unknown> {
   /** 延迟加载：只给名字不给 schema，靠 tool_search 按需激活。 */
   deferred?: boolean
   /**
-   * 该工具会执行长命令、值得把增量输出流给用户（`command.run` / `test.run`）。
+   * 该工具会执行长命令，需要把增量输出流给用户（`command.run` / `test.run`）。
    *
-   * 主循环只对声明了它的工具做"边执行边 flush 进度"：给每个工具都加一个
-   * 200ms 定时器会让只读调用白等一个 tick，而它们的输出本来就是即时的。
+   * 主循环只对声明了它的工具边执行边 flush 进度。给所有工具都挂 200ms 定时器，
+   * 只会让输出本就即时的只读调用白等一个 tick。
    */
   streamsOutput?: boolean
   /** 是否在本轮启用（任务模式 / 功能开关）。 */
   isEnabled?: (ctx: { mode: TaskMode; permissionMode: PermissionMode }) => boolean
-  /** 向系统提示词注入该工具的专属使用指南（内聚于工具，无需改全局渲染）。 */
+  /** 向系统提示词注入该工具的使用指南，不用改全局渲染。 */
   prompt?: () => string
 
   /**
-   * 策略引擎需要结构化的判定输入（ADR-8：判定不读模型自然语言）。
-   * 工具自己声明"这次调用涉及哪条命令 / 哪些路径 / 哪些域名"，
-   * 引擎不做文本猜测，也就不存在被绕过的空间。
+   * 策略引擎要结构化的判定输入（ADR-8），不读模型的自然语言。
+   * 工具自己声明这次调用涉及哪条命令、哪些路径、哪些域名，引擎不做文本猜测。
    */
   /**
-   * 返回 `CommandRequestInput`（可选字段由 `normalizeCommandRequest()` 补齐），
-   * 这样工具作者只需给出"这次要跑什么"，不必重复填写 networkProfile
-   * 这类默认值 —— 默认值只在一处定义，不会因为漏填而漂移。
+   * 返回 `CommandRequestInput`，可选字段由 `normalizeCommandRequest()` 补齐，
+   * 工具作者不用重复填 networkProfile 这类默认值。
    */
   policyCommand?: (input: I) => CommandRequestInput | undefined
   policyPaths?: (input: I) => string[]
@@ -442,24 +423,20 @@ export type ToolUseDecision = z.infer<typeof ToolUseDecisionSchema>
  * ------------------------------------------------------------------ */
 
 /**
- * 事件类型白名单。
+ * 事件类型白名单，只列实际会 emit 的类型，列出发不出来的事件等于给消费端一个假接口。
  *
- * 这里只列**真的会 emit** 的类型：契约是系统对外的承诺，列出永远发不出来的
- * 事件等于给消费端一个假的接口。
+ * `agent.message_delta`：`capabilities.streaming === true` 的后端走 `gateway.stream()`，
+ * 主循环把文本增量按阈值合并成该事件（payload `{ turn, text }`）。是合并后的增量，
+ * 不是逐 token，逐 token 会撑爆事件表。
  *
- * `agent.message_delta` 在流式落地后重新加回：`capabilities.streaming === true`
- * 的后端走 `gateway.stream()`，主循环把文本增量按阈值合并成该事件
- * （payload `{ turn, text }`）。注意它是**合并后的增量**，不是逐 token ——
- * 事件要落库，逐 token 会把事件表撑爆。
- *
- * `tool.progress` 同理，按 `PROGRESS_TICK_MS` 节流：长命令（构建、测试）在执行
- * 期间每 200ms 最多一条，payload `{ callId, tool, stream, text }`。
- * 它描述的是"命令正在往外打什么"，不是工具结果 —— 结果仍然只走 `tool.completed`。
+ * `tool.progress` 按 `PROGRESS_TICK_MS` 节流，长命令执行期间每 200ms 最多一条，
+ * payload `{ callId, tool, stream, text }`。它是命令正在输出的内容，
+ * 不是工具结果，结果仍然只走 `tool.completed`。
  */
 export const TASK_EVENT_TYPES = [
   'task.status_changed',
   'task.plan_ready',
-  /** 计划修订（v2 及以后）：步骤状态变了，是同一份计划的新版本，不是新计划。 */
+  /** 计划修订（v2 及以后）：步骤状态变了，是同一份计划的新版本。 */
   'task.plan_updated',
   'tool.started',
   'tool.progress',
@@ -468,7 +445,7 @@ export const TASK_EVENT_TYPES = [
   'agent.message_delta',
   'approval.required',
   'approval.decided',
-  /** 审批在无人处理的情况下过期：与"被拒绝"不同，它是超时而不是人的决定。 */
+  /** 审批无人处理而过期，是超时，不是人的拒绝。 */
   'approval.expired',
   'file.changed',
   'validation.started',
@@ -478,7 +455,7 @@ export const TASK_EVENT_TYPES = [
   'task.completed',
   'task.failed',
   'task.cancelled',
-  /** data-and-events.md §1.3 ②：每次模型退避重试都是一条独立事件，供恢复时判断退避时长。 */
+  /** data-and-events.md §1.3 ②：每次模型退避重试一条事件，恢复时用来判断退避时长。 */
   'retry.api',
 ] as const
 export const TaskEventTypeSchema = z.enum(TASK_EVENT_TYPES)
@@ -492,10 +469,10 @@ export interface TaskEvent<T = unknown> {
   timestamp: string
   payload: T
   /**
-   * 谁发起我：主会话为 null，子代理指向派生它的 tool_use_id（data-and-events.md §1.2）。
+   * 发起方：主会话为 null，子代理指向派生它的 tool_use_id（data-and-events.md §1.2）。
    *
-   * 必填且可为 null，而不是可选：事件落库后这一列永远有值（NULL 表示主会话），
-   * 用 `string | null` 表达能避免"缺失"与"空值"两种状态在消费端被混为一谈。
+   * 类型是 `string | null` 而不是可选，事件落库后这一列一定有值（NULL 表示主会话），
+   * 消费端不会把缺失和空值混为一谈。
    */
   parentCallId: string | null
 }
@@ -513,8 +490,8 @@ export const TaskEventSchema: z.ZodType<TaskEvent> = z.object({
 /**
  * 计划事件的载荷（`task.plan_ready` / `task.plan_updated` 共用）。
  *
- * `plan` 保留完整计划原文：事件流是审计事实，消费端现在只读计数，
- * 但事后要回答"提交时计划长什么样"只能靠它。
+ * `plan` 保留完整计划原文。事件流是审计依据，消费端目前只读计数，
+ * 但事后要查提交时的计划只能靠它。
  */
 export interface PlanEventPayload {
   revision: number
@@ -529,9 +506,9 @@ export interface PlanEventPayload {
 /**
  * `task.warning` 的载荷。
  *
- * 以 `reason` 区分：同一个事件类型承载多种"任务能继续、但需要人知道"的情况，
- * 分开定义后消费端 switch reason 才能收窄到具体字段。新增 reason 必须在这里
- * 登记，否则发送端编译不过 —— 这正是这条契约存在的意义。
+ * 用 `reason` 区分：同一个事件类型承载多种任务能继续、但需要人知道的情况，
+ * 消费端 switch reason 后才能收窄到具体字段。新增 reason 必须在这里登记，
+ * 否则发送端编译不过。
  */
 export type TaskWarningPayload =
   | {
@@ -566,12 +543,9 @@ export interface RetryEventPayload {
 }
 
 /**
- * 每类事件的载荷契约。
- *
- * 这张表是事件流唯一的载荷定义：`EventSink.emit` 用它约束发送端，
- * CLI / TUI / 审计端用它收窄读取端。之前 `payload` 只有 `unknown`，
- * 发送端写错字段名、读取端读不存在的字段都不会被发现 —— 只能靠
- * "这条分支永远走不到"来掩盖（`retry.api` 就因此错过一次字段改名）。
+ * 每类事件的载荷契约，是事件流唯一的载荷定义：`EventSink.emit` 用它约束发送端，
+ * CLI / TUI / 审计端用它收窄读取端。`payload` 若只有 `unknown`，
+ * 字段名写错或读了不存在的字段都发现不了（`retry.api` 就因此漏过一次字段改名）。
  */
 export interface TaskEventPayloads {
   'task.status_changed': {
@@ -611,14 +585,14 @@ export interface TaskEventPayloads {
   'approval.expired': { approvalId: string; tool: string; expiresAt: string }
   'file.changed': {
     path: string
-    /** 新增 / 删除行数；由 `patch/diff.ts` 统计，缺失表示发送端没算（老记录）。 */
+    /** 新增 / 删除行数，由 `patch/diff.ts` 统计；缺失表示发送端没算（旧记录）。 */
     additions?: number
     deletions?: number
     /**
      * 有界的 unified diff 文本，供终端渲染。
      *
-     * 刻意**不**放完整 diff：事件表不是日志仓库。主循环按行数与字符数双重上限
-     * 截断后写入（见 `formatUnifiedDiffBounded`），完整改动仍在检查点与磁盘上。
+     * 不放完整 diff，事件表不是日志仓库。主循环按行数和字符数上限截断后写入
+     * （见 `formatUnifiedDiffBounded`），完整改动在检查点和磁盘上。
      */
     diff?: string
   }
@@ -656,13 +630,13 @@ export type PolicyEffect = 'allow' | 'ask' | 'deny'
 export interface PolicyDecision {
   effect: PolicyEffect
   reason: string
-  /** 命中的规则原文，便于审计与"为什么这么判"的回归测试。 */
+  /** 命中的规则原文，便于审计和回归测试。 */
   matchedRule?: string
-  /** 命中 bypass-immune 时为 true：即使 bypassPermissions 也拦。 */
+  /** 命中 bypass-immune 时为 true，bypassPermissions 也拦。 */
   bypassImmune?: boolean
   timeoutMs: number
   networkProfile: NetworkProfile
-  /** 需要审批时与参数绑定，防止批准后偷偷改参数。 */
+  /** 需要审批时与参数绑定，防止批准后改参数。 */
   parameterHash?: string
 }
 
@@ -673,10 +647,9 @@ export interface PolicyDecision {
 /**
  * 计划步骤。
  *
- * 带了 `status`，所以计划不只是"提交时的一张纸"，而是一份**可被持续更新的
- * 执行状态**：模型在推进过程中把步骤标成 done / blocked，下一次提交即为修订。
- * 状态由模型显式维护（像 todo 清单），不做"按改动文件猜完成度"的推断 ——
- * 猜错比不猜更糟：它会让计划显示 100% 完成，而任务其实没做完。
+ * `status` 让计划成为可持续更新的执行状态：模型推进时把步骤标成 done / blocked，
+ * 下一次提交即为修订。状态由模型像 todo 清单一样显式维护，不按改动文件推断完成度，
+ * 推断出错会让计划显示全部完成而任务其实没做完。
  */
 export const ExecutionPlanStepSchema = z.object({
   id: z.string(),
@@ -687,7 +660,7 @@ export const ExecutionPlanStepSchema = z.object({
   doneWhen: z.array(z.string()).default([]),
   risk: z.enum(['low', 'medium', 'high']).default('low'),
   status: z.enum(['pending', 'in_progress', 'done', 'blocked']).default('pending'),
-  /** 为什么卡住 / 为什么算完成；给下一轮和交付报告看，不参与校验。 */
+  /** 卡住或完成的原因，给下一轮和交付报告看，不参与校验。 */
   note: z.string().optional(),
 })
 
@@ -706,9 +679,8 @@ export const ExecutionPlanSchema = z.object({
     .default([]),
   requiresApproval: z.boolean().default(false),
   /**
-   * 修订号：由 runtime 计算并回写（模型传什么都会被覆盖）。
-   * 放在计划体内而不是单独一列，是为了随检查点一起持久化 —— `--resume` 之后
-   * 修订号接着数，不会又变回 v1。
+   * 修订号：由 runtime 计算并回写，模型传什么都会被覆盖。
+   * 放在计划体内是为了随检查点持久化，`--resume` 后接着数，不会回到 v1。
    */
   revision: z.number().int().nonnegative().default(0),
 })
@@ -759,9 +731,8 @@ export const BudgetSchema = z.object({
 export type Budget = z.infer<typeof BudgetSchema>
 
 /**
- * 预算默认值：**从 schema 解析空对象得到**，而不是另抄一份常量。
- * 这样"配置层的默认值"和"运行期的默认值"永远是同一份，
- * 不会出现改了 schema 忘了改常量、两边悄悄漂移的情况。
+ * 预算默认值，从 schema 解析空对象得到，不另抄一份常量，
+ * 这样配置层和运行期的默认值始终是同一份。
  */
 export const DEFAULT_BUDGET: Budget = BudgetSchema.parse({})
 
@@ -776,8 +747,8 @@ export interface BudgetUsage {
 }
 
 /**
- * 预算用量零值。放在契约层而不是 runtime 层：store（L5）读回一行任务时
- * 也要造这个零值做兜底，若放 runtime（L3）就会形成 store → runtime 的反向依赖。
+ * 预算用量零值。放在契约层，因为 store（L5）读回任务行时也要造这个零值，
+ * 放在 runtime（L3）会形成 store 对 runtime 的反向依赖。
  */
 export function createUsage(now: number = Date.now()): BudgetUsage {
   return {

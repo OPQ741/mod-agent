@@ -147,11 +147,7 @@ export class CliSession {
       baseUrl: profile.baseUrl,
       authRequired: profile.authRequired,
       credentialRef: profile.credentialRef ?? profile.id,
-      /**
-       * 传输层跟着档案走，并且要整体覆盖：
-       * 上一个档案留下的 `api-key` 鉴权风格或 `api-version` query 套在新端点上
-       * 不会报错，只会发出一个不被接受的请求。
-       */
+      // 传输层整体跟着档案走，旧档案的 `api-key` 鉴权风格或 `api-version` 套到新端点会被拒收。
       authStyle: profile.authStyle ?? defaultAuthStyle(profile.provider),
       ...(profile.contextWindowTokens
         ? {
@@ -163,10 +159,7 @@ export class CliSession {
         : {}),
       ...(profile.pricing ? { pricing: profile.pricing } : {}),
     }
-    /**
-     * 档案没声明的附加头/query 要删掉，不能留在展开结果里：
-     * `...this.settings` 会把上一个档案的 `api-version` 带进本次运行。
-     */
+    // 档案没声明的附加头/query 要删掉，`...this.settings` 会带入上一个档案的 `api-version`。
     if (profile.extraHeaders) nextSettings.extraHeaders = profile.extraHeaders
     else delete nextSettings.extraHeaders
     if (profile.extraQuery) nextSettings.extraQuery = profile.extraQuery
@@ -189,11 +182,9 @@ export class CliSession {
   /**
    * 交互式 `/model <id>`：在同一后端内切换模型。
    *
-   * 要重新跑 `resolveProvider`，不能只改 model 字符串：计价器与端点都挂在
-   * provider 实例上，不重建的话成本统计会一直按旧价格算。
+   * 需要重跑 `resolveProvider`：计价器与端点挂在 provider 实例上，只改 model 字符串会沿用旧价格。
    *
-   * 跨后端（Claude ↔ OpenAI 兼容）直接拒绝并给出重启命令，
-   * 否则把 gpt-4o 发到 Anthropic 端点只会得到难以解释的 4xx。
+   * 跨后端（Claude ↔ OpenAI 兼容）直接拒绝并给出重启命令，避免把 gpt-4o 发到 Anthropic 端点得到难懂的 4xx。
    */
   async switchModel(model: string): Promise<ProviderAuth> {
     const nextModel = model.trim()
@@ -242,13 +233,8 @@ export class CliSession {
         },
       })
     }
-    /**
-     * 模型名缺失同样属于"还没开始"，不算任务失败。
-     *
-     * 漏配时主循环会用 `settings.model ?? "default"` 发请求，网关返回 404
-     * model_not_found，用户会误以为 Key 或 Base URL 配错了。回放与 SDK 自带
-     * provider 不读这个字段，不在拦截范围内。
-     */
+    // 模型名缺失同样在任务创建前拦截：主循环会发 `default`，网关回 404 model_not_found，
+    // 容易被误认为 Key 或 Base URL 配错。回放与 SDK 自带 provider 不读该字段，不拦截。
     if (this.requiresExplicitModel) {
       throw new AppError('INVALID_INPUT', formatMissingModel(auth), {
         details: { provider: auth?.id, baseUrl: auth?.baseUrl, reason: 'missing_model' },

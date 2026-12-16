@@ -1,10 +1,9 @@
 /**
  * 任务生命周期：创建、暂停、取消、恢复、审批决策。
  *
- * 从 `AgentRuntime` 抽出（docs/architecture-layers.md §2.2）。这一层的共同点是
- * **只改任务状态与事件，不推进循环**：`run()` 拿租约、跑循环，都不是这里的事。
- * 事件写入与"模型是否已配置"仍由 runtime 提供——`appendEvent` 是 L7 的唯一写入口径，
- * 搬进来就会变成第二个发事件的入口。
+ * 从 `AgentRuntime` 抽出（docs/architecture-layers.md §2.2）。这一层只改任务状态
+ * 与事件，不推进循环；拿租约、跑循环由 `run()` 负责。
+ * 事件写入和模型配置校验仍由 runtime 提供，`appendEvent` 是 L7 唯一的事件写入口。
  */
 
 import path from 'node:path'
@@ -50,11 +49,8 @@ export interface CreateTaskInput {
 }
 
 /**
- * 生命周期层需要的宿主能力。
- *
- * 三个回调是它与 runtime 的全部耦合面：模型配置校验、事件写入、租约 TTL。
- * 都留在 runtime 是因为它们各自属于别的层（L3 / L7 / 并发契约），
- * 搬进来会让这一层顺手成了发事件和判模型的那一层。
+ * 生命周期层需要的宿主能力。模型配置校验、事件写入、租约 TTL 这三项
+ * 分属别的层（L3 / L7 / 并发契约），所以留在 runtime。
  */
 export interface LifecycleDeps {
   store: Store
@@ -107,8 +103,6 @@ export class TaskLifecycle {
       status: 'queued',
       workspaceRoot: this.workspaceRoot,
       // 三层来源，后者覆盖前者：schema 默认值 → 配置文件 budget → 调用方显式预算。
-      // 之前只合并了后两者，`settings.budget`（配置文件里写的 maxRounds / maxCostUsd）
-      // 从来没被读过，等于一份沉默的配置。
       budget: mergeBudget(DEFAULT_BUDGET, this.settings.budget, input.budget),
       usage: createUsage(this.now().getTime()),
     })
@@ -116,13 +110,7 @@ export class TaskLifecycle {
     return taskId
   }
 
-  /**
-   * 暂停：不再开始新的工具调用，保存现场后退出。
-   *
-   * 三条纪律与 `cancel()` 相同：走状态机（不是硬写）、幂等、冲突重试。
-   * 之前这里既没校验迁移合法性（`completed → paused` 会写进去，破坏状态机），
-   * 也没重试（与循环收尾竞争时把 `VersionConflictError` 抛给调用方）。
-   */
+  /** 暂停：不再开始新的工具调用，保存现场后退出。与 `cancel()` 一样走状态机、幂等、冲突重试。 */
   async pause(taskId: string): Promise<void> {
     const result = await updateTaskWithRetry(
       this.store,
@@ -148,14 +136,10 @@ export class TaskLifecycle {
   }
 
   /**
-   * 取消：记录"取消请求"并把状态推进到 `cancelling`，由主循环收口为 `cancelled`。
+   * 取消：记录取消请求并把状态推进到 `cancelling`，由主循环收口为 `cancelled`。
+   * 不直接写 `cancelled`，因为 `executing → cancelled` 不在迁移表里。
    *
-   * 为什么不直接写 `cancelled`：`executing → cancelled` **不在状态机迁移表里**
-   * （必须经 `cancelling`）。直接写会让库停在 executing、而调用方以为已取消；
-   * 之后 `--continue` 还会把它当成可恢复任务再跑一遍。
-   *
-   * 取消是**幂等**的：任务已在 `cancelling` 或已到终态时不再改状态，只留一条告警，
-   * 不抛错 —— 用户连点两次取消不该收到一个异常。
+   * 幂等：任务已在 `cancelling` 或终态时只留一条告警，不抛错。
    */
   async cancel(taskId: string, reason = 'cancelled by user'): Promise<void> {
     const result = await updateTaskWithRetry(
@@ -297,16 +281,10 @@ export class TaskLifecycle {
   }
 
   /**
-   * 审批决策。
+   * 审批决策。审批只生效一次，并与 `parameterHash` 绑定，参数变了要重新审批。
+   * 过期在决策时判定，不依赖后台清理。
    *
-   * 审批**只生效一次**且与 `parameterHash` 绑定：批准 `npm test` 不等于批准
-   * `npm install lodash`。参数变了必须重新问。
-   *
-   * 过期判定放在**决策这一刻**做，而不是只依赖后台清理：`expireApprovals()`
-   * 之前没有任何调用方，30 分钟的 TTL 等于一句注释。用户半夜批了、用户第二天
-   * 才回来点允许，这个动作已经不该再被执行了。
-   *
-   * @returns `expired` 表示审批已过期、什么都没生效；调用方应停在审批点让用户重发。
+   * @returns `expired` 表示审批已过期、没有任何生效；调用方应停在审批点让用户重发。
    */
   async decideApproval(
     approvalId: string,
@@ -333,7 +311,7 @@ export class TaskLifecycle {
     }
     const record = await this.store.decideApproval(approvalId, decision, by, options?.reason)
     if (decision === 'allowed') {
-      // 会话级放行：只在本会话有效、不写回配置，且按 parameterHash 记账
+      // 会话级放行：只在本会话有效，不写回配置，按 parameterHash 记账
       this.policy.grantSessionAllowHash(approval.toolName, approval.parameterHash)
     }
     await this.deps.appendEvent(approval.taskId, 'approval.decided', {
@@ -348,25 +326,16 @@ export class TaskLifecycle {
   }
 
   /**
-   * 校验一次带参数的动作是否已被批准（审批绑定参数的具体落点）。
-   *
-   * 只查「会话级放行表」：批准动作在 `decideApproval` 里已经写入该表，
-   * 而 store 层保证审批**只生效一次**（重复 decide 直接报错），
-   * 所以这里不需要再去查审批记录 —— 查到 `pending` 恰恰说明还没批。
-   * 判定按 `parameterHash` 而非参数对象，换键序不能绕过（shared/hash.ts）。
+   * 校验带参数的动作是否已被批准。
+   * 只查会话级放行表：批准时 `decideApproval` 已写入该表，store 保证审批只生效一次。
+   * 按 `parameterHash` 判定，换键序绕不过（shared/hash.ts）。
    */
   async isApproved(toolName: string, args: Record<string, unknown>): Promise<boolean> {
     return this.policy.hasSessionAllow(toolName, args)
   }
 }
 
-/**
- * 两个工作区根是否指向同一处。
- *
- * Windows 的盘符与路径大小写不敏感，而 `TaskState.workspaceRoot` 可能来自
- * 上一个会话的 `path.resolve` 结果；直接字符串比较会把同一个目录判成两处，
- * 把本来能续跑的任务挡掉。
- */
+/** 两个工作区根是否指向同一处。Windows 路径大小写不敏感，直接比较字符串会误判成两处。 */
 function sameWorkspace(left: string, right: string): boolean {
   const a = path.resolve(left)
   const b = path.resolve(right)

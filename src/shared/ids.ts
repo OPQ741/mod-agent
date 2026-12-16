@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto'
 
 const ALPHABET = '0123456789abcdefghijklmnopqrstuvwxyz'
 
-/** 用 crypto 随机字节生成定长小写字母数字串（不做取模，避免偏置）。 */
+/** 用 crypto 随机字节生成定长小写字母数字串。 */
 function randomToken(length: number): string {
   const bytes = randomBytes(length)
   let out = ''

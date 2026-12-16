@@ -1,20 +1,13 @@
 /**
  * 任务状态机（agent-loop.md §1）。
  *
- * 14 个顶层状态。状态只能由这里的显式转换函数修改，其他模块不得直接赋值 ——
- * 否则就会出现"界面显示已完成、数据库仍在执行中"那种两处代码各自合法、
- * 事后极难定位的矛盾。
+ * 14 个顶层状态。状态只能经这里的转换函数修改，其他模块不直接赋值。
  */
 
 import type { TaskStatus } from '../shared/contracts'
 import { TERMINAL_STATUSES } from '../shared/contracts'
 
-/**
- * 合法转换表。
- *
- * 未列出的转换一律拒绝。设计意图：让"任务怎么乱跑都跑不出这张图"成为代码事实，
- * 而不是靠调用方自觉。
- */
+/** 合法转换表，未列出的转换一律拒绝。 */
 const TRANSITIONS: Readonly<Record<TaskStatus, readonly TaskStatus[]>> = {
   queued: ['initializing', 'cancelling', 'failed', 'expired'],
   initializing: ['exploring', 'planning', 'failed', 'expired', 'cancelling', 'cancelled'],
@@ -84,7 +77,7 @@ export function isPausable(status: TaskStatus): boolean {
 
 /** 可取消的状态。 */
 export function isCancellable(status: TaskStatus): boolean {
-  // `cancelling` 本身就表示"已经在取消"，再发一次没有意义；终态都不可取消。
+  // `cancelling` 已在取消中；终态不可取消。
   return status !== 'cancelling' && !TERMINAL_STATUSES.has(status)
 }
 

@@ -1,13 +1,12 @@
 /**
  * 任务执行：单飞锁 + 一轮或多轮的完整推进（`run` / `runInternal`）。
  *
- * 从 `AgentRuntime` 抽出（docs/architecture-layers.md §2.2）。这一层是所有层真正相遇的地方：
- * 它同时读上下文、调模型、执行工具、落事件。搬出来的目的是让"一次任务执行"可以被单独构造——
- * 在此之前，任何与循环相关的测试都必须先起一个完整的 Runtime（连带 store、sandbox、MCP 装配）。
+ * 从 `AgentRuntime` 抽出（docs/architecture-layers.md §2.2）。这一层同时读上下文、
+ * 调模型、执行工具、落事件。抽出后一次任务执行可以单独构造，
+ * 循环相关的测试不必先起完整的 Runtime（store、sandbox、MCP 装配）。
  *
- * 边界仍然是单向的：执行层持有 `TurnDeps`，runtime 不读执行层的内部状态。可变的东西
- * （网关、表达风格、技能索引）全部走 getter 回调——`/model` 换 provider 之后，
- * 执行层必须看到新网关，不能捕获一份旧引用。
+ * 边界单向：执行层持有 `TurnDeps`，runtime 不读执行层的内部状态。可变项
+ * （网关、表达风格、技能索引）都走 getter，`/model` 换 provider 后能拿到新网关。
  */
 
 import path from 'node:path'
@@ -121,11 +120,9 @@ export class TaskRunner {
   }
 
   /**
-   * 运行任务。返回 async generator —— 消费端不消费就不会继续跑（背压）。
-   *
-   * 这一层只负责两件事：**单飞锁**与**任务级状态的生命周期**。
-   * 真正的循环逻辑在 `runInternal`；把锁放在生成器体里（而不是 `run()` 调用时），
-   * 保证"创建了生成器但从未消费"不会占用锁，也不会残留计划模式状态。
+   * 运行任务，返回 async generator，消费端不消费就不继续跑。
+   * 这里只管单飞锁和任务级状态的生命周期，循环逻辑在 `runInternal`。
+   * 锁放在生成器体内，创建了生成器但未消费时不会占锁，也不会残留计划模式状态。
    */
   async *run(
     taskId: string,
@@ -218,13 +215,8 @@ export class TaskRunner {
           })
         }
       }
-      /**
-       * 任务收尾即销毁任务级状态。
-       *
-       * 计划模式是"这个任务此刻只读"的表达，不是会话设置：任务以取消、失败、
-       * 预算耗尽等任何方式结束时，都必须把开关收回去。否则一个没来得及调用
-       * `exit_plan_mode` 的任务会让**下一个**任务也变成只读 —— 而且是静默的。
-       */
+      // 任务收尾即销毁任务级状态。计划模式表示这个任务此刻只读，任务无论以何种方式结束
+      // 都要收回，否则没来得及调用 `exit_plan_mode` 的任务会让下一个任务静默变成只读。
       this.runningTasks.delete(taskId)
       this.taskStates.delete(taskId)
     }
@@ -236,13 +228,9 @@ export class TaskRunner {
     options: RunOptions,
     scoped: TaskScopedState,
   ): AsyncGenerator<TaskEvent, LoopOutcome, void> {
-    // 规则只注入一次：审批后 `--resume` 会再次调用 run()，
-    // 若每次都拼一份规则提醒，上下文里会攒出 N 份同样的 AGENTS.md。
-    //
-    // 注意：这里**不能**先把规则写进 store 再交给循环 —— 循环用
-    // `state.messages.length === 0` 判断"是否全新任务"，一旦 store 里先有了
-    // 规则消息，它就再也不会 seed 用户请求，模型只看到规则、不知道要做什么。
-    // 所以规则作为参数传下去，由循环在种子消息里一起写入。
+    // 规则只注入一次：审批后 `--resume` 会再次调用 run()，每次都拼会在上下文里堆出多份 AGENTS.md。
+    // 规则不能先写进 store：循环用 `state.messages.length === 0` 判断是否全新任务，
+    // store 里先有规则消息就不会再 seed 用户请求。所以规则作为参数传下去，由循环写入种子消息。
     const existingMessages = await this.store.getMessages(taskId)
     const isFirstRun = existingMessages.length === 0
     const resumedReadPaths = await this.deps.collectPreviouslyReadPaths(
@@ -283,33 +271,17 @@ export class TaskRunner {
 
     const validationChecks = options.validationChecks ?? (await this.deps.autoDiscoverChecks())
 
-    /**
-     * 仓库地图：**每个任务构建一次**，任务内保持不变。
-     *
-     * 每轮重算会让动态块不断变化、前缀缓存全部失效；而地图的用途本就是
-     * "开局知道有哪些入口"，中途新增的文件让模型用 `repo.read_file` 去看。
-     * `loadRepoMap` 内部吞掉扫描失败（地图是增强项，不是运行前提）。
-     */
+    // 仓库地图每个任务构建一次。每轮重算会让动态块变化、前缀缓存失效；
+    // 中途新增的文件让模型用 `repo.read_file` 看。`loadRepoMap` 内部吞掉扫描失败。
     const repoMap = await loadRepoMap(this.workspaceRoot, {
       excludeDirs: this.settings.excludeDirs,
       logger: this.logger,
     })
 
-    /**
-     * **每个任务一套编辑会话。**
-     *
-     * 已读表、mtime 记录都挂在这里，任务结束即弃。同一 Runtime 连续跑多个任务时，
-     * 后一个任务不会继承前一个任务的"已读"状态 —— read-before-edit 才是真的
-     * 按任务生效，而不是按进程生效。
-     */
+    // 每个任务一套编辑会话：已读表、mtime 记录挂在这里，任务结束即弃，read-before-edit 按任务生效。
     const editEngine = new EditEngine()
 
-    /**
-     * 交付报告里的隔离声明取一次真事实。
-     *
-     * `describeIsolation()` 不跑容器（五项都由构造参数决定），所以这里不额外
-     * 付探测成本；取不到（后端没实现）就不传，报告里会写"未报告"而不是假装有隔离。
-     */
+    // 交付报告里的隔离声明取一次。describeIsolation() 只读构造参数，不跑容器；后端没实现就不传，报告里写"未报告"。
     const sandboxFacts = await this.sandbox.describeIsolation?.()
 
     const deps: LoopDeps = {
@@ -326,20 +298,11 @@ export class TaskRunner {
       ...(sandboxFacts ? { sandboxFacts } : {}),
       runCommand: (req, runOptions) =>
         this.sandbox.exec(
-          /**
-           * 这里**不**替所有命令补默认网络档位：默认值由各后端按自己的能力补齐
-           * （受限子进程 → `inherit`，Docker → `none`）。分层沙箱要靠"未指定"这个
-           * 信息把只读 git 检查留在宿主；提前填成 `none` 会把它们全部送进容器。
-           */
+          // 不在这里补默认网络档位，由各后端按能力补（受限子进程 inherit，Docker none）。
+          // 分层沙箱靠"未指定"把只读 git 检查留在宿主。
           req,
           options.signal,
-          /**
-           * 增量输出在离开内核前就脱敏。
-           *
-           * 这条路径直接通往用户终端（`tool.progress`），不经过"工具结果回灌模型"
-           * 那一步的脱敏处理。若把 `npm run deploy` 打出来的 token 原样转发，
-           * 它就会同时出现在终端和事件表里 —— 两份都是不该留的副本。
-           */
+          // 增量输出在离开内核前脱敏：tool.progress 直通用户终端，不经过工具结果回灌模型时的脱敏。
           {
             ...(runOptions?.onOutput
               ? {
@@ -370,14 +333,11 @@ export class TaskRunner {
           workspaceRoot: this.workspaceRoot,
           platform: process.platform,
           mode: state.mode,
-          // `round` 是**累计**轮次（主循环从 `state.usage.rounds` 接着数），
-          // 所以这里不能再加一遍 `state.usage.rounds`：那会把剩余轮次算少一半，
-          // 恢复续跑时表现为"模型突然觉得只剩几轮了"，开始草率收尾。
+          // `round` 已是累计轮次（主循环从 `state.usage.rounds` 接着数），不要再加 `state.usage.rounds`，
+          // 否则恢复续跑时剩余轮次会算少。
           roundsLeft: Math.max(0, state.budget.maxRounds - round),
           changedFiles: editEngine.trackedFiles,
-          // 计划提交后每轮都带上待办步骤，计划才真正驱动执行：模型不用回头翻
-          // 历史里的那次工具调用，就能看到还剩哪几步。已完成的步骤不再列出，
-          // 阻塞/进行中的带状态标记 —— "卡在哪"是这一步最需要的信息。
+          // 计划提交后每轮带上待办步骤，已完成的不列，阻塞/进行中的带状态标记。
           ...(plan && plan.steps.length > 0
             ? {
                 pendingSteps: plan.steps
@@ -440,8 +400,7 @@ export class TaskRunner {
       ...(repoMap?.text ? { repoMap: repoMap.text } : {}),
     }
 
-    // `return yield*`：把内层生成器的返回值透传为本生成器的返回值，
-    // 这样消费端 `await gen.next()` 拿到的 done.value 就是 LoopOutcome。
+    // `return yield*` 透传内层生成器的返回值，消费端 done.value 即 LoopOutcome。
     return yield* runTask(deps, loopOptions)
   }
 }

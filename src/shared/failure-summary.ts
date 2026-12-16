@@ -1,12 +1,10 @@
 /**
  * 从命令输出里提取可定位的失败摘要（verification-and-multiagent.md §4 第 2 步）。
  *
- * 不把超长日志无过滤塞进上下文 —— 那只会挤掉推理所需的空间，而且模型在
- * 一万行 vitest 输出里找不出真正那一条断言。
+ * 超长日志不直接放进上下文，只保留与失败相关的行。
  *
- * 放在 `shared` 而不是 `tools/builtin/command`：产出方是命令工具，但消费方
- * 是 `validation/runner` 与交付报告。挂在 tools 下会让 validation 反向依赖
- * tools 的具体实现（architecture-layers.md §4）。
+ * 放在 `shared`：产出方是命令工具，消费方是 `validation/runner` 与交付报告，
+ * 放在 tools 下会让 validation 依赖 tools 的实现（architecture-layers.md §4）。
  */
 
 import { EMPTY_OUTPUT_NOTICE, withEmptyNotice } from './output-notice'

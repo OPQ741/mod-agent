@@ -1,22 +1,19 @@
 /**
- * 模型端点的**传输层**参数：鉴权风格、附加请求头、附加 query。
+ * 模型端点的传输层参数：鉴权风格、附加请求头、附加 query。
  *
- * 为什么独立成一层：协议（Messages / Chat Completions）决定"请求体长什么样"，
- * 传输决定"请求怎么到达、谁证明我是我"。二者正交 —— Azure、Cloudflare AI Gateway、
- * 企业内网网关都用 Chat Completions 的请求体，却各自要求不同的头与版本参数。
- * 把传输硬编码进适配器，等于每接一家就改一次协议代码。
+ * 协议（Messages / Chat Completions）决定请求体的形状，传输决定请求怎么到达、
+ * 怎么鉴权，两者互不相干。Azure、Cloudflare AI Gateway、企业内网网关都用
+ * Chat Completions 的请求体，但要求的头和版本参数各不相同，所以单独成层。
  *
- * 三条硬约束（security.md §5 的延伸）：
- * - **凭证只来自环境变量或 `~/.mod/credentials`**，所以头/query 的取值只允许
- *   字面量（非密）或 `${ENV_VAR}` 占位；落盘时用 `looksLikeSecret` 拦住"把 key
- *   直接写进 models.json"这条路。
- * - **baseUrl 仍然禁止 query/fragment**：需要版本参数请写 `extraQuery`，
- *   这样"URL 里混进 token"这种事故在 schema 层就不可能发生。
- * - **受管头不可覆盖**：`authorization` / `x-api-key` / `api-key` / `content-type`
- *   由适配器负责，用户想换鉴权头请改 `authStyle`，避免两个来源同时写同一个头。
+ * 三条约束（security.md §5 的延伸）：
+ * - 凭证只来自环境变量或 `~/.mod/credentials`，头和 query 的取值只允许字面量
+ *   （非密）或 `${ENV_VAR}` 占位，`looksLikeSecret` 拦住把 key 直接写进 models.json。
+ * - baseUrl 禁止带 query / fragment，版本参数写在 `extraQuery`，避免 token 混进 URL。
+ * - `authorization` / `x-api-key` / `api-key` / `content-type` 由适配器管理，
+ *   要换鉴权头改 `authStyle`，不允许两个来源写同一个头。
  *
- * 放在 shared/ 而不是 model/：config 的 settings 与 model 的 profiles 都要用同一套
- * 校验，挂到 model 下会让 config 反向依赖 model（architecture-layers.md §4）。
+ * 放在 shared/ 而不是 model/：config 的 settings 与 model 的 profiles 共用这套校验，
+ * 放到 model 下会让 config 反向依赖 model（architecture-layers.md §4）。
  */
 
 import { z } from 'zod'
@@ -45,11 +42,10 @@ const RESERVED_HEADERS: ReadonlySet<string> = new Set([
 ])
 
 /**
- * "这串东西看起来像凭证"的启发式。
+ * 判断一个字符串是否像凭证的启发式。
  *
- * 目的不是识别所有 key，而是拦住最容易被顺手贴进配置文件的几类：厂商前缀
- * （`sk-`、`ghp_`、`xoxb-`、`AIza`、`AKIA`）、JWT，以及任何 32 位以上的
- * 高熵串（base64/hex 形态的 key 基本都长这样）。
+ * 不求识别所有 key，只拦最容易被贴进配置文件的几类：厂商前缀
+ * （`sk-`、`ghp_`、`xoxb-`、`AIza`、`AKIA`）、JWT，以及 32 位以上的 base64 / hex 形态串。
  */
 const SECRET_PREFIXES: readonly RegExp[] = [
   /^sk[-_]/i,
@@ -88,8 +84,8 @@ const TransportValueSchema = z
   })
 
 /**
- * 三个字段单独导出：profiles 与 settings 都是 `.strict()` 对象，
- * 用展开复用同一份定义，避免"一处加了校验、另一处没加"的漂移。
+ * 三个字段单独导出，profiles 与 settings 的 `.strict()` 对象展开复用，
+ * 保证两处校验一致。
  */
 export const TransportFields = {
   /** 鉴权头风格；省略时按协议取默认（anthropic → x-api-key，openai-compat → bearer）。 */
@@ -158,8 +154,8 @@ export function defaultAuthStyle(protocol: 'anthropic' | 'openai-compat'): Model
 /**
  * 把配置里的占位展开成真实请求参数。
  *
- * 缺环境变量时**直接报错**，而不是发一个空值：空 `Authorization: Bearer `
- * 换回的 401 会被读成"Key 填错了"，排查成本远高于在启动时说清楚缺哪个变量。
+ * 环境变量缺失时直接报错，不发空值：空的 `Authorization: Bearer ` 换来的 401
+ * 会被误读成 key 填错，不如启动时就说明缺哪个变量。
  */
 export function resolveTransport(
   selection: TransportSelection,
@@ -218,8 +214,7 @@ export function buildAuthHeader(
 /**
  * 把 query 拼到 URL 上。
  *
- * 用 `URL` 而不是字符串拼接：值里出现 `&`、空格、中文时，手拼出来的 URL
- * 会被上游当成多个参数（Azure 的 api-version 一旦被截断就是 400）。
+ * 用 `URL` 而不是字符串拼接，值里有 `&`、空格、中文时手拼会被上游拆成多个参数。
  */
 export function appendQuery(url: string, query: Readonly<Record<string, string>>): string {
   const entries = Object.entries(query)
@@ -228,7 +223,7 @@ export function appendQuery(url: string, query: Readonly<Record<string, string>>
   try {
     target = new URL(url)
   } catch {
-    // 非法 URL 交给 fetch 自己报错，这一层不做二次判断
+    // 非法 URL 交给 fetch 报错
     return url
   }
   for (const [name, value] of entries) target.searchParams.set(name, value)

@@ -2,10 +2,10 @@
  * 确定性哈希与稳定序列化。
  *
  * 两个用途：
- * 1. 参数 hash —— 审批绑定具体参数（批准 `npm test` 不等于批准 `npm install lodash`）；
- * 2. 内容 hash —— 编辑的基准校验（read-before-edit / patch 冲突检测）。
+ * 1. 参数 hash：审批绑定具体参数（批准 `npm test` 不等于批准 `npm install lodash`）；
+ * 2. 内容 hash：编辑的基准校验（read-before-edit / patch 冲突检测）。
  *
- * 因此序列化必须是**确定的**：对象键排序、不依赖插入顺序、不依赖 `Date.now()`。
+ * 序列化必须确定：对象键排序，不依赖插入顺序和 `Date.now()`。
  */
 
 import { createHash } from 'node:crypto'
@@ -43,8 +43,8 @@ export function sha256(input: string | Buffer): string {
 /**
  * 参数 hash：审批与幂等键都用它。
  *
- * 对入参做归一化（键排序、去 undefined）之后再哈希，保证"语义相同但键序不同"的
- * 两次调用得到同一个 hash —— 否则模型换个键顺序写 JSON 就能绕过审批绑定。
+ * 先归一化（键排序、去 undefined）再哈希，键序不同的相同入参得到同一个 hash，
+ * 换键顺序绕不过审批绑定。
  */
 export function parameterHash(input: unknown): string {
   return sha256(stableStringify(input))

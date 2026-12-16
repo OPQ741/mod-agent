@@ -1,13 +1,8 @@
 /**
  * 运行时守卫（narrowing helpers）。
  *
- * 这里是 `as` 的替代品，不是又一层断言。原则：**收窄多少就检查多少** ——
- * 每个函数都真的看了一眼值，检查不通过就带 `undefined` 返回或抛错，
- * 而不是让编译器闭嘴、把校验留到运行期某个 `undefined.xxx` 上。
- *
- * 为什么集中成一处：`isRecord` 这类判断以前在 `tui.ts`、`trust.ts`、`settings.ts`
- * 各写一份，实现只要有一处写漏 `!Array.isArray(value)`，同一份数据在两个入口
- * 就会有两种解释。
+ * 用来替代 `as`：收窄多少就检查多少，检查不通过返回 `undefined` 或抛错。
+ * 集中在一处，避免各模块的 `isRecord` 写法不一致（比如漏掉数组判断）。
  */
 
 import type { z } from 'zod'
@@ -21,8 +16,7 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * 读 Node 的错误码（`ENOENT` / `ELOOP` / `EACCES` …）。
  *
- * 代替 `(err as NodeJS.ErrnoException).code`：后者在 `err` 是字符串或普通 Error
- * 时同样"编译通过"，然后拿 `undefined` 去和 `'ENOENT'` 比。
+ * 代替 `(err as NodeJS.ErrnoException).code`，后者在 `err` 不是系统错误时也能编译通过。
  */
 export function errnoCode(error: unknown): string | undefined {
   if (!isRecord(error)) return undefined
@@ -47,9 +41,8 @@ export function numberField(value: unknown, key: string): number | undefined {
 /**
  * 解析枚举列（数据库列、外部 JSON）。
  *
- * 用 schema 而不是 `row.status as TaskStatus`：这些列只由本进程写入，
- * 读到枚举外的值是"库被手改或写坏了"，应该带着字段名报错，而不是把它当成
- * 一个合法的 `TaskStatus` 继续跑（下游的 `switch` 会静默落到 default 分支）。
+ * 这些列只由本进程写入，读到枚举外的值说明库被手改或写坏了，
+ * 带字段名报错，不用 `as` 硬转。
  */
 export function parseEnum<T>(schema: z.ZodType<T>, value: unknown, field: string): T {
   const parsed = schema.safeParse(value)

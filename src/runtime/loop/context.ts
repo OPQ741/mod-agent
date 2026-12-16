@@ -1,11 +1,9 @@
 /**
- * ② 上下文装配（从 `runTask` 抽出，行为不变）。
+ * ② 上下文装配。
  *
- * 一轮开始要准备三样东西：本轮**可请求到**的工具清单（按任务模式与延迟激活过滤）、
- * 每轮重算的锚点块（目标/计划/失败/预算，不经压缩保留），以及压缩后的消息序列。
- *
- * 为什么单独成阶段：它只读"本轮到哪一轮、计划是什么、上次失败在哪"，不碰工具执行
- * 与状态迁移，所以能脱离主循环单独构造输入来验证（压缩阈值、锚点内容、工具过滤）。
+ * 一轮开始要准备三样东西：本轮可请求到的工具清单（按任务模式与延迟激活过滤）、
+ * 每轮重算的锚点块（目标/计划/失败/预算，不经压缩），以及压缩后的消息序列。
+ * 本阶段只读状态，不碰工具执行与状态迁移，可以脱离主循环单独测试。
  */
 
 import type { TaskEvent } from '../../shared/contracts'
@@ -20,7 +18,7 @@ import type { LoopRuntime } from './state'
 export interface TurnContext {
   /** 本轮装配出的工具集合（`specs` 下发 schema，`executable` 收口执行）。 */
   assembled: ReturnType<ToolRegistry['assemble']>
-  /** 本轮真正可执行的工具名（执行层按它收口，避免"模型点名就能跑"）。 */
+  /** 本轮真正可执行的工具名，执行层按它收口。 */
   availableToolNames: Set<string>
   /** 压缩后的消息序列（含 system 与动态上下文）。 */
   sentMessages: ModelMessage[]
@@ -37,30 +35,19 @@ export async function* assembleTurn(
     permissionMode: rt.options.permissionMode,
     ...(rt.deps.activatedDeferred ? { activatedDeferred: rt.deps.activatedDeferred() } : {}),
   })
-  /**
-   * 本轮真正"可被请求到"的工具集合。
-   *
-   * 装配层已经按任务模式与延迟激活算过一遍；执行层必须用同一份清单收口，
-   * 否则只读档与 `tool_search` 都只是给模型看的提示，谁点名谁就能跑。
-   */
+  // 本轮可被请求到的工具集合。装配层已按任务模式与延迟激活算过，
+  // 执行层用同一份清单收口，只读档与 `tool_search` 才不会只是提示。
   const availableToolNames = new Set(assembled.executable)
-  /**
-   * 锚点块：目标、计划、最近失败、被拒原因、预算余额。
-   *
-   * 这些内容**每轮重新渲染**、不参与折叠/摘要。压缩最危险的失败模式是"摘要
-   * 漏掉关键事实，之后每一步都信任它"；锚点让关键事实根本不经摘要。
-   */
+  // 锚点块：目标、计划、最近失败、被拒原因、预算余额。每轮重新渲染，不参与折叠和摘要，
+  // 避免摘要漏掉关键事实后被后续步骤一路信任。
   const anchors = buildAnchorsBlock({
     objective: rt.task.userRequest,
     ...(rt.s.activePlan
       ? {
           plan: {
             summary: rt.s.activePlan.summary,
-            /**
-             * 只列**未完成**步骤：已完成的步骤留在列表里只会稀释注意力，
-             * 而完成度由 done/total 单独给出。阻塞与进行中要带状态标记 ——
-             * "卡在哪一步"是模型最需要而摘要最容易丢掉的信息。
-             */
+            // 只列未完成步骤，完成度由 done/total 给出。阻塞与进行中的步骤带状态标记，
+            // 方便模型看到卡在哪一步。
             pending: rt.s.activePlan.steps
               .filter((step) => step.status !== 'done')
               .map((step) =>

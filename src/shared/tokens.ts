@@ -1,9 +1,9 @@
 /**
  * Token 估算与裁剪。
  *
- * 为什么按 token 而不是按字符（development-guide.md §6 第 4 条）：
- * 同一条阈值下，代码大约三个字符一个 token，中文接近一个字符一个 token。
- * 用字符数会同时犯两种错 —— 英文仓库裁得太狠，中文仓库还是爆窗口。
+ * 按 token 而不是字符数裁剪（development-guide.md §6 第 4 条）：
+ * 同样的阈值下，代码约三个字符一个 token，中文接近一个字符一个 token，
+ * 按字符数会让英文仓库裁得过狠，中文仓库仍然超出窗口。
  */
 
 /** CJK / 全角字符大致一字一 token；其余按 ~3.6 字符一 token。 */
@@ -19,7 +19,7 @@ export function estimateTokens(text: string): number {
   return Math.ceil(cjk + rest / 3.6)
 }
 
-/** 按字符数硬截（保留行边界友好性，不做单词切分）。 */
+/** 按字符数硬截，不做单词切分。 */
 export function clipChars(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text
   return text.slice(0, maxChars)
@@ -28,13 +28,13 @@ export function clipChars(text: string, maxChars: number): string {
 export interface ClipResult {
   text: string
   truncated: boolean
-  /** 被丢弃的字符数，用于给模型一个"丢了多少"的确定信号。 */
+  /** 被丢弃的字符数，让模型知道丢了多少。 */
   droppedChars: number
 }
 
 /**
  * 保留头尾的裁剪（development-guide.md §6 第 5 条）：
- * 文件开头是 import 与类定义，编译错误摘要在末尾，中间最可牺牲。
+ * 文件开头是 import 与类定义，编译错误摘要在末尾，中间最该舍弃。
  *
  * `head` 与 `tail` 是占比，两者之和须 ≤ 1。
  */
@@ -60,7 +60,7 @@ export function clipByTokens(
   const headTokens = Math.floor(usable * head)
   const tailTokens = Math.max(0, Math.floor(usable * tail))
 
-  // 二分找到"不超过预算的最长前缀/后缀"，比线性扫描更稳。
+  // 二分查找不超过预算的最长前缀 / 后缀。
   const headChars = charsForTokens(text, headTokens, 'head')
   const tailChars = charsForTokens(text, tailTokens, 'tail')
 
@@ -74,7 +74,7 @@ export function clipByTokens(
   }
 }
 
-/** 估算在给定 token 预算内可以取多少字符。 */
+/** 在 token 预算内最多能取多少字符。 */
 function charsForTokens(text: string, budget: number, side: 'head' | 'tail'): number {
   if (budget <= 0) return 0
   let lo = 0
@@ -90,7 +90,7 @@ function charsForTokens(text: string, budget: number, side: 'head' | 'tail'): nu
 
 /**
  * 按行裁剪并保留行号信息，用于 read_file 的分页输出。
- * 返回 [起始行号(1-based), 内容]。
+ * 行号从 1 开始。
  */
 export function clipLines(
   lines: readonly string[],

@@ -1,11 +1,11 @@
 /**
  * 统一错误码。
  *
- * 设计约束（verification-and-multiagent.md §3）：错误必须**可分类**，因为不同分类的
- * 恢复策略完全不同 —— 测试失败进 Repair Loop；网络被挡不该让模型反复重写代码；
- * 权限被拒更不能让模型换一条命令绕过策略。
+ * 错误必须可分类（verification-and-multiagent.md §3），不同分类的恢复策略不同：
+ * 测试失败进 Repair Loop；网络被挡不应让模型反复重写代码；
+ * 权限被拒不能让模型换命令绕过策略。
  *
- * 因此任何地方都禁止靠匹配报错的自然语言文案来判断分支。
+ * 判断分支一律用错误码，不匹配报错文案。
  */
 
 export const ERROR_CODES = [
@@ -18,12 +18,11 @@ export const ERROR_CODES = [
   'MODEL_BAD_REQUEST',
   'MODEL_EXHAUSTED',
   /**
-   * 流在**已经吐出增量之后**断了（连接重置、代理超时、上游 chunked 传输中断）。
+   * 流在已经吐出增量之后断开（连接重置、代理超时、上游 chunked 传输中断）。
    *
-   * 与 `MODEL_NETWORK` 分开的理由：后者可以重试（一个增量都还没吐出去），
-   * 这里**不能重试**（重放会出现重复的半段文本）。它唯一有价值的处理方式是
-   * "把断流前已经完整收到的工具调用交给主循环，补配对后让模型继续"，
-   * 所以必须能被单独识别，不能被归到通用的网络错误里。
+   * 与 `MODEL_NETWORK` 分开：后者发生在没有增量输出时，可以重试；
+   * 这里重放会出现重复的半段文本，不能重试。断流前已完整收到的工具调用
+   * 交给主循环补配对，再让模型继续。
    */
   'MODEL_STREAM_INTERRUPTED',
   // 工具层
@@ -36,9 +35,8 @@ export const ERROR_CODES = [
   /**
    * 累计拒绝达到上限（`maxCumulativeDenials`）。
    *
-   * 独立成一个错误码而不是复用 `TOOL_PERMISSION_DENIED`：前者是"这一次被拒，
-   * 换个做法还能继续"，后者是"该停了"。混用会让主循环无法区分
-   * "模型再试一次"与"必须终止任务"。
+   * 与 `TOOL_PERMISSION_DENIED` 分开：后者只是单次被拒，可以换做法继续；
+   * 这个表示任务必须终止。
    */
   'DENIAL_LIMIT_REACHED',
   // 补丁 / 编辑
@@ -55,14 +53,13 @@ export const ERROR_CODES = [
   'COMMAND_DENIED',
   'DEPENDENCY_INSTALL_FAILED',
   /**
-   * 沙箱**真的**阻断了网络出口（Docker `--network none`，或未来的内核级隔离）。
-   * 这不是代码的错，模型不该反复重写代码试图绕过。
+   * 沙箱实际阻断了网络出口（Docker `--network none`，或内核级隔离）。
+   * 问题不在代码，模型不应反复重写代码去绕过。
    */
   'NETWORK_BLOCKED',
   /**
-   * 受限子进程后端的**意图拦截**：命令看起来要联网，而后端没有网络隔离能力。
-   * 与 `NETWORK_BLOCKED` 分开是为了不让人误以为"网络被强制切断了" ——
-   * 这条只是"我们猜它要联网，所以先拒绝"，`node build.js` 这类间接联网照样能出去。
+   * 受限子进程后端按意图拦截：命令看起来要联网，而后端没有网络隔离能力。
+   * 与 `NETWORK_BLOCKED` 分开：这里只是按命令推测，`node build.js` 这类间接联网拦不住。
    */
   'NETWORK_INTENT_BLOCKED',
   'SANDBOX_FAILURE',
@@ -125,10 +122,8 @@ export class AppError extends Error {
   readonly code: ErrorCode
   readonly retryable: boolean
   /**
-   * 结构化细节（工具入参摘要、上游状态码…）。
-   *
-   * 显式写成 `| undefined` 而不是可选属性：`exactOptionalPropertyTypes` 下
-   * 可选属性表示"键可以不存在"，而这里的语义是"键存在、值为空"。
+   * 结构化细节（工具入参摘要、上游状态码等）。
+   * 写成 `| undefined`：`exactOptionalPropertyTypes` 下 `?:` 表示键可以不存在，这里键始终存在，值可能为空。
    */
   readonly details: Record<string, unknown> | undefined
 

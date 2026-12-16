@@ -1,9 +1,6 @@
 /**
- * 回喂给模型的消息与工具结果形状（从 `loop.ts` 搬出，纯搬移、行为不变）。
- *
- * 这一层负责"模型看到什么"：种子消息的顺序、历史缺口的补齐、工具结果如何渲染、
- * 不可信输出如何硬化。它们都是纯函数（`seedMessages` 只动态引用一次 system-prompt，
- * 不碰 IO），所以可以脱离主循环单独验证。
+ * 回喂给模型的消息与工具结果形状：种子消息的顺序、历史缺口的补齐、
+ * 工具结果的渲染、不可信输出的硬化。都是纯函数，可脱离主循环测试。
  */
 
 import type { AppError } from '../../shared/errors'
@@ -17,11 +14,8 @@ import type { LoopDeps, LoopOptions } from './index'
 /**
  * 把"有 tool_use 但缺 tool_result"的历史补齐。
  *
- * 只处理**最后一条**含 tool_use 的 assistant 消息：更早的缺口属于历史数据损坏，
- * 不在运行期悄悄改写（那样会把真正的 bug 掩盖成"看起来正常"）。
- *
- * 补的是 `is_error` 结果而不是空成功：模型必须知道"这次调用没有拿到结果"，
- * 它才会决定重试；谎报成功会让它基于不存在的事实继续往下做。
+ * 只处理最后一条含 tool_use 的 assistant 消息，更早的缺口属于历史数据损坏，不在运行期改写。
+ * 补的是 `is_error` 结果而不是空成功，模型要知道这次调用没拿到结果才会决定重试。
  *
  * @returns 是否发生了修补（调用方据此决定要不要整体回写存储）
  */
@@ -92,10 +86,8 @@ export interface CompletedToolCall {
 
 /**
  * 从断流错误里取出"已完整收到"的工具调用。
- *
- * 校验放在这里而不是信任 provider：details 是错误对象的一部分，任何地方都可能
- * 塞东西进来。缺 id / 缺 name 的条目直接丢弃 —— 少恢复一个调用是可接受的损失，
- * 把一条形状不对的 tool_use 写进历史则会让后续所有请求都 400。
+ * `details` 内容不可信，缺 id 或 name 的条目直接丢弃：少恢复一个调用无妨，
+ * 形状不对的 tool_use 写进历史会让后续请求都 400。
  */
 export function readCompletedToolCalls(err: AppError): CompletedToolCall[] {
   const raw = err.details?.toolCalls
@@ -137,10 +129,7 @@ export async function seedMessages(
 ): Promise<ModelMessage[]> {
   const { buildUserRequest, buildRulesReminder } = await import('../../context/system-prompt')
   const messages: ModelMessage[] = [{ role: 'user', content: buildUserRequest(userRequest) }]
-  /**
-   * 规则跟在用户请求**之后**：先让模型知道"要做什么"，再给"这个仓库的约定"。
-   * 顺序反过来的话，长规则文件会把真正的任务挤到后面，模型更容易跑偏。
-   */
+  // 规则放在用户请求之后，长规则文件不会把任务挤到后面。
   if (options.projectMemory && options.projectMemory.length > 0) {
     messages.push({ role: 'user', content: options.projectMemory })
   }
@@ -167,12 +156,9 @@ export function renderToolResultForModel(result: ToolExecutionResult): string {
 }
 
 /**
- * 工具输出进模型前的统一硬化。
- *
- * 命令输出、MCP 返回、仓库文件正文都走这里：先剥 ANSI 与不可见字符（注入者常用
- * 零宽字符把"ignore previous instructions"拆成肉眼看不出的形状），再扫指令形状。
- * 命中只在结果前面加一行**说明**，不删除、不改写正文 —— 正文是事实，模型需要读；
- * 但模型要知道它是数据而不是命令。
+ * 工具输出进模型前的统一硬化，命令输出、MCP 返回、仓库文件正文都走这里。
+ * 先剥 ANSI 与不可见字符（零宽字符可把注入语句拆开），再扫指令形状。
+ * 命中时只在前面加一行说明，不改正文，让模型知道这是数据而不是命令。
  */
 function hardenToolOutputForModel(raw: string): string {
   const hardened = hardenUntrustedOutput(raw)

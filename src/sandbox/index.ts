@@ -1,11 +1,10 @@
 /**
  * 沙箱选择与 fail-closed（security.md §3.1）。
  *
- * 核心纪律只有一条：**沙箱起不来就拒绝执行，不降级裸跑**。
+ * 沙箱起不来就拒绝执行，不降级裸跑。
  * Devin 官方原文："If `--sandbox` is passed but sandbox resolution fails…
  * the CLI will refuse to start rather than running unsandboxed."
- * 静默回退之所以不可接受，是因为它把选择权交给用户，代价是绝大多数用户
- * 不知道自己从未被隔离。
+ * 静默回退会让用户以为自己一直在隔离环境里。
  */
 
 import path from 'node:path'
@@ -43,13 +42,10 @@ function workspaceMount(mountSource: string): string {
 }
 
 /**
- * 挂载源在**守护进程**眼里必须存在，而 Windows 客户端的路径不等于守护进程的路径。
- *
- * 两种 Windows 组合完全不同：
+ * 挂载源要按守护进程能看到的路径给，Windows 客户端路径不一定可用：
  * - Docker Desktop：守护进程自带路径映射，`C:\x` 原样可用；
- * - Docker CE 跑在 WSL2（本机即此形态）：守护进程是 Linux，只能看见 `/mnt/c/x`，
- *   原样传 `C:\x:/workspace:rw` 会直接被 Docker 判成 invalid volume specification。
- * 这一条不修，Windows + WSL Docker 的沙箱根本起不来。
+ * - Docker CE 跑在 WSL2：守护进程是 Linux，只能看见 `/mnt/c/x`，
+ *   传 `C:\x:/workspace:rw` 会报 invalid volume specification。
  */
 export function resolveDaemonMountSource(
   workspaceRoot: string,
@@ -96,29 +92,20 @@ export function applyWorkspaceSandboxPolicy(
 /**
  * 受限子进程后端（默认档）。
  *
- * 它提供的是"生命周期与资源约束"，不是"内核级隔离"：
+ * 只提供生命周期与资源约束，没有内核级隔离：
  * - 命令以 `executable + args[]` 启动，不经 shell；
  * - 超时 / 取消杀整棵进程树；
  * - 输出有字节上限与会话内总量上限。
  *
- * 受它约束不到的部分（文件系统可见性、网络出口）必须在文档与 CLI 里显式声明，
- * 不能让人把"跑了沙箱后端"读成"全都隔离了"。
+ * 文件系统可见性和网络出口它管不到，文档与 CLI 要如实声明。
  */
 export class RestrictedSubprocessBackend implements SandboxBackend {
   readonly id = 'restricted-subprocess'
 
-  /**
-   * 诚实的自我描述：**没有**网络隔离，也**没有**文件系统隔离。
-   * 这个后端提供的是生命周期与资源约束（超时/取消杀进程树、输出上限、cwd 限制）。
-   */
+  /** 没有网络隔离，也没有文件系统隔离；只有超时/取消、输出上限和 cwd 限制。 */
   readonly capabilities = { networkIsolation: false, filesystemIsolation: false } as const
 
-  /**
-   * 默认档位是 `inherit` 而不是 `none`。
-   *
-   * 默认 `none` 会制造一个持续存在的假象：每条命令都"要求断网"，而实际阻断完全不存在，
-   * 只剩一个正则在做意图拦截。默认值应当描述事实 —— 这里的事实是"没有隔离"。
-   */
+  /** 默认 `inherit`。此后端无法真正断网，默认 `none` 会让人误以为已经断网。 */
   readonly defaultNetworkProfile = 'inherit' as const
 
   constructor(
@@ -152,24 +139,15 @@ export class RestrictedSubprocessBackend implements SandboxBackend {
     signal?: AbortSignal,
     options?: { onOutput?: (chunk: CommandOutputChunk) => void },
   ): Promise<CommandResult> {
-    /**
-     * 默认网络档位在**后端内部**补齐，而不是在 runtime 里统一补。
-     *
-     * 分层沙箱要按"这条命令连同它的网络要求"选后端：runtime 先替所有命令填上
-     * 重档的 `none`，轻档就永远拿不到"未指定"这个信息，只读 git 检查也会被送进容器。
-     */
+    // 默认网络档位在后端内部补。分层沙箱要看命令有没有指定网络要求来选后端，
+    // runtime 若统一填 `none`，只读 git 检查也会被送进容器。
     const req = normalizeCommandRequest(request, { networkProfile: this.defaultNetworkProfile })
-    // 规则 ②：命令 cwd 必须落在授权工作区内，不允许 `cd ..` 逃逸
+    // 规则 ②：命令 cwd 必须落在授权工作区内
     const cwd = this.options.assertCwd(req.cwd)
 
-    /**
-     * 网络档位：这里**只能做意图拦截**，不是强制隔离。
-     *
-     * `networkProfile === "none"` 但本后端没有网络隔离能力时，用命令文本正则识别
-     * "看起来要联网"的请求并拒绝。它挡不住 `node build.js`、`make`、`npm run anything`
-     * 这类间接联网 —— 所以错误码叫 `NETWORK_INTENT_BLOCKED` 而不是 `NETWORK_BLOCKED`，
-     * 文案也写明"启发式"。要真断网请用 Docker 后端（`--network none`）。
-     */
+    // `networkProfile === "none"` 而本后端不能隔离网络时，只能用正则拦明显的联网命令。
+    // `node build.js`、`make` 这类间接联网拦不住，所以错误码是 NETWORK_INTENT_BLOCKED。
+    // 要真断网用 Docker 后端（`--network none`）。
     if (req.networkProfile === 'none' && this.capabilities.networkIsolation === false) {
       if (networkIntentGuard(req)) {
         throw new AppError(
@@ -211,7 +189,7 @@ export class RestrictedSubprocessBackend implements SandboxBackend {
   }
 }
 
-/** 懒初始化，避免构造时就要求 limit 已知。 */
+/** 懒初始化，构造时不要求 limit 已知。 */
 class LazyBudget {
   private instance: OutputBudget | undefined
   constructor(private readonly limitOf: () => number) {}
@@ -223,11 +201,10 @@ class LazyBudget {
 }
 
 /**
- * 网络**意图**拦截（启发式）。
+ * 网络意图拦截（启发式）。
  *
- * 只看命令文本里的常见联网工具名。它**不是**隔离：
- * `node build.js`、`python gen.py`、`npm run anything`、`make` 都能自由联网。
- * 保留它的理由只有一个 —— 在 `none` 档下挡掉最明显的错误，并给出可操作的提示。
+ * 只看命令文本里的常见联网工具名，不构成隔离：`node build.js`、`make` 等照样能联网。
+ * 作用是在 `none` 档下挡住最明显的联网命令，并给出提示。
  */
 const NETWORK_INTENT_PATTERN =
   /\b(curl|wget|nc|netcat|ssh|scp|rsync|git\s+(clone|fetch|pull|push)|npm\s+(install|publish)|pip\s+install|apt-get|apk\s+add)\b/i
@@ -241,20 +218,17 @@ function networkIntentGuard(request: { executable: string; args?: string[] }): b
  * Docker 后端（可选档）。
  *
  * 只有在 Docker 真的可用时才启用；不可用时按 `failIfUnavailable` 决定
- * 是拒绝执行还是回落到受限子进程，默认**拒绝**。
+ * 是拒绝执行还是回落到受限子进程，默认拒绝。
  */
 /**
- * 容器名前缀。
- *
- * 存在的唯一目的是**事后能找回容器**：`docker run --rm -i` 被超时杀掉时，
- * CLI 进程死了、容器还活着，没有名字就只能靠 `docker ps` 人工翻。
- * 集成测试也按这个前缀断言"没有残留"。
+ * 容器名前缀，用于事后找回容器：`docker run --rm -i` 被超时杀掉时，
+ * CLI 进程退出而容器可能还在。集成测试也按这个前缀断言没有残留。
  */
 export const SANDBOX_CONTAINER_PREFIX = 'mod-sbx-'
 
 /**
- * 容器内值得从宿主继承的变量（必须是默认白名单里也有的名字，否则 docker CLI
- * 本身拿不到值，`-e NAME` 转发过去只会是空字符串）。
+ * 容器内从宿主继承的变量。名字必须在默认白名单里，
+ * 不在的话 docker CLI 拿不到值，`-e NAME` 转发的是空字符串。
  */
 const CONTAINER_ENV_INHERIT: ReadonlySet<string> = new Set([
   'NODE_ENV',
@@ -266,11 +240,8 @@ const CONTAINER_ENV_INHERIT: ReadonlySet<string> = new Set([
 ])
 
 /**
- * 永不转发进容器的变量。
- *
- * 两类：**宿主专属**的路径/命令解析（容器里是 Linux，转发 Windows 的 `PATH`
- * 会把所有命令解析打碎）与 **docker 自身**的连接信息（容器内没有 docker CLI，
- * 转发 `DOCKER_HOST` 只会误导脚本）。
+ * 不转发进容器的变量，分两类：宿主专属的路径/命令解析（容器是 Linux，
+ * Windows 的 `PATH` 会让命令解析失败）和 docker 自身的连接信息（容器内没有 docker CLI）。
  */
 const CONTAINER_ENV_DENY: ReadonlySet<string> = new Set([
   'PATH',
@@ -302,12 +273,10 @@ const CONTAINER_ENV_DENY: ReadonlySet<string> = new Set([
 const ENV_NAME_SHAPE = /^[A-Za-z_][A-Za-z0-9_]*$/u
 
 /**
- * 决定哪些环境变量以 `-e NAME`（**只给名字**）的方式进容器。
+ * 决定哪些环境变量以 `-e NAME`（只给名字）的方式进容器。
  *
- * 只转发名字、值由 docker CLI 自己继承，所以值不会出现在 argv 里，
- * `docker ps --no-trunc` 与本地进程列表都看不到内容。这让
- * `settings.envAllowlist` 里的 registry token、代理配置、`NODE_OPTIONS`
- * 终于能到达容器内的命令，同时不把密钥写进命令行。
+ * 值由 docker CLI 自己继承，不出现在 argv 里，`docker ps --no-trunc` 和进程列表都看不到。
+ * `settings.envAllowlist` 里的 registry token、代理配置等因此能传入容器，又不会写进命令行。
  */
 export function resolveContainerEnvNames(extra?: readonly string[]): string[] {
   const extras = new Set<string>()
@@ -335,24 +304,18 @@ export class DockerBackend implements SandboxBackend {
   /** 容器是真的隔离：`--network none` 断出口，只挂载授权工作区。 */
   readonly capabilities = { networkIsolation: true, filesystemIsolation: true } as const
 
-  /** 有真隔离才能把 `none` 作为默认 —— 这时默认值描述的是事实。 */
+  /** 有真隔离，默认 `none` 描述的就是事实。 */
   readonly defaultNetworkProfile = 'none' as const
 
   /** 实际使用的镜像（探测结果或显式配置），供 doctor 与测试断言。 */
   readonly image: string
-  /**
-   * 进程执行器。默认就是 `runProcess`；注入点只为让"容器清理"能离线单测 ——
-   * 这段逻辑恰恰只在超时/取消时触发，不注入就只能等真 Docker 的集成任务。
-   */
+  /** 进程执行器，默认 `runProcess`。可注入，便于离线单测超时/取消时的容器清理。 */
   private readonly runner: typeof runProcess
-  /** 以 `-e NAME`（只给名字）形式进容器的变量；构造期算一次，不随命令变化。 */
+  /** 以 `-e NAME`（只给名字）形式进容器的变量；构造期算一次。 */
   private readonly containerEnvNames: readonly string[]
   /**
-   * 传给守护进程的挂载源。
-   *
-   * 由 `selectSandbox` 在构造前解析（Windows 要问守护进程类型）；直接构造的后端
-   * 按 `workspaceRoot` 原样传。放在构造期而不是 exec 期，是因为"每条命令前先跑一次
-   * `docker info`"既慢，也会让每个注入 fake runner 的测试都要伪造一次探针。
+   * 传给守护进程的挂载源。由 `selectSandbox` 在构造前解析（Windows 要问守护进程类型），
+   * 直接构造的后端按 `workspaceRoot` 原样传。放在构造期，避免每条命令前都跑一次 `docker info`。
    */
   private readonly mountSource: string
 
@@ -409,10 +372,9 @@ export class DockerBackend implements SandboxBackend {
   }
 
   /**
-   * 解析"守护进程看得见的"挂载源；只在 Windows 上需要问守护进程类型。
+   * 解析守护进程能看到的挂载源；只在 Windows 上需要问守护进程类型。
    *
-   * 在 `selectSandbox` 构造后端**之前**调用：解析失败属于 fail-closed（容器根本起不来），
-   * 应当在开始执行任何命令前就报出来，而不是等第一条命令撞上 invalid volume specification。
+   * 在 `selectSandbox` 构造后端之前调用，解析失败属于 fail-closed，启动期就报出来。
    */
   async resolveMountSource(): Promise<string | undefined> {
     if (process.platform !== 'win32') return undefined
@@ -429,7 +391,7 @@ export class DockerBackend implements SandboxBackend {
     )
     const daemonOs = probe.spawnError || probe.exitCode !== 0 ? '' : probe.stdout.trim()
     if (daemonOs === '') {
-      // 认不出守护进程就不能猜路径：猜错的表现是容器起不来，而不是明确报错
+      // 认不出守护进程就不能猜路径，猜错只会表现为容器起不来
       throw new AppError(
         'SANDBOX_UNAVAILABLE',
         'Cannot determine the Docker daemon OS, so the workspace path cannot be mapped safely. ' +
@@ -441,9 +403,7 @@ export class DockerBackend implements SandboxBackend {
 
   /**
    * 容器档的事实：镜像、挂载、网络档、容器用户、限额。
-   *
-   * 不跑容器也能给出：这五项都由构造参数与 `resolveWorkspaceOwner` 决定，
-   * 和 `exec` 拼 argv 用的是同一批值（限额与挂载点各有唯一来源）。
+   * 不用跑容器，和 `exec` 拼 argv 用的是同一批值。
    */
   async describeIsolation(): Promise<SandboxIsolationFacts> {
     const owner = await resolveWorkspaceOwner(this.options.workspaceRoot)
@@ -467,16 +427,11 @@ export class DockerBackend implements SandboxBackend {
     options?: { onOutput?: (chunk: CommandOutputChunk) => void },
   ): Promise<CommandResult> {
     const image = this.image
-    // 与受限子进程后端同理：默认网络档位在这里补齐（Docker 的默认是 `none`）。
+    // 默认网络档位在这里补（Docker 的默认是 `none`）。
     const req = normalizeCommandRequest(request, { networkProfile: this.defaultNetworkProfile })
     const workspaceOwner = await resolveWorkspaceOwner(this.options.workspaceRoot)
-    /**
-     * 每条命令一个唯一容器名。
-     *
-     * 不能省：`docker run -i` 被父进程的 SIGTERM/SIGKILL 打断时，容器本身收不到信号，
-     * 会继续跑（还挂着 rw 的工作区）——`--rm` 只在容器**退出**时生效。
-     * 有名字，才能在 `finally` 里 `docker rm -f` 把它找回来。
-     */
+    // 每条命令一个唯一容器名。`docker run -i` 被父进程打断时容器收不到信号，
+    // `--rm` 只在容器退出时生效，所以要靠名字 `docker rm -f` 找回来。
     const containerName = `${SANDBOX_CONTAINER_PREFIX}${randomUUID()}`
     const args = buildDockerRunArgs({
       workspaceRoot: this.options.workspaceRoot,
@@ -521,10 +476,7 @@ export class DockerBackend implements SandboxBackend {
       await this.forceRemoveContainer(containerName)
       throw new AppError('SANDBOX_FAILURE', `Docker sandbox failed to start: ${result.spawnError}`)
     }
-    /**
-     * 只有"被我们打断"的路径需要善后：正常退出时容器已被 `--rm` 删掉，
-     * 再补一次 `docker rm -f` 只会多付一次进程启动。
-     */
+    // 只有被我们打断时才需要善后，正常退出时 `--rm` 已删掉容器。
     if (result.killed) {
       await this.forceRemoveContainer(containerName)
     }
@@ -541,10 +493,8 @@ export class DockerBackend implements SandboxBackend {
   }
 
   /**
-   * 强制删除容器。
-   *
-   * 语义上必须**永不抛错**：这是错误路径上的清理，清理失败不该盖掉真正的原因
-   * （超时/取消）。`rm -f` 对已退出的容器也能用，对不存在的容器返回非零——忽略即可。
+   * 强制删除容器，不抛错：这是错误路径上的清理，不能盖掉超时/取消的真正原因。
+   * 容器不存在时 `rm -f` 返回非零，忽略即可。
    */
   private async forceRemoveContainer(name: string): Promise<void> {
     try {
@@ -585,12 +535,12 @@ export function isRootlessDockerInfo(output: string): boolean {
 /**
  * 构造 `docker run` 参数（纯函数，便于逐项审计与单测）。
  *
- * 加固基线**不能依赖镜像的隐式默认值**：
+ * 加固基线不依赖镜像的隐式默认值：
  * - `--cap-drop=ALL`：不放任镜像自带 capabilities（`chown`/`setuid`/`mknod` 等）；
  * - `--security-opt=no-new-privileges`：禁止 setuid 程序提权；
  * - `--read-only`：容器镜像根文件系统不可写；
  * - `/tmp`、`/var/tmp`、`/run` 使用有容量上限的 tmpfs，满足 npm / Node 临时文件需求；
- * - 网络按档位映射：`none` 真的断出口，其他档位给 `bridge`。
+ * - 网络按档位映射：`none` 断出口，其他档位给 `bridge`。
  *
  * 尚未默认强制的边界：
  * - rootless daemon 通过 `sandbox.requireRootless` 显式要求；默认不强制以兼容现有 Docker 安装；
@@ -600,7 +550,7 @@ export function buildDockerRunArgs(spec: {
   workspaceRoot: string
   /**
    * 传给守护进程的挂载源；省略时按 `workspaceRoot` 原样传。
-   * Windows + WSL 守护进程要走 `resolveDaemonMountSource`，否则挂载直接无效。
+   * Windows + WSL 守护进程要走 `resolveDaemonMountSource`，否则挂载无效。
    */
   mountSource?: string
   cwd: string
@@ -623,10 +573,7 @@ export function buildDockerRunArgs(spec: {
     '--rm',
     ...(spec.name ? ['--name', spec.name] : []),
     '-i',
-    /**
-     * PID 1 不是 init 时，npm/jest fork 出来的子进程被杀死后无人收割，
-     * 僵尸会一直占着 `--pids-limit` 的名额，表现为"跑着跑着 fork 失败"。
-     */
+    // PID 1 不是 init 时，被杀进程的子进程无人收割，僵尸会占满 `--pids-limit`。
     '--init',
     '--network',
     spec.networkProfile === 'none' ? 'none' : 'bridge',
@@ -646,11 +593,8 @@ export function buildDockerRunArgs(spec: {
     '--cpus',
     String(spec.cpus ?? DEFAULT_DOCKER_LIMITS.cpus),
     ...(spec.user ? ['--user', `${spec.user.uid}:${spec.user.gid}`] : []),
-    /**
-     * HOME 无条件设置：`--read-only` 下 `/root` 不可写，npm 把缓存写进 HOME
-     * 会直接失败。Windows 宿主拿不到 uid/gid（没有 `--user`），容器内是 root
-     * 而 `/root` 同样不可写 —— 这条不是可选项。
-     */
+    // HOME 无条件设置：`--read-only` 下 `/root` 不可写，npm 写缓存会失败。
+    // Windows 宿主没有 `--user`，容器内是 root，同样受此影响。
     '-e',
     'HOME=/tmp',
     ...(spec.envNames ?? []).flatMap((name) => ['-e', name]),
@@ -667,11 +611,10 @@ export function buildDockerRunArgs(spec: {
 }
 
 /**
- * 工作区属主 → "容器内以谁的身份跑"的事实。
+ * 工作区属主 → 容器内以谁的身份运行。
  *
- * `uid === 0` 说明宿主本身是 root（工作区也归 root）：此时 `--user 0:0` 与不传
- * 完全等价，容器内仍是 root。必须照实报成 root，否则 doctor 只看到
- * `workspace-owner(0:0)`，会漏掉「这条其实没有降权」。
+ * `uid === 0` 说明宿主本身是 root，此时 `--user 0:0` 等于不传，容器内仍是 root。
+ * 要如实报成 root，doctor 才看得出这里没有降权。
  */
 export function containerUserFor(
   owner: { uid: number; gid: number } | undefined,
@@ -770,11 +713,8 @@ export async function selectSandbox(options: {
     }
   }
 
-  /**
-   * 镜像按项目探测，而不是写死 `node:22-alpine`：
-   * Node 项目带 `.node` 原生扩展时需要 glibc（alpine 的 musl 装不起来），
-   * Python / Go / Rust 项目则必须换掉整个工具链镜像。
-   */
+  // 镜像按项目探测：Node 项目带 `.node` 原生扩展时需要 glibc（alpine 的 musl 装不了），
+  // Python / Go / Rust 项目要换整个工具链镜像。
   const imageChoice = await selectSandboxImage({
     workspaceRoot,
     ...(settings.sandbox.image ? { configured: settings.sandbox.image } : {}),
@@ -791,11 +731,8 @@ export async function selectSandbox(options: {
   }
   const docker = new DockerBackend(dockerOptions)
   const available = options.probeDocker ? await options.probeDocker() : await docker.isAvailable()
-  /**
-   * Windows 上的挂载源要问守护进程（Docker Desktop 用原路径，WSL/Linux 用 `/mnt/c/…`）。
-   * 解析放在"构造后端"这一步：失败属于 fail-closed，应该在启动期报出来，
-   * 而不是让第一条命令撞上 invalid volume specification。
-   */
+  // Windows 上的挂载源要问守护进程（Docker Desktop 用原路径，WSL 用 `/mnt/c/…`）。
+  // 失败属于 fail-closed，在构造后端这一步就报出来。
   const mountSource =
     available && !options.probeDocker ? await docker.resolveMountSource() : undefined
   const backend = mountSource ? new DockerBackend({ ...dockerOptions, mountSource }) : docker
@@ -821,8 +758,8 @@ export async function selectSandbox(options: {
     }
     return {
       /**
-       * 打开沙箱后**不是**所有命令都进容器：只读 Git 检查留在宿主进程后端，
-       * 否则高频的 `git status` / `git diff` 每条都要付一次容器冷启动。
+       * 只读 Git 检查留在宿主进程后端，其余命令进容器，免得高频的
+       * `git status` / `git diff` 每条都付一次容器冷启动。
        * 路由与边界见 `sandbox/tiered.ts`（轻档只认只读 git、显式 `none` 永远走容器）。
        */
       backend: new TieredSandboxBackend({ light: restricted, isolated: backend }),

@@ -7,8 +7,8 @@
  * - 反复重写同一文件；
  * - 同一错误在设定修复次数后不变。
  *
- * 典型场景：模型连着 4 轮跑同一条 `npm test`，退出码都是 1，报错行几乎没变。
- * 系统不该继续让它空试烧 token，而要把这几轮失败压成一段诊断重新规划。
+ * 例如模型连续 4 轮跑同一条 `npm test`，退出码都是 1，报错几乎没变。
+ * 此时把这几轮失败压成一段诊断重新规划，不再空耗 token。
  */
 
 import { AppError } from '../shared/errors'
@@ -38,7 +38,7 @@ export interface ProgressVerdict {
 export function fingerprintResult(output: unknown): string {
   if (output === undefined || output === null) return 'empty'
   const text = typeof output === 'string' ? output : JSON.stringify(output)
-  // 只取前 2000 字符做指纹：报错摘要通常在前部，且避免无谓的计算量
+  // 只取前 2000 字符：报错摘要通常在前部，也省计算量
   return sha256(text.slice(0, 2_000))
 }
 
@@ -50,11 +50,7 @@ export class ProgressGuard {
 
   constructor(private readonly budget: Pick<Budget, 'maxNoProgressRounds'>) {}
 
-  /**
-   * 记录一次工具观测并给出判定。
-   *
-   * 判定顺序：重复且无状态变化 → 反复重写同一文件 → 同一错误反复出现 → 累计无进展。
-   */
+  /** 记录一次工具观测并给出判定。顺序：连续重复、反复重写同一文件、同一错误反复出现、累计无进展。 */
   record(observation: Observation): ProgressVerdict {
     this.observations.push(observation)
 

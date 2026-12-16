@@ -6,7 +6,7 @@
  *
  * `runtime` 不直接 import `fs` / `child_process` / 模型厂商 SDK，一律通过接口注入
  * （architecture.md §6 边界约束）。CLI 与 SDK 共用这一个内核（ADR-10），
- * 两前端只是入参与输出适配，避免同一 loop 因入口不同而行为漂移。
+ * 两个前端只做入参与输出适配。
  */
 
 import path from 'node:path'
@@ -67,8 +67,8 @@ const TASK_LEASE_HEARTBEAT_MS = 10_000
 /**
  * 从已持久化的 transcript 恢复曾读取过的文件路径，仅用于动态规则发现。
  *
- * 不恢复 EditEngine 的 read-before-edit 授权：文件可能在任务暂停期间变化，
- * 不能把历史读取记录伪装成对当前磁盘内容的新鲜读取。
+ * 不恢复 EditEngine 的 read-before-edit 授权：文件可能在暂停期间变化，
+ * 历史读取不能当作对当前磁盘内容的新鲜读取。
  */
 async function collectPreviouslyReadPaths(
   messages: readonly ModelMessage[],
@@ -106,13 +106,7 @@ export interface RuntimeOptions {
   store?: Store
   logger?: Logger
   metrics?: Metrics
-  /**
-   * 工具钩子（观察 / 入参改写 / 安全拦截 / 审计）。
-   *
-   * 由调用方注入而不是从仓库文件加载：Hook 本质上是可执行代码，
-   * 让工作区里的配置文件自动获得执行权，等于把"读代码"变成"跑代码"。
-   * 加载外部 Hook 需要单独的信任与审批设计，不在这一层偷偷做。
-   */
+  /** 工具钩子（观察 / 入参改写 / 安全拦截 / 审计），由调用方注入。Hook 是可执行代码，不从仓库文件自动加载；加载外部 Hook 需要单独的信任与审批设计。 */
   hooks?: readonly HookDefinition[]
   /**
    * MCP 启动审批。未注入审批器或审批未通过时，server 不会启动。
@@ -122,12 +116,7 @@ export interface RuntimeOptions {
   /** SQLite 文件路径；不传则用内存 store。 */
   sqliteFile?: string
   hasTty?: boolean
-  /**
-   * 关闭流式（`--no-stream`）。
-   *
-   * 只影响"这次运行用不用流式"，不改变 provider 的协议能力声明；
-   * 网关会把两者取交集后交给主循环判断。
-   */
+  /** 关闭流式（`--no-stream`）。只影响本次运行，不改变 provider 的能力声明；网关取两者交集。 */
   streaming?: boolean
   now?: () => Date
 }
@@ -137,20 +126,15 @@ export interface RunOptions {
   /** 交付前要跑的验证命令；不传则自动从 package.json 发现。 */
   validationChecks?: readonly ValidationCheck[]
   compactionEnabled?: boolean
-  /**
-   * 不加载仓库的 AGENTS.md / CLAUDE.md（`--bare`）。
-   * CI 里跑无人值守任务时，仓库自带的规则不该成为影响结果的隐藏变量。
-   */
+  /** 不加载仓库的 AGENTS.md / CLAUDE.md（`--bare`），CI 无人值守时避免仓库规则影响结果。 */
   skipProjectRules?: boolean
   /** 额外工具白名单；子 Agent 用它将能力面收窄到只读工具。 */
   allowedTools?: ReadonlySet<string>
-  /** 子 Agent 不启动 MCP：避免侦察任务顺手拉起浏览器/远端 server。 */
+  /** 子 Agent 不启动 MCP，避免侦察任务拉起浏览器或远端 server。 */
   skipMcp?: boolean
   /**
    * 本任务使用的策略引擎（内部参数，非用户配置）。
-   *
-   * 子 Agent 必须拿 `policy.fork()` 的实例：拒绝配额要按任务算，不能和父任务共用一份
-   * （详见 `PolicyEngine.fork` 的注释）。普通任务不传，沿用 runtime 单例。
+   * 子 Agent 传 `policy.fork()` 的实例，拒绝配额按任务计（见 `PolicyEngine.fork`）；普通任务沿用 runtime 单例。
    */
   policy?: PolicyEngine
 }
@@ -167,10 +151,7 @@ export class AgentRuntime {
   readonly workspaceRoot: string
   private readonly providerForSubagents: ModelProvider
 
-  /**
-   * 模型网关可被会话内换模型替换（`/model`），所以不是 readonly 字段。
-   * 对外仍只以只读 getter 暴露，避免调用方拿旧引用继续发请求。
-   */
+  /** 模型网关可被会话内换模型替换（`/model`），对外只暴露只读 getter。 */
   private gatewayInstance: ModelGateway
   /** 本次运行是否允许流式；换 provider 重建网关时必须沿用同一档位。 */
   private readonly streamingEnabled: boolean
@@ -178,44 +159,22 @@ export class AgentRuntime {
   private readonly sandboxSelection: SandboxSelection
   private readonly sandbox: SandboxBackend
   /**
-   * **任务级**运行态：计划模式开关 + 已被 `tool_search` 激活的延迟工具。
-   *
-   * 曾经这里是两个 runtime 级字段（`planModeActive` 布尔 + 全局
-   * `activatedDeferred` 集合）。只要上层把同一个 Runtime 交给两个任务
-   * （SDK、调度器、并行 CLI），就会互相污染：任务 A 进了计划模式，
-   * 任务 B 也被降成只读；A 激活的延迟工具，B 的上下文里也会多出 schema。
-   * 计划模式与延迟加载本来都只对"当前这个任务"有意义，作用域必须是 taskId。
+   * 任务级运行态：计划模式开关 + 已被 `tool_search` 激活的延迟工具。
+   * 作用域是 taskId，同一个 Runtime 跑多个任务时互不影响。
    */
   private readonly taskStates = new Map<string, TaskScopedState>()
   /** 会话级表达偏好；每个新任务装配静态提示词时读取。 */
   private outputStyle: OutputStyle
-  /**
-   * 能力装配：内置工具、计划工具、技能、插件 bundle、MCP server。
-   *
-   * 拆出去的直接收益是"装配可以脱离任务被单独构造与测试"——它的失败面
-   * （坏 manifest、MCP 未审批、技能重名）与任务执行无关，不该长在 Runtime 上。
-   */
+  /** 能力装配：内置工具、计划工具、技能、插件 bundle、MCP server。可脱离任务单独构造与测试。 */
   private readonly capabilities: CapabilityAssembler
-  /**
-   * 任务生命周期：创建 / 暂停 / 取消 / 恢复 / 审批（实现见 lifecycle.ts）。
-   *
-   * 与 `capabilities` 同样只做转发，区别是它必须晚于 `policy` 构造：
-   * 审批决策要写会话级放行表。
-   */
+  /** 任务生命周期：创建 / 暂停 / 取消 / 恢复 / 审批（见 lifecycle.ts）。需晚于 `policy` 构造，审批决策要写会话级放行表。 */
   private readonly lifecycle: TaskLifecycle
-  /**
-   * 任务执行：`run()` / `runInternal`（实现见 turn.ts）。
-   *
-   * 它依赖最广（store、sandbox、executor、policy 全要），所以最后构造。
-   */
+  /** 任务执行：`run()` / `runInternal`（见 turn.ts）。依赖最多，最后构造。 */
   private readonly turn: TaskRunner
   /**
    * 正在运行的任务集合（单飞锁）。
-   *
-   * 主循环对同一个 taskId 跑两次会同时请求模型、同时执行工具，
-   * 事件序号按"已有事件数 + 1"分配、`(task_id, seq)` 又是唯一约束：
-   * 两个循环会撞序号、重复副作用、互相覆盖状态。Runtime 一旦暴露给 SDK，
-   * 这是必须明确的并发契约 —— 第一版先拒绝，而不是"看起来能用"。
+   * 同一 taskId 同时跑两个循环会撞事件序号（`(task_id, seq)` 唯一）、重复副作用、
+   * 互相覆盖状态，所以第一版直接拒绝并发。
    */
   private readonly runningTasks = new Set<string>()
   /** 每个 Runtime 实例使用独立 owner，避免旧实例释放新实例的租约。 */
@@ -250,25 +209,14 @@ export class AgentRuntime {
 
     this.pathGuard = new PathGuard({
       workspaceRoot: this.workspaceRoot,
-      // 配置项可能没有值；`?: boolean` 不接受显式 undefined，所以只传"真配了"的键。
+      // `?: boolean` 不接受显式 undefined，只传配置了的键。
       ...(this.settings.respectGitignore !== undefined
         ? { respectGitignore: this.settings.respectGitignore }
         : {}),
     })
-    /**
-     * 这里**不再**建一个 runtime 级的 EditEngine。
-     *
-     * 已读表是 read-before-edit 的唯一依据，必须是任务级状态（见 `run()`）。
-     * 曾经这里有 `this.editEngine = new EditEngine()`，整个 REPL 共用一张表：
-     * 任务 A 读过 `src/a.ts` 之后，任务 B 不读直接改也会通过校验。
-     */
+    // EditEngine 的已读表是 read-before-edit 的依据，按任务创建（见 turn.ts `run()`），这里不建 runtime 级实例。
 
-    /**
-     * auto 档的裁决器：确定性、fail-closed（见 `policy/classifier.ts`）。
-     *
-     * 只在 `permissionMode: "auto"` 时被调用；之前这里不传 classifier，
-     * 于是 auto 档恒回落 ask —— 非交互环境下等于"什么都不能做"，档位名存实亡。
-     */
+    // auto 档的裁决器：确定性、fail-closed（见 `policy/classifier.ts`），只在 `permissionMode: "auto"` 时调用。
     this.policy = new PolicyEngine({
       settings: this.settings,
       cwd: this.workspaceRoot,
@@ -289,13 +237,8 @@ export class AgentRuntime {
     this.streamingEnabled = options.streaming !== false
 
     this.registry = new ToolRegistry()
-    /**
-     * 装配器在 registry 之后、executor 之前构造：内置工具必须在 executor 拿快照前进表，
-     * 而装配器自己也要读 `policyVersion` 之外的稳定依赖（settings / pathGuard）。
-     *
-     * 四个回调都指向 Runtime 自身的方法，方向是单向的：装配层可以问"这个任务在计划模式吗"，
-     * 但 Runtime 不读装配层的内部状态。
-     */
+    // 装配器在 registry 之后、executor 之前构造：内置工具要在 executor 拿快照前进表。
+    // 四个回调都指向 Runtime 自身方法，装配层可以问任务状态，Runtime 不读装配层内部状态。
     this.capabilities = new CapabilityAssembler({
       workspaceRoot: this.workspaceRoot,
       settings: this.settings,
@@ -338,11 +281,8 @@ export class AgentRuntime {
       persistThresholdTokens: Math.floor(this.settings.limits.readMaxOutputTokens / 3),
     })
 
-    /**
-     * 执行层最后构造：它同时依赖 store / sandbox / executor / policy，
-     * 前面任何一项没就位都不能建。可变项（网关、表达风格、技能索引）传 getter，
-     * 不传快照 —— /model 换 provider 后执行层必须看到新网关。
-     */
+    // 执行层最后构造，依赖 store / sandbox / executor / policy。
+    // 可变项（网关、表达风格、技能索引）传 getter 而非快照，/model 换 provider 后才能看到新网关。
     this.turn = new TaskRunner({
       store: this.store,
       settings: this.settings,
@@ -377,8 +317,7 @@ export class AgentRuntime {
 
   static async create(options: RuntimeOptions): Promise<AgentRuntime> {
     const settings = options.settings ?? structuredClone(DEFAULT_SETTINGS)
-    // 显式标注形状：`createStore` 在降级时会带回 `degradedReason`，
-    // 注入 store 时没有——写成可选属性，两边的分支才不用 `undefined as string`。
+    // `createStore` 降级时会带回 `degradedReason`，注入 store 时没有，所以写成可选属性。
     const storeResult: { store: Store; degradedReason?: string } = options.store
       ? { store: options.store }
       : await createStore(options.sqliteFile ? { sqliteFile: options.sqliteFile } : {})
@@ -394,28 +333,17 @@ export class AgentRuntime {
       sandboxSelection,
       ...(storeResult.degradedReason ? { degradedReason: storeResult.degradedReason } : {}),
     })
-    /**
-     * gitignore 规则必须在这里补进去：`PathGuard` 的构造是同步的，
-     * 读 `.gitignore` 是异步的，只能分两步。
-     * `respectGitignore` 关掉时不必读盘 —— 读来的规则也不会被用到。
-     */
+    // `PathGuard` 构造是同步的，读 `.gitignore` 是异步的，所以在这里补进去。
+    // `respectGitignore` 关闭时不读盘。
     if (settings.respectGitignore) {
       runtime.pathGuard.setGitignorePatterns(await loadGitignorePatterns(runtime.workspaceRoot))
     }
-    /**
-     * 启动时清一次过期审批：否则进程重启后，上周那条 `pending` 还会被 `--resume`
-     * 当成"还等着批"，用户直到点击才发现它早已失效。
-     */
+    // 启动时清一次过期审批，避免 `--resume` 把进程重启前的 `pending` 当成仍在等待。
     await runtime.store.expireApprovals(runtime.now())
     return runtime
   }
 
-  /**
-   * 取（必要时创建）某个任务的运行态。
-   *
-   * 只有真正跑起来的任务才会走到这里；`run()` 结束时会删掉对应条目，
-   * 所以 Map 的大小与"当前活跃任务数"成正比，不会随历史任务无限增长。
-   */
+  /** 取（必要时创建）某个任务的运行态。`run()` 结束时会删掉条目，Map 大小与活跃任务数成正比。 */
   private taskState(taskId: string): TaskScopedState {
     let state = this.taskStates.get(taskId)
     if (!state) {
@@ -427,24 +355,16 @@ export class AgentRuntime {
 
   /* ---------------- 能力装配：实现见 capabilities.ts ---------------- */
 
-  /**
-   * 启动装配的转发点，覆盖 `doctor()` 的调用面。
-   *
-   * 保持同名方法而不是让调用方直接持有装配器：装配顺序（内置工具 → 技能 → MCP）
-   * 是启动契约的一部分，分散到调用点就没人能一眼看出它还依赖什么。
-   */
+  /** 启动装配的转发点，覆盖 `doctor()` 的调用面。装配顺序（内置工具 → 技能 → MCP）属于启动契约，集中在这里。 */
   private async loadMcpServers(): Promise<void> {
     return this.capabilities.loadMcpServers()
   }
   /**
    * 把计划写到工作区的 `.mod/plans/<taskId>.md`。
    *
-   * 为什么放在 `.mod`：它是运行时产物（`.gitignore` 已忽略），不是源码改动；
-   * 计划模式"只读"约束的是仓库内容，不允许模型借计划工具去写源码。这里由
-   * runtime 落盘，不经过工具，工具的能力声明仍然是 read。
-   *
-   * 进入时写骨架、提交时覆盖为完整计划：用户不需要模型把计划贴一遍，
-   * 任务结束后直接打开这个文件就能 review。
+   * 放在 `.mod` 是因为它是运行时产物（已被 `.gitignore` 忽略），不是源码改动。
+   * 由 runtime 落盘而不经过工具，计划工具的能力声明仍是 read。
+   * 进入时写骨架，提交时覆盖为完整计划，任务结束后可直接打开 review。
    */
   private async writePlanFile(taskId: string, plan?: ExecutionPlan): Promise<string> {
     const dir = path.join(this.workspaceRoot, '.mod', 'plans')
@@ -488,10 +408,8 @@ export class AgentRuntime {
 
   /**
    * 真实后端不能没有模型名（缺省时主循环会发 "default"，网关只会回 404）。
-   *
-   * CLI 在开会话时已经拦过一次、并给出完整设置指引；这里兜住不走 CLI 预检的入口
-   * （SDK 的 `query()`、直接调用 `resume`），否则同一个错误会以"认证失败"的样子
-   * 出现在最难排查的位置。回放 provider 不读模型字段，不能一起拦。
+   * CLI 开会话时已预检过；这里兜住不走 CLI 预检的入口（SDK 的 `query()`、直接调用 `resume`）。
+   * 回放 provider 不读模型字段，不拦。
    */
   private assertModelConfigured(): void {
     const providerId = this.gateway.providerId
@@ -507,10 +425,8 @@ export class AgentRuntime {
 
   /**
    * 会话内切换模型 / 后端（交互式 `/model`）。
-   *
-   * **必须连 provider 一起换、并重建网关**：网关持有 provider 实例（地址、凭证、
-   * 计价器）。只改 `settings.model` 会让下一轮请求继续打到旧端点，却报"模型不存在"，
-   * 排查方向会被彻底带偏。
+   * 网关持有 provider 实例（地址、凭证、计价器），所以要连 provider 一起换并重建网关；
+   * 只改 `settings.model` 会让请求继续打到旧端点。
    */
   setProvider(provider: ModelProvider, model: string, settings?: Settings): void {
     if (settings) Object.assign(this.settings, settings)
@@ -565,8 +481,8 @@ export class AgentRuntime {
    * 只读侦察子 Agent。
    *
    * 复用同一条 `run()`，不另起循环：子任务有自己的 taskId、消息、检查点与预算，
-   * 但和父任务共享 store、workspace、模型网关。父循环在工具调用里等待它，
-   * 所以同一时刻只会有一个活跃的父/子循环，不会产生两套事件序号。
+   * 与父任务共享 store、workspace、模型网关。父循环在工具调用里等待它，
+   * 同一时刻只有一个活跃循环，不会产生两套事件序号。
    *
    * 首版边界：mode 固定 plan、工具白名单只读、不能再 spawn、跳过 MCP。
    */
@@ -619,10 +535,7 @@ export class AgentRuntime {
         validationChecks: [],
         skipMcp: true,
         allowedTools: new Set(SUBAGENT_READ_ONLY_TOOLS),
-        /**
-         * 子 Agent 用独立配额：只读侦察被拒的探查不能消耗父任务的 20 次额度。
-         * 会话级放行仍然继承（同一会话里用户批准过的参数不必再问一遍）。
-         */
+        // 子 Agent 用独立拒绝配额，不消耗父任务的额度；会话级放行仍继承。
         policy: this.policy.fork(),
       })
       let outcome: LoopOutcome
@@ -779,26 +692,16 @@ export class AgentRuntime {
     }
   }
 
-  /**
-   * 运行任务。返回 async generator —— 消费端不消费就不会继续跑（背压）。
-   *
-   * 实现见 turn.ts：runtime 只保留入口，保证 run() 的类型与背压语义不变。
-   */
+  /** 运行任务。返回 async generator，消费端不消费就不会继续跑（背压）。实现见 turn.ts。 */
   async *run(
     taskId: string,
     options: RunOptions = {},
   ): AsyncGenerator<TaskEvent, LoopOutcome, void> {
-    // `return yield*` 而不是裸 `yield*`：generator 的 return 值（LoopOutcome）必须
-    // 沿委托链透出去，否则消费端的 `for await` 收不到终止结果。
+    // `return yield*` 把 generator 的返回值（LoopOutcome）沿委托链透出。
     return yield* this.turn.run(taskId, options)
   }
 
-  /**
-   * 只读取回工作区 diff（`/diff`、交付报告用）。
-   *
-   * 走的是**同一个沙箱通道**，不另外开一条 exec 路径 —— 否则"给 CLI 看一眼 diff"
-   * 就会变成绕过策略与审计的第二条命令通道，这是最容易在后期被滥用的口子。
-   */
+  /** 只读取回工作区 diff（`/diff`、交付报告用）。走同一个沙箱通道，不另开 exec 路径，避免绕过策略与审计。 */
   async diff(options: { statOnly?: boolean; cwd?: string } = {}): Promise<CommandResult> {
     return this.sandbox.exec(
       normalize(
@@ -825,19 +728,14 @@ export class AgentRuntime {
       command: check.command,
       required: check.id === 'test' || check.id === 'typecheck',
       cwd: this.workspaceRoot,
-      /**
-       * 来源必须标出来。这些命令来自仓库里的 `package.json`，属于**仓库内容**，
-       * 不能自己授权自己去执行 —— 判定见 `PolicyEngine.evaluateValidation`。
-       */
+      // 命令来自仓库里的 `package.json`，属于仓库内容，不能自己授权执行，判定见 `PolicyEngine.evaluateValidation`。
       source: 'discovered' as const,
     }))
   }
 
   /**
-   * 探测文本搜索引擎，**走沙箱后端**而不是在宿主上直接 `spawn('rg')`。
-   *
-   * 为什么必须走后端：容器档里 `rg` 装没装是容器的事，宿主有没有 rg 说明不了任何问题。
-   * 探测失败一律按"回退内置索引"报告 —— 这是 `repo.search_text` 的真实行为，不是猜测。
+   * 探测文本搜索引擎，走沙箱后端而不是在宿主上 spawn rg：容器里有没有 rg 是容器的事。
+   * 探测失败按"回退内置索引"报告，与 `repo.search_text` 的实际行为一致。
    */
   private async probeSearchEngine(): Promise<NonNullable<DoctorReport['search']>> {
     try {
@@ -861,7 +759,7 @@ export class AgentRuntime {
   /** 环境自检（CLI 的 `doctor` 子命令）。 */
   async doctor(): Promise<DoctorReport> {
     const packageJson = await readPackageJson(this.workspaceRoot)
-    // 诊断要看到真实连接状态：连不上也要给出原因，而不是"配置里写了就算有"
+    // 诊断要看到真实连接状态，连不上也要给出原因
     await this.loadMcpServers()
     // 后端自述只读现成事实，不在这条路径上启容器；没有自述能力就只给 coverage 文本
     const sandboxFacts = await this.sandbox.describeIsolation?.()
@@ -951,20 +849,13 @@ export interface DoctorReport {
 }
 
 /**
- * 从用户请求里提到的路径推断"就近规则"的目标目录。
+ * 从用户请求里提到的路径推断"就近规则"的目标目录。不扫全仓库，只有用户点名了
+ * `src/cli/index.ts` 才去读 `src/AGENTS.md`，免得无关目录的约定挤占上下文。
  *
- * 为什么不做全仓库扫描：把所有子目录的 AGENTS.md 一次性塞进上下文，
- * 等于用无关部门的约定污染当前任务，还会挤掉真正的任务信息。用户明确
- * 点名了 `src/cli/index.ts`，才有理由去读 `src/AGENTS.md`。
- *
- * 规则：
- * - 只认带路径分隔符的 token（`src/a.ts`、`docs/guide.md`），避免把
- *   `README.md` 这类根目录文件名当成子目录线索（反正根规则一定会读）；
- * - 路径必须落在工作区内，`../` 一律忽略，不因为一句请求就把目标目录
- *   推到仓库外面；
- * - 文件不存在也接受（新建文件的场景），此时用它的父目录；
- * - 多个路径取**公共祖先**：改 `src/a.ts` 与 `src/b.ts` 时读 `src/AGENTS.md`，
- *   跨 `src/` 与 `docs/` 时退回根规则，不拼一份互相矛盾的混合规则。
+ * - 只认带路径分隔符的 token（`src/a.ts`），根目录文件名不算线索，根规则本来就会读。
+ * - 路径必须在工作区内，`../` 忽略。
+ * - 文件不存在也接受（新建文件），取它的父目录。
+ * - 多个路径取公共祖先，跨 `src/` 与 `docs/` 时退回根规则。
  */
 async function inferRuleTarget(
   request: string,
@@ -1041,10 +932,7 @@ function normalize(
     args: req.args ?? [],
     cwd: req.cwd,
     timeoutMs: req.timeoutMs ?? DEFAULT_SETTINGS.limits.commandTimeoutMs,
-    /**
-     * 默认档位来自**后端能力**，不是写死的常量：
-     * Docker 后端能真的断网 → 默认 `none`；受限子进程断不了 → 默认 `inherit`。
-     */
+    // 默认档位由后端能力决定：Docker 能断网则为 `none`，受限子进程断不了则为 `inherit`。
     networkProfile: req.networkProfile ?? defaultNetworkProfile,
     reason: req.reason,
     ...(req.env ? { env: req.env } : {}),
@@ -1054,7 +942,7 @@ function normalize(
 async function readPackageJson(cwd: string): Promise<unknown> {
   try {
     const raw = await fs.readFile(path.join(cwd, 'package.json'), 'utf8')
-    // `JSON.parse` 返回 `any`；这里直接落到 `unknown`，让下游必须自己判断形状。
+    // `JSON.parse` 返回 `any`，落到 `unknown` 让下游自行判断形状。
     const parsed: unknown = JSON.parse(raw)
     return parsed
   } catch {
@@ -1110,8 +998,7 @@ function renderPlanMarkdown(taskId: string, plan: ExecutionPlan | undefined, now
   }
   lines.push('')
   if (plan.validation.length > 0) {
-    // 这里曾经直接插值 `item`，写进计划文件的是 `[object Object]`：
-    // 验证项是对象（command / purpose / required），必须显式摊平。
+    // 验证项是对象（command / purpose / required），需要显式摊平，不能直接插值。
     lines.push(
       '## 验证',
       '',

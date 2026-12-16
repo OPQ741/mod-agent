@@ -1,12 +1,12 @@
 /**
  * 消息与内容块契约（`architecture-layers.md` §4）。
  *
- * 为什么在 `shared` 而不是 `model`：这份结构既是"发给模型的输入"，也是
- * "写进 `session_messages.content_json` 的东西"。持久化层必须按 schema 解析它，
- * 放在 model 里就等于让 store 反向依赖模型层。
+ * 放在 `shared` 而不是 `model`：这份结构既是发给模型的输入，也是写进
+ * `session_messages.content_json` 的内容，持久化层要按 schema 解析它，
+ * 放进 model 会让 store 反向依赖模型层。
  *
- * 厂商差异（system 放哪、工具调用怎么编码）不在这里 —— 那是各适配器
- * `toProviderMessages` 的职责。这里只回答"一条消息是什么形状"。
+ * 厂商差异（system 放哪、工具调用怎么编码）由各适配器的 `toProviderMessages` 处理，
+ * 这里只定义消息的形状。
  */
 
 import { z } from 'zod'
@@ -29,8 +29,7 @@ export interface ModelMessage {
 /**
  * `ModelMessage` 的运行时版本。
  *
- * 持久化（`session_messages.content_json`）、回放与跨进程传递拿到的都是外部数据，
- * 只有 schema 能保证形状；类型断言在这里只是把风险往后推。
+ * 持久化、回放与跨进程传递拿到的都是外部数据，形状只能靠 schema 保证。
  */
 export const ContentBlockSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }),

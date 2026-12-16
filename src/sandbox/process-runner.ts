@@ -1,12 +1,12 @@
 /**
  * 受控子进程执行器（security.md §4）。
  *
- * 三条硬约束：
- * 1. **绝不 `shell: true`** —— 不把模型生成的一整段文本交给宿主机 shell。
- *    接口是 `executable + args[]`，引号转义问题从根上不存在。
- * 2. **超时杀的是整个进程组**，不只杀父进程。`npm` 拉起的那一堆子进程如果活下来，
- *    是这一层最阴的资源泄漏（development-guide.md §6 第 3 条）。
- * 3. 输出有硬上限；总量超过阈值直接 kill，防 `yes > /dev/null` 之类把机器与磁盘同时打死。
+ * 三条约束：
+ * 1. 不用 `shell: true`，不把模型生成的整段文本交给宿主 shell。
+ *    接口是 `executable + args[]`，没有引号转义问题。
+ * 2. 超时杀整个进程组，不只杀父进程。`npm` 拉起的子进程残留是这一层最隐蔽的资源泄漏
+ *    （development-guide.md §6 第 3 条）。
+ * 3. 输出有硬上限，总量超过阈值直接 kill，防止 `yes > /dev/null` 之类耗尽机器与磁盘。
  */
 
 import { spawn, type ChildProcess } from 'node:child_process'
@@ -24,24 +24,24 @@ export interface RunProcessOptions {
   /**
    * 增量输出回调（每个 `data` chunk 一次，未节流）。
    *
-   * 这里**只转发**、不做合并：调用方（主循环）才知道事件要落库、多大的批量合适。
-   * 也不在这里 `stripAnsi` —— 片段的 ANSI 可能是半个转义序列，逐片清洗会把
-   * 半个序列当正文发出去；终态结果仍然统一清洗一次。
+   * 只转发，不合并：事件是否落库、批量多大由调用方（主循环）决定。
+   * 也不在这里 `stripAnsi`：片段可能只含半个转义序列，逐片清洗会把它当正文发出去。
+   * 终态结果仍统一清洗一次。
    */
   onOutput?: (chunk: CommandOutputChunk) => void
   /**
-   * 透传环境变量的**补充**白名单（`settings.envAllowlist`）。
+   * 透传环境变量的补充白名单（`settings.envAllowlist`）。
    *
-   * 是补充而不是替换：默认白名单里有 `PATH` / `HOME` / `SystemRoot`，
-   * 直接拿配置替换会让 `npm` 这类依赖 PATH 的命令全部起不来。
-   * 仍然要过 `isSensitiveEnvName`，凭据类变量即使写进配置也不会透传。
+   * 是补充而非替换：默认白名单含 `PATH` / `HOME` / `SystemRoot`，
+   * 替换后 `npm` 这类依赖 PATH 的命令都起不来。
+   * 仍会过 `isSensitiveEnvName`，凭据类变量写进配置也不会透传。
    */
   envAllowlist?: readonly string[]
 }
 
 export interface RunProcessResult extends CommandResult {
   killed: boolean
-  /** spawn 本身失败（可执行文件不存在 / 权限不足）。与"跑了但退出码非零"是两回事。 */
+  /** spawn 本身失败（可执行文件不存在、权限不足），与跑完但退出码非零不同。 */
   spawnError?: string
 }
 
@@ -68,8 +68,8 @@ export class OutputBudget {
 /**
  * 执行一条命令。
  *
- * 注意：`request.executable` 不走 PATH 查找以外的任何解析，也不允许 shell 元字符。
- * 命令是否允许执行由 Policy 层决定，这里只负责"收到通过策略的结构化请求后正确执行"。
+ * `request.executable` 只按 PATH 查找，不做其他解析，也不允许 shell 元字符。
+ * 命令是否允许由 Policy 层决定，这里只执行已通过策略的结构化请求。
  */
 export async function runProcess(
   request: CommandRequest,
@@ -91,10 +91,10 @@ export async function runProcess(
 
   const env = filterEnv(process.env, envAllowlist(options.envAllowlist), request.env)
   /**
-   * Windows 上 `npm` / `npx` / `yarn` 是 `.cmd` shim，`shell: false` 既做不了 PATHEXT 解析、
-   * 又不允许直接 spawn 批处理（Node 对 CVE-2024-27980 的修复会抛 EINVAL）。
-   * 这里统一交给解析器决定：要么原样 spawn，要么显式经 `cmd.exe` 包装。
-   * **仍然不用 `shell: true`** —— 参数边界必须保住。
+   * Windows 上 `npm` / `npx` / `yarn` 是 `.cmd` shim，`shell: false` 不做 PATHEXT 解析，
+   * 也不能直接 spawn 批处理（Node 对 CVE-2024-27980 的修复会抛 EINVAL）。
+   * 交给解析器决定：原样 spawn，或显式经 `cmd.exe` 包装。
+   * 仍不用 `shell: true`，以保住参数边界。
    */
   const resolved = await resolveExecutable(request.executable, request.args, {
     env,
@@ -106,7 +106,7 @@ export async function runProcess(
     stdio: ['ignore', 'pipe', 'pipe'],
     shell: false,
     windowsHide: true,
-    // `.cmd` 包装时命令行已由 resolver 逐参引号化，不能让 Node 再拼一遍
+    // `.cmd` 包装时命令行已由 resolver 逐参加引号，Node 不能再拼一遍
     windowsVerbatimArguments: resolved.viaCmdHost,
     // POSIX 下独立进程组，便于超时时整组 kill
     detached: process.platform !== 'win32',
@@ -218,7 +218,7 @@ export function killTree(child: ChildProcess, reason: string): void {
         /* taskkill 不可用时退回直接 kill */
       })
       killer.unref()
-      // 兜底：taskkill 失败时至少杀掉直接子进程
+      // taskkill 失败时至少杀掉直接子进程
       setTimeout(() => {
         try {
           child.kill('SIGKILL')
@@ -228,7 +228,7 @@ export function killTree(child: ChildProcess, reason: string): void {
       }, 500).unref()
       return
     }
-    // 先温和、后强杀，给子进程清理的机会
+    // 先 SIGTERM，再强杀，给子进程清理的机会
     try {
       process.kill(-pid, 'SIGTERM')
     } catch {
@@ -247,7 +247,7 @@ export function killTree(child: ChildProcess, reason: string): void {
   void reason
 }
 
-/** 可执行文件不存在时给出可操作提示，而不是让模型猜。 */
+/** 可执行文件不存在时给出可操作的提示。 */
 export function describeSpawnFailure(executable: string): string {
   return `Failed to start "${executable}". Check that it is installed and on PATH; commands are executed without a shell (executable + args[]).`
 }

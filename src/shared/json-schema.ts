@@ -1,9 +1,8 @@
 /**
  * Zod → JSON Schema 转换器。
  *
- * 使用 Zod 4 的官方转换 API，避免读取 `_def` 等私有内部结构。
- * 输入 schema 以 Draft 2020-12 表达；循环引用显式拒绝，避免把递归结构静默
- * 展开成模型或下游 provider 不一定支持的引用。
+ * 使用 Zod 4 的官方转换 API，不读取 `_def` 等私有结构。
+ * 输入 schema 以 Draft 2020-12 表达；循环引用直接拒绝，避免展开成下游 provider 可能不支持的引用。
  */
 
 import { z } from 'zod'
@@ -43,8 +42,8 @@ export interface JsonSchemaObject {
 /**
  * 把 Zod schema 转成 JSON Schema Draft 2020-12。
  *
- * `io: input` 描述调用方实际可以提交的输入，而不是 parse 后的输出；
- * `cycles: throw` 与 `reused: inline` 保持工具 schema 自包含，不产生隐式远程引用。
+ * `io: input` 描述调用方可以提交的输入，而不是 parse 后的输出；
+ * `cycles: throw` 与 `reused: inline` 让工具 schema 自包含，不产生远程引用。
  */
 export function toJsonSchema(schema: z.ZodType): JsonSchemaObject {
   try {
@@ -58,8 +57,7 @@ export function toJsonSchema(schema: z.ZodType): JsonSchemaObject {
     if (typeof output !== 'object' || output === null || Array.isArray(output)) {
       throw new Error('Zod conversion did not return a JSON Schema object')
     }
-    // Zod 的返回值类型是它自己的 `JsonSchema`，与这里的接口形状一致但不是同一类型；
-    // 上面的非空、非数组检查已经排除了最坏情况，剩下的是纯类型层面的收窄。
+    // Zod 返回的 `JsonSchema` 与这里的接口形状一致但类型不同，上面已排除非对象，这里只做类型收窄
     return output as JsonSchemaObject
   } catch (err) {
     const schemaName = schema.constructor?.name ?? 'unknown'

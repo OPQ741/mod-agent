@@ -1,7 +1,7 @@
 /**
- * 交付前的那几条检查与报告生成（从 `loop.ts` 搬出，纯搬移、行为不变）。
+ * 交付前的检查与报告生成。
  *
- * 这里的四个函数都只依赖入参与 `LoopDeps`，不碰主循环的局部状态：
+ * 这些函数只依赖入参与 `LoopDeps`，不碰主循环的局部状态：
  * - `pickFailureAnchor`：把最新一次验证的失败提炼成可跨轮记住的锚点；
  * - `buildDeliverySummary`：交付报告的固定骨架（改动清单 + 验证结论）；
  * - `inspectChangeScope`：变更范围守卫，超阈值才返回理由；
@@ -64,10 +64,8 @@ export function buildDeliverySummary(
 }
 
 /**
- * 交付报告里的隔离声明。
- *
- * 与 `doctor` 是**同一份事实、两种呈现**：这里给英文报告看，doctor 给终端看。
- * 刻意不做成"可选段落"：没有事实时必须明写"未报告"，否则读者会默认以为有隔离。
+ * 交付报告里的隔离声明，与 `doctor` 是同一份事实的两种呈现。
+ * 没有事实时也要明写"未报告"，免得读者默认以为有隔离。
  */
 function sandboxLines(sandbox: SandboxIsolationFacts | undefined): string[] {
   if (!sandbox) {
@@ -94,10 +92,8 @@ function limitText(limits: SandboxResourceLimits): string {
 }
 
 /**
- * 变更范围守卫：文件数直接数 `changedFiles`；行数用 `git diff --numstat`。
- *
- * 没有配置阈值时零成本返回；`git` 不可用（非 git 工作区）或命令失败时不阻断，
- * 因为这条守卫是"额外的安全网"，不该成为仓库能否运行的硬依赖。
+ * 变更范围守卫：文件数直接数 `changedFiles`，行数用 `git diff --numstat`。
+ * 没配阈值时零成本返回；git 不可用或命令失败时不阻断，这只是额外的安全网。
  */
 export async function inspectChangeScope(
   deps: LoopDeps,
@@ -108,7 +104,7 @@ export async function inspectChangeScope(
   const maxChangedLines = deps.settings.limits.maxChangedLines
   if (maxChangedFiles === undefined && maxChangedLines === undefined) return undefined
   const limits: ChangeScopeLimits = {
-    // 阈值是可选配置项；`?: number` 不接受显式 undefined，只传真配了的。
+    // `?: number` 不接受显式 undefined，只传配置过的阈值。
     ...(maxChangedFiles !== undefined ? { maxChangedFiles } : {}),
     ...(maxChangedLines !== undefined ? { maxChangedLines } : {}),
   }

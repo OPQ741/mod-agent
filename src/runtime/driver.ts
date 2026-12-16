@@ -1,13 +1,11 @@
 /**
  * 任务驱动器（ADR-10：CLI 与 Agent SDK 共用同一 runtime 内核）。
  *
- * 主循环本身是"跑一轮、遇到审批就交还控制权"的形状（agent-loop.md §2.2），
- * 所以"跑到任务真正结束"这件事需要一个驱动器：**审批后恢复、再跑，直到终态**。
- * CLI 与 SDK 如果只是各写一份这段续跑逻辑，两边的"什么时候算跑完、退出码是几"
- * 迟早会漂移 —— 这正是 ADR-10 要避免的。于是这段逻辑放在内核里共用。
+ * 主循环遇到审批就交还控制权（agent-loop.md §2.2），所以需要驱动器负责
+ * 审批后恢复并继续跑，直到终态。续跑逻辑放在内核里，CLI 与 SDK 对"何时算跑完、
+ * 退出码是几"的判断才不会分叉。
  *
- * 驱动器只做两件事：转发事件，以及在审批点上决定"批 / 拒 / 不再问"。
- * 它不做渲染，也不做输出格式，那些属于前端。
+ * 驱动器只转发事件，并在审批点决定批、拒还是不再问。渲染和输出格式属于前端。
  */
 
 import type { BudgetUsage, TaskEvent } from '../shared/contracts'
@@ -32,10 +30,7 @@ export interface PendingApproval {
 
 export interface ApprovalResolution {
   decision: 'allowed' | 'denied'
-  /**
-   * true = 本会话内对**相同参数**放行。
-   * 只在本进程有效、绝不写回配置（security.md §4.4：会话放行不是永久授权）。
-   */
+  /** true 表示本会话内对相同参数放行。只在本进程有效，不写回配置（security.md §4.4）。 */
   sessionScope?: boolean
   /** 决策人，进审计事件。 */
   by?: string
@@ -46,15 +41,9 @@ export type ApprovalResolver = (request: PendingApproval) => Promise<ApprovalRes
 export interface DriveOptions {
   signal?: AbortSignal
   onEvent?: (event: TaskEvent) => void
-  /**
-   * 审批求解器。**不传或返回 denied 都会停在审批点**（fail-closed）：
-   * 无人值守的场景默认不许做，宁可退出码 2 让人来处理。
-   */
+  /** 审批求解器。不传或返回 denied 都停在审批点（fail-closed），退出码为 2。 */
   resolveApproval?: ApprovalResolver
-  /**
-   * 连续审批轮次上限。防止"批一次又问一次"的死循环把人耗死 ——
-   * 到顶就停在当前审批点并返回 2，而不是继续问下去。
-   */
+  /** 连续审批轮次上限，防止反复审批的死循环。到顶后停在当前审批点，退出码为 2。 */
   maxApprovalRounds?: number
   validationChecks?: readonly ValidationCheck[]
   compactionEnabled?: boolean
@@ -65,7 +54,7 @@ export interface DriveOptions {
 export interface DriveResult {
   exitCode: number
   outcome?: LoopOutcome
-  /** 仍未决的审批（说明任务是被"卡住"而不是"跑完"）。 */
+  /** 仍未决的审批，说明任务卡在审批点。 */
   pendingApproval?: PendingApproval
   durationMs: number
   usage?: BudgetUsage
@@ -78,12 +67,11 @@ export function exitCodeFor(outcome: LoopOutcome | undefined, unresolved: boolea
   switch (outcome.subtype) {
     case 'success':
       return EXIT_OK
-    // 取消与"被审批挡住"都是人主动介入的结果，和真失败要区分开
+    // 取消和被审批挡住都是人介入的结果，与真失败分开
     case 'cancelled':
     case 'approval_required':
       return EXIT_BLOCKED
-    // 失败类子类型逐个列出：新增一个 subtype 时这里会编译报错，
-    // 逼着作者决定它到底算"失败"还是别的退出码，而不是被 default 吞掉。
+    // 失败类子类型逐个列出，新增 subtype 时这里会编译报错，需要决定退出码。
     case 'error_during_execution':
     case 'error_max_budget_usd':
     case 'error_max_turns':
@@ -94,9 +82,7 @@ export function exitCodeFor(outcome: LoopOutcome | undefined, unresolved: boolea
   }
 }
 
-/**
- * 把任务从当前状态一路驱动到终态（或卡在审批点）。
- */
+/** 把任务从当前状态驱动到终态，或停在审批点。 */
 export async function driveTask(
   runtime: AgentRuntime,
   taskId: string,
@@ -109,8 +95,7 @@ export async function driveTask(
   let pendingApproval: PendingApproval | undefined
 
   for (;;) {
-    // 分两步写：`})` 后面紧跟 `[Symbol.asyncIterator]()` 会被 ASI 规则判成
-    // "意外换行"（no-unexpected-multiline），而且读起来也更容易看漏。
+    // 分两步写：`})` 后紧跟 `[Symbol.asyncIterator]()` 会触发 no-unexpected-multiline。
     const generator = runtime.run(taskId, {
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.validationChecks ? { validationChecks: options.validationChecks } : {}),
@@ -123,8 +108,7 @@ export async function driveTask(
 
     pendingApproval = undefined
 
-    // 手动迭代而不是 for await：生成器的返回值（LoopOutcome）必须拿到，
-    // for await 会把它丢掉，最后就只能靠事件反推结果。
+    // 手动迭代：for await 会丢掉生成器的返回值（LoopOutcome）。
     let step = await iterator.next()
     while (!step.done) {
       const event = step.value
@@ -144,8 +128,7 @@ export async function driveTask(
     const resolver = options.resolveApproval
     if (!resolver) break
 
-    // 等审批的墙钟时间是"用户在等 agent"的真实成本，必须记进指标：
-    // 不计的话，一张任务报告里看不出时间花在模型上还是花在人身上。
+    // 等审批的时间要计入指标，否则报告里分不清耗在模型还是耗在人上。
     const stopTimer = runtime.metrics.startTimer('approval.blocked_ms')
     let resolution: ApprovalResolution
     try {
@@ -160,10 +143,7 @@ export async function driveTask(
     }
     // 批准 → 会话放行表记账（runtime 内部完成）→ 从检查点恢复继续跑
     const recorded = await runtime.decideApproval(pendingApproval.approvalId, 'allowed', by)
-    /**
-     * 过期时**不恢复**：动作还没执行，会话放行也没生效。
-     * 停在审批点等用户重新发起，比偷偷按旧批准跑一遍安全。
-     */
+    // 过期时不恢复：动作还没执行，会话放行也没生效，停在审批点等用户重新发起。
     if (recorded === 'expired') break
     await runtime.resume(taskId)
     void resolution.sessionScope
@@ -181,8 +161,8 @@ export async function driveTask(
 }
 
 function toPendingApproval(event: TaskEvent): PendingApproval {
-  // 审批事件只有一个发送方（`loop/tools.ts`），载荷形状由契约固定；
-  // 这里逐字段取值，契约漂移时直接报错而不是把 `undefined` 当成审批参数带出去。
+  // 审批事件只有一个发送方（`loop/tools.ts`），载荷形状由契约固定。
+  // 逐字段取值，契约变动时直接报错，不把 `undefined` 当审批参数带出去。
   const payload = event.payload
   if (!isRecord(payload)) {
     throw new AppError('INTERNAL_ERROR', '审批事件载荷不是对象')
