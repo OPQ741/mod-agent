@@ -44,7 +44,7 @@ export const SLASH_HELP = [
   '/resume <任务 id>  从检查点继续跑',
   '/exit              退出（Ctrl-D 同效）',
   '',
-  '首次使用：交互式启动会引导写入 ~/.mod/credentials；也可用 ANTHROPIC_API_KEY。本地命令不需要凭证。',
+  '凭证：首次交互启动会引导配置，也可用 ANTHROPIC_API_KEY；本地命令不需要。',
 ].join('\n')
 
 function formatOutputStyle(style: OutputStyle): string {
@@ -69,9 +69,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
     if (err.code === 'MODEL_AUTH_FAILED') {
       io.err(`${err.message}\n`)
       if (err.details?.reason !== 'missing_credentials') {
-        io.err(
-          '提示：运行 /doctor 查看当前后端与凭证状态；401/403 通常是 Key 无效、过期或无权限。\n',
-        )
+        io.err('运行 /doctor 查看后端与凭证状态；401/403 通常是 Key 无效或无权限。\n')
       }
       tui?.setStatus('未配置模型')
       return true
@@ -112,7 +110,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         if (!argument) {
           io.out(
             `当前模型 ${session.modelName ?? '(provider default)'} · 后端 ${auth?.id ?? '未知'}${endpoint}\n` +
-              '切换：/model <id>（只能在同一后端内）；跨后端请退出后用 --provider / --base-url 重启。\n',
+              '切换：/model <id>（限同一后端）；跨后端请用 --provider / --base-url 重启。\n',
           )
           return 'continue'
         }
@@ -123,7 +121,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
               `${switched.baseUrl ? ` · 端点 ${switched.baseUrl}` : ''}\n`,
           )
           if (switched.authRequired && !switched.credentialsPresent) {
-            io.err(`当前后端缺少凭证；任务会在创建前被拦下，先 /doctor 查看。\n`)
+            io.err(`当前后端缺少凭证，运行 /doctor 查看。\n`)
             tui?.setStatus('未配置模型')
           } else {
             tui?.setStatus('就绪')
@@ -167,7 +165,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
                 `${switched.baseUrl ? ` · ${switched.baseUrl}` : ''}\n`,
             )
             if (switched.authRequired && !switched.credentialsPresent) {
-              io.err('当前档案缺少凭证；运行 mod models set-key <id> 后即可使用。\n')
+              io.err('当前档案缺少凭证，运行 mod models set-key <id>。\n')
               tui?.setStatus('未配置模型')
             } else {
               tui?.setStatus('就绪')

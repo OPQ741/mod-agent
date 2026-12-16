@@ -184,7 +184,7 @@ async function checkModelList(
       if (response.status === 404 || response.status === 405)
         return {
           ok: false,
-          message: `HTTP ${response.status}：端点未提供标准 /models 列表接口；这不代表实际推理接口不可用`,
+          message: `HTTP ${response.status}：端点未提供标准 /models 列表接口（不代表推理接口不可用）`,
         }
       return { ok: false, message: `HTTP ${response.status}：模型列表请求失败` }
     }
@@ -205,7 +205,7 @@ async function checkModelList(
     if (models && !models.includes(profile.model)) {
       return {
         ok: true,
-        message: `HTTP 连接成功，但列表中未发现模型 ${profile.model}（可能是服务商自定义别名）`,
+        message: `HTTP 连接成功，但列表中未发现模型 ${profile.model}（可能是服务商别名）`,
         models,
       }
     }
@@ -556,7 +556,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           return
         }
         await saveProfileCredential({ credentialRef, apiKey }, context.homeDir)
-        context.io.out(`✓ 已为模型档案 ${id} 保存独立凭证（槽位 ${credentialRef}）。\n`)
+        context.io.out(`✓ 已保存 ${id} 的独立凭证（槽位 ${credentialRef}）。\n`)
       } catch (error) {
         context.io.err(
           `写入模型凭证失败：${error instanceof Error ? error.message : String(error)}\n`,

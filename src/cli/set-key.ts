@@ -60,22 +60,20 @@ export async function executeConfigSetKey(input: SetKeyInput): Promise<number> {
   })
   const provider = explicit ?? resolution.id
   if (provider !== 'anthropic' && provider !== 'openai-compat') {
-    input.io.err(
-      `当前生效后端是 ${provider}，无法判断 Key 该写哪个槽位；请显式传 --provider anthropic|openai-compat。\n`,
-    )
+    input.io.err(`后端 ${provider} 无对应的 Key 槽位，请传 --provider anthropic|openai-compat。\n`)
     return EXIT_ERROR
   }
 
   if (!input.io.isTty || !input.io.askSecret) {
     input.io.err(
-      '当前终端不支持隐藏输入，不能用命令写 API Key；请改用环境变量（ANTHROPIC_API_KEY / OPENAI_API_KEY），' +
-        '或手工写入 ~/.mod/credentials。\n',
+      '当前终端不支持隐藏输入；请改用环境变量（ANTHROPIC_API_KEY / OPENAI_API_KEY），' +
+        '或手动写入 ~/.mod/credentials。\n',
     )
     return EXIT_ERROR
   }
 
   const secret = await input.io.askSecret(
-    `? 粘贴 API Key（输入不回显，仅写入 ${displayCredentialsPath()}） `,
+    `? API Key（不回显，保存到 ${displayCredentialsPath()}） `,
   )
   // 隐藏输入不走普通 readline，不会自动换行
   input.io.out('\n')
@@ -106,12 +104,10 @@ export async function executeConfigSetKey(input: SetKeyInput): Promise<number> {
     : undefined
   if (settingsProvider && settingsProvider !== provider) {
     input.io.err(
-      `注意：settings.provider 是 ${loaded.settings.provider}，Key 写进了 ${provider} 槽；` +
-        `把 provider 改成 ${provider} 后这个 Key 才会生效。\n`,
+      `注意：settings.provider 是 ${loaded.settings.provider}，Key 写进了 ${provider} 槽，` +
+        `需把 provider 改成 ${provider} 才生效。\n`,
     )
   }
-  input.io.out(
-    'provider / baseUrl / model 仍在 settings.json；Key 未联网校验，首次真实请求才会暴露 401/403。\n',
-  )
+  input.io.out('Key 未联网校验，首次请求才会暴露 401/403。\n')
   return EXIT_OK
 }

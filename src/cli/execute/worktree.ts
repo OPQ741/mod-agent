@@ -151,9 +151,7 @@ export async function executeWorktreeRejectHunk(input: {
       return EXIT_ERROR
     }
     if (hunk.patchHash !== input.patchHash) {
-      input.io.err(
-        'Hunk 已变化或 patch hash 不匹配；为避免误撤销，请重新查看 worktree diff --json。\n',
-      )
+      input.io.err('Hunk 已变化或 patch hash 不匹配；请重新查看 worktree diff --json。\n')
       return EXIT_ERROR
     }
     await rejectWorktreeHunk(info, {
@@ -198,7 +196,7 @@ export async function executeWorktreeClean(input: {
         if (status.dirty) reasons.push(`${status.changedFiles} 个未提交改动`)
         if (status.unmergedCommits > 0) reasons.push(`${status.unmergedCommits} 个未合并提交`)
         input.io.err(
-          `[跳过] ${info.path}：${reasons.join('，')}。确认丢弃请加 --force（分支上已提交的内容会保留）。\n`,
+          `[跳过] ${info.path}：${reasons.join('，')}。丢弃请加 --force（已提交的内容会保留）。\n`,
         )
         continue
       }

@@ -932,7 +932,7 @@ describe('CLI · 自定义模型与端点', () => {
     expect(result.code).toBe(EXIT_OK)
     expect(result.stdout).toContain('当前模型 claude-sonnet-4')
     expect(result.stdout).toContain('https://api.anthropic.com')
-    expect(result.stderr).toContain('只能在同一个后端内换模型')
+    expect(result.stderr).toContain('只能切换同一后端的模型')
     expect(result.stderr).toContain('mod --provider openai-compat --model gpt-4o')
   })
 
@@ -1121,7 +1121,7 @@ describe('CLI · models Profile 管理', () => {
       answers: ['sk-profile-secret'],
     })
     expect(setKey.code, setKey.stderr).toBe(EXIT_OK)
-    expect(setKey.stdout).toContain('保存独立凭证')
+    expect(setKey.stdout).toContain('的独立凭证')
     expect(setKey.stdout).not.toContain('sk-profile-secret')
     expect(setKey.stderr).not.toContain('sk-profile-secret')
 

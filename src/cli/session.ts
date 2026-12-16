@@ -204,8 +204,8 @@ export class CliSession {
     if (this.providerAuth && resolution.id !== this.providerAuth.id) {
       throw new AppError(
         'INVALID_INPUT',
-        `会话内只能在同一个后端内换模型：当前 ${this.providerAuth.id}，${nextModel} 解析到 ${resolution.id}。\n` +
-          `切过去请退出后重启：mod --provider ${resolution.id} --model ${nextModel}` +
+        `会话内只能切换同一后端的模型：当前 ${this.providerAuth.id}，${nextModel} 属于 ${resolution.id}。\n` +
+          `请退出后重启：mod --provider ${resolution.id} --model ${nextModel}` +
           (resolution.baseUrl ? ` --base-url ${resolution.baseUrl}` : ''),
       )
     }

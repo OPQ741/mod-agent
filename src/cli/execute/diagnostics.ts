@@ -41,9 +41,7 @@ export async function executeWorkspaceTrust(input: {
         return EXIT_BLOCKED
       }
       const answer = await io.ask(
-        '信任工作区 ' +
-          canonical +
-          '？这将允许加载其中的团队/项目设置；MCP Server 仍需单独确认。[y/N] ',
+        '信任工作区 ' + canonical + '？将加载其中的团队/项目设置；MCP Server 仍需单独确认。[y/N] ',
       )
       if (answer === null || !/^(y|yes)$/i.test(answer.trim())) {
         io.err('未修改工作区信任状态。\n')
@@ -297,7 +295,7 @@ export async function executeConfigValidate(input: {
     for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
     if (loaded.warnings.length > 0) {
       io.err(`配置校验未通过：发现 ${loaded.warnings.length} 条警告或未验证配置层。\n`)
-      io.out('请修复配置问题；若项目配置因工作区未信任而跳过，请先显式信任工作区后重新运行。\n')
+      io.out('请修复配置问题；项目配置若因工作区未信任被跳过，请先信任工作区再重试。\n')
       return EXIT_ERROR
     }
     io.out(`配置校验通过：已加载 ${loaded.layers.length} 个配置层。\n`)

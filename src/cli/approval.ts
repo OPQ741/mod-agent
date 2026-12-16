@@ -50,8 +50,8 @@ export function createDenyResolver(io: CliIo): ApprovalResolver {
 
 function denyWithNotice(io: CliIo, request: PendingApproval, reason: string): ApprovalResolution {
   io.err(
-    `[审批] ${reason}：拒绝执行 ${request.tool}（${request.approvalId}）。\n` +
-      `       若确认安全，在 settings 的 permissions.allow 里加规则，或改用交互模式运行。`,
+    `[审批] ${reason}：拒绝 ${request.tool}（${request.approvalId}）\n` +
+      `       可在 settings 的 permissions.allow 加规则，或用交互模式。`,
   )
   return { decision: 'denied', by: 'system:no-tty' }
 }
@@ -79,12 +79,12 @@ export function createMcpStartupApprover(
         '[MCP 信任] 非交互环境不会启动未信任的 server：' +
           request.serverName +
           '。\n' +
-          '       请在交互模式下确认，或先对这份配置选择“始终信任”。\n',
+          '       请在交互模式下确认。\n',
       )
       return false
     }
 
-    io.err('\n[MCP 信任] 即将启动一个外部 MCP server。请确认来源与启动参数：\n')
+    io.err('\n[MCP 信任] 将启动外部 MCP server：\n')
     io.err('  名称：' + request.serverName + '\n')
     io.err('  传输：' + request.transport + '\n')
     if (request.transport === 'stdio') {
@@ -97,7 +97,7 @@ export function createMcpStartupApprover(
     }
     io.err('  配置指纹：' + request.fingerprint.slice(0, 16) + '\n')
     if (trustStoreError) {
-      io.err('  信任记录不可用；本次可以临时允许，但无法保存长期信任。\n')
+      io.err('  信任记录不可用，只能临时允许。\n')
     }
     io.err('  1) 仅本次允许   2) 始终信任这份配置   3) 拒绝\n')
 
@@ -154,7 +154,7 @@ export async function resolveWorkspaceTrust(
       io.err(
         '[工作区信任] 无法保存信任记录：' +
           (error instanceof Error ? error.message : String(error)) +
-          '；本次仍按未信任处理。\n',
+          '；按未信任处理。\n',
       )
       return false
     }
@@ -178,18 +178,15 @@ export async function resolveWorkspaceTrust(
   for (const file of projectSettings) {
     if (existsSync(file)) io.err('  - ' + path.relative(options.workspaceRoot, file) + '\n')
   }
-  io.err(
-    '信任工作区后，这些文件可以影响权限规则、沙箱设置和 MCP 配置；' +
-      '它们仍不能绕过 MCP 单独启动审批。\n',
-  )
-  if (storeError) io.err('  信任记录不可用；本次可以临时信任，但无法保存长期信任。\n')
+  io.err('这些文件会影响权限、沙箱和 MCP 配置；' + '它们仍不能绕过 MCP 单独启动审批。\n')
+  if (storeError) io.err('  信任记录不可用，只能临时信任。\n')
   io.err('  1) 仅本次加载   2) 始终信任此工作区   3) 不加载项目设置\n')
   // NFKC 归一化：中文输入法下的全角 "２" 要能识别为 2
   const answer = ((await io.ask('选择 [默认 3]：')) ?? '').normalize('NFKC').trim()
   if (answer === '1') {
     io.err(
-      '[工作区信任] 本次已加载项目设置，但仅对本次运行有效，下次启动仍会询问。' +
-        '需要长期生效请选 2，或运行 mod trust --yes。\n',
+      '[工作区信任] 已加载项目设置，仅对本次运行有效，下次启动仍会询问。' +
+        '长期生效请选 2 或运行 mod trust --yes。\n',
     )
     return true
   }
@@ -200,7 +197,7 @@ export async function resolveWorkspaceTrust(
     }
     try {
       await store.trustWorkspace(options.workspaceRoot)
-      io.err('[工作区信任] 已保存当前工作区信任。记录文件：~/.mod/trust-store.json\n')
+      io.err('[工作区信任] 已保存当前工作区信任。（~/.mod/trust-store.json）\n')
       return true
     } catch (error) {
       io.err(

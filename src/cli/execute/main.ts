@@ -162,7 +162,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
       } catch {
         io.err(
           `任务 ${options.resume} 的工作区已不存在：${recorded}\n` +
-            '（可能已被 worktree clean 删除；请用原 worktree 路径恢复或重新创建任务）\n',
+            '（worktree 可能已被 clean 删除；请恢复原路径或重新创建任务）\n',
         )
         return EXIT_ERROR
       }

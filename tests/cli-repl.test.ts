@@ -515,7 +515,7 @@ describe('cli/repl · 任务结果分流', () => {
       }),
     )
     expect(io.stderrText()).toContain('HTTP 401 unauthorized')
-    expect(io.stderrText()).toContain('401/403 通常是 Key 无效、过期或无权限')
+    expect(io.stderrText()).toContain('401/403 通常是 Key 无效或无权限')
   })
 
   it('缺模型名被识别为"还没开始"，不打印任务失败', async () => {

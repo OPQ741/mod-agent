@@ -165,7 +165,7 @@ describe('approval · MCP 启动审批', () => {
       ),
     ).resolves.toBe(true)
     expect(temp.stderrText()).toContain('无法读取信任记录')
-    expect(temp.stderrText()).toContain('本次可以临时允许')
+    expect(temp.stderrText()).toContain('只能临时允许')
 
     const always = createMemoryIo({ isTty: true, answers: ['2'] })
     await expect(

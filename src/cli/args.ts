@@ -190,7 +190,7 @@ export function reportFailure(io: CliIo, err: unknown): number {
   }
   if (appError?.code === 'MODEL_AUTH_FAILED') {
     io.err(`[失败] ${appError.code} ${message}\n`)
-    io.err('提示：运行 /doctor 查看当前后端与凭证状态；401/403 通常是 Key 无效、过期或无权限。\n')
+    io.err('提示：运行 /doctor 查看当前后端与凭证状态；401/403 通常是 Key 无效或无权限。\n')
     return EXIT_ERROR
   }
   io.err(`[失败]${appError ? ` ${appError.code}` : ''} ${message}\n`)

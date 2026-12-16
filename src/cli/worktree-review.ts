@@ -82,9 +82,7 @@ function findTarget(infos: WorktreeInfo[], cwd: string, target: string): Worktre
 /** 逐个 Hunk 交互审查：接受不改动文件，拒绝只撤销展示给用户的那份补丁快照。 */
 export async function runWorktreeReview(input: WorktreeReviewInput): Promise<number> {
   if (!input.io.isTty) {
-    input.io.err(
-      'worktree review 需要交互式终端；请使用 worktree diff --json 查看机器可读 Diff。\n',
-    )
+    input.io.err('worktree review 需要交互式终端；非交互环境请用 worktree diff --json。\n')
     return 1
   }
 
