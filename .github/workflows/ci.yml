@@ -165,6 +165,10 @@ jobs:
       - name: Run offline end-to-end evals
         run: pnpm run eval
 
+      - name: Run Mock LLM provider end-to-end evals
+        # 复用上一步构建好的 dist；真实 HTTP/SSE 对接本地 Mock 服务，不联网、不用真实 Key。
+        run: node evals/mock-llm/run.mjs
+
   docs-build:
     name: VitePress Build
     runs-on: ubuntu-latest

@@ -28,6 +28,7 @@ when: 任务落在本仓库的 src/、tests/、docs/、scripts/ 或根配置上
 | 单模块代码（`src/` 内一处）     | `pnpm run typecheck` → `pnpm run test` → `pnpm run lint` |
 | 契约变更（`src/shared/`）       | 上一行 + 检查事件白名单 / 载荷是否双向登记               |
 | 核心循环、策略、沙箱、工具执行  | 上一行 + `pnpm run eval`（39 个确定性场景，端到端）      |
+| 模型适配、Provider 协议映射     | 上一行 + `pnpm run eval:mock`（Mock LLM，真实 HTTP/SSE） |
 | 构建脚本、`package.json` 脚本面 | `pnpm run build:all` → `node dist/cli/main.js --version` |
 | AI 入口、技能、copilot 指令     | `pnpm run lint:ai`                                       |
 

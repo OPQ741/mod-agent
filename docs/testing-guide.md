@@ -13,12 +13,13 @@ Coding Agent 的测试要覆盖整条链路。一次真实任务会经过 CLI、
 
 测试分为四层：
 
-| 层级               | 主要工具                                    | 目的                                            | 是否需要模型 Key         |
-| ------------------ | ------------------------------------------- | ----------------------------------------------- | ------------------------ |
-| L1 单元 / 模块集成 | Vitest、真实临时文件、Node 子进程           | 锁定边界与错误分支                              | 否                       |
-| L2 离线端到端      | `pnpm run eval`、ScriptedProvider           | 验证 CLI → Runtime → 工具 → 文件/Git 的完整链路 | 否                       |
-| L3 真实模型验收    | CLI、Anthropic / OpenAI-compatible Provider | 检查模型理解、工具选择、修复质量和交互          | 是                       |
-| L4 稳定性 / 平台   | Linux、Windows、长任务、并发和故障注入      | 检查长时间运行、恢复、资源和平台差异            | 通常不需要；部分场景需要 |
+| 层级                 | 主要工具                                    | 目的                                               | 是否需要模型 Key         |
+| -------------------- | ------------------------------------------- | -------------------------------------------------- | ------------------------ |
+| L1 单元 / 模块集成   | Vitest、真实临时文件、Node 子进程           | 锁定边界与错误分支                                 | 否                       |
+| L2 离线端到端        | `pnpm run eval`、ScriptedProvider           | 验证 CLI → Runtime → 工具 → 文件/Git 的完整链路    | 否                       |
+| L2.5 Mock 模型端到端 | `pnpm run eval:mock`、本地 Mock LLM 服务    | 验证真实 HTTP/SSE、Provider 协议映射与工具结果回灌 | 否（虚拟 Key）           |
+| L3 真实模型验收      | CLI、Anthropic / OpenAI-compatible Provider | 检查模型理解、工具选择、修复质量和交互             | 是                       |
+| L4 稳定性 / 平台     | Linux、Windows、长任务、并发和故障注入      | 检查长时间运行、恢复、资源和平台差异               | 通常不需要；部分场景需要 |
 
 先跑 L1/L2，再做 L3/L4。真实模型输出有随机性，路径越界和权限 bug 应先用确定性测试锁住，再上真实模型。
 
@@ -64,7 +65,7 @@ pnpm run lint
 pnpm run test:all
 ```
 
-该命令依次执行 ESLint、Markdown 与文档链接检查、AGENTS 命令检查、Prettier、TypeScript 类型检查、完整 Vitest 测试、构建与 39 个离线端到端 Eval、CLI 入口冒烟测试，以及 VitePress 文档构建。它不需要模型 API Key 或 Docker。
+该命令依次执行 ESLint、Markdown 与文档链接检查、AGENTS 命令检查、Prettier、TypeScript 类型检查、完整 Vitest 测试、构建与 39 个离线端到端 Eval、Mock LLM 端到端场景、CLI 入口冒烟测试，以及 VitePress 文档构建。它不需要模型 API Key 或 Docker。
 
 需要单独定位失败时，按下面的顺序运行：
 
@@ -72,11 +73,12 @@ pnpm run test:all
 pnpm run lint
 pnpm run verify
 pnpm run eval
+pnpm run eval:mock
 node dist/cli/main.js --version
 pnpm run docs:build
 ```
 
-`pnpm run verify` 包含 TypeScript 类型检查和完整 Vitest 测试；`pnpm run eval` 会先构建项目，再运行 `evals/cases.json` 中的 39 个离线端到端场景。CI 仍把这些检查拆分为独立 job，并在 Linux / Windows 上运行测试。
+`pnpm run verify` 包含 TypeScript 类型检查和完整 Vitest 测试；`pnpm run eval` 会先构建项目，再运行 `evals/cases.json` 中的 39 个离线端到端场景。`pnpm run eval:mock` 复用同一份构建产物，对接 `evals/mock-llm/server.mjs` 启动的本地 Mock 大模型服务，覆盖 OpenAI 兼容 / Anthropic 两套协议的流式与非流式、工具调用分片、鉴权失败与 429 重试，同样不联网、不需要真实 Key（虚拟 Key 只从环境变量注入）。CI 仍把这些检查拆分为独立 job，并在 Linux / Windows 上运行测试。
 
 单独定位问题时可以只跑相关测试文件：
 

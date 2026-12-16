@@ -74,24 +74,24 @@ flowchart LR
 
 ## 2. 根目录速查
 
-| 路径              | 角色                                                                  | 谁消费                                              |
-| ----------------- | --------------------------------------------------------------------- | --------------------------------------------------- |
-| `src/`            | 运行时实现（113 个 TS 文件，见 [codebase-map](./codebase-map.md)）    | `scripts/build.mjs`、`tests/`、`evals/`             |
-| `tests/`          | 62 个测试文件（Vitest，离线）                                         | `pnpm test`、`pnpm run test:coverage`               |
-| `evals/`          | `cases.json`（39 个端到端场景）、`run.mjs`、`math/`、检索基线数据集   | `pnpm run eval`、CI eval job                        |
-| `docs/`           | VitePress 文档站（29 页）+ `audit/`（13 份档案，不进构建）+ `public/` | `pnpm run docs`、`pnpm run docs:build`、deploy-docs |
-| `scripts/`        | 11 个构建 / 校验 / 压测脚本（§4）                                     | `package.json` scripts、`.husky`、CI                |
-| `infra/docker/`   | 沙箱镜像 `Dockerfile`（只服务 `sandbox.backend: docker`）             | `docker-image.yml`、`pnpm run doctor` 提示          |
-| `.github/`        | 12 个 workflow + 复合 action + 模板 + CODEOWNERS（§5）                | GitHub Actions、issue / PR 表单                     |
-| `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）               | 本地 `git commit`                                   |
-| `.devcontainer/`  | Codespaces / 容器开发环境（Node 22 + pnpm 12）                        | README 的 Codespaces 徽章                           |
-| `.vscode/`        | 团队共享的 `settings.json` / `extensions.json`                        | 编辑器                                              |
-| `.mod/`           | 运行时产物（交付报告等）；只有 `.mod/settings.json` 入库              | CLI 运行时                                          |
-| `dist/`           | 构建产物（gitignore）                                                 | `bin` / `main` / `types`、evals、bench、CI 冒烟     |
-| `coverage/`       | 覆盖率报告（gitignore）                                               | CI 上传 `coverage-lcov`                             |
-| `node_modules/`   | pnpm 的虚拟存储与链接（gitignore）                                    | 所有工具链                                          |
-| `.workbuddy-ai/`  | 外部工具的项目记忆（gitignore，与 mod-agent 无关）                    | 外部工具                                            |
-| `docker-install/` | 本机装 Docker 时留下的日志（`*.log` 被忽略，未入库）                  | 无（可随时删除）                                    |
+| 路径              | 角色                                                                                              | 谁消费                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `src/`            | 运行时实现（113 个 TS 文件，见 [codebase-map](./codebase-map.md)）                                | `scripts/build.mjs`、`tests/`、`evals/`             |
+| `tests/`          | 62 个测试文件（Vitest，离线）                                                                     | `pnpm test`、`pnpm run test:coverage`               |
+| `evals/`          | `cases.json`（39 个端到端场景）、`run.mjs`、`mock-llm/`（Mock 模型 E2E）、`math/`、检索基线数据集 | `pnpm run eval`、`pnpm run eval:mock`、CI eval job  |
+| `docs/`           | VitePress 文档站（29 页）+ `audit/`（13 份档案，不进构建）+ `public/`                             | `pnpm run docs`、`pnpm run docs:build`、deploy-docs |
+| `scripts/`        | 11 个构建 / 校验 / 压测脚本（§4）                                                                 | `package.json` scripts、`.husky`、CI                |
+| `infra/docker/`   | 沙箱镜像 `Dockerfile`（只服务 `sandbox.backend: docker`）                                         | `docker-image.yml`、`pnpm run doctor` 提示          |
+| `.github/`        | 12 个 workflow + 复合 action + 模板 + CODEOWNERS（§5）                                            | GitHub Actions、issue / PR 表单                     |
+| `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）                                           | 本地 `git commit`                                   |
+| `.devcontainer/`  | Codespaces / 容器开发环境（Node 22 + pnpm 12）                                                    | README 的 Codespaces 徽章                           |
+| `.vscode/`        | 团队共享的 `settings.json` / `extensions.json`                                                    | 编辑器                                              |
+| `.mod/`           | 运行时产物（交付报告等）；只有 `.mod/settings.json` 入库                                          | CLI 运行时                                          |
+| `dist/`           | 构建产物（gitignore）                                                                             | `bin` / `main` / `types`、evals、bench、CI 冒烟     |
+| `coverage/`       | 覆盖率报告（gitignore）                                                                           | CI 上传 `coverage-lcov`                             |
+| `node_modules/`   | pnpm 的虚拟存储与链接（gitignore）                                                                | 所有工具链                                          |
+| `.workbuddy-ai/`  | 外部工具的项目记忆（gitignore，与 mod-agent 无关）                                                | 外部工具                                            |
+| `docker-install/` | 本机装 Docker 时留下的日志（`*.log` 被忽略，未入库）                                              | 无（可随时删除）                                    |
 
 ## 3. 根配置文件
 
