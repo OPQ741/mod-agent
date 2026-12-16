@@ -33,7 +33,7 @@ trace 至少记录：模型调用、工具调用、护栏触发、中断 / 恢�
 
 ### 1.2 真实 Claude Code 对照：四层观测与 span 树
 
-真实 Claude Code 的可观测性不是打一堆日志，而是按四类不同问题拆成四层（前三层是 OpenTelemetry 三件套）：
+真实 Claude Code 的可观测性按四类问题拆成四层，前三层是 OpenTelemetry 三件套：
 
 | 层                      | 回答什么问题                         | 数据结构                      | 关键纪律                                             |
 | ----------------------- | ------------------------------------ | ----------------------------- | ---------------------------------------------------- |
@@ -53,13 +53,13 @@ claude_code.interaction            根：一次 prompt 到回复的完整周期
   └─ claude_code.hook              一次 hook 执行（仅 beta 详细追踪）
 ```
 
-三个关键设计，值得 mod-agent 照抄：
+mod-agent 可以照抄其中三个设计：
 
-- **把"等你批权限"单独计时**：慢可能是模型慢、磁盘慢，也可能是你去倒咖啡；把等人从执行里剥出来，才知道该优化什么；
+- **把"等你批权限"单独计时**：慢可能来自模型、磁盘，也可能是用户没及时批准；把等人从执行里剥出来，才知道该优化什么；
 - **并发请求显式传 span 句柄**：预热、分类器、主线程并发请求时，若回填不显式带 span，会挂到恰好最后开的那个上造成错配；
 - **弱引用 + 定时兜底清 span**：中断/异常时 span 可能不 end，用弱引用和超时回收，观测设施自己不能变成内存泄漏。
 
-关联锚点：用户输入进来时生成一个 `prompt.id`，同一处代码同时开追踪根和发 `user_prompt` 事件。事件层靠它归拢，会话层只在用户消息行盖它做定位，追踪层靠父子归属（不带 id），指标层故意不带。离散层用 id 关联、因果层用树形归属、聚合层拒绝 id，这是整套观测的第一性原则。
+关联锚点：用户输入进来时生成一个 `prompt.id`，同一处代码同时开追踪根和发 `user_prompt` 事件。事件层靠它归拢，会话层只在用户消息行盖它做定位，追踪层靠父子归属（不带 id），指标层故意不带。离散层用 id 关联，因果层用树形归属，聚合层不带 id。
 
 隐私边界（默认只导形状，内容逐项开）：
 
@@ -69,7 +69,7 @@ claude_code.interaction            根：一次 prompt 到回复的完整周期
 
 ## 2. 核心指标
 
-五类指标的关系是：产品效果回答有没有用，代码质量回答改得对不对，可靠性回答稳不稳，安全性回答有没有闯祸，经济性回答值不值。
+产品效果看有没有用，代码质量看改得对不对，可靠性看稳不稳，安全性看有没有闯祸，经济性看值不值。
 
 ```mermaid
 flowchart TB
@@ -89,7 +89,7 @@ flowchart TB
     style C fill:#fff3cd
 ```
 
-安全类指标是一票否决（红色），经济性指标是长期约束（黄色）。一个跑得很好但每任务 \$5 的 agent 活不下来；一个便宜但每周漏一次越权的 agent 更活不下来。
+安全类指标一票否决（红色），经济性指标是长期约束（黄色）。每任务 \$5 的 agent 难以长期运行，每周出现一次越权的 agent 更不能上线。
 
 分五类看：
 
@@ -110,7 +110,7 @@ flowchart TB
 
 ### 2.1 经济性指标怎么定：别只看「花了多少」
 
-最容易定错的指标是成本。只看每任务花了多少钱会得出错误结论：便宜但失败率高的模型，算上重试和人工收拾的时间往往更贵。正确的口径是：
+成本最容易定错。只看每任务花了多少钱会得出错误结论：便宜但失败率高的模型，算上重试和人工收拾的时间往往更贵。建议用以下口径：
 
 | 指标                            | 定义                                                           | 用途                                 |
 | ------------------------------- | -------------------------------------------------------------- | ------------------------------------ |
@@ -130,40 +130,40 @@ flowchart LR
     style D fill:#d4edda
 ```
 
-分母选错，结论就反了。每次成功解决的成本才是能拿来做路由和选型的数字，它把重试和失败自动算进了账里。
+路由和选型用每成功任务成本，它把重试和失败都算进了分子。
 
 ### 2.1 命名基线与成本账的口径（Claude Code v2.1.300 实证，出处：https://code.claude.com/docs/en/monitoring-usage 、https://code.claude.com/docs/en/agent-sdk/cost-tracking ）
 
 我们的指标如果与开放语义约定同名，用户就能拿现成的看板与告警规则接上。它这一层全部走 OpenTelemetry，命名可直接抄：一个 `claude_code.` 前缀下八个 metric（`session.count`、`lines_of_code.count`、`pull_request.count`、`commit.count`、`cost.usage`、`token.usage`、`code_edit_tool.decision`、`active_time.total`），以及十八项 event（`user_prompt`、`assistant_response`、`tool_result`、`api_request`、`api_error`、`api_refusal`、`tool_decision`、`permission_mode_changed`、`auth`、`mcp_server_connection`、`plugin_installed`、`plugin_loaded`、`skill_activated`、`system_prompt`、`managed_settings_resolved`、`internal_error` 十六项，另有 API 请求与响应的原始 body 两项）。
 
-三件事值得注意：
+有四点需要注意：
 
-- **内容默认不落遥测**。用户输入、模型回复、工具细节、原始 body、系统提示、托管配置各有独立开关，**六个开关全部默认关闭**；官方另给了一键关到骨头的变量（遥测、错误上报、反馈命令、问卷、非必要流量）。指标名与属性名可以公开，内容必须逐项 opt-in，这条应当写进我们的日志原则（[§3](#_3-日志原则)）。
-- **成本有两个口径，别混用**。`usage` 只计主循环，含子代理的是按模型分组的 `modelUsage`；`total_cost_usd` 是客户端按公开价估的数、不是账单。流式会话里每轮都会吐一个收尾事件，而这两个值是**整次调用的累计**，读最新值而不是求和，`/clear` 一类重置会清零。我们的成本表如果按轮求和，就会把同一笔账重复计入。
-- **决策类指标要有独立事件**。`code_edit_tool.decision` 与 `tool_decision` 单列，是因为"人怎么批"本身就是要长期观测的量：审批被拒次数、被"不再询问"固化的比例、模式切换次数，是权限策略是否合理的唯一证据。这三项都应在我们 [§4 评测体系](#_4-评测体系) 的策略回归里留位。
-- **成本治理的四字段现成挂在 `SessionStart` 事件里**（Claude Code `hooks.md` 实证）：`seconds_since_last_response`、`context_tokens`、`prompt_cache_likely_expired`（布尔）、`estimated_cache_write_usd`（美元）。**mod-agent 应该照抄这一组**：会话起点就把"距上次响应多久、当前上下文多少 token、缓存是否大概率过期、写这一份新缓存预计多少美元"作为 hook 输入与 trace 属性同时携带。运维可以按 `prompt_cache_likely_expired=true` 做退避策略、按 `estimated_cache_write_usd` 做预算护栏，不用另外查。这一组字段是缓存感知的成本治理最省事的落点。
+- 内容默认不落遥测。用户输入、模型回复、工具细节、原始 body、系统提示、托管配置各有独立开关，六个开关全部默认关闭；官方另给了一键全关的变量（遥测、错误上报、反馈命令、问卷、非必要流量）。指标名与属性名可以公开，内容必须逐项 opt-in，这条应写进我们的日志原则（[§3](#_3-日志原则)）。
+- 成本有两个口径，不能混用。`usage` 只计主循环，含子代理的是按模型分组的 `modelUsage`；`total_cost_usd` 是客户端按公开价估算的数，与账单可能不一致。流式会话每轮都会吐一个收尾事件，这两个值是整次调用的累计，应读最新值而不是求和，`/clear` 一类重置会清零。成本表如果按轮求和，会把同一笔账重复计入。
+- 决策类指标要有独立事件。`code_edit_tool.decision` 与 `tool_decision` 单列，因为审批被拒次数、被"不再询问"固化的比例、模式切换次数需要长期观测，它们是判断权限策略是否合理的主要依据。这三项都应在我们 [§4 评测体系](#_4-评测体系) 的策略回归里留位。
+- 成本治理的四个字段挂在 `SessionStart` 事件里（Claude Code `hooks.md` 实证）：`seconds_since_last_response`、`context_tokens`、`prompt_cache_likely_expired`（布尔）、`estimated_cache_write_usd`（美元）。mod-agent 应采用同一组字段：会话起点就把距上次响应多久、当前上下文多少 token、缓存是否大概率过期、写这一份新缓存预计多少美元，同时作为 hook 输入与 trace 属性携带。运维可以按 `prompt_cache_likely_expired=true` 做退避策略，按 `estimated_cache_write_usd` 做预算护栏，不用另外查询。
 
 ## 3. 日志原则
 
 只记录调试与审计所需内容。对源码片段、用户输入、日志、模型输出定义脱敏 / 保留策略。密钥、Cookie、Authorization、访问令牌不写日志；高敏内容不默认作为 trace 属性。日志需采样与大小限制，但安全审计事件不因采样丢失。
 
-> 比如，为了省存储，普通运行日志可以采样（比如只记 10%），但策略拒绝了一次越权、密钥被访问尝试这类安全事件一条都不能丢。采样是为了降噪，不能把安全证据采样掉。
+> 比如，为了省存储，普通运行日志可以采样（比如只记 10%），但策略拒绝了一次越权、密钥被访问尝试这类安全事件一条都不能丢。
 
-**一键关到骨头的总开关**（Claude Code `monitoring-usage` 与 `data-usage` 实证，出处：https://code.claude.com/docs/en/monitoring-usage ）：真实 Claude Code 提供七个独立环境变量分别关闭不同类流量，而不是一个 `telemetry: off` 一把梭：
+**一键关到骨头的总开关**（Claude Code `monitoring-usage` 与 `data-usage` 实证，出处：https://code.claude.com/docs/en/monitoring-usage ）：真实 Claude Code 提供七个独立环境变量，分别关闭不同类流量，没有单一的 `telemetry: off` 总开关：
 
-| 变量                              | 关的东西                                                                  |
-| --------------------------------- | ------------------------------------------------------------------------- |
-| `DISABLE_TELEMETRY=1`             | OpenTelemetry 指标与 trace                                                |
-| `DISABLE_ERROR_REPORTING=1`       | Sentry 一类错误上报                                                       |
-| `DISABLE_FEEDBACK_COMMAND=1`      | `/feedback` 上传会话副本                                                  |
-| `DISABLE_SURVEY=1`                | 问卷弹窗与提交                                                            |
-| `DISABLE_NON_ESSENTIAL_TRAFFIC=1` | **一个变量把上面四个 + 版本检查 + 更新提示全关**（等价于批量 set 前四条） |
-| `DISABLE_AUTOUPDATER=1`           | 后台自动升级                                                              |
-| `DISABLE_UPDATES=1`               | 版本检查与升级提示（不影响手动 `claude update`）                          |
+| 变量                              | 关的东西                                                              |
+| --------------------------------- | --------------------------------------------------------------------- |
+| `DISABLE_TELEMETRY=1`             | OpenTelemetry 指标与 trace                                            |
+| `DISABLE_ERROR_REPORTING=1`       | Sentry 一类错误上报                                                   |
+| `DISABLE_FEEDBACK_COMMAND=1`      | `/feedback` 上传会话副本                                              |
+| `DISABLE_SURVEY=1`                | 问卷弹窗与提交                                                        |
+| `DISABLE_NON_ESSENTIAL_TRAFFIC=1` | 一个变量把上面四个 + 版本检查 + 更新提示全关（等价于批量 set 前四条） |
+| `DISABLE_AUTOUPDATER=1`           | 后台自动升级                                                          |
+| `DISABLE_UPDATES=1`               | 版本检查与升级提示（不影响手动 `claude update`）                      |
 
-这条设计的核心是**分层可控**：企业可以只关非必要流量（`DISABLE_NON_ESSENTIAL_TRAFFIC=1`）、保留指标（IT 部门还要看用量），也可以全关到零（HIPAA 就绪环境）。mod-agent 落地时对应四条：`MOD_DISABLE_TELEMETRY` / `MOD_DISABLE_ERROR_REPORTING` / `MOD_DISABLE_FEEDBACK` / `MOD_DISABLE_NON_ESSENTIAL_TRAFFIC`（后者批量 set 前三条 + 版本检查），全部在 managed settings 层可下发（[security.md §4.1](./security.md) 的 managed 键集合），且**只有当全部四个变量都是 false 时才允许向厂商 endpoint 发任何非必要 HTTP**。这样"用户装完第一次开机就默默上报了 200 个匿名事件"这类事故就不会发生，也方便用户按合规要求一键关到零。
+各类流量可以分层控制：企业可以只关非必要流量（`DISABLE_NON_ESSENTIAL_TRAFFIC=1`）、保留指标（IT 部门还要看用量），也可以全部关闭（HIPAA 就绪环境）。mod-agent 落地时对应四条：`MOD_DISABLE_TELEMETRY` / `MOD_DISABLE_ERROR_REPORTING` / `MOD_DISABLE_FEEDBACK` / `MOD_DISABLE_NON_ESSENTIAL_TRAFFIC`（后者批量 set 前三条 + 版本检查），全部在 managed settings 层可下发（[security.md §4.1](./security.md) 的 managed 键集合），且只有当全部四个变量都是 false 时才允许向厂商 endpoint 发任何非必要 HTTP。这样可避免用户首次启动就被静默上报匿名事件，也方便按合规要求全部关闭。
 
-日志内容默认不落遥测这一条（§2.1 已经点出），配合这里的分层总开关，共同构成"默认保守、按需 opt-in"的可观测性基线。
+日志内容默认不落遥测（§2.1），加上这里的分层开关，构成默认保守、按需 opt-in 的可观测性基线。
 
 ## 4. 评测体系
 
@@ -193,7 +193,7 @@ flowchart LR
 
 先跑基线再设阈值。不能为了高成功率放松安全策略，也不能把"命令退出码 0"直接当整体任务成功。
 
-> 比如，agent 跑 `npm test` 退出码是 0，但它其实把测试里的断言删了才变绿。退出码 0 只代表那条命令跑完没报错，不代表任务真的做对了。所以成功率必须对着验收条件算，而不是对着命令退出码算。
+> 比如，agent 跑 `npm test` 退出码是 0，但它其实把测试里的断言删了才变绿。成功率应按验收条件计算，不按命令退出码计算。
 
 ### 4.3 发布门禁
 
@@ -216,7 +216,7 @@ flowchart TD
 
 ### 5.2 集成测试：把模型替换成一个按脚本应答的「假后端」
 
-关键是不依赖真实模型。真实调用费钱、慢、不可复现、受网络波动影响。实现一个假的模型客户端：测试用代码预先编排好它该返回的响应序列（先返回一个工具调用、再返回最终文本），然后驱动 agent loop 跑完，断言：
+测试不应依赖真实模型，真实调用费钱、慢、不可复现、受网络波动影响。实现一个假的模型客户端：测试用代码预先编排好它该返回的响应序列（先返回一个工具调用、再返回最终文本），然后驱动 agent loop 跑完，断言：
 
 - 哪些工具被调用、调用顺序、参数是什么；
 - 工具结果是否正确回灌；

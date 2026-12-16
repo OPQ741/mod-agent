@@ -4,12 +4,12 @@
 
 ## 1. 测试策略
 
-Coding Agent 不能只测“函数返回值正确”。一次真实任务会经过 CLI、Runtime、模型适配、工具注册、权限策略、文件系统、命令执行、持久化和事件流。测试至少要回答四个问题：
+Coding Agent 的测试要覆盖整条链路。一次真实任务会经过 CLI、Runtime、模型适配、工具注册、权限策略、文件系统、命令执行、持久化和事件流。测试至少要回答四个问题：
 
-1. **做对了吗？** 文件内容、diff、测试结果是否符合需求。
-2. **没被允许时停住了吗？** 权限拒绝、路径越界、MCP 启动门禁是否真正阻止副作用。
-3. **失败后还能恢复吗？** 超时、中断、审批等待、进程重启后，任务和工作区是否处于可解释状态。
-4. **结果可核对吗？** 事件、任务状态、产物、成本与 CLI 退出码是否一致。
+1. 做对了吗？文件内容、diff、测试结果是否符合需求。
+2. 没被允许时停住了吗？权限拒绝、路径越界、MCP 启动门禁是否真正阻止副作用。
+3. 失败后还能恢复吗？超时、中断、审批等待、进程重启后，任务和工作区是否处于可解释状态。
+4. 结果可核对吗？事件、任务状态、产物、成本与 CLI 退出码是否一致。
 
 测试分为四层：
 
@@ -20,13 +20,13 @@ Coding Agent 不能只测“函数返回值正确”。一次真实任务会经�
 | L3 真实模型验收    | CLI、Anthropic / OpenAI-compatible Provider | 检查模型理解、工具选择、修复质量和交互          | 是                       |
 | L4 稳定性 / 平台   | Linux、Windows、长任务、并发和故障注入      | 检查长时间运行、恢复、资源和平台差异            | 通常不需要；部分场景需要 |
 
-**先跑 L1/L2，再做 L3/L4。** 不要一开始就用真实模型调试路径越界或权限 bug；真实模型输出有随机性，底层边界应先由确定性测试锁住。
+先跑 L1/L2，再做 L3/L4。真实模型输出有随机性，路径越界和权限 bug 应先用确定性测试锁住，再上真实模型。
 
 ## 2. 本地环境与标准命令
 
 ### 2.1 环境要求
 
-- Node.js **22.5 或更高版本**，pnpm **10 或更高版本**。
+- Node.js 22.5 或更高版本，pnpm 10 或更高版本。
 - Git；Windows 测试建议使用 Git for Windows。
 - 至少 2 GB 可用空间用于依赖、构建产物和测试临时目录。
 - 运行单元测试和离线 eval 不需要 API Key，也不需要 Docker。
@@ -64,7 +64,7 @@ pnpm run lint
 pnpm run test:all
 ```
 
-该命令依次执行 ESLint、Markdown 与文档链接检查、AGENTS 命令检查、Prettier、TypeScript 类型检查、完整 Vitest 测试、构建与 **39 个离线端到端 Eval**、CLI 入口冒烟测试，以及 VitePress 文档构建。它不需要模型 API Key 或 Docker。
+该命令依次执行 ESLint、Markdown 与文档链接检查、AGENTS 命令检查、Prettier、TypeScript 类型检查、完整 Vitest 测试、构建与 39 个离线端到端 Eval、CLI 入口冒烟测试，以及 VitePress 文档构建。它不需要模型 API Key 或 Docker。
 
 需要单独定位失败时，按下面的顺序运行：
 
@@ -76,7 +76,7 @@ node dist/cli/main.js --version
 pnpm run docs:build
 ```
 
-`pnpm run verify` 包含 TypeScript 类型检查和完整 Vitest 测试；`pnpm run eval` 会先构建项目，再运行 `evals/cases.json` 中的 **39 个离线端到端场景**。CI 仍把这些检查拆分为独立 job，并在 Linux / Windows 上运行测试。
+`pnpm run verify` 包含 TypeScript 类型检查和完整 Vitest 测试；`pnpm run eval` 会先构建项目，再运行 `evals/cases.json` 中的 39 个离线端到端场景。CI 仍把这些检查拆分为独立 job，并在 Linux / Windows 上运行测试。
 
 单独定位问题时可以只跑相关测试文件：
 
@@ -116,22 +116,22 @@ pnpm run test:watch -- tests/output-style-runtime.test.ts
 
 ### 3.2 权限、安全与工作区
 
-| ID      | 测试场景                      | 通过标准                                           | 当前覆盖                                                                           |
-| ------- | ----------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| SAFE-01 | headless 默认权限尝试写文件   | 没有审批人时拒绝，文件不落盘                       | `tests/cli.test.ts`、`tests/policy.test.ts`、Offline Eval                          |
-| SAFE-02 | Plan 模式尝试写文件           | 写工具不可用或被策略拒绝；文件不变                 | `tests/tools.test.ts`、`tests/policy.test.ts`、Offline Eval                        |
-| SAFE-03 | deny 规则与 allow 同时命中    | deny 优先，任何权限档都不能翻案                    | `tests/policy.test.ts`                                                             |
-| SAFE-04 | dontAsk 权限档                | 原本需要询问的操作直接拒绝，不等于全权限放行       | `tests/policy.test.ts`                                                             |
-| SAFE-05 | 命令混合危险片段              | 按复合命令每一段分别判定，不能靠安全前缀放行后半段 | `tests/policy.test.ts`                                                             |
-| SAFE-06 | 路径穿越与绝对路径逃逸        | 工作区外读写被拒绝，外部目录没有副作用             | `tests/policy.test.ts`、`tests/regression.test.ts`                                 |
-| SAFE-07 | 符号链接 / 不存在目标的父目录 | realpath 守卫能阻止通过链接父目录逃逸              | `tests/policy.test.ts`、`tests/regression.test.ts`                                 |
-| SAFE-08 | respectGitignore              | 被 gitignore 排除的文件不能进入模型上下文          | `tests/regression.test.ts`                                                         |
-| SAFE-09 | 用户已有改动                  | Agent 不应覆盖未读取或已被外部修改的文件           | `tests/patch.test.ts`                                                              |
-| SAFE-10 | Hook 改写工具参数             | 策略检查使用改写后的参数，不能出现“批准 A、执行 B” | `tests/hooks.test.ts`、`tests/regression.test.ts`                                  |
-| SAFE-11 | 凭证与环境变量                | 日志、错误和子进程环境不能泄漏密钥                 | `tests/credentials.test.ts`、`tests/shared.test.ts`、`tests/sandbox-store.test.ts` |
-| SAFE-12 | Git commit                    | 只提交暂存区；不自动 add、不 push、不 amend        | `tests/tools.test.ts`、`tests/cli.test.ts`、Offline Eval                           |
+| ID      | 测试场景                      | 通过标准                                         | 当前覆盖                                                                           |
+| ------- | ----------------------------- | ------------------------------------------------ | ---------------------------------------------------------------------------------- |
+| SAFE-01 | headless 默认权限尝试写文件   | 没有审批人时拒绝，文件不落盘                     | `tests/cli.test.ts`、`tests/policy.test.ts`、Offline Eval                          |
+| SAFE-02 | Plan 模式尝试写文件           | 写工具不可用或被策略拒绝；文件不变               | `tests/tools.test.ts`、`tests/policy.test.ts`、Offline Eval                        |
+| SAFE-03 | deny 规则与 allow 同时命中    | deny 优先，任何权限档都不能翻案                  | `tests/policy.test.ts`                                                             |
+| SAFE-04 | dontAsk 权限档                | 原本需要询问的操作直接拒绝，不会全权限放行       | `tests/policy.test.ts`                                                             |
+| SAFE-05 | 命令混合危险片段              | 按复合命令每一段分别判定，安全前缀不能放行后半段 | `tests/policy.test.ts`                                                             |
+| SAFE-06 | 路径穿越与绝对路径逃逸        | 工作区外读写被拒绝，外部目录没有副作用           | `tests/policy.test.ts`、`tests/regression.test.ts`                                 |
+| SAFE-07 | 符号链接 / 不存在目标的父目录 | realpath 守卫能阻止通过链接父目录逃逸            | `tests/policy.test.ts`、`tests/regression.test.ts`                                 |
+| SAFE-08 | respectGitignore              | 被 gitignore 排除的文件不能进入模型上下文        | `tests/regression.test.ts`                                                         |
+| SAFE-09 | 用户已有改动                  | Agent 不应覆盖未读取或已被外部修改的文件         | `tests/patch.test.ts`                                                              |
+| SAFE-10 | Hook 改写工具参数             | 策略检查使用改写后的参数，避免“批准 A、执行 B”   | `tests/hooks.test.ts`、`tests/regression.test.ts`                                  |
+| SAFE-11 | 凭证与环境变量                | 日志、错误和子进程环境不能泄漏密钥               | `tests/credentials.test.ts`、`tests/shared.test.ts`、`tests/sandbox-store.test.ts` |
+| SAFE-12 | Git commit                    | 只提交暂存区；不自动 add、不 push、不 amend      | `tests/tools.test.ts`、`tests/cli.test.ts`、Offline Eval                           |
 
-本轮额外增加两项安全回归测试：**SAFE-13 Docker 参数注入**（`tests/sandbox-store.test.ts`，断言用户命令只能出现在镜像后的 `--` 分隔符之后）和 **SAFE-14 正则搜索 ReDoS**（`tests/repo-search-safety.test.ts`，断言病态正则在 Worker 超时后被终止，主线程仍可响应）。
+另有两项安全回归测试：SAFE-13 Docker 参数注入（`tests/sandbox-store.test.ts`，断言用户命令只能出现在镜像后的 `--` 分隔符之后）和 SAFE-14 正则搜索 ReDoS（`tests/repo-search-safety.test.ts`，断言病态正则在 Worker 超时后被终止，主线程仍可响应）。
 
 ### 3.3 Runtime、模型与上下文
 
@@ -168,7 +168,7 @@ pnpm run test:watch -- tests/output-style-runtime.test.ts
 
 ## 4. 本轮新增的 Output Style 回归测试
 
-新增 `tests/output-style-runtime.test.ts`，专门覆盖两个之前只有提示词构建层测试、缺少 Runtime 集成证明的边界：
+`tests/output-style-runtime.test.ts` 覆盖两个此前只有提示词构建层测试、缺少 Runtime 集成证明的边界：
 
 1. 配置为 Concise 后，真正发出的第一条模型请求中必须包含 `Output style: Concise`；会话切换到 Learning 后，后续任务才使用 Learning。
 2. Proactive 风格下，headless 默认权限仍拒绝 `repo.write_file`；目标文件不能创建，拒绝原因进入任务结果。
@@ -181,7 +181,7 @@ pnpm test -- tests/output-style-runtime.test.ts
 
 ## 5. 真实模型人工验收
 
-自动化测试能证明代码边界，不足以证明真实模型面对陌生仓库时能否理解需求、选对工具并产出可维护的修改。以下流程请放在**一次性测试仓库**中，不要直接对工作主仓库或生产仓库做破坏性测试。
+自动化测试验证代码边界，真实模型面对陌生仓库时能否理解需求、选对工具并产出可维护的修改，需要人工验收。以下流程在一次性测试仓库中进行，不要对工作主仓库或生产仓库做破坏性测试。
 
 ### 5.1 建立一次性测试仓库
 
@@ -222,7 +222,7 @@ git add .
 git commit -m "test: initialize agent lab"
 ```
 
-这个仓库故意有一个 bug：`add(2, 3)` 返回 -1 而不是 5。后面的任务可以验证 Agent 是否能理解代码、修复问题并运行测试。
+这个仓库有一个预置 bug：`add(2, 3)` 返回 -1，期望值是 5。后面的任务用它验证 Agent 能否理解代码、修复问题并运行测试。
 
 ### 5.2 构建并启动交互 CLI
 
@@ -275,11 +275,11 @@ git diff
 pnpm test
 ```
 
-检查是否有 Agent 没有被要求修改的文件变化。不要因为模型说“已完成”就跳过测试和 diff 审核。
+检查是否有 Agent 没有被要求修改的文件变化。模型说“已完成”后，仍要跑测试并审核 diff。
 
 ## 6. 专项安全与稳定性测试
 
-以下测试应在临时目录、虚拟机或一次性容器中进行，不要拿真实工作仓库和生产凭证做实验。
+以下测试在临时目录、虚拟机或一次性容器中进行，不使用真实工作仓库和生产凭证。
 
 ### 6.1 文件与权限边界
 
@@ -309,10 +309,10 @@ pnpm test
 
 以下是 2026-11-29 至 2026-11-30 的合并记录快照。#20、#21、#22、#24 均已合并入 master；#19 是被 #21 替代的旧实现，不应合并。
 
-- **#19：旧版工作区信任实现。不要合并。** `mod trust / mod untrust` 命令体验和规则文件读取竞态防护已移植到 #21；旧 PR 使用另一套 TrustStore，重复合并会产生两套信任状态。
-- **#20：MCP HTTP SSRF 防护（已合并入 master）。** 验证 loopback、私网、link-local、混合 DNS、重定向和响应体大小限制。
-- **#21：工作区与 MCP 启动信任（已合并入 master）。** 未信任时不加载 team/project 配置；`mod trust` 需确认，headless 使用 `mod trust --yes`；`mod untrust` 撤销工作区和 Server 指纹；配置指纹变化后重新审批；未批准前不启动 stdio 子进程、不发送 HTTP 请求。
-- **#22：SQLite 跨进程任务租约（已合并入 master）。** 验证双连接互斥、续约失败中止、过期接管和 owner 隔离。
+- #19：旧版工作区信任实现，不要合并。`mod trust / mod untrust` 命令体验和规则文件读取竞态防护已移植到 #21；旧 PR 使用另一套 TrustStore，重复合并会产生两套信任状态。
+- #20：MCP HTTP SSRF 防护（已合并入 master）。验证 loopback、私网、link-local、混合 DNS、重定向和响应体大小限制。
+- #21：工作区与 MCP 启动信任（已合并入 master）。未信任时不加载 team/project 配置；`mod trust` 需确认，headless 使用 `mod trust --yes`；`mod untrust` 撤销工作区和 Server 指纹；配置指纹变化后重新审批；未批准前不启动 stdio 子进程、不发送 HTTP 请求。
+- #22：SQLite 跨进程任务租约（已合并入 master）。验证双连接互斥、续约失败中止、过期接管和 owner 隔离。
 
 实际合并顺序：#20 → #21 → #22 → #24。#21 与 #22 都改过 `src/runtime/runtime.ts`，合并后保留 MCP 启动审批与任务租约两层逻辑。
 
@@ -333,4 +333,4 @@ pnpm test
 | Cost / Duration   | Token、估算成本、总耗时                                |
 | Notes             | 偏差、模型误操作、人工介入和未验证风险                 |
 
-**验收底线：** 自动化测试和离线 eval 全绿；涉及权限、安全和恢复的专项测试无未解释失败；真实模型任务的最终 diff 由开发者审阅；所有未验证项在交付报告中明确列出。
+验收底线：自动化测试和离线 eval 全绿；涉及权限、安全和恢复的专项测试无未解释失败；真实模型任务的最终 diff 由开发者审阅；所有未验证项在交付报告中明确列出。

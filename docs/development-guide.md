@@ -263,8 +263,8 @@ async function resume(taskId: string, deps: Deps): Promise<void> {
 2. **判定序写成三段独立检查，deny 永远第一**。命中即返回，任何模式都不翻案（§9.4）。把三态塞进一个 switch 靠顺序 fallthrough 的写法，迟早出事，而且 `noFallthroughCasesInSwitch` 会替你拦住一半。
 3. **命令规则先展开、再匹配**。拆 `&&` / `||` / `;` / 管道，剥 `timeout` / `nice` / `bash -c` 这类 wrapper，然后对整段命令文本匹配（§9.4 给出处）。`sudo` 既是 wrapper 也是危险前缀，剥完还要单独判一次。每段独立判定，一段命中 `deny` 就整条拒。跳过这步，一条 `Bash(ls *)` 就会放走 `ls && rm -rf build`。
 4. **路径判定用 realpath**。解析之后必须落在授权工作区内；`.env*`、`~/.ssh/**`、云凭证目录默认拒读；符号链接看解析结果，不看字符串。
-5. **只读档在注册层收口**。Plan 模式的做法是不把写工具放进注册表，而不是放进去了再在 `policy` 里拒（agent-loop.md §3.2）。模型请求不到的工具，才真的请求不到。
-6. **审批一次性且绑参数 hash**。批过 `pnpm test` 不等于批过 `pnpm install lodash`；`parameter_hash` 与审批记录一起存，审批只生效一次（data-and-events.md §3）。
+5. **只读档在注册层收口**。Plan 模式的做法是不把写工具放进注册表，不放进去再在 `policy` 里拒（agent-loop.md §3.2）。模型请求不到的工具，才真的请求不到。
+6. **审批一次性且绑参数 hash**。批过 `pnpm test` 不代表批过 `pnpm install lodash`；`parameter_hash` 与审批记录一起存，审批只生效一次（data-and-events.md §3）。
 7. **规则文件自带回归用例**。每条规则配 `match` / `not_match` 两组输入（§9.4），改规则与改代码走同一道 CI。
 
 边界一条：hook 的 `if` 字段可以做参数级过滤，但官方自称 best-effort、不是安全边界（§9.4）。它的定位是少打扰用户，不能替代第 2 步。

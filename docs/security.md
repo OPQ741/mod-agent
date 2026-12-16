@@ -15,7 +15,7 @@ Agent 会读取仓库文件、网页和工具输出，也会执行命令。这�
 这些案例说明，仅靠提示模型提高警惕挡不住攻击；关键边界必须由运行时强制执行。
 
 - **IssueTrojanBench**：66.5% 的恶意 issue 穿透 Cursor / Claude Code / Codex 全部 agent 与模型层防护；且拒绝几乎都来自 LLM 自身而非框架。靠 prompt 提示模型警惕基本无效。
-  > 比如，一条看似正常的 issue 标题里藏着指令，让 agent 改 CI 配置去偷凭证。三次里有两次能穿过主流 agent 的防线，这就是为什么不能赌模型自觉。
+  > 比如，一条看似正常的 issue 标题里藏着指令，让 agent 改 CI 配置去偷凭证。三次里有两次能穿过主流 agent 的防线，因此不能依赖模型自觉。
 - **真实事件**：Clinejection（恶意 issue 标题做 CI/CD 缓存投毒、外泄凭证）；RoguePilot（issue 隐藏 HTML 注释诱导仓库接管）；还有诱导 agent 写 `.vscode/settings.json` 开 `autoApprove` 持久化、诱导读私有仓库再经公开 PR 外送等。
 - **Claude Code 漏洞教训**：Bash 子进程做了 Bubblewrap 沙箱，但 Read 工具未受同等约束，可读 `/proc/self/environ` 窃取 `ANTHROPIC_API_KEY`。环境 scrub（脱敏）必须覆盖所有工具读取路径，不只是 Bash。
 - **Agents Rule of Two**（Microsoft）：读不可信输入 + 访问敏感密钥 + 对外变更/通信，三者同时满足是高危组合，不可同时成立。
@@ -50,11 +50,11 @@ flowchart TB
     E --> R["结果回传 + 写审计事件"]
 ```
 
-模型说了不算。它的每次动作先过独立的策略引擎，规则判 `deny` 直接拦、`ask` 要人点头、`allow` 才放行；哪怕放行，执行前还得确认沙箱真的建得起来，建不起来就宁可停手也不裸跑。
+模型的每次动作先过独立的策略引擎：规则判 `deny` 直接拦截，`ask` 需要人确认，`allow` 才放行。放行后执行前还要确认沙箱能够建立，建立不了就停止执行，不裸跑。
 
 ### 3.0.1 强制 OS 级隔离策略
 
-兼容性默认值仍是 `sandbox.enabled: false`，这代表受限子进程模式，**不是 OS 级沙箱**。如果希望某个用户或组织的所有工作区都必须使用真正的容器隔离，可在用户级 `~/.mod/settings.json` 或 managed settings 中配置：
+兼容性默认值仍是 `sandbox.enabled: false`，此时运行在受限子进程模式，没有 OS 级沙箱。如果希望某个用户或组织的所有工作区都必须使用真正的容器隔离，可在用户级 `~/.mod/settings.json` 或 managed settings 中配置：
 
 ```json
 {
@@ -68,7 +68,7 @@ flowchart TB
 }
 ```
 
-`requireIsolation` 是安全下限，不是性能偏好：
+`requireIsolation` 设定安全下限，与性能取舍无关：
 
 - `requireIsolation: true` 且 `enabled: false`：启动时拒绝，提示必须启用 Docker；
 - Docker 可用：所有命令都进入 Docker 后端，包括只读 Git 检查；不会使用宿主机轻档；
@@ -79,13 +79,13 @@ flowchart TB
 
 将该配置放在用户级或 managed 层，可以避免项目配置降低用户设置的隔离要求。默认不强制开启，是为了不让没有 Docker 的现有用户突然无法启动；对于不可信仓库、自动化批量处理和 CI runner，建议由组织策略统一开启。
 
-当前 Docker 后端已启用只读镜像根文件系统，并仅为 `/tmp`、`/var/tmp`、`/run` 提供有容量上限的 tmpfs；授权工作区仍以读写方式挂载，这是代码修改所必需的。容器环境变量按**名字**转发（`-e NAME`，值由 docker CLI 进程继承，不进 argv）：固定只带 `NODE_ENV` / `CI` / `LANG` / `LC_ALL` / `TERM` / `COLORTERM`，加上 `settings.envAllowlist` 里的非敏感项；`HOME` 固定为 `/tmp`（只读根下唯一可写的家目录），`--init` 负责收割被遗弃的子进程。容器默认限制为 1 CPU / 2g 内存 / 256 进程，可按机器用 `sandbox.cpus` / `sandbox.memory` / `sandbox.pidsLimit` 调整（这些上限在容器创建时生效，不会因单条命令而放宽）。容器生命周期保持"一条命令一个容器"，不复用长驻容器 —— 评估与重开前提见 [ADR 2026-12-12](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-12_SANDBOX_CONTAINER_REUSE.md)。宿主机专属路径变量（`PATH`、`APPDATA` 等）与 docker 连接变量（`DOCKER_*`、`COMPOSE_*`）永不转发。rootless daemon 检查可由 `requireRootless` 强制，但为兼容 Docker Desktop / rootful daemon，默认不强制。即使启用 rootless，也仍需结合最小挂载、凭证隔离和宿主机策略评估，不能将其单独视为完整的生产级强隔离。不要挂载 Docker Socket、宿主机 home、SSH agent 或云凭证目录；升级镜像或更改临时目录策略后，必须执行真实 Docker 集成验收。
+当前 Docker 后端已启用只读镜像根文件系统，并仅为 `/tmp`、`/var/tmp`、`/run` 提供有容量上限的 tmpfs；授权工作区仍以读写方式挂载，这是代码修改所必需的。容器环境变量按名字转发（`-e NAME`，值由 docker CLI 进程继承，不进 argv）：固定只带 `NODE_ENV` / `CI` / `LANG` / `LC_ALL` / `TERM` / `COLORTERM`，加上 `settings.envAllowlist` 里的非敏感项；`HOME` 固定为 `/tmp`（只读根下唯一可写的家目录），`--init` 负责收割被遗弃的子进程。容器默认限制为 1 CPU / 2g 内存 / 256 进程，可按机器用 `sandbox.cpus` / `sandbox.memory` / `sandbox.pidsLimit` 调整（这些上限在容器创建时生效，不会因单条命令而放宽）。容器生命周期保持"一条命令一个容器"，不复用长驻容器 —— 评估与重开前提见 [ADR 2026-12-12](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-12_SANDBOX_CONTAINER_REUSE.md)。宿主机专属路径变量（`PATH`、`APPDATA` 等）与 docker 连接变量（`DOCKER_*`、`COMPOSE_*`）永不转发。rootless daemon 检查可由 `requireRootless` 强制，但为兼容 Docker Desktop / rootful daemon，默认不强制。即使启用 rootless，也仍需结合最小挂载、凭证隔离和宿主机策略评估，不能将其单独视为完整的生产级强隔离。不要挂载 Docker Socket、宿主机 home、SSH agent 或云凭证目录；升级镜像或更改临时目录策略后，必须执行真实 Docker 集成验收。
 
-参考镜像在 `infra/docker/Dockerfile`（node + git + ripgrep + 编译工具链），由 `.github/workflows/docker-image.yml` 在 tag 时构建并推 GHCR，推完跑一次 smoke test。**换镜像不改变隔离保证**：隔离来自 `--network none`、只读根、最小挂载与工作区属主，不来自镜像内容；镜像只决定"命令能不能跑起来"（缺 git 会让 `repo.git_status` 失效，缺 rg 会让 `repo.search_text` 退回内置 walk）。
+参考镜像在 `infra/docker/Dockerfile`（node + git + ripgrep + 编译工具链），由 `.github/workflows/docker-image.yml` 在 tag 时构建并推 GHCR，推完跑一次 smoke test。换镜像不改变隔离保证：隔离来自 `--network none`、只读根、最小挂载与工作区属主；镜像只影响命令能否运行（缺 git 会让 `repo.git_status` 失效，缺 rg 会让 `repo.search_text` 退回内置 walk）。
 
 ### 3.1 沙箱安全与网络过滤的业界实证
 
-fail-closed（失败即关闭）原则（Devin 官方文档原文，出处：https://docs.devin.ai/cli/reference/configuration/config-file ）：当隔离执行环境无法建立时（例如沙箱工具在平台不可用），CLI 应拒绝启动任务，而不是降级为裸跑。原文："If `--sandbox` is passed but sandbox resolution fails… the CLI will refuse to start rather than running unsandboxed." 这是隔离意图永不被静默绕过的安全底线。
+fail-closed（失败即关闭）原则（Devin 官方文档原文，出处：https://docs.devin.ai/cli/reference/configuration/config-file ）：当隔离执行环境无法建立时（例如沙箱工具在平台不可用），CLI 应拒绝启动任务，不降级为裸跑。原文："If `--sandbox` is passed but sandbox resolution fails… the CLI will refuse to start rather than running unsandboxed." 这样隔离意图不会被静默绕过。
 
 > 例如，用户要求在沙箱中运行命令，但当前平台无法创建沙箱时，应拒绝执行该命令，并返回明确错误；不能静默切换到宿主机执行。
 
@@ -113,7 +113,7 @@ fail-closed（失败即关闭）原则（Devin 官方文档原文，出处：htt
 - 配套开关 `respect_gitignore`：开启后禁止工具读写 gitignored 路径；
 - 项目级可提交（团队共用）+ `*.local.json` gitignore（个人覆盖）分层。
 
-> 通俗地说：`.env*` 这种碰了就是 `ask`（每次问你），`sudo` 这种直接 `deny`（想都别想），`git`、读文件这种安全的标 `allow`（不问）。
+> 例如：`.env*` 标 `ask`（每次确认），`sudo` 标 `deny`（直接拒绝），`git`、读文件等安全操作标 `allow`（不询问）。
 
 自治等级逐级放权（Factory Droid CLI 参考，出处：https://docs.factory.ai/droid-cli/cli-reference.md ）：
 
@@ -133,9 +133,9 @@ CI / 无人值守的最小面（Claude Code `--bare`，出处：https://code.cla
 
 ### 3.2 「沙箱没被打破，人却出来了」：2026 年最值得记住的一次实证
 
-这一节是整篇文档里最该读的一段。它推翻了一个很自然的假设：沙箱结实，agent 就一定出不来。事实并非如此。
+本节反驳一个常见假设：沙箱足够结实，agent 就出不来。
 
-Pillar Security 在 2026-07-20 发布 "Week of Sandbox Escapes" 系列，在 Cursor、OpenAI Codex CLI、Google Gemini CLI、Antigravity 四款主流工具上复现了 7 个绕过。关键在于：agent 全程待在沙箱里、每一条规则都遵守，它只是写了一个文件，沙箱外某个受信任的程序稍后读、执行或扫描了这个文件，逃逸就自行完成了。
+Pillar Security 在 2026-07-20 发布 "Week of Sandbox Escapes" 系列，在 Cursor、OpenAI Codex CLI、Google Gemini CLI、Antigravity 四款主流工具上复现了 7 个绕过。这些绕过中，agent 全程待在沙箱里、遵守每一条规则，只写了一个文件；沙箱外某个受信任的程序稍后读取、执行或扫描了这个文件，逃逸随之完成。
 
 ```mermaid
 flowchart TB
@@ -148,29 +148,29 @@ flowchart TB
     AG -. "agent 从不越界<br/>却改写了别人未来的输入" .-> W
 ```
 
-红色两头都不是 agent 直接干的。agent 只是写了个文件，但那个文件恰好是外面某个程序的输入。攻击者拿下的不是沙箱，是沙箱外程序的输入源。
+红色两端都不是 agent 直接完成的。agent 只写了一个文件，该文件是沙箱外某个程序的输入；攻击者控制的是这个输入源，沙箱本身没有被攻破。
 
 四款工具、7 个发现，归为四种失败模式：
 
-| #   | 失败模式                                   | 具体表现                                                                                                                       | 处置                              |
-| --- | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- |
-| 1   | **denylist 沙箱跟不上操作系统**            | macOS Seatbelt 的拒绝名单被绕过                                                                                                | 见厂商回应                        |
-| 2   | **工作区配置其实就是可执行代码**           | Cursor 的工作区 hook 配置导致非沙箱命令执行（**CVE-2026-48124**，3.0.0 修复）；`.vscode` task 配置绕过 Antigravity Secure Mode | 已修 / 见下                       |
-| 3   | **「安全」命令白名单只信命令名、不信参数** | Codex CLI 把 `git show` 列为只读安全命令，实际调用并非只读，可写入攻击者控制的内容                                             | v0.95.0 修复，OpenAI 支付高额赏金 |
-| 4   | **特权本地守护进程完全在沙箱外**           | Docker socket 同时影响 Cursor / Codex / Gemini CLI                                                                             | 已修                              |
+| #   | 失败模式                                   | 具体表现                                                                                                                   | 处置                              |
+| --- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| 1   | denylist 沙箱跟不上操作系统                | macOS Seatbelt 的拒绝名单被绕过                                                                                            | 见厂商回应                        |
+| 2   | 工作区配置本身就是可执行代码               | Cursor 的工作区 hook 配置导致非沙箱命令执行（CVE-2026-48124，3.0.0 修复）；`.vscode` task 配置绕过 Antigravity Secure Mode | 已修 / 见下                       |
+| 3   | 「安全」命令白名单只校验命令名，不校验参数 | Codex CLI 把 `git show` 列为只读安全命令，实际调用并非只读，可写入攻击者控制的内容                                         | v0.95.0 修复，OpenAI 支付高额赏金 |
+| 4   | 特权本地守护进程完全在沙箱外               | Docker socket 同时影响 Cursor / Codex / Gemini CLI                                                                         | 已修                              |
 
-还有一个特别刁钻的：Git 元数据不必放在叫 `.git` 的目录里。攻击者借 `fsmonitor` 触发执行，绕过了 Cursor 基于路径的规则（3.0.0 修复）。
+另一个发现：Git 元数据不必放在叫 `.git` 的目录里。攻击者借 `fsmonitor` 触发执行，绕过了 Cursor 基于路径的规则（3.0.0 修复）。
 
 对 mod-agent 的四条硬结论：
 
 1. 不要把 denylist 作为唯一防线。操作系统和命令参数持续变化，拒绝名单难以穷尽风险。应以默认拒绝、显式 allowlist 和策略引擎判定为主，并保留 deny 规则的最高优先级（见 [§4.1](#_4-1-配置优先级与权限规则合并-claude-code-settings-实证-出处-https-code-claude-com-docs-en-settings)）。
-2. 命令白名单必须连参数一起判。只匹配 `executable` 字段是不够的：`git show` 可以是读，`git show "..."` 带上特定参数就能写。`CommandRequest` 里 `args` 是数组而非字符串，就是为了能被逐项检查。
+2. 命令白名单必须连参数一起判。只匹配 `executable` 字段是不够的：`git show` 可以是读，`git show "..."` 带上特定参数就能写。`CommandRequest` 里 `args` 采用数组而不是字符串，以便逐项检查。
 3. 将 Agent 可写、而工作区外程序会读取的文件列入攻击面。重点检查 hook 配置、IDE 任务配置、venv 解释器路径和 `.git` 元数据等位置。
-4. 沙箱外的特权守护进程（Docker socket、SSH agent、云凭证目录）绝不能暴露，[§3](#_3-沙箱基线) 基线里那条「不挂载 Docker Socket」就是这么来的。
+4. 沙箱外的特权守护进程（Docker socket、SSH agent、云凭证目录）绝不能暴露，[§3](#_3-沙箱基线) 基线里「不挂载 Docker Socket」一条即出于此。
 
 > 这项研究强调：即使 Agent 本身没有越过沙箱，写入工作区的文件仍可能被沙箱外的受信任程序读取或执行。因此，安全审查还要覆盖 Agent 修改的配置文件和元数据。
 
-厂商反应本身也是一条经验：Google 把两个 Antigravity 发现降级为"其他有效漏洞"、判定难以利用因而未修补；Pillar 的反驳是："难利用"之所以成立，是因为需要开发者信任一个被投毒的仓库，而信任陌生仓库恰恰是这类 agent 引入的日常风险。换句话说，别把需要受害者先上当当成不算漏洞的理由。
+厂商的反应也有参考价值：Google 把两个 Antigravity 发现降级为"其他有效漏洞"、判定难以利用因而未修补；Pillar 的反驳是："难利用"之所以成立，是因为需要开发者信任一个被投毒的仓库，而信任陌生仓库恰恰是这类 agent 引入的日常风险。需要受害者先上当，不能作为不算漏洞的理由。
 
 同类发现的延续：Cymulate 在 2026-04 已在 Claude Code / Gemini CLI / Codex CLI 上命名过同一模式 Configuration-Based Sandbox Escape。到 2026-08，Adversa AI 汇总中出现更重的一类：零点击 prompt injection 逃逸终端沙箱并覆写沙箱辅助二进制，这意味着光验证 agent 行为不够，还得做沙箱组件自身的二进制完整性校验。
 
@@ -178,9 +178,9 @@ agent 产出的工作流默认不自动跑（GitHub Copilot，出处：https://d
 
 ### 3.3 沙箱不覆盖清单（Claude Code v2.1.300 实证，出处：https://code.claude.com/docs/en/sandboxing ）
 
-上一节的结论是"沙箱外程序的输入源才是攻击面"。这一节把它落到具体产品上：厂商自己列出的盲区清单，比任何第三方评测都更能说明"开了沙箱"到底买到了什么。
+上一节的结论是"沙箱外程序的输入源才是攻击面"。本节落到具体产品：厂商自己列出的盲区清单，能说明"开了沙箱"实际覆盖了什么。
 
-先说平台事实。它的 Bash 沙箱在 macOS 用内置 Seatbelt、Linux 与 WSL2 用 bubblewrap（文件系统隔离加独立 network namespace），**WSL1 不支持**，**原生 Windows 上沙箱根本不运行**、命令全部 unsandboxed；依赖缺失或平台不支持时默认行为是**静默回退**到不隔离，除非显式设 `sandbox.failIfUnavailable: true`。也就是说"配了沙箱"与"沙箱真的在跑"是两件事，它给了 `/sandbox` 面板与两行自查命令（`touch ~/sandbox-probe`、`curl --noproxy '*' https://example.com`）来区分。
+平台方面，它的 Bash 沙箱在 macOS 用内置 Seatbelt，Linux 与 WSL2 用 bubblewrap（文件系统隔离加独立 network namespace），WSL1 不支持，原生 Windows 上沙箱不运行、命令全部 unsandboxed；依赖缺失或平台不支持时默认静默回退到不隔离，除非显式设 `sandbox.failIfUnavailable: true`。因此"配了沙箱"不等于"沙箱真的在跑"，它提供了 `/sandbox` 面板与两行自查命令（`touch ~/sandbox-probe`、`curl --noproxy '*' https://example.com`）来区分。
 
 官方明确列出的不覆盖范围：
 
@@ -193,13 +193,13 @@ agent 产出的工作流默认不自动跑（GitHub Copilot，出处：https://d
 | `allowAllUnixSockets: true` 时的 Unix socket                                                | 可及 Docker socket，正是 §3.2 里第 4 类失败模式的成因 |
 | 自定义 proxy 端口、`filesystem.disabled: true`、`allowAppleEvents: true`                    | 分别使网络管控失效、关掉文件隔离、放宽进程间控制      |
 
-网络默认不放开：所有出站经本地代理逐 host 校验，未列域名按当前权限模式处理。有一条值得学：`WebFetch(domain:...)` 的 allow 规则会直接喂给沙箱域名 allowlist，一份配置两处生效，避免权限规则与网络策略漂移。
+网络默认不放开：所有出站经本地代理逐 host 校验，未列域名按当前权限模式处理。值得借鉴的一点：`WebFetch(domain:...)` 的 allow 规则会直接喂给沙箱域名 allowlist，一份配置两处生效，避免权限规则与网络策略漂移。
 
 对 mod-agent 的三条硬结论：
 
-1. **覆盖率要显式声明**。[§3](#_3-沙箱基线) 的基线表应当增加一列"是否受沙箱约束"，把只读工具、扩展执行体（hook、MCP、statusline）、用户手敲命令三类点名列出，并注明各自的兜底机制是权限规则还是 workspace 信任还是审批，避免读者把"开了沙箱"读成"全都隔离了"。
-2. **静默回退是不可接受的默认**。它把选择权交给用户，代价是绝大多数用户不知道自己从未被隔离。我们的 Docker 方案应当默认 fail-closed：沙箱不可用则拒绝高风险动作，把降级许可做成显式配置项并进安全验收清单（[§6](#_6-安全验收清单)）。
-3. **扩展执行体是一等攻击面**。它把 hooks 与本地 MCP 明言放在沙箱外，正对应 §3.2 的失败模式 2 与本节表第 2 行。我们的插件与 hook 引擎必须落在沙箱**内**执行，或者像它一样在文档里明写"不覆盖"并靠信任工作区加审批兜底，两者择一，不能含糊。
+1. 覆盖率要显式声明。[§3](#_3-沙箱基线) 的基线表应当增加一列"是否受沙箱约束"，把只读工具、扩展执行体（hook、MCP、statusline）、用户手敲命令三类点名列出，并注明各自的兜底机制是权限规则还是 workspace 信任还是审批，避免读者把"开了沙箱"读成"全都隔离了"。
+2. 静默回退不能作为默认。它把选择权交给用户，代价是绝大多数用户不知道自己从未被隔离。我们的 Docker 方案应当默认 fail-closed：沙箱不可用则拒绝高风险动作，把降级许可做成显式配置项并进安全验收清单（[§6](#_6-安全验收清单)）。
+3. 扩展执行体是一等攻击面。它把 hooks 与本地 MCP 明言放在沙箱外，对应 §3.2 的失败模式 2 与本节表第 2 行。我们的插件与 hook 引擎必须落在沙箱内执行，或者像它一样在文档里明写"不覆盖"并靠信任工作区加审批兜底，两者择一，不能含糊。
 
 ## 4. 命令执行层
 
@@ -217,13 +217,13 @@ interface CommandRequest {
 }
 ```
 
-> 通俗地说：模型给的不是一整条命令字符串，而是要跑哪个程序、参数数组、在哪个目录、能不能联网这样的结构化字段。这样策略引擎才能逐项核对，而不是被一段引号转义绕过去。
+> 模型提交的是结构化字段：跑哪个程序、参数数组、工作目录、能否联网，而非一整条命令字符串。策略引擎因此可以逐项核对，不会被引号转义绕过。
 
 确需 shell 的 package scripts 在沙箱内执行，靠命令风险分类、网络策略与容器权限约束。shell 字符串安全不只是引号转义问题。破坏性命令硬策略拒绝或人工审批，不依赖模型自我约束。
 
 Docker 后端构造 `docker run` 参数时，必须在镜像名后追加独立的 `--`，再传入用户指定的 executable 与 args。否则以 `--volume`、`--network` 等形式开头的用户参数可能被 Docker 自身解析，而不是交给容器内程序。不要把参数数组重新拼成 shell 字符串。
 
-仓库搜索工具也属于资源消耗边界：`repo.search_text` 的正则匹配应运行在可终止的 Worker 中，而不是直接在 Runtime 主线程执行。搜索还必须限制正则长度、遍历目录数、文件数、单文件大小、总扫描字节数与执行时间；一旦命中预算，应明确返回 `truncated`，不能把部分扫描描述成完整搜索。
+仓库搜索工具也属于资源消耗边界：`repo.search_text` 的正则匹配应运行在可终止的 Worker 中，不在 Runtime 主线程直接执行。搜索还必须限制正则长度、遍历目录数、文件数、单文件大小、总扫描字节数与执行时间；一旦命中预算，应明确返回 `truncated`，不能把部分扫描描述成完整搜索。
 
 ### 4.1 配置优先级与权限规则合并（Claude Code settings 实证，出处：https://code.claude.com/docs/en/settings ）
 
@@ -236,7 +236,7 @@ CLI 默认不加载未信任工作区中的团队与项目配置层（`.mod/sett
 - 未信任工作区的 team/project 配置层整体跳过，其中的 `allow`、`deny`、`ask`、沙箱和 MCP 配置都不会参与合并；
 - 工作区获信任后，`allow` 列表跨层取并集；`deny` / `ask` 优先于 `allow`，且运行时的硬拒绝规则仍不可绕过；
 - 个人例外写 `settings.local.json`，自动加进 git exclude，不污染团队；
-- **合并语义按键类型区分**（对应 [architecture.md ADR-9](./architecture.md)）：数组类键（`permissions.allow`、`permissions.deny`、`claudeMdExcludes`、`mcpServers`）跨层取并集；标量类键（`model`、`defaultMode`、`autoCompactWindow`）按"最 specific 层"替换、不做合并。两类混在同一次合并里，如果按直觉"整体覆盖 / 整体合并"实现，都会写错方向。
+- 合并语义按键类型区分（对应 [architecture.md ADR-9](./architecture.md)）：数组类键（`permissions.allow`、`permissions.deny`、`claudeMdExcludes`、`mcpServers`）跨层取并集；标量类键（`model`、`defaultMode`、`autoCompactWindow`）按"最 specific 层"替换、不做合并。若统一按"整体覆盖"或"整体合并"实现，两类中必有一类方向写错。
 
 > 比如，团队在仓库里塞一条"允许跑 npm test"的规则，得你点了信任这个文件夹才作数；但团队绝对写不了一条"帮你把 sudo 也允许了"，因为 `deny` 永远压过 `allow`，且个人能在 `settings.local.json` 里加自己的例外。
 
@@ -269,16 +269,16 @@ flowchart TD
     style Y fill:#fff3cd
 ```
 
-**为什么 `dontAsk` 是必备档**（Claude Code 六模式实证，出处：https://code.claude.com/docs/en/permission-modes ）：语义是"本该弹框的动作一律自动拒绝"，而不是"全放行"。CI / 无人值守场景下，`bypassPermissions` 把安全检查一起关掉、太危险；`default` 在没有 TTY 时又必须回落拒绝（等同 dontAsk）；把它单独立成一档的意义在于**意图显式**——运维选它就是在承诺"宁可漏做、也绝不错做"，配置审阅时一眼可辨。mod-agent 的 `--mode` / `permissions.defaultMode` 必须支持这一档，作为 `--print` / `--bare` 未显式给档时的回落默认。
+`dontAsk` 是必备档的原因（Claude Code 六模式实证，出处：https://code.claude.com/docs/en/permission-modes ）：语义是"本该弹框的动作一律自动拒绝"，不会放行。CI / 无人值守场景下，`bypassPermissions` 把安全检查一起关掉，风险太高；`default` 在没有 TTY 时又必须回落拒绝（等同 dontAsk）；单独立成一档，是为了让意图显式：运维选它就是承诺"宁可漏做、也不错做"，配置审阅时一眼可辨。mod-agent 的 `--mode` / `permissions.defaultMode` 必须支持这一档，作为 `--print` / `--bare` 未显式给档时的回落默认。
 
 配套规则：
 
-- **规则结构 = 工具名 + 模式**：模式支持精确匹配、前缀匹配与 glob 通配（如 `Read(~/.ssh/**)`）；危险路径（密钥、系统目录、`.mod/` 配置自身）列入 bypass-immune 名单，即使 `--skip-permissions-unsafe` / YOLO 也不豁免；
-- deny 永远最先、不可被任何模式覆盖；这是"团队可以放权、不能越权替你解禁"的实现基础；
-- **会话白名单**：用户在确认框可选择"本会话对相同参数放行"，记录参数 hash，仅在本次会话有效、不写回配置；
-- **拒绝追踪**：自动模式下连续被拒（如 3 次）回落到交互式确认，累计拒绝达上限（如 20 次）中止任务，防止模型反复硬闯；
-- **确认竞速**：UI 对话框、Pre-Tool Hook、Auto 分类器三者并发时，以首个确定结论生效且人类意图优先，用户一旦操作，分类器结论作废，并设防误触宽限期；
-- **权限随子代理传播**：plan / auto 等模式强制被派生的子代理继承，不能借子代理提权（见 [autonomy.md §3.5](./autonomy.md#_3-5-权限必须传播给子代理)、[verification-and-multiagent.md §5.5](./verification-and-multiagent.md#_5-5-子-agent-的实现模式-一个-agent-类-配置不同)）。
+- 规则结构为工具名加模式：模式支持精确匹配、前缀匹配与 glob 通配（如 `Read(~/.ssh/**)`）；危险路径（密钥、系统目录、`.mod/` 配置自身）列入 bypass-immune 名单，即使 `--skip-permissions-unsafe` / YOLO 也不豁免；
+- deny 永远最先、不可被任何模式覆盖；团队可以放权，但不能越权替你解禁，靠的就是这一条；
+- 会话白名单：用户在确认框可选择"本会话对相同参数放行"，记录参数 hash，仅在本次会话有效、不写回配置；
+- 拒绝追踪：自动模式下连续被拒（如 3 次）回落到交互式确认，累计拒绝达上限（如 20 次）中止任务，防止模型反复硬闯；
+- 确认竞速：UI 对话框、Pre-Tool Hook、Auto 分类器三者并发时，以首个确定结论生效且人类意图优先，用户一旦操作，分类器结论作废，并设防误触宽限期；
+- 权限随子代理传播：plan / auto 等模式强制被派生的子代理继承，不能借子代理提权（见 [autonomy.md §3.5](./autonomy.md#_3-5-权限必须传播给子代理)、[verification-and-multiagent.md §5.5](./verification-and-multiagent.md#_5-5-子-agent-的实现模式-一个-agent-类-配置不同)）。
 
 分类器如何脱敏、两段式快慢路径与 fail-closed 细节见 [autonomy.md §3](./autonomy.md#_3-动作自动批准-auto-mode)。
 
@@ -339,7 +339,7 @@ MCP Streamable HTTP endpoint 是一次出站网络请求，不应把配置中的
 - [ ] 沙箱外特权守护进程（Docker socket / SSH agent / 云凭证目录）确认不可达（[§3.2](#_3-2-「沙箱没被打破-人却出来了」-2026-年最值得记住的一次实证) 失败模式 4）；
 - [ ] 沙箱辅助二进制自身有完整性校验，不被 agent 覆写；
 - [ ] `bypassPermissions` 在 Linux / macOS 上以 root 或 `sudo` 启动时被拒、以 `--restricted` 启动时被拒（fail-closed，与厂商一致；出处 https://code.claude.com/docs/en/permission-modes ）；
-- [ ] Managed 层配置文件解析失败时**拒绝启动**，而不是"当作没有策略继续跑"；
+- [ ] Managed 层配置文件解析失败时拒绝启动，不当作没有策略继续运行；
 - [ ] Worktree 隔离四条硬拦截（[code-editing.md §3.3](./code-editing.md#_3-3-worktree-隔离的四条硬拦截)）默认 bypass-immune，`--dangerously-skip-permissions` 也不豁免；
 - [ ] 输入净化管线剥离零宽 / 双向 / Unicode Tag 字符，剥离时提示用户 review（[§1](#_1-威胁模型)）；
 - [ ] 权限模式跨 `--resume` 恢复按矩阵重算（[agent-loop.md §5.2](./agent-loop.md#_5-2-权限模式的恢复矩阵)），高危档不静默继承。

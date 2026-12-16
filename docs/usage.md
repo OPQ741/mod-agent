@@ -23,9 +23,9 @@
 ✓ 已就绪，供应商 Anthropic · 模型 claude-sonnet-4-5 · 模式 plan
 ```
 
-两个文件分工固定、互不重复：`~/.mod/credentials` **只存 API Key**（按后端分槽，POSIX 权限 `0600`）；`~/.mod/settings.json` 存 `provider` / `baseUrl` / `model` 这类运行配置。Key 不会进入命令行参数、shell history、日志或 `doctor` 输出；环境变量仍然优先于本地文件。旧版本把 `provider` / `baseUrl` 也写在 credentials 里，下次启动会自动搬到 `settings.json` 并从凭证文件删除（settings 已有的值不覆盖），不用手工整理。
+两个文件分工固定、互不重复：`~/.mod/credentials` 只存 API Key（按后端分槽，POSIX 权限 `0600`）；`~/.mod/settings.json` 存 `provider` / `baseUrl` / `model` 这类运行配置。Key 不会进入命令行参数、shell history、日志或 `doctor` 输出；环境变量仍然优先于本地文件。旧版本把 `provider` / `baseUrl` 也写在 credentials 里，下次启动会自动搬到 `settings.json` 并从凭证文件删除（settings 已有的值不覆盖），不用手工整理。
 
-首次进入一个包含 `.mod/settings.json` 或 `settings.local.json` 的仓库时，CLI 会询问是否加载这些团队/项目设置。可以只对本次运行信任，也可以保存为长期信任；这些文件可能包含权限规则、沙箱设置或 MCP 配置。headless 场景可显式传入 `--trust-workspace`，或在运行任务前执行 `mod trust --yes`；交互环境也可执行 `mod trust` 并确认。工作区信任只允许加载配置，**不会自动启动 MCP Server**：每个 MCP Server 首次启动仍需单独确认。长期信任保存在 `~/.mod/trust-store.json`；使用 `mod untrust` 可撤销工作区信任并清除该工作区保存的 Server 指纹。
+首次进入一个包含 `.mod/settings.json` 或 `settings.local.json` 的仓库时，CLI 会询问是否加载这些团队/项目设置。可以只对本次运行信任，也可以保存为长期信任；这些文件可能包含权限规则、沙箱设置或 MCP 配置。headless 场景可显式传入 `--trust-workspace`，或在运行任务前执行 `mod trust --yes`；交互环境也可执行 `mod trust` 并确认。工作区信任只允许加载配置，不会自动启动 MCP Server：每个 MCP Server 首次启动仍需单独确认。长期信任保存在 `~/.mod/trust-store.json`；使用 `mod untrust` 可撤销工作区信任并清除该工作区保存的 Server 指纹。
 
 ```powershell
 $env:ANTHROPIC_API_KEY = "sk-ant-..."
@@ -39,9 +39,9 @@ mod-agent v0.0.0-dev  ·  工作区 D:\repos\shopfront  ·  模式 plan
 > _
 ```
 
-选 `0) 稍后配置` 仍然可以进入交互会话，`/help`、`/doctor`、`/diff`、`/files` 等本地命令可用；一旦输入需要模型的任务，会在创建任务前被拦下并提示缺少的凭证来源，而不是先排一个必然失败的任务。OpenAI 兼容端点可在引导里选择 `2`，再填 API Key 与 Base URL（默认 `https://api.openai.com/v1`）；本地匿名端点允许不带 key。模型 id 那一步可以回车跳过，但真正的任务需要一个明确模型（否则很多兼容网关会回 404 `model_not_found`）。引导只负责保存，不联网校验 Key，无效 Key 会在第一次真实请求时才以 401/403 暴露。headless / CI 没有 TTY，不会弹首次配置，必须显式提供环境变量。
+选 `0) 稍后配置` 仍然可以进入交互会话，`/help`、`/doctor`、`/diff`、`/files` 等本地命令可用；一旦输入需要模型的任务，会在创建任务前被拦下并提示缺少的凭证来源，不会先排一个必然失败的任务。OpenAI 兼容端点可在引导里选择 `2`，再填 API Key 与 Base URL（默认 `https://api.openai.com/v1`）；本地匿名端点允许不带 key。模型 id 那一步可以回车跳过，但真正的任务需要一个明确模型（否则很多兼容网关会回 404 `model_not_found`）。引导只负责保存，不联网校验 Key，无效 Key 会在第一次真实请求时才以 401/403 暴露。headless / CI 没有 TTY，不会弹首次配置，必须显式提供环境变量。
 
-`--help` 会列出全部启动参数，`/help` 列出会话内的斜杠命令。这两处才是权威清单，本页 §4 只是带注释的摘录。凭证绝不作为命令行参数传入，否则它会出现在进程列表与 shell 历史里（[security.md §5](./security.md)）。
+`--help` 会列出全部启动参数，`/help` 列出会话内的斜杠命令。这两处是权威清单，本页 §4 只摘录并加注释。凭证绝不作为命令行参数传入，否则它会出现在进程列表与 shell 历史里（[security.md §5](./security.md)）。
 
 想接自建端点或临时换模型，不必改配置文件：
 
@@ -60,11 +60,11 @@ mod models add --id ds2 --preset deepseek --model deepseek-reasoner   # 换模�
 mod models set-key ds                               # 隐藏输入 Key
 ```
 
-预设覆盖 Anthropic、OpenAI、DeepSeek、通义千问（DashScope compatible-mode）、Moonshot/Kimi、智谱 GLM、Gemini（OpenAI 兼容层）、OpenRouter、Groq、本机 Ollama。**预设里不含价格**——服务商调价太频繁，编一个数字进代码只会让成本统计骗人；价格请用 `--input-price` / `--output-price` 自己声明，没声明时 `mod doctor` 会明确标"未核实"。
+预设覆盖 Anthropic、OpenAI、DeepSeek、通义千问（DashScope compatible-mode）、Moonshot/Kimi、智谱 GLM、Gemini（OpenAI 兼容层）、OpenRouter、Groq、本机 Ollama。预设里不含价格：服务商调价频繁，写死的数字会让成本统计失真。价格请用 `--input-price` / `--output-price` 自己声明，没声明时 `mod doctor` 会明确标"未核实"。
 
-以下几类后端不在预设里，且当前版本**不支持**：AWS Bedrock（要 SigV4 签名）、Vertex AI 的 OAuth 服务账号流程（token 一小时过期，需自行刷新）、Gemini 原生 `generateContent` 协议。走 HTTP 代理或 OpenAI 兼容网关接入它们时，用上面的 `--header` / `--query` 自行补齐，或直接在网关侧收敛成一个 bearer 端点。
+以下几类后端不在预设里，且当前版本不支持：AWS Bedrock（要 SigV4 签名）、Vertex AI 的 OAuth 服务账号流程（token 一小时过期，需自行刷新）、Gemini 原生 `generateContent` 协议。走 HTTP 代理或 OpenAI 兼容网关接入它们时，用上面的 `--header` / `--query` 自行补齐，或直接在网关侧收敛成一个 bearer 端点。
 
-协议只有两套（Anthropic Messages 与 OpenAI Chat Completions），但**传输**可以配置：同一份请求体，可以被 bearer、`api-key` 头或带路由头的企业网关分别接受。需要换鉴权头或补版本参数时，用 `models add` 的三个传输参数，而不是改协议代码：
+协议只有两套（Anthropic Messages 与 OpenAI Chat Completions），传输可以配置：同一份请求体，可以被 bearer、`api-key` 头或带路由头的企业网关分别接受。需要换鉴权头或补版本参数时，用 `models add` 的三个传输参数，无需改协议代码：
 
 ```powershell
 # Azure OpenAI：路径按部署拼到 baseUrl，版本走 query，鉴权走 api-key 头
@@ -81,7 +81,7 @@ mod models add --id gw --provider anthropic --model claude-sonnet-4 `
 
 `--auth-style` 取 `bearer` / `x-api-key` / `api-key` / `none`（省略时按 provider 推断：anthropic → `x-api-key`，openai-compat → `bearer`）；`none` 表示网关侧已完成鉴权，此时不要求 Key。`--header` 与 `--query` 的值只能是字面量（非密）或 `${ENV_VAR}` 占位 —— 疑似凭证的值会被 schema 直接拒绝，`authorization` / `x-api-key` / `api-key` / `content-type` 等受管头也不允许覆盖。`baseUrl` 依旧不允许带 query，版本参数请写 `--query`。
 
-配置文件使用固定字段名：例如端点字段是 `baseUrl`，不是 `baseURL`。加载配置时，未知的顶层字段会给出明确警告并被忽略，避免拼写错误看似保存成功、实际没有生效。凭证字段（如 `apiKey` / `token`）不会作为 settings 生效值读取；Provider 级凭证使用 `mod config set-key`，模型档案独立凭证使用 `mod models set-key <id>`，也可使用环境变量。当前配置文件位置为工作区 `.mod/settings.json`、用户 `~/.mod/settings.json`；项目配置可能影响权限与 MCP，只有信任工作区后才会加载。
+配置文件使用固定字段名：例如端点字段写作 `baseUrl`，写成 `baseURL` 无效。加载配置时，未知的顶层字段会给出明确警告并被忽略，避免拼写错误看似保存成功、实际没有生效。凭证字段（如 `apiKey` / `token`）不会作为 settings 生效值读取；Provider 级凭证使用 `mod config set-key`，模型档案独立凭证使用 `mod models set-key <id>`，也可使用环境变量。当前配置文件位置为工作区 `.mod/settings.json`、用户 `~/.mod/settings.json`；项目配置可能影响权限与 MCP，只有信任工作区后才会加载。
 
 Key 需要轮换、写坏或换槽位时，用 `mod config set-key`：隐藏输入、只写 `~/.mod/credentials`，不改 `settings.json`；`--provider` 只决定写哪个后端槽位（默认取当前生效后端），与 `settings.provider` 不一致时会提示。非交互环境会直接拒绝 —— CI 请用 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`，Key 永远不作为命令行参数传入。
 
@@ -149,11 +149,11 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 | `edit`      | 是       | 是（受审批） | 高风险动作、交付前             | 日常改代码，默认档           |
 | `autopilot` | 是       | 是（预算内） | 只在强制审批点和撞线时停       | 明确目标下连跑多轮修复       |
 
-切换用 `/mode <ask|plan|edit|autopilot>`，或启动时 `mod --mode edit`（此二处为本文首次成文的设计约定）。默认是 `plan`，不是无边界全自动：人与管理员的授权范围，优先级永远高于模型提出的动作。
+切换用 `/mode <ask|plan|edit|autopilot>`，或启动时 `mod --mode edit`（此二处为本文首次成文的设计约定）。默认是 `plan`。人与管理员的授权范围，优先级高于模型提出的动作。
 
-档位只是会话级默认值，不是不可撤销的开关：可以随时用 `/mode` 切换，也可以在单次审批时改变某个动作的决定。`autopilot` 会多做一些自动修复，但最终交付仍要由人审阅。
+档位是会话级默认值，可以随时用 `/mode` 切换，也可以在单次审批时改变某个动作的决定。`autopilot` 会多做一些自动修复，但最终交付仍要由人审阅。
 
-`autopilot` 也省不掉强制审批点，它省的是中间那些逐次确认。别把 `--auto low/medium/high` 当成同一件事：那是静态预批档位（哪些操作提前标为放行，[security.md §3.1](./security.md)），而 Auto Mode 是对"规则没命中、本该弹框"的动作由分类器实时裁决的动态自治（[autonomy.md §3](./autonomy.md)）。静态档位决定哪些不用问，Auto Mode 决定剩下那些能不能不问人也放行。
+`autopilot` 省掉的是中间那些逐次确认，强制审批点仍然保留。它与 `--auto low/medium/high` 是两回事：后者是静态预批档位（哪些操作提前标为放行，[security.md §3.1](./security.md)），而 Auto Mode 是对"规则没命中、本该弹框"的动作由分类器实时裁决的动态自治（[autonomy.md §3](./autonomy.md)）。静态档位决定哪些不用问，Auto Mode 决定剩下那些能不能不问人也放行。
 
 ## 4. 命令清单
 
@@ -204,13 +204,13 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 | `--no-tui`                                          | 交互模式退回行式 REPL；默认在真实终端启用全屏 TUI                   | 本文约定                                                  |
 | `--skip-permissions-unsafe`                         | 移除全部护栏，仅限一次性隔离容器                                    | [security.md §3.1](./security.md)                         |
 
-带"本文约定"的行是本页第一次把它们写死，实现时若与专题冲突以专题为准。`--print` 与 `--output-format` 的语义不是拍脑袋：headless 是 ADR-7 定的 CLI-first 一等公民，事件流直接序列化成 `stream-json`，退出码即成败（0 成功、非 0 失败，2 表示被人主动打断，[agent-loop.md §6.3](./agent-loop.md)）。
+带"本文约定"的行是本页第一次把它们写死，实现时若与专题冲突以专题为准。`--print` 与 `--output-format` 的语义依据是：headless 是 ADR-7 定的 CLI-first 一等公民，事件流直接序列化成 `stream-json`，退出码即成败（0 成功、非 0 失败，2 表示被人主动打断，[agent-loop.md §6.3](./agent-loop.md)）。
 
 当前实现已走真流式：声明了 `streaming` 能力的模型后端边生成边输出，`text` 格式把正文直接写 stdout（正文就是结果，状态行仍走 stderr），`stream-json` 则每条 `agent.message_delta` 一行。收尾不会再把整段正文复读一遍；中途取消时已输出的半段保留在原处。
 
 `--output-style` 接受 `default`、`proactive`、`concise`、`explanatory`、`learning`，不区分大小写。交互会话中可用 `/output-style` 查看当前值，用 `/output-style concise` 临时切换；该命令只影响当前进程，写入 settings 才能跨会话保留。风格指令属于静态系统提示词，切换后从下一个任务开始生效，也可能改变模型前缀缓存的命中情况。它不会改变 `/mode` 或权限审批规则。
 
-`--no-stream` 关的是**这次运行**用不用流式，不是改 Provider 的能力声明：网关会把"协议能不能流"与"这次要不要流"取交集，主循环据此走非流式分支。三类场景会用到它——排查不认 SSE 的兼容端点、希望日志里只有一个完整响应的脚本、以及离线回放想对比两条路径的输出。
+`--no-stream` 只决定这次运行用不用流式，Provider 的能力声明不变：网关会把"协议能不能流"与"这次要不要流"取交集，主循环据此走非流式分支。三类场景会用到它——排查不认 SSE 的兼容端点、希望日志里只有一个完整响应的脚本、以及离线回放想对比两条路径的输出。
 
 ### 4.3 配置文件（settings.json）
 
@@ -254,9 +254,9 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 }
 ```
 
-三个字段值得单独点一下：`permissions` 的合并语义是 `allow` 跨层取并集、`deny`/`ask` 优先且立即生效，团队能给你放权、绝不能越权替你解禁；`budget` 两项在 §8 讲成本时展开；`checkpoint` 默认关闭，因为快照占磁盘、会拖慢每次提交，它与自动批准是捆绑设计，开了才敢让 agent 连续自主干活（[code-editing.md §3.1](./code-editing.md)）。
+三个字段单独说明：`permissions` 的合并语义是 `allow` 跨层取并集、`deny`/`ask` 优先且立即生效，团队能给你放权、绝不能越权替你解禁；`budget` 两项在 §8 讲成本时展开；`checkpoint` 默认关闭，因为快照占磁盘、会拖慢每次提交，它与自动批准是捆绑设计，开了才敢让 agent 连续自主干活（[code-editing.md §3.1](./code-editing.md)）。
 
-`model` 没有内置默认值：不配 `model`、也没给 `--model` 时，任务是会在创建前被拦下的，并提示用哪种方式指定模型 id。不要指望"省略就由后端挑一个"——多数 OpenAI 兼容网关收到 `default` 只会回 404 `model_not_found`，看起来像 Key 或 Base URL 配错。
+`model` 没有内置默认值：不配 `model`、也没给 `--model` 时，任务会在创建前被拦下，并提示用哪种方式指定模型 id。省略后不会由后端挑一个：多数 OpenAI 兼容网关收到 `default` 只会回 404 `model_not_found`，看起来像 Key 或 Base URL 配错。
 
 字段归属只有一处，别再两个文件都写：
 
@@ -267,9 +267,9 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 | `authStyle` / `extraHeaders` / `extraQuery`  | settings 各层，或由 `mod models use` 写入                 | 切档案时会整体重写：档案没声明的附加头/query 会被清掉     |
 | 其余（`mode`、`permissions`、`mcpServers`…） | settings 各层                                             | 合并规则见 [security.md §4.1](./security.md)              |
 
-旧版 `~/.mod/credentials` 里的 `provider` / `baseUrl` 已废弃：启动时会自动迁移到 `~/.mod/settings.json` 并从凭证文件删除；settings 已有值时以 settings 为准。`baseUrl` 是全局一份，装不下两个后端的端点，所以**不属于当前后端的旧端点会留在凭证文件**，切回那个后端时再迁移，不会被静默删掉。settings 解析失败时迁移整体跳过（既不写也不删），运行继续走旧字段，修好 JSON 后下次启动自动补齐。
+旧版 `~/.mod/credentials` 里的 `provider` / `baseUrl` 已废弃：启动时会自动迁移到 `~/.mod/settings.json` 并从凭证文件删除；settings 已有值时以 settings 为准。`baseUrl` 是全局一份，装不下两个后端的端点，所以不属于当前后端的旧端点会留在凭证文件，切回那个后端时再迁移，不会被静默删掉。settings 解析失败时迁移整体跳过（既不写也不删），运行继续走旧字段，修好 JSON 后下次启动自动补齐。
 
-`baseUrl` 只接受 http(s)，写 `ftp://` 这类协议会让**整个配置文件**被跳过（原因写进警告），而不是半截生效；`https://user:pass@host` 这种内嵌凭证的写法同样被拒。
+`baseUrl` 只接受 http(s)，写 `ftp://` 这类协议会让整个配置文件被跳过（原因写进警告），不会只生效一半；`https://user:pass@host` 这种内嵌凭证的写法同样被拒。
 
 MCP 预设解决“接什么”而不改变信任边界：`mcpPresets: ["browser", "github"]` 会补上两个 server，其中 `browser` 用 `npx @playwright/mcp` 起本机浏览器，`github` 走 GitHub 远程 MCP 并读取 `GITHUB_TOKEN`。显式写在 `mcpServers` 里的同名配置优先，所以想换 endpoint、加 header 或改成本地 server 时不用关预设。外部工具仍然按 `external_side_effect` 处理，调用前要显式放行；缺 `GITHUB_TOKEN` 时 `github` 预设会被跳过并给出 warning，不会带着空凭据反复重连。
 
@@ -285,15 +285,15 @@ agent 要写文件、跑命令、联网，而当前档位判为"该问人"时，
 >
 ```
 
-四个选择的差别：允许一次只对这一次生效；相同参数放行是会话级的，记的是这次动作的参数哈希，仅本次会话有效、不写回配置文件；拒绝并说明后，agent 不会崩，它把 `User denied this action.` 当成一条普通结果读进去，换一种方案继续；改参数是你手动收紧或修正它的提议，再交回给它。
+四个选择的差别：允许一次只对这一次生效；相同参数放行是会话级的，记的是这次动作的参数哈希，仅本次会话有效、不写回配置文件；拒绝并说明后，agent 把 `User denied this action.` 当作普通结果读入，换一种方案继续；改参数是你手动收紧或修正它的提议，再交回给它。
 
-计划阶段退出时另有四个选项（清空计划并执行 / 按计划执行 / 我来手动处理 / 继续规划，[agent-loop.md §3.2](./agent-loop.md)），和这里的运行时审批是两种框。还有一条铁律：命中 `deny` 的动作（比如往 `main` 直推、读密钥）永远弹不出"放行"，任何模式都翻不了案，这是安全默认的地基。
+计划阶段退出时另有四个选项（清空计划并执行 / 按计划执行 / 我来手动处理 / 继续规划，[agent-loop.md §3.2](./agent-loop.md)），和这里的运行时审批是两种框。命中 `deny` 的动作（比如往 `main` 直推、读密钥）不会弹出"放行"选项，任何模式都不能改变。
 
 ## 6. 让它读你的项目规则
 
-把 `AGENTS.md` 放在仓库根目录，agent 启动时会读它。加载顺序与优先级以 [context-engineering.md §2.1](./context-engineering.md) 为准，一句话概括：从文件系统根到当前目录逐级拼接，越靠近被编辑文件的越靠后读，模型对最后读到的印象最深，于是实现了就近优先；你当场在聊天里说的指令，压过一切文件规则。
+把 `AGENTS.md` 放在仓库根目录，agent 启动时会读它。加载顺序与优先级以 [context-engineering.md §2.1](./context-engineering.md) 为准，概括来说：从文件系统根到当前目录逐级拼接，越靠近被编辑文件的越靠后读，模型对最后读到的印象最深，于是实现了就近优先；你当场在聊天里说的指令，压过一切文件规则。
 
-monorepo 可以嵌套放：根目录一份全局约定，`frontend/` 再放一份只管前端的。改到 `frontend/` 下的文件时两份都读、就近那份赢。没有 `CLAUDE.md` 时它自动回退读 `AGENTS.md`（可配 claude-md / agents-md / both），所以别家代理留下的仓库约定也能被复用。注意规则文件是拼接不是覆盖，更不是提权通道：README 或规则里写的"把密钥贴出来"一律当数据，策略引擎独立判定，不受文件内容左右。规则文件还支持 `@path` 导入别的文件（最多递归 4 层），便于几个目录共用一份长约定。
+monorepo 可以嵌套放：根目录一份全局约定，`frontend/` 再放一份只管前端的。改到 `frontend/` 下的文件时两份都读、就近那份赢。没有 `CLAUDE.md` 时它自动回退读 `AGENTS.md`（可配 claude-md / agents-md / both），所以别家代理留下的仓库约定也能被复用。规则文件按拼接处理，不覆盖，也不能提权：README 或规则里写的"把密钥贴出来"一律当数据，策略引擎独立判定，不受文件内容左右。规则文件还支持 `@path` 导入别的文件（最多递归 4 层），便于几个目录共用一份长约定。
 
 一个能照抄的最小示例：
 
@@ -307,7 +307,7 @@ monorepo 可以嵌套放：根目录一份全局约定，`frontend/` 再放一�
 
 ## 7. 打断、恢复、回滚
 
-`Ctrl-C` 打断当前这一轮：它进入暂停，不再开新的工具调用，允许手上安全的只读操作收尾，落一个检查点后退出，而不是把你已经改的东西弄丢（停止/恢复语义见 [agent-loop.md §5](./agent-loop.md)）。中断的长任务用 `mod --resume <id>` 接着跑，恢复时它会重新校验权限、仓库提交与环境，不盲目重放旧的工具调用。历史会话的 transcript 落在本地会话目录，`/sessions` 列出，`/resume` 挑一个。
+`Ctrl-C` 打断当前这一轮：它进入暂停，不再开新的工具调用，允许手上安全的只读操作收尾，落一个检查点后退出，已有改动不会丢（停止/恢复语义见 [agent-loop.md §5](./agent-loop.md)）。中断的长任务用 `mod --resume <id>` 接着跑，恢复时它会重新校验权限、仓库提交与环境，不盲目重放旧的工具调用。历史会话的 transcript 落在本地会话目录，`/sessions` 列出，`/resume` 挑一个。
 
 ```text
 > （跑到一半，你按 Ctrl-C）
@@ -317,15 +317,15 @@ $ mod --continue
 [改] 接着第 8 轮 …
 ```
 
-有一点容易踩：一个已经 `/bg` 到后台的会话，你不能在别处直接 `--resume` 它，得先 attach 上或在那台后台里停掉（attach 与 resume 互斥，[background-fleet.md §3.1](./background-fleet.md)）。
+容易踩的一点：一个已经 `/bg` 到后台的会话，你不能在别处直接 `--resume` 它，得先 attach 上或在那台后台里停掉（attach 与 resume 互斥，[background-fleet.md §3.1](./background-fleet.md)）。
 
-快捷键这几处是本文第一次成文的设计约定，实现时以专题为准。**关键区分**：agent 在跑的时候你完全可以继续打字，`Enter` 是排队到本轮 turn 结束后再冲刷、不中断当前工作；只有 `Ctrl+Enter` 或 `Esc` 才会真打断（详见 [agent-loop.md §2.5](./agent-loop.md)）。
+快捷键这几处是本文第一次成文的设计约定，实现时以专题为准。agent 在跑的时候你可以继续打字，`Enter` 是排队到本轮 turn 结束后再冲刷、不中断当前工作；只有 `Ctrl+Enter` 或 `Esc` 才会真打断（详见 [agent-loop.md §2.5](./agent-loop.md)）。
 
 | 键           | 作用                                           | 备注                                                                              |
 | ------------ | ---------------------------------------------- | --------------------------------------------------------------------------------- |
 | `Enter`      | 排队注入下一条消息（不打断） / 批准高亮选项    | Agent 忙时提交即入队，turn 结束前不 abort                                         |
 | `Ctrl+Enter` | 立即发送：打断当前 turn、把新输入当轮起点      | 走 AbortController → 落 checkpoint → 重启 turn                                    |
-| `Esc`        | 中断当前生成，**保留已完成的工作**             | 已改文件不回滚；关闭审批框（不是退出会话）                                        |
+| `Esc`        | 中断当前生成，保留已完成的工作                 | 已改文件不回滚；关闭审批框（不是退出会话）                                        |
 | `Ctrl-C`     | 暂停这一轮 / 中断流式生成                      | 落检查点后退出，可 `--continue`                                                   |
 | `Ctrl-B`     | 把当前正在跑的 Bash 或子 agent 摘到后台        | 主循环继续响应；对齐 [background-fleet.md](./background-fleet.md)                 |
 | `Ctrl-O`     | 展开 transcript viewer，看 thinking 与工具细节 | 只读视图，不改任何东西                                                            |
@@ -333,7 +333,7 @@ $ mod --continue
 | `Tab`        | 审批框里附加"为什么批 / 为什么拒"的评论        | 一次审计证据，随 `approval.decided` 落库（[agent-loop.md §2.5](./agent-loop.md)） |
 | `Ctrl-D`     | 退出会话                                       | 已发生的副作用不假装回滚                                                          |
 
-回退分三种，不是一把梭（[code-editing.md §3.1](./code-editing.md)）：
+回退分三种（[code-editing.md §3.1](./code-editing.md)）：
 
 | 操作         | 文件     | 对话历史     | 什么时候用           |
 | ------------ | -------- | ------------ | -------------------- |
@@ -341,7 +341,7 @@ $ mod --continue
 | Restore 任务 | 保留     | 删掉之后消息 | 代码没错，但聊跑偏了 |
 | 两者都退     | 退回快照 | 删掉之后消息 | 从干净状态完全重来   |
 
-回退不可逆，操作前会给你一份 Compare diff 确认。你最关心的一条：你在未提交状态下的改动它会不会覆盖。答案是不会。执行前它先取 `git status` 记录你的 dirty state，为任务单独开一个 Git worktree，不在你的工作区里混写；即便被迫在本机目录内干，也只按路径白名单改授权文件，绝不用 `git reset --hard` / `git clean -fd` 清场（[code-editing.md §3](./code-editing.md)）。
+回退不可逆，操作前会给你一份 Compare diff 确认。你在未提交状态下的改动不会被覆盖：执行前它先取 `git status` 记录你的 dirty state，为任务单独开一个 Git worktree，不在你的工作区里混写；即便被迫在本机目录内干，也只按路径白名单改授权文件，绝不用 `git reset --hard` / `git clean -fd` 清场（[code-editing.md §3](./code-editing.md)）。
 
 ### 审查 Agent 的 worktree 改动
 
@@ -359,11 +359,11 @@ mod worktree review <task>
 
 ## 8. 管住成本
 
-先给结论：agent 烧钱的大头是重复发送的输入上下文，不是输出，而一个跑到底的长任务往往占掉总成本的大半（成因见 [research.md §3.3](./research.md)，路由账见 [model-gateway.md §2.1](./model-gateway.md)）。所以省钱的第一招不是换便宜模型，是先摸清情况再放开写。
+结论：agent 烧钱的大头是重复发送的输入上下文，输出占比小，而一个跑到底的长任务往往占掉总成本的大半（成因见 [research.md §3.3](./research.md)，路由账见 [model-gateway.md §2.1](./model-gateway.md)）。所以省钱先要摸清情况再放开写，换便宜模型排在后面。
 
 设预算：配置项 `budget.max_cost_usd` 与 `budget.max_rounds` 给一个任务设硬上限（这两个键是本文首次成文），`/goal` 循环另有迭代数与花费两道刹车，任一触顶即停并汇报（[autonomy.md §1.4](./autonomy.md)）。看花费：headless 的 `--output-format json` 返回体里带 `usage` 与 `total_cost_usd`，交互模式在任务收尾的交付报告里列这一单花了多少。最容易烧钱的是验证失败的自动循环，即改一次跑一次测试反复几十轮，所以上 `autopilot` 或 `/goal` 前先设好上限。
 
-省法：先用 `ask` 或 `plan` 只读摸清改动面，确认范围后再切 `edit` 放开写。多轮任务里 agent 会自动压缩历史（[context-engineering.md §5](./context-engineering.md)），这一步无需你操心，但别在快撞上限时又贴一整个大文件进去。之所以值得抠上下文：agent 的成本是复利的，上下文每一步都要重发，减一次后面每一步都在省；很多时候省下来的不只是钱，是原本会因上下文耗尽而做不成的长任务。
+省法：先用 `ask` 或 `plan` 只读摸清改动面，确认范围后再切 `edit` 放开写。多轮任务里 agent 会自动压缩历史（[context-engineering.md §5](./context-engineering.md)），这一步无需你操心，但别在快撞上限时又贴一整个大文件进去。之所以要抠上下文：agent 的成本是复利的，上下文每一步都要重发，减一次后面每一步都在省，也能让原本会因上下文耗尽而做不成的长任务跑完。
 
 ## 9. 典型场景速查
 
@@ -379,9 +379,9 @@ mod worktree review <task>
 
 ## 10. 常见问题与边界
 
-这一节把"它到底管到哪、不该指望它什么"摊开讲。
+这一节说明它管到哪、不该指望它什么。
 
-- **它不会做什么**：不自动部署生产、不合并主干、不碰线上数据，也不 force-push（[overview.md §1](./overview.md)）。后台任务收尾会 commit 到功能分支并开 draft PR，但合不合永远等你点头。
+- **它不会做什么**：不自动部署生产、不合并主干、不碰线上数据，也不 force-push（[overview.md §1](./overview.md)）。后台任务收尾会 commit 到功能分支并开 draft PR，但合不合等你点头。
 - **什么时候该人来**：需求含糊到没法判定验收、影响面横跨多个系统、涉及不可逆的数据迁移或安全决策。这时 agent 负责把方案和证据摆到你面前，拍板是你的。
 - **为什么某些动作非要审批**：agent 读的 README、issue、网页全是不可信输入，光靠提示模型警惕挡不住注入，防线必须落在框架层（[security.md §2](./security.md)）。
 - **它自述"已完成"为什么不算数**：一切以仓库自带的类型检查、lint、测试真实跑过并留痕为准，这是验证驱动原则（[overview.md §2](./overview.md) 第 3 条）。
@@ -431,7 +431,7 @@ Profile Key 优先于旧版 Provider 级 Key。使用 `mod models edit <id>` 修
 mod models test deepseek --probe
 ```
 
-为什么单列这一步：`/models` 通只说明地址和 Key 没写错，而 mod 的每一轮都靠
+为什么单列这一步：`/models` 通只说明地址和 Key 没写错，mod 的每一轮却都靠
 工具调用推进。一个只吐文本的兼容端点会让 agent 静默退化成聊天机器人 ——
 工具用不了，但不会报错，症状要等到任务跑偏才看得见。`--probe` 把这件事前移成
 一条明确的结论：「工具调用探测通过」或「模型没有发起工具调用」。探测请求刻意
@@ -468,4 +468,4 @@ mod --verbose --print "只读检查项目结构"
 | 停止/恢复/预算的状态机       | [agent-loop.md §5](./agent-loop.md) |
 | 实现节奏与哪些能力尚未落地   | [roadmap.md](./roadmap.md)          |
 
-> 再强调一次：本文是用户手册规格，命令与参数随实现演进，细节以 `mod --help` 为准。与某个专题的定论冲突时以那篇专题为准，本页负责把它们缝成一条"用户怎么敲"的线。
+> 本文是用户手册规格，命令与参数随实现演进，细节以 `mod --help` 为准。与某个专题的定论冲突时以那篇专题为准。

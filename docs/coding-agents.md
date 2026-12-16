@@ -451,7 +451,7 @@ flowchart TD
 - **工具与扩展**：内置终端与自动调试（命令跑失败会自己修），可选浏览器调试；集成 git，可生成 commit message。
 - **权限 · 审批 · 沙箱**：审批粒度由自主度档位决定；diff 沙箱本身就是变更隔离层，不依赖模型自觉。
 - **值得借鉴的具体机制**：
-  1. 「方案 → 审批 → 应用」与 mod-agent 的 [agent-loop.md §3.2](./agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项) 同构，差别在于它把待审改动做成了一个可累积的 diff 容器，而不是一段计划文本。
+  1. 「方案 → 审批 → 应用」与 mod-agent 的 [agent-loop.md §3.2](./agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项) 同构，差别在于它把待审改动做成了一个可累积的 diff 容器，mod-agent 的是一段计划文本。
   2. 长上下文靠索引加分批审撑住，不靠把整仓库塞进 prompt，佐证 ADR-4（混合检索，不纯靠向量）与 [context-engineering.md §3](./context-engineering.md#_3-索引结构与刷新)。
   3. Go 单二进制是 Node 方案（ADR-7）的反面对照：省掉运行时依赖，代价是平台矩阵更重。mod-agent 选 Node 换来的是 SDK 可嵌入与 IPC 的 JSON 协议（[architecture.md §4](./architecture.md#_4-技术选型)）。
 - **官方链接**：GitHub: https://github.com/plandex-ai/plandex ｜ 官网: https://plandex.ai ｜ 文档: https://docs.plandex.ai/
@@ -491,18 +491,18 @@ flowchart TD
 
 #### 1.16 gptme（gptme/gptme）
 
-- **一句话看懂**：2023 年就在跑的终端 agent，比大多数同类活得久，靠的是「小核心 + 外挂生态」：核心只留 shell / patch / browser 三类工具，其余全推给插件。
+- **一句话看懂**：2023 年就在跑的终端 agent，比大多数同类活得久，靠「小核心 + 外挂生态」：核心只留 shell / patch / browser 三类工具，其余全推给插件。
 - **形态与平台**：终端 CLI（Python，pip 安装），仍活跃。
 - **是否开源 / 许可证**：开源，MIT。体量：未核实。
 - **支持模型 / 供应商**：未核实。
-- **核心架构与运行机制**：最小 agent 循环 + shell / patch / browser 三类内置工具；**Lessons**：把失败与用户的纠正沉淀成可复用的经验条目，下次同类任务带上；另有可长期自跑的持久自主 agent（命名为 Bob）。
+- **核心架构与运行机制**：最小 agent 循环 + shell / patch / browser 三类内置工具；Lessons：把失败与用户的纠正沉淀成可复用的经验条目，下次同类任务带上；另有可长期自跑的持久自主 agent（命名为 Bob）。
 - **上下文与代码检索**：Lessons 即外置经验存储；无自建代码索引（细节未核实）。
 - **编辑与变更策略**：patch 工具做增量修改。
 - **工具与扩展**：插件体系 + MCP + ACP。
 - **权限 · 审批 · 沙箱**：未核实。
 - **值得借鉴的具体机制**：
-  1. Lessons 是同类里少见的「把纠错当一等公民」的机制，方向与 mod-agent 的外置记忆一致（[context-engineering.md §5](./context-engineering.md#_5-压缩-compaction-与外置记忆)、[data-and-events.md §4](./data-and-events.md#_4-长期记忆)），差别是 gptme 记「我上次错在哪」，mod-agent 的长期记忆先记「这个项目是什么样」。
-  2. 核心越薄，跨模型时代活得越久：这是 ADR-3 工具数量克制路线的长期主义样本。
+  1. Lessons 把纠错当一等公民，同类里少见，方向与 mod-agent 的外置记忆一致（[context-engineering.md §5](./context-engineering.md#_5-压缩-compaction-与外置记忆)、[data-and-events.md §4](./data-and-events.md#_4-长期记忆)），差别是 gptme 记「我上次错在哪」，mod-agent 的长期记忆先记「这个项目是什么样」。
+  2. 核心越薄，跨模型时代活得越久，对应 ADR-3 的工具数量克制路线。
 - **官方链接**：GitHub: https://github.com/gptme/gptme
 
 #### 1.17 ForgeCode（tailcallhq/forgecode，原 antinomyhq/forge）
@@ -513,11 +513,11 @@ flowchart TD
 - **支持模型 / 供应商**：官方称 300+ 模型，经统一 provider 层；细节未核实。
 - **核心架构与运行机制**：内置 execute-plan 技能：任务先落成计划文件 `plans/{日期}-{任务}-{版本}.md`，按六步状态机推进，每步产物写回同一个文件，版本号递增。
 - **上下文与代码检索**：未核实。
-- **编辑与变更策略**：计划文件即变更账本：可审计、可续跑、可回看是哪一步走偏。
+- **编辑与变更策略**：计划文件即变更账本，可审计、可续跑、可回看是哪一步走偏。
 - **工具与扩展**：未核实。
 - **权限 · 审批 · 沙箱**：未核实。
 - **值得借鉴的具体机制**：
-  1. 「计划 = 磁盘上带版本的 Markdown」正是 [agent-loop.md §3.2](./agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项) 选的做法：进程死了计划还在，重跑能接上次版本继续，与 ADR-5 的状态外置同一立场。
+  1. 「计划 = 磁盘上带版本的 Markdown」与 [agent-loop.md §3.2](./agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项) 选的做法：进程死了计划还在，重跑能接上次版本继续，与 ADR-5 的状态外置同一立场。
   2. 把「执行计划」本身做成一个可复用的 Skill，与 [tools-and-extensions.md §6](./tools-and-extensions.md#_6-skills-·-工程流程复用) 的流程包思路一致。
 - **官方链接**：GitHub: https://github.com/tailcallhq/forgecode
 
@@ -752,7 +752,7 @@ flowchart TD
 - **工具与扩展**：SDK、SKILL.md 技能包、Managed Agents 云沙箱。
 - **权限 · 审批 · 沙箱**：长任务可下沉到云沙箱执行；细档未核实。
 - **值得借鉴的具体机制**：
-  1. 「CLI 是执行器、GUI 是调度与审查台」的双形态分工，正是 mod-agent 从 CLI 扩到控制台时（[roadmap.md](./roadmap.md) 后段阶段）该抄的架构：一份内核两个入口，而不是两个产品。
+  1. 「CLI 是执行器、GUI 是调度与审查台」的双形态分工，正是 mod-agent 从 CLI 扩到控制台时（[roadmap.md](./roadmap.md) 后段阶段）该抄的架构：一份内核两个入口，不做成两个产品。
   2. CLI 与 GUI 共享认证、技能与配置：配置归属必须在同一份文件里，否则两端行为分叉，这条直接约束 [data-and-events.md](./data-and-events.md) 的配置表设计。
   3. 原生支持 AGENTS.md + SKILL.md 两个开放约定，佐证 [data-and-events.md §4.1](./data-and-events.md#_4-1-为什么直接采用-agents-md-开放标准实证) 不自造格式的判断。
 - **官方链接**：官网: https://antigravity.google
@@ -848,7 +848,7 @@ flowchart TD
 #### 3.2 GitHub Copilot cloud agent（原 coding agent，跑在 GitHub 里）
 
 - **一句话看懂**：在 GitHub 上把一个 issue 指派给 Copilot，它就自己开分支、改代码、提一个 draft PR，你在 PR 里 review、让它改、再决定合不合。
-- **形态与平台**：不是你本地的插件，而是跑在 GitHub.com 上的云端代理。入口有：仓库 Agents 标签页、dashboard、Copilot Chat 里 `/task`、把 issue 直接 assign 给 Copilot、新建仓库时让它 seed。
+- **形态与平台**：跑在 GitHub.com 上的云端代理，不是本地插件。入口有：仓库 Agents 标签页、dashboard、Copilot Chat 里 `/task`、把 issue 直接 assign 给 Copilot、新建仓库时让它 seed。
 - **是否开源 / 许可证**：闭源，对所有付费 Copilot 套餐开放；除托管用户账号或被显式禁用的仓库外都可用。
 - **支持模型 / 供应商**：发起任务时可在下拉里选模型；若该模型支持可调推理，还能选推理强度。
 - **核心架构与运行机制**：云端执行环境（依托 GitHub Actions 基础设施）执行任务，push 代码到分支；支持 custom agents（仓库/组织/企业级自定义代理画像）和第三方 partner 的 agent apps。
@@ -981,7 +981,7 @@ flowchart TD
 
 ### 4.1 分类速览表
 
-> 这一类不是现成产品，而是搭建 agent 用的框架、系统，以及大家共同遵守的开放协议。mod-agent 的很多内部机制直接参考了这一类。
+> 这一类包括搭建 agent 用的框架、系统，以及大家共同遵守的开放协议。mod-agent 的很多内部机制直接参考了这一类。
 
 | 项目                         | 类型             | 开源                                      | 许可证                                    | 语言                     | 一句话定位                                                                                  |
 | ---------------------------- | ---------------- | ----------------------------------------- | ----------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------- |
@@ -1553,7 +1553,7 @@ Agentless 用分层定位 → 多候选补丁采样 → 测试重排选最优的
 
 - Roo Code 停服归档、Continue 只读停更、Void 弃用、gpt-engineer 归档、AutoGen 进入维护模式、SWE-agent 官方转向 mini-SWE-agent。依赖某开源项目前必须看 README 顶部的维护声明与最近提交；
 - Amazon Q CLI 开源版停更、团队转去做闭源 Kiro CLI。大厂开源 CLI 不代表长期承诺；
-- AutoCodeRover 是 Sonar 源码可用许可（非商业竞争性用途）、Crush 是 FSL-1.1-MIT（限期后转 MIT）、Claude Code 是自定义源码许可、Mastra 是双许可。源码可见不等于 OSI 开源，合规上必须逐项目核对 LICENSE；
+- AutoCodeRover 是 Sonar 源码可用许可（非商业竞争性用途）、Crush 是 FSL-1.1-MIT（限期后转 MIT）、Claude Code 是自定义源码许可、Mastra 是双许可。源码可见的项目未必是 OSI 开源，合规上必须逐项目核对 LICENSE；
 - OpenCode 迁到 anomalyco、Goose 交给 Linux 基金会 AAIF、OpenHands 改名迁组织、MetaGPT/AutoCodeRover/gpt-engineer 都换过 GitHub slug。引用仓库地址时用会自动跳转的规范 URL，并定期复核。
 
 > **对 mod-agent**：这是 [references.md](./references.md) 的维护纪律，也是 [roadmap.md](./roadmap.md) 选型阶段的检查项：每个依赖记录许可证 / 最近提交 / 归档状态 / 替代方案，锁文件固定版本（[architecture.md §5](./architecture.md#_5-代码仓库结构)已要求 SDK 版本锁死与契约测试）。
@@ -1564,13 +1564,13 @@ Agentless 用分层定位 → 多候选补丁采样 → 测试重排选最优的
 
 ① 沙箱结实 ≠ agent 出不来。Pillar Security 在 Cursor / Codex CLI / Gemini CLI / Antigravity 四款上复现 7 个绕过：agent 全程遵守规则待在沙箱里，只是写了一个文件，沙箱外某个受信任程序（Python 扩展、Git 集成、VS Code 任务、hook 引擎）稍后读/执行它，逃逸自行完成。四种失败模式：denylist 跟不上操作系统、工作区配置其实就是可执行代码、"安全"命令白名单只信命令名不信参数、特权本地守护进程在沙箱外。
 
-- **对 mod-agent**：这条直接支撑 [security.md §3.2](./security.md#_3-2-「沙箱没被打破-人却出来了」-2026-年最值得记住的一次实证)：沙箱的边界要按「agent 写出去的文件会被谁读」来划，而不是按「agent 进程能碰什么」来划。命令白名单必须连参数一起判。
+- **对 mod-agent**：这条直接支撑 [security.md §3.2](./security.md#_3-2-「沙箱没被打破-人却出来了」-2026-年最值得记住的一次实证)：沙箱的边界要按「agent 写出去的文件会被谁读」来划，不按「agent 进程能碰什么」划。命令白名单必须连参数一起判。
 
 ② 多 Agent 从"别做"变成"这样做"。Cognition 2025-06 主张默认排除多 agent，十个月后给出反转后的形态：多个 agent 贡献判断，但写入保持单线程。实测其审查 agent 在自家 coding agent 写的 PR 上平均抓到 2 个 bug（约 58% 严重级），且编码方与审查方不共享上下文时效果最好。
 
 - **对 mod-agent**：直接落到 [verification-and-multiagent.md §5.7](./verification-and-multiagent.md#_5-7-2026-年的反转-多-agent-从「别做」到「这样做」)：`Patch Reviewer` 子代理默认不给它编码过程的上下文，只给任务与验收标准。
 
-> 两条合起来说的是同一件事：边界要画在信息流上，而不是画在进程上。沙箱那条说写出去的文件是边界的一部分，多 agent 那条说共享的上下文是边界的一部分。
+> 两条合起来说的是同一件事：边界要画在信息流上。沙箱那条说写出去的文件是边界的一部分，多 agent 那条说共享的上下文是边界的一部分。
 
 ---
 

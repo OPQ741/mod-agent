@@ -8,13 +8,13 @@
 
 ### 0.0 先说结论
 
-先建立三条判断；后续章节都围绕它们展开。
+后续章节围绕下面三点展开。
 
-第一条，Claude Code 的产品形态是"模型外面那一层"。官方自己的措辞是三段式：gather context、take action、verify results，并且明确把外面这层叫 **agentic harness**：工具与模型可见的上下文都由它管理。同一个模型换一层外壳，能力差别可以非常大，这就是它值得逐条拆解的原因。
+第一，Claude Code 的产品形态是"模型外面那一层"。官方的措辞是三段式：gather context、take action、verify results，并把外面这层叫 agentic harness，工具与模型可见的上下文都由它管理。同一个模型换一层外壳，能力差别可以很大。
 
-第二条，配置是拼接而不是覆盖，权限是判定而不是提示。`CLAUDE.md` 各级文件全部拼进上下文，谁都不压掉谁；权限判定按 deny、ask、allow 的顺序走规则引擎，模型说什么不影响结论。这两件事共同解释了它为什么敢放自治权限。
+第二，配置各级叠加，权限由规则引擎判定。`CLAUDE.md` 各级文件全部拼进上下文，谁都不压掉谁；权限判定按 deny、ask、allow 的顺序走规则引擎，模型的输出不影响结论。这两点是它敢放自治权限的原因。
 
-第三条，沙箱和权限是两套独立系统，各有各的盲区。沙箱只管 Bash 子进程的文件与网络，内置的 Read、Edit、Write、WebFetch 走的是权限规则；反过来，hooks、本地 MCP server、statusline 脚本、`apiKeyHelper` 全都在沙箱外执行。只知道其中一套的人，会高估自己的隔离程度。
+第三，沙箱和权限是两套独立系统，各有盲区。沙箱只管 Bash 子进程的文件与网络，内置的 Read、Edit、Write、WebFetch 走权限规则；hooks、本地 MCP server、statusline 脚本、`apiKeyHelper` 都在沙箱外执行。只了解其中一套，会高估自己的隔离程度。
 
 ### 0.1 事实基线
 
@@ -36,7 +36,7 @@
 
 ### 0.3 一处合规提醒
 
-`anthropics/claude-code` 根目录 `LICENSE.md` 的全文只有一句："© Anthropic PBC. All rights reserved. Use is subject to Anthropic's Commercial Terms of Service."。GitHub 的 license 识别字段为空，也就是说它不是任何被登记的开源证。这个仓库公开的是 CHANGELOG、官方插件、内建 mods 源码、示例与 issue 治理流水线，CLI 实现本体不在里面。
+`anthropics/claude-code` 根目录 `LICENSE.md` 的全文只有一句："© Anthropic PBC. All rights reserved. Use is subject to Anthropic's Commercial Terms of Service."。GitHub 的 license 识别字段为空，它不属于任何已登记的开源许可证。这个仓库公开的是 CHANGELOG、官方插件、内建 mods 源码、示例与 issue 治理流水线，CLI 实现本体不在里面。
 
 本教程只陈述上述事实。能不能据此复刻某个机制，属于要另读商业条款正文的判断，本文不作结论，各专题的设计决策也不以"它这么做了"作为依据。
 
@@ -109,7 +109,7 @@ npm 这条路要单独说清，因为网上教程和它自己的徽章互相打�
 | `dontAsk`                        | 工作目录内读取加已 allow 的项，其余**一律拒绝**                                      | `⏵⏵ don't ask on`          |
 | `bypassPermissions`              | 一切，提示与安全检查都关                                                             | `⏵⏵ bypass permissions on` |
 
-两个时间点值得记住：`default` 在界面上改名 Manual 发生在 v2.1.200；v2.1.283 起，没显式配过权限模式的新会话（终端与 VS Code）**起始就是 `auto`**，而 `claude -p` 与 Agent SDK 起始仍是 `default`。也就是说，"它默认会问我"这句话已经不太成立了，默认变成"有个分类器在替我问"。
+两个时间点值得记住：`default` 在界面上改名 Manual 发生在 v2.1.200；v2.1.283 起，没显式配过权限模式的新会话（终端与 VS Code）**起始就是 `auto`**，而 `claude -p` 与 Agent SDK 起始仍是 `default`。"默认会问我"已不再成立，默认变成由分类器代为判断是否询问。
 
 有几类动作任何模式都不会自动批准：命中显式 ask 规则的调用、组织设为 ask 的 connector 工具、需要人交互的工具（`AskUserQuestion`、标了 `requiresUserInteraction` 的 MCP 工具）、critical path 上的 `rm` 与 `rmdir`、跨会话消息防护，以及 v2.1.257 起开了 `permissions.blockReadsOutsideWorkingDirectories` 之后的目录外读取。这份清单的价值在于它是"自治上限"的可执行定义。
 
@@ -152,7 +152,7 @@ npm 这条路要单独说清，因为网上教程和它自己的徽章互相打�
 
 effort 有 `low`、`medium`、`high`、`xhigh`、`max` 五档（CLI 侧还有 `ultracode` 与 `auto`）。这里有个容易踩的默认值差异：支持 effort 的模型通常默认 `high`，但 5.5 一代的 Opus、Sonnet、Haiku 默认是 `medium`，Opus 4.7 是 `xhigh`；给了模型不支持的档位，它会降级到"不超过请求值的最高可用档"，而不是报错。
 
-thinking 的开关是 `Alt+T`（当次）与 `/config` 里的 thinking 项（写 `alwaysThinkingEnabled`）。值得注意的是新模型已经关不掉它：Opus 5.5、Sonnet 5.5、Haiku 5.5、Fable 一律走 adaptive reasoning，界面直接显示 `Thinking can't be turned off`，`MAX_THINKING_TOKENS=0` 与 `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING` 对它们无效。官方还明确写了一句容易忽略的成本事实：thinking 的 token 即使被折叠或被 redact 也照常计费。
+thinking 的开关是 `Alt+T`（当次）与 `/config` 里的 thinking 项（写 `alwaysThinkingEnabled`）。新模型已经关不掉它：Opus 5.5、Sonnet 5.5、Haiku 5.5、Fable 一律走 adaptive reasoning，界面直接显示 `Thinking can't be turned off`，`MAX_THINKING_TOKENS=0` 与 `CLAUDE_CODE_DISABLE_ADAPTIVE_THINKING` 对它们无效。官方还写明一条容易忽略的成本事实：thinking 的 token 即使被折叠或被 redact 也照常计费。
 
 上下文窗口这边，1M 已经是新模型的默认档，`CLAUDE_CODE_DISABLE_1M_CONTEXT=1` 会把窗口锁回 200K。过载时用 `--fallback-model sonnet,haiku` 给一条降级链，去重后最多三个型号，且只对当轮生效。
 
@@ -181,7 +181,7 @@ managed 那一级单独说一句：它"cannot be excluded by individual settings
 
 语法是 `@path/to/import`，三条规则容易记错：相对路径按**含 import 的那份文件**解析而不是按工作目录；可以递归导入，**最多四跳**；路径里带空格要在空格前补一个反斜杠转义，而一旦给路径加引号则完全不导入。反引号与围栏代码块里的 `@` 保持字面量，不会被当导入。
 
-真正要记住的是这句原文：导入的文件"also load at launch"，并且"don't reduce its context cost"。拆文件是为了可维护性与就近生效，不是为了省上下文。想省，只有把内容移进按需加载的 path-scoped rule 或者 skill。工作目录之外的导入需要批准。
+真正要记住的是这句原文：导入的文件"also load at launch"，并且"don't reduce its context cost"。拆文件只为可维护性与就近生效，省不了上下文。想省，只能把内容移进按需加载的 path-scoped rule 或者 skill。工作目录之外的导入需要批准。
 
 ### 3.3 rules 目录与按路径生效
 
@@ -231,7 +231,7 @@ MCP 工具定义默认是**延迟加载**的，经 tool search 按需取，所�
 
 可配项有五条路径，优先级要记清：环境变量 `CLAUDE_CODE_AUTO_COMPACT_WINDOW` 最高（只接受纯 token 数），其次会话内 `/autocompact 500k`（v2.1.288 起按模型存进 `modelSettings`，更早是顶层 `autoCompactWindow`），再是 `--autocompact`、settings 的 `autoCompactWindow`（取值范围 **100000 到 1000000**，默认不设）、以及子代理 frontmatter 上单独给一份。命令与 flag 接受 `200000`、`500k`、`1M`，或者 100 到 1000 之间的裸数字（含义是千）。另有 `idleCompaction` 管"闲着也压"（v2.1.299 起），以及 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` 按百分比调触发点。
 
-一条边界值得抄进设计文档：如果某个超大文件或工具输出让上下文在压缩后立刻又满，它会**试几次之后停止自动压缩并报错**，而不是无限循环。官方对这个 thrashing 场景的处理是失败退出，不是硬撑。
+如果某个超大文件或工具输出让上下文在压缩后立刻又满，它会**试几次之后停止自动压缩并报错**，不会无限循环。官方对这个 thrashing 场景的处理是失败退出。这条边界可以抄进设计文档。
 
 ### 4.3 压缩之后什么会回来
 
@@ -251,7 +251,7 @@ MCP 工具定义默认是**延迟加载**的，经 tool search 按需取，所�
 | hook 早前注入的上下文                         | **会被一起摘要掉**（不重放）                                                       |
 | 匹配 `compact` source 的 `SessionStart` hooks | 重跑                                                                               |
 
-最后一行值得停一下：hook 注入的内容不是一等公民，它会随摘要蒸发。想让某条规则活过压缩，就得放进规则文件而不是靠 hook 注入。
+最后一行：hook 注入的内容会随摘要丢失。想让某条规则在压缩后保留，要放进规则文件，不要靠 hook 注入。
 
 手工压缩两条路：`/compact <instructions>` 全量摘要，可以带引导语（如 `/compact focus on the API changes`）；局部压缩不在 `/compact` 里，而是走 `/rewind` 菜单的 Summarize from here 与 Summarize up to here。`/clear` 不是压缩，它是换一份全新空上下文（别名 `/reset`、`/new`），参数是给**旧**会话打标签，之后同进程内还能从 rewind 菜单里那条 previous session 找回。压缩保留哪些内容还可以在 `CLAUDE.md` 里写一段 "Compact Instructions" 来控制。
 
@@ -322,7 +322,7 @@ docs/**, ./x.md    相对当前工作目录
 .env               裸文件名等同 **/.env
 ```
 
-深度语义按规则类型不同：作 `allow` 时 `Edit(src/**)` 只匹配 `<cwd>/src` 下的内容；作 `deny` 或 `ask` 时 `Read(secrets/**)` 匹配任意深度。也就是说**同一条 pattern 在放权和收权时不是同一个集合**，写 deny 时可以偷懒，写 allow 时不行。单段 `*` 不跨目录，`**` 跨。deny 与 ask 里 `!` 前缀是 gitignore 式的反向豁免。symlink 要请求路径与解析后路径都命中才 allow，deny 则任一命中即生效。
+深度语义按规则类型不同：作 `allow` 时 `Edit(src/**)` 只匹配 `<cwd>/src` 下的内容；作 `deny` 或 `ask` 时 `Read(secrets/**)` 匹配任意深度。**同一条 pattern 在放权和收权时匹配的集合不同**，写 deny 时可以写宽，写 allow 时不行。单段 `*` 不跨目录，`**` 跨。deny 与 ask 里 `!` 前缀是 gitignore 式的反向豁免。symlink 要请求路径与解析后路径都命中才 allow，deny 则任一命中即生效。
 
 网络用 `WebFetch(domain:example.com)`；`WebFetch(domain:*.example.com)` 匹配子域但**不含** `example.com` 本身；`WebFetch(domain:*)` 全域。`WebSearch` 只有裸工具名一种写法。
 
@@ -355,7 +355,7 @@ docs/**, ./x.md    相对当前工作目录
 
 优先级从高到低：managed settings（文件、MDM、claude.ai 控制台）> `--settings` > `.claude/settings.local.json` > `.claude/settings.json` > `~/.claude/settings.json` > 内置默认。同一键取最高层的值。环境变量不在这条链上，它有自己的规则：`ANTHROPIC_MODEL` 压过任何文件里的 `model`，而 `ANTHROPIC_DEFAULT_MODEL` 只在没有文件设过 `model` 时生效。
 
-managed 文件的落盘路径与 CLAUDE.md 同级目录一致，另有 `managed-settings.d/*.json` drop-in。多来源之间默认 `first-wins`，可选 `merge`（v2.1.242+）。生效时机分三种：文件类启动读取加变更热加载；MDM 与 HKCU 启动读取加每 30 分钟检查；server-managed 启动拉取加每小时轮询。有一条安全性很强的行为：**managed 文件解析失败时它拒绝启动**，而不是当作没有策略继续跑。
+managed 文件的落盘路径与 CLAUDE.md 同级目录一致，另有 `managed-settings.d/*.json` drop-in。多来源之间默认 `first-wins`，可选 `merge`（v2.1.242+）。生效时机分三种：文件类启动读取加变更热加载；MDM 与 HKCU 启动读取加每 30 分钟检查；server-managed 启动拉取加每小时轮询。**managed 文件解析失败时它拒绝启动**，不会当作没有策略继续跑。
 
 `settings-reference` 一共列了 245 个顶层键，其中约 20 个只能由 managed 层设置，包括 `allowManagedPermissionRulesOnly`、`allowManagedHooksOnly`、`allowManagedMcpServersOnly`、`blockedMarketplaces`、`strictKnownMarketplaces`、`strictPluginOnlyCustomization`、`requiredMinimumVersion`、`requiredMaximumVersion`、`allowedProviders`、`policyHelper`、`disableSideloadFlags`，以及 `sandbox.bwrapPath`、`sandbox.socatPath`、`sandbox.network.allowManagedDomainsOnly`、`sandbox.filesystem.allowManagedReadPathsOnly`。另有一小撮是例外：下层给"更严格"的值会被采纳，比如 `permissions.blockReadsOutsideWorkingDirectories`、`autoMode.classifyAllShell`、`maxEffortLevel`。
 
@@ -655,7 +655,7 @@ frontmatter 字段全集（全部可选，官方只把 `description` 标为 Reco
 | 2   | 渲染后的 `SKILL.md` 全文                           | 被调用时作为一条消息进入，并跨轮常驻（不再回读文件） |
 | 3   | 附带文件（`reference.md`、`scripts/helper.py` 等） | 模型按需 `Read`                                      |
 
-第 1 层有预算，两个数：单条 `description` 与 `when_to_use` 合并后**截断到 1,536 字符**（`skilllistingmaxdescchars` 可改），listing 总预算是**模型上下文窗口的 1%**（`skillListingBudgetFraction` 或 `SLASH_COMMAND_TOOL_CHAR_BUDGET`），超预算时从最少调用的 skill 开始丢描述。这条设计说明了一件事：装了很多 skill 之后，最先劣化的是"模型还认不认识它们"，而不是磁盘占用。正文建议控制在 500 行以内，这是 Tip 不是硬限。
+第 1 层有预算，两个数：单条 `description` 与 `when_to_use` 合并后**截断到 1,536 字符**（`skilllistingmaxdescchars` 可改），listing 总预算是**模型上下文窗口的 1%**（`skillListingBudgetFraction` 或 `SLASH_COMMAND_TOOL_CHAR_BUDGET`），超预算时从最少调用的 skill 开始丢描述。装了很多 skill 之后，最先劣化的是"模型还认不认识它们"，磁盘占用不是瓶颈。正文建议控制在 500 行以内，这是 Tip 不是硬限。
 
 调用控制三个字段一组：`disable-model-invocation: true` 表示只能人敲（连描述都不进上下文）；`user-invocable: false` 表示不出现在 `/` 菜单但模型可以调；`paths` 用 glob 限定生效范围。权限侧用 `Skill(name)` 或 `Skill(name *)` 控制可调范围，deny 整个 `Skill` 就全关。settings 侧还有一个 `skillOverrides`，取 `on`、`name-only`、`user-invocable-only`、`off`，对插件提供的 skill 无效。
 
@@ -893,7 +893,7 @@ function query({
 | 会话与持久化 | `continue`、`resume`、`resumeSessionAt`、`resumeDropsTurn`、`forkSession`、`sessionId`、`persistSession`、`title`、`sessionStore`、`sessionStoreFlush`（`batch` 或 `eager`）、`user`                                                                                                                              |
 | 进程与调试   | `pathToClaudeCodeExecutable`、`executable`、`executableArgs`、`extraArgs`、`spawnClaudeCodeProcess`、`abortController`、`stderr`、`debug`、`debugFile`、`loadTimeoutMs`、`includePartialMessages`、`promptSuggestions`、`verbatimPrompts`、`enableFileCheckpointing`、`planModeInstructions`、`projectConfigRoot` |
 
-一个必须记住的语义：`env` 是**替换**而不是合并，要保留环境就得写 `{...process.env, ...}`。`outputStyle` 不在 `Options` 里，它走 `settings`。
+`env` 会**替换**整个环境，不做合并，要保留环境就得写 `{...process.env, ...}`。`outputStyle` 不在 `Options` 里，它走 `settings`。
 
 `Query` 本身是 `AsyncGenerator<SDKMessage, void>`，方法有 20 多个：`interrupt()`、`rewindFiles(userMessageId, {dryRun?})`、`setPermissionMode()`、`setModel()`、`setMaxThinkingTokens()`、`applyFlagSettings()`（仅 TS）、`updateSettings('localSettings'|'userSettings', ...)`、`initializationResult()`、`reinitialize()`、`supportedCommands()`、`supportedModels()`、`supportedAgents()`、`mcpServerStatus()`、`getContextUsage({detail?})`、`readFile(path, {maxBytes?, encoding?})`、`reloadPlugins()`、`reloadSkills()`、`reloadOutputStyles()`、`accountInfo()`、`reconnectMcpServer()`、`toggleMcpServer()`、`setMcpServers()`、`readMcpResource()`、`streamInput(stream)`、`stopTask()`、`close()`。其中 `interrupt()`、`setModel()`、`setPermissionMode()`、`applyFlagSettings()` **只在流式输入模式下可用**，这个约束很容易在集成时才撞上。
 
@@ -919,7 +919,7 @@ canUseTool: async (toolName, input, opts) => {
 
 `opts` 给到 `signal`、`suggestions?`、`blockedPath?`、`mcpServer?`、`decisionReason?`、`defaultToNo?`、`suppressAlwaysAllowRule?`、`toolUseID`、`agentID?`、`requestId`。返回 `allow` 时可带 `updatedInput` 与 `updatedPermissions`；`PermissionUpdate` 的动作有 `addRules`、`replaceRules`、`removeRules`、`setMode`、`addDirectories`、`removeDirectories`，`destination` 取 `userSettings`、`projectSettings`、`localSettings`、`session`、`cliArg`。
 
-两条容易致命的行为要写进集成文档。**权限 prompt 不会超时**，回调不返回就是永久挂住；被 `allowedTools` 或 `bypassPermissions` 预批的调用**永远不会**触发 `canUseTool`（SDK 会发一条 `CLAUDE_SDK_CAN_USE_TOOL_SHADOWED` warning）。也就是说：想对每一个工具调用做门禁，唯一可靠的位置是 `PreToolUse` hook。无人值守要么 `permissionPrompts: 'none'`，要么 `permissionMode: 'dontAsk'`。子代理继承父模式，只有父是 `default`、`dontAsk` 或 `plan` 时，其定义里的 `permissionMode` 才生效。
+两条容易致命的行为要写进集成文档。**权限 prompt 不会超时**，回调不返回就是永久挂住；被 `allowedTools` 或 `bypassPermissions` 预批的调用**永远不会**触发 `canUseTool`（SDK 会发一条 `CLAUDE_SDK_CAN_USE_TOOL_SHADOWED` warning）。想对每一个工具调用做门禁，唯一可靠的位置是 `PreToolUse` hook。无人值守要么 `permissionPrompts: 'none'`，要么 `permissionMode: 'dontAsk'`。子代理继承父模式，只有父是 `default`、`dontAsk` 或 `plan` 时，其定义里的 `permissionMode` 才生效。
 
 ### 13.5 进程内 MCP 工具
 
@@ -951,7 +951,7 @@ MCP 与 skills 在 SDK 侧的配置：`mcpServers` 支持 `stdio`、`sse`、`htt
 
 ### 13.7 对 mod-agent
 
-SDK 这一层恰好就是 mod-agent 的目标形态，所以它的每个设计选择都值得对照读。四点值得直接吸收进 [architecture.md](./architecture.md)。第一，**CLI 与 SDK 是同一个 runtime 的两个前端**，SDK 通过子进程复用 CLI 而不是复制逻辑，这解决了"两边行为漂移"这个几乎必然出现的问题；我们的 Model Gateway 与 Runtime 分层已经具备这个条件，应当把"CLI 与编程接口共用一个内核进程"写成 ADR。第二，`Options` 那份 80 字段的分组表是一份现成的公共 API 需求清单，可以按组去核对 [development-guide.md](./development-guide.md) 里的模块接口是否有对应位置。第三，"预批的调用不会触发 `canUseTool`、要门禁就去 `PreToolUse`"这个坑，正是我们[security.md §4](./security.md) 判定引擎必须**只有一个判定点**的反面教材：两套并存的门禁入口一定会出现被静默跳过的路径。第四，`settingSources: []` 与 `excludeDynamicSections` 说明它把"多租户隔离"与"prompt cache 复用"当成一等配置面，建议进 [model-gateway.md §2](./model-gateway.md) 与 [context-engineering.md §3](./context-engineering.md)。
+SDK 这一层正是 mod-agent 的目标形态。下面四点可直接吸收进 [architecture.md](./architecture.md)。第一，**CLI 与 SDK 是同一个 runtime 的两个前端**，SDK 通过子进程复用 CLI 而不是复制逻辑，这解决了"两边行为漂移"这个几乎必然出现的问题；我们的 Model Gateway 与 Runtime 分层已经具备这个条件，应当把"CLI 与编程接口共用一个内核进程"写成 ADR。第二，`Options` 那份 80 字段的分组表是一份现成的公共 API 需求清单，可以按组去核对 [development-guide.md](./development-guide.md) 里的模块接口是否有对应位置。第三，"预批的调用不会触发 `canUseTool`、要门禁就去 `PreToolUse`"这个坑，正是我们[security.md §4](./security.md) 判定引擎必须**只有一个判定点**的反面教材：两套并存的门禁入口一定会出现被静默跳过的路径。第四，`settingSources: []` 与 `excludeDynamicSections` 说明它把"多租户隔离"与"prompt cache 复用"当成一等配置面，建议进 [model-gateway.md §2](./model-gateway.md) 与 [context-engineering.md §3](./context-engineering.md)。
 
 ## 14. 版本演进与容易踩的过时说法
 
@@ -1014,4 +1014,4 @@ v2.1.300 发布于 2026-08-14，CHANGELOG 共 421 个版本节、9,073 行（从
 | 横向看别家怎么做同一件事                 | [coding-agents.md](./coding-agents.md)                                                                                           |
 | 本文引用了哪些一手页面、页面路径变更对照 | [references.md](./references.md) §15                                                                                             |
 
-> 本文所有事实基线是 Claude Code v2.1.300 与 2026-08-15 抓取的官方文档。这个产品每周发版，如果你按本文某条命令敲不出来，第一反应应该是查版本，而不是改命令。
+> 本文所有事实基线是 Claude Code v2.1.300 与 2026-08-15 抓取的官方文档。这个产品每周发版，按本文某条命令敲不出来时，先查版本。

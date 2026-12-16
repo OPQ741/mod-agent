@@ -24,7 +24,7 @@ Dynamic Workflows 使用 JavaScript 脚本描述编排逻辑，再由运行时�
 | 适用规模        | 几个到十几个子 agent                           | 几十到几百个                      |
 | 灵活性          | 高，可边干边调整                               | 分支固定，需先写脚本              |
 
-关键判断：Workflow 不是另一套多 Agent 底座，而是复用已有的子 agent 原语。一个子 agent 怎么派生、异步任务怎么用 `<task-notification>` 通知回来、并行写文件怎么用 worktree 隔离，这些原封不动复用 [verification-and-multiagent.md §5](./verification-and-multiagent.md#_5-多-agent-策略) 的实现；Workflow 只在上面加了一层确定性脚本 + 并发/预算/续跑的壳。
+Workflow 复用已有的子 agent 原语，没有另建一套多 Agent 底座。一个子 agent 怎么派生、异步任务怎么用 `<task-notification>` 通知回来、并行写文件怎么用 worktree 隔离，这些原封不动复用 [verification-and-multiagent.md §5](./verification-and-multiagent.md#_5-多-agent-策略) 的实现；Workflow 只在上面加了一层确定性脚本 + 并发/预算/续跑的壳。
 
 ## 2. 一段 Workflow 脚本长什么样
 
@@ -128,7 +128,7 @@ flowchart LR
 - barrier：9 + 1 + 1 = 11 min（A、C 各干等 8 分钟）
 - pipeline：仍是最慢那条链 = 11 min，但 A 在 3 min 时就全部完成了，它的结果早 8 分钟可用。
 
-所以对结果要逐个消费的场景（找到一个就验证一个），pipeline 的优势不在总时长，而在首个结果的到达时间和中间不被拖住。这就是为什么规则说拿不准就 pipeline。
+所以对结果要逐个消费的场景（找到一个就验证一个），pipeline 的优势不在总时长，而在首个结果的到达时间和中间不被拖住，所以规则说拿不准就 pipeline。
 
 > 一个把编程模型做成工具、还在工具描述里教模型别乱设 barrier、拿不准就 pipeline 的系统，其实是在替模型提前堵掉一类经典并发反模式。
 
@@ -159,7 +159,7 @@ flowchart LR
 
 **软性警告阈值**（不是硬拦）：一次 workflow 派超过 **25 个 agent** 或预计烧 **1.5M token** 时，运行时给一条"Large workflow"提示，用户可继续或取消。这条警告不是护栏（护栏是上面 1000 总数），是"你确定吗"的止损点——几百个 agent 并行铺开时，人类 review 成本已经压不住，让用户在开跑前有一秒反思。
 
-第四道不是上限而是预算。如果给这轮任务下过 token 目标（`+500k` 式指令），`budget` 就把它变成硬天花板：`budget.total` 是目标、`budget.spent()` 是已花、`budget.remaining()` 是剩余；花到顶再调 `agent()` 就抛错。这让脚本能按预算动态决定深度：
+第四道是预算，而非数量上限。如果给这轮任务下过 token 目标（`+500k` 式指令），`budget` 就把它变成硬天花板：`budget.total` 是目标、`budget.spent()` 是已花、`budget.remaining()` 是剩余；花到顶再调 `agent()` 就抛错。这让脚本能按预算动态决定深度：
 
 ```javascript
 while (budget.total && budget.remaining() > 50_000) {

@@ -9,8 +9,8 @@
 
 它们仍共享一个前提：会话与启动它的终端相连。终端关闭后，进程组可能收到信号并停止。长任务因此需要独立的监管与恢复机制，后台运行便成为第三项能力。
 
-- **`/bg`** 将当前会话切换到后台运行，释放当前终端；
-- **`claude agents`** 列出后台会话及其状态，供用户查看和重新连接。
+- `/bg` 将当前会话切换到后台运行，释放当前终端；
+- `claude agents` 列出后台会话及其状态，供用户查看和重新连接。
 
 结合定时调度、并行编排和后台监管，任务可以在终端关闭后继续运行；用户可从新的终端查看状态并接管会话。
 
@@ -22,13 +22,13 @@
 | 空间轴 | Workflow | 会话内部怎么并行铺开           |
 | 脱离轴 | `/bg`    | 会话本身怎么脱离终端、关掉也活 |
 
-字符串里把这层意思说得最直白的一句是："Sessions keep running if you close the terminal." 会话不再是终端的附属物。脱终端是发射后改成异步照看，不是发射后不管：会话继续跑，需要你的时候（比如一个只有你能拍板的问题）在表里亮个状态，你有空再回去。
+字符串里对这层意思最直接的一句是："Sessions keep running if you close the terminal." 会话不再依附于终端。脱终端后改为异步照看：会话继续跑，需要你的时候（比如一个只有你能拍板的问题）在表里亮个状态，你有空再回去。
 
 ## 2. /bg：把会话从终端上摘下来
 
-`/bg` 的自我介绍一句话："/bg detaches this session to run in the background"。配套引导更直白："/bg this session, then run `claude agents` in a new terminal"。一个动作把会话推到后台，另一个动作在别的终端把它捞回来。
+`/bg` 的自我介绍一句话："/bg detaches this session to run in the background"。配套引导是： this session, then run `claude agents` in a new terminal"。一个动作把会话推到后台，另一个动作在别的终端把它捞回来。
 
-摘下来之后会话不会变哑：它还在跑、还可能需要你，只是你此刻不在面前。这与本地脱离、手机 attach 回来、进程始终由后台守着的跨端体验是同一个底座：会话在本地、手机、常驻三处之间倒手，靠的就是会话不绑终端这一条。
+摘下来之后会话仍在运行，也可能需要你，只是你此刻不在面前。本地脱离、手机 attach 回来、进程始终由后台守着，这几种跨端体验共用同一个底座：会话在本地、手机、常驻三处之间切换，依赖的是会话不绑终端。
 
 ## 3. claude agents：一张表管所有后台会话
 
@@ -36,11 +36,11 @@
 
 `claude agents` 是一个正经的 Commander 子命令（描述："Manage background agents"），带一小组动作：
 
-| 命令                 | 干什么                                                   |
-| -------------------- | -------------------------------------------------------- |
-| `claude agents`      | 列出后台会话及其**状态标识**，帮助用户识别需要处理的任务 |
-| `claude attach <id>` | 在当前终端把某一个打开接管                               |
-| `claude logs <id>`   | 翻它最近的输出                                           |
+| 命令                 | 干什么                                               |
+| -------------------- | ---------------------------------------------------- |
+| `claude agents`      | 列出后台会话及其状态标识，帮助用户识别需要处理的任务 |
+| `claude attach <id>` | 在当前终端把某一个打开接管                           |
+| `claude logs <id>`   | 翻它最近的输出                                       |
 
 **状态色背后的数据契约**（Claude Code `agent-view.md` 实证，出处：https://code.claude.com/docs/en/agent-view ）：一张表只画一个"状态"是不够的，真实 Claude Code 把状态拆成三层字段，各回答一个问题：
 
@@ -50,23 +50,23 @@
 | `status`     | `busy` / `waiting` / `idle`                                                                 | 现在有没有 CPU 在跑？ |
 | `waitingFor` | `permission prompt` / `input needed` / `sandbox request` / `worker request` / `dialog open` | 卡住的话卡在谁身上？  |
 
-三层组合起来才能画出正确的状态色：一个 `state=working, status=idle` 的会话是"卡住等你回答"（红色高亮），一个 `state=working, status=busy` 的会话是"正常在跑"（绿色），一个 `state=blocked, waitingFor=worker request` 是"在等 worker 认领"（黄色）。mod-agent 的 `BackgroundSessions` 表 schema 就按这三列建，颜色是渲染层的映射，不是数据本身。
+三层字段组合起来决定状态色：一个 `state=working, status=idle` 的会话是"卡住等你回答"（红色高亮），一个 `state=working, status=busy` 的会话是"正常在跑"（绿色），一个 `state=blocked, waitingFor=worker request` 是"在等 worker 认领"（黄色）。mod-agent 的 `BackgroundSessions` 表 schema 就按这三列建，颜色是渲染层的映射，不是数据本身。
 
 detach 时的 in-flight 工作**必须一起搬去后台**——包括后台 shell、后台子 agent、dynamic workflows、`/loop` 定时任务、artifact 自动回复；只搬会话文本、丢下这些异步活不算真的 detach。反过来，`Ctrl+T` 在 agents 视图里 **pin** 一个会话，可以让它不被 1 小时不 attach 自动回收，是"我就想让它明早还在跑"的用户级例外。
 
-列表中的**状态色**用于标记需要用户处理的会话，减少逐个连接检查的次数。列表里可直接**空格回一句、回车进去接管**。
+列表中的状态色用于标记需要用户处理的会话，减少逐个连接检查的次数。列表里可直接按空格回一句，按回车进去接管。
 
 ### 3.1 一条会咬人的规则：attach 与 resume 互斥
 
 一个会话如果已经作为后台 agent 在跑，你没法在别处直接 `--resume` 它。它现在是个后台 agent，去 `claude agents` 里 attach 上它，或先在那儿把它停掉，才能在这边 resume。
 
-**同一个会话不允许被两处同时接管。** 后台会话不是可随便复制的一份状态，它有唯一归属、必须被独占接管，它是个活进程。
+同一个会话不允许被两处同时接管。后台会话是一个活进程，有唯一归属，必须被独占接管。
 
 ## 4. 表面之下：一台本地进程舰队监管器
 
 撑起"关了终端也不掉、崩了还能回来"的，是二进制字符串里那近 80 个 `tengu_bg_*` 事件名拼出来的一台监管器。
 
-> 证据口径要先讲明：这些事件名是二进制里逐字读到的，实打实；但每个事件在什么条件下发、彼此怎么串成状态机，没有对应源码可查（快照里 `grep -rlF 'tengu_bg_'` 命中 0 个文件），只能从事件名加周边压缩代码往里推。下面"它在干什么"，名字是硬的、逻辑是推的。
+> 证据口径：这些事件名是二进制里逐字读到的；每个事件的触发条件、彼此如何串成状态机，没有对应源码可查（快照里 `grep -rlF 'tengu_bg_'` 命中 0 个文件），只能从事件名加周边压缩代码推断。下面"它在干什么"中，事件名是读到的，逻辑是推断的。
 
 把事件按名字聚一下，浮出五六个子系统，各管一摊，像一台小号进程主管（量级接近 systemd / pm2 的一个子集）：
 
@@ -99,9 +99,9 @@ flowchart TB
 
 1. 由 `_worker_spawn` 诞生，登进那本叫 **roster** 的花名册；
 2. 跑着跑着莫名没了记 `_vanished`、卡住不动记 `_stalled`；
-3. 监管器不会当没看见，从 `_respawn` / `_respawn_unconfirmed_bail` 推，它判要不要重生，且重生前先确认是真死、不是网络抖一下，免得同一个活起两份；
+3. 监管器据 `_respawn` / `_respawn_unconfirmed_bail` 推断，会判断要不要重生，且重生前先确认确实已死、排除网络抖动，避免同一个活起两份；
 4. 内存吃紧时，退休占内存又不紧要的 worker，给要紧的腾地方；
-5. 刚接手发现一堆没主的进程（上一个 daemon 没干净退），用 `_adopt` / `_orphan_reap` / `_roster_orphan_adopted` 认领回来，而不是放任它们变成僵尸。
+5. 刚接手发现一堆没主的进程（上一个 daemon 没干净退），用 `_adopt` / `_orphan_reap` / `_roster_orphan_adopted` 认领回来，避免它们变成僵尸。
 
 把这一生按时间画出来，能看清"监管器在哪些点上插了手"：
 

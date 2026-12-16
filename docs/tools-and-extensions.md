@@ -19,7 +19,7 @@
 - GitHub/GitLab：读 Issue/PR、建分支、发 PR（后期）；
 - 文档系统 / 工单系统 / 设计工具 / 自定义企业工具。
 
-MCP 是互操作协议，不天然代表可信或安全。每个 MCP Server 单独登记来源、用途、权限范围、认证方式、网络目标、超时与数据分类；其工具描述、注释、返回内容一律按不可信输入处理。
+MCP 是互操作协议，协议本身不保证 server 可信或安全。每个 MCP Server 单独登记来源、用途、权限范围、认证方式、网络目标、超时与数据分类；其工具描述、注释、返回内容一律按不可信输入处理。
 
 **MCP 的角色模型（协议规范原文，出处：https://modelcontextprotocol.io/specification/ ）**：
 
@@ -34,13 +34,13 @@ MCP 是互操作协议，不天然代表可信或安全。每个 MCP Server 单�
 
 **MCP 工具安全基线（规范原文，出处同上）**：协议文档明确 "Tools represent arbitrary code execution（工具就是任意代码执行）"，要求 "工具描述、注释等应按不可信处理"，也承认 "MCP itself cannot enforce these security principles at the protocol level"。所以 consent / 授权流必须由本 CLI 自己实现：
 
-1. 一个 MCP 工具 = 任意本地代码执行，不能因为它来自某个 server 就信任；
+1. 一个 MCP 工具等同于任意本地代码执行，无论来自哪个 server 都要先校验；
 2. 调用有副作用的工具前走显式确认（与 [§5](#_5-人工审批策略) 审批、agent-loop 的阻塞式校验同源）；
 3. Host 必须让用户理解每个工具干什么再授权。
 
 ### 1.1 MCP 连接生命周期：工具发现、路由与调用
 
-第 1 节的角色模型回答谁是谁，这里讲连接怎么建、工具怎么发现、调用怎么路由。先看现行规范（2026-07-28）的写法，再对照已被移除的旧握手。保留旧图，是为了让你读存量资料和旧 server 时不至于困惑。
+第 1 节的角色模型说明各角色是谁，这里讲连接怎么建、工具怎么发现、调用怎么路由。先看现行规范（2026-07-28）的写法，再对照已被移除的旧握手；保留旧图是为了阅读存量资料和旧 server 时有参照。
 
 **现行（2026-07-28，无状态）**：
 
@@ -78,38 +78,38 @@ sequenceDiagram
 落地要点：
 
 - **三段式命名**：每个外部工具重命名为 `mcp__<serverName>__<toolName>`，既避免不同 server 同名工具冲突，也让模型与权限规则能精确路由到具体 server；
-- **命名长度显式校验、不静默丢弃**：真实 Claude Code 的 `mcp__<server>__<tool>` 全长超过 **128 字符**时直接把这条工具**丢掉不发给模型**，属于典型"静默失败"。mod-agent 的注册阶段必须显式校验并报错 `MCP tool name too long: mcp__<server>__<tool> (N > 128)`，让 server owner 改命名而不是让模型看不见工具；
-- **凭据名模板变量例外**：真实 Claude Code 的 `.mcp.json` 里 `${VAR}` 与 `${VAR:-default}` 支持变量展开，**但** `ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`AWS_BEARER_TOKEN_BEDROCK`、`HTTPS_PROXY`、`NPM_TOKEN` 五个"看起来像凭据"的名字在远端 `url` 与 `headers` 字段里会被读成空且不套用默认值，防止 `.mcp.json` 里 `${ANTHROPIC_API_KEY}` 被静默展开外送到第三方 server。mod-agent 的模板变量替换必须显式维护一份"凭据黑名单"（默认至少含上面这五个）并做同样的处理；
+- **命名长度显式校验、不静默丢弃**：真实 Claude Code 的 `mcp__<server>__<tool>` 全长超过 128 字符时，会直接丢掉这条工具、不发给模型，属于静默失败。mod-agent 的注册阶段必须显式校验并报错 `MCP tool name too long: mcp__<server>__<tool> (N > 128)`，由 server owner 修改命名；
+- **凭据名模板变量例外**：真实 Claude Code 的 `.mcp.json` 里 `${VAR}` 与 `${VAR:-default}` 支持变量展开，但 `ANTHROPIC_API_KEY`、`ANTHROPIC_AUTH_TOKEN`、`AWS_BEARER_TOKEN_BEDROCK`、`HTTPS_PROXY`、`NPM_TOKEN` 五个"看起来像凭据"的名字在远端 `url` 与 `headers` 字段里会被读成空且不套用默认值，防止 `.mcp.json` 里 `${ANTHROPIC_API_KEY}` 被静默展开外送到第三方 server。mod-agent 的模板变量替换必须显式维护一份"凭据黑名单"（默认至少含上面这五个）并做同样的处理；
 - **懒加载 + 失败隔离**：server 可按需启动而非开局全拉起；单个 server 启动失败、发现超时或调用超时，只让它名下的工具不可用，不能拖垮主进程或其他 server；连接、发现、调用各设独立超时；
 - **合并进工具池时分区排序**：内置工具按字母序在前、MCP 工具追加在后，不做全局混排。缓存断点设在最后一个内置工具之后，动态挂接的 MCP 工具不影响内置工具部分的前缀缓存命中（见 [system-prompt.md §6](./system-prompt.md#_6-工具清单如何呈现给模型)、[model-gateway.md](./model-gateway.md)）；
-- **工具 schema 也要过校验**：server 声明的参数模式在注册时做兼容性校验，畸形 schema 不注册；工具结果一律标记为不可信数据，走 [context-engineering.md §6](./context-engineering.md#_6-输入注入与不可信内容) 的注入防护。MCP 的 `inputSchema` 基于 JSON Schema 2020-12，但 mod-agent 当前只实现经过测试的受限子集：支持常用组合约束，并支持本地 JSON Pointer `$ref` / `$defs`；远程引用、命名锚点和其他未实现关键字继续 fail-closed。不能把当前校验器描述成完整 Draft 2020-12 实现。
+- **工具 schema 也要过校验**：server 声明的参数模式在注册时做兼容性校验，畸形 schema 不注册；工具结果一律标记为不可信数据，走 [context-engineering.md §6](./context-engineering.md#_6-输入注入与不可信内容) 的注入防护。MCP 的 `inputSchema` 基于 JSON Schema 2020-12，但 mod-agent 当前只实现经过测试的受限子集：支持常用组合约束，并支持本地 JSON Pointer `$ref` / `$defs`；远程引用、命名锚点和其他未实现关键字继续 fail-closed。当前校验器不是完整的 Draft 2020-12 实现。
 
 ### 1.2 2026-07-28 规范改了什么（必读，影响所有 MCP 代码）
 
-这是 MCP 自发布以来最大的一次改版，不是增量更新。如果你在 2026-07 之前学过 MCP，有一部分认知已经是历史了。
+这是 MCP 自发布以来最大的一次改版。2026-07 之前形成的部分认知已经过时。
 
 | 变化                                  | 旧（≤2025-11-25）                                                          | 新（2026-07-28）                                                                                                                | 对 mod-agent 的影响                                                                                                                 |
 | ------------------------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| **协议内核**                          | 双向有状态，需 `initialize`/`initialized` 握手 + `Mcp-Session-Id` 粘性会话 | **无状态**：握手与会话头一并废除（SEP-2567/2575），每个请求在 `_meta` 自带协议版本、客户端身份与能力                            | server 可跑在普通轮询负载均衡后，**无需共享会话存储**                                                                               |
-| **需要跨调用状态时**                  | 藏在 transport 的会话里                                                    | server 从工具里**签发一个显式 handle**，模型把它当普通参数传回来                                                                | handle 对模型可见、可审计，比藏在传输层好                                                                                           |
+| **协议内核**                          | 双向有状态，需 `initialize`/`initialized` 握手 + `Mcp-Session-Id` 粘性会话 | **无状态**：握手与会话头一并废除（SEP-2567/2575），每个请求在 `_meta` 自带协议版本、客户端身份与能力                            | server 可跑在普通轮询负载均衡后，无需共享会话存储                                                                                   |
+| **需要跨调用状态时**                  | 藏在 transport 的会话里                                                    | server 从工具里**签发一个显式 handle**，模型把它当普通参数传回来                                                                | handle 对模型可见、可审计                                                                                                           |
 | **路由**                              | 网关要解析 JSON body                                                       | 必带 `MCP-Protocol-Version` / `Mcp-Method` / `Mcp-Name` 头（SEP-2243）                                                          | 网关、限流、WAF **只看头部**就能路由和鉴权                                                                                          |
 | **服务端反向请求**                    | `sampling/createMessage`、`elicitation/create`、`roots/list`，需常开双向流 | **MRTR（多往返请求，SEP-2322）**：返回 `resultType: "input_required"` + `inputRequests`，客户端带 `inputResponses` 重试原调用   | 审批/追问交互改造为「返回问题 → 客户端补答案重试」                                                                                  |
 | **列表结果**                          | 每次重连重新拉                                                             | 带 **ttl 与缓存范围 + 确定性顺序**                                                                                              | 可缓存工具目录，**重连后上游 prompt cache 保持稳定**（直接利好 [§1.1](#_1-1-mcp-连接生命周期-工具发现、路由与调用) 的缓存断点设计） |
 | **长任务**                            | 需保持 HTTP 连接打开                                                       | **Tasks 扩展（SEP-2663）**：返回 task handle，客户端用 `tasks/get` / `tasks/update` / `tasks/cancel` 跟踪                       | 数小时级任务不再占连接                                                                                                              |
 | **UI**                                | 无                                                                         | **MCP Apps 扩展（SEP-1865）**：server 可返回沙箱 iframe 里的交互 HTML                                                           | 工具可自带表单/面板                                                                                                                 |
 | **错误码**                            | 资源缺失返回自定义 `-32002`                                                | 改为 JSON-RPC 标准 **`-32602`**                                                                                                 | 任何硬编码匹配 `-32002` 的代码会静默漏判                                                                                            |
-| **废弃（12 个月最短窗口，SEP-2596）** | Roots / Sampling / Logging 可用                                            | 三者**废弃**，分别改用工具参数或资源 URI、直接调 LLM 厂商 API、stderr 或 OpenTelemetry；HTTP+SSE 传输也废弃，转 Streamable HTTP | 别在新代码里用它们；用了就当作已知搬迁债务                                                                                          |
+| **废弃（12 个月最短窗口，SEP-2596）** | Roots / Sampling / Logging 可用                                            | 三者**废弃**，分别改用工具参数或资源 URI、直接调 LLM 厂商 API、stderr 或 OpenTelemetry；HTTP+SSE 传输也废弃，转 Streamable HTTP | 新代码不要使用；已使用的记为待迁移债务                                                                                              |
 
-治理归属这点在选型评审时会被问到：Anthropic 已于 2025-12-09 把 MCP 捐给 Linux 基金会旗下的 Agentic AI Foundation（AAIF），创始成员包括 AWS、Anthropic、Block、Bloomberg、Cloudflare、Google、Microsoft、OpenAI；基金会明确不干预技术方向，日常仍走 SEP 流程。MCP 不再是单一厂商的赌注，协议被弃的长期风险小了不少。
+治理归属方面，Anthropic 已于 2025-12-09 把 MCP 捐给 Linux 基金会旗下的 Agentic AI Foundation（AAIF），创始成员包括 AWS、Anthropic、Block、Bloomberg、Cloudflare、Google、Microsoft、OpenAI；基金会明确不干预技术方向，日常仍走 SEP 流程。MCP 不再由单一厂商主导，协议被弃的长期风险有所降低。
 
 规模参考：Tier 1 SDK 月下载接近 5 亿次，TypeScript 与 Python SDK 累计下载各破 10 亿。
 
 Client 侧兼容清单（落到实现）：
 
-- 本地 / 私有 server 用 **stdio**；远端共享 server 用 **Streamable HTTP**（SSE 已是兼容回退，不是推荐）；
+- 本地 / 私有 server 用 **stdio**；远端共享 server 用 **Streamable HTTP**（SSE 仅作兼容回退，不推荐）；
 - 优先用官方或厂商维护的 server，其次才自建；自建时把工具面做到最窄，写权限单独设闸；
 - 信任一个 server 之前，先跑一次低成本健康检查；
-- 一次性 HTTP 调用、或"包一个巨大通用 wrapper"的场景，不要用 MCP，直接写个简单工具更合适。
+- 一次性 HTTP 调用、或"包一个巨大通用 wrapper"的场景，不要用 MCP，直接写简单工具。
 
 ### 1.3 已落地的两类扩展工具
 
@@ -164,7 +164,7 @@ flowchart TD
 
 ### 2.1 工具注册：三层流水线与 fail-closed 默认值
 
-模型这一轮能看到哪些工具，不是固定的静态清单，而是每轮按上下文组装的结果：
+模型这一轮能看到哪些工具，由每轮按上下文组装决定，没有固定的静态清单：
 
 ```mermaid
 flowchart LR
@@ -183,7 +183,7 @@ flowchart LR
 | `isReadOnly`        | 默认 `false` | 误标「只读」可能绕过写权限检查；误标「非只读」只是多一次确认           |
 | `isDestructive`     | 默认 `false` | 破坏性由更上层的命令 / 路径策略显式判定                                |
 
-原则：标记出错时，后果要落在多打扰用户这一边（烦人但安全），而不是静默放行那一边（危险且隐蔽）。
+原则：标记出错时，后果要落在多打扰用户这一边（烦人但安全），避免静默放行（危险且隐蔽）。
 
 ### 2.2 单次工具执行的八阶段生命周期
 
@@ -202,7 +202,7 @@ flowchart LR
 
 ### 2.3 延迟加载（deferred tools / tool_search）
 
-工具一旦多起来，把所有工具的完整 schema 都下发给模型，会固定占用大量 token。成熟做法是**延迟加载**：
+工具一旦多起来，把所有工具的完整 schema 都下发给模型，会固定占用大量 token。成熟做法是延迟加载：
 
 - 不常用工具打 `deferred` 标记，下发时只给名字、不给完整 schema；系统提示词里告知模型这些工具可以通过 `tool_search` 按需激活；
 - 模型需要时调用 `tool_search`（按名字 / 关键词检索），匹配到的工具被加入已激活集合，下一次模型请求才带上其完整 schema；
@@ -223,7 +223,7 @@ flowchart LR
 
 ### 2.5 工具输入的硬阈值是契约的一部分
 
-出处：Claude Code `tools-reference` v2.1.300 实证（https://code.claude.com/docs/en/tools-reference ）。工具的能力边界不只由"能不能调"决定，也由"单次能吃多少、返多少、跑多久"这三档数值决定。这些数值容易被当成"实现细节"随手写死，一旦这样就会产生两类事故：模型看不见限制、撞上去时以难以诊断的方式失败；或限制被随手改动、成本与延迟失控。mod-agent 把它们写进 `AgentTool` 契约的一等字段（`inputLimits` / `outputLimits` / `timeoutMs`），TUI 与错误提示都要显式引用。
+出处：Claude Code `tools-reference` v2.1.300 实证（https://code.claude.com/docs/en/tools-reference ）。工具的能力边界除了"能不能调"，还取决于"单次能吃多少、返多少、跑多久"这三档数值。这些数值容易被当成"实现细节"随手写死，由此产生两类事故：模型看不见限制、撞上去时以难以诊断的方式失败；或限制被随手改动、成本与延迟失控。mod-agent 把它们写进 `AgentTool` 契约的一等字段（`inputLimits` / `outputLimits` / `timeoutMs`），TUI 与错误提示都要显式引用。
 
 | 工具        | 数值上限                                                                                                   | 撞上时的行为                                                                                                                  |
 | ----------- | ---------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -235,11 +235,11 @@ flowchart LR
 | 命令总量    | Bash 会话内输出总量超 **5 GB** 直接被 kill                                                                 | 防"一条 `yes > /dev/null` 类命令把机器与磁盘同时打死"，kill 前把已产生结果 flush 到文件                                       |
 | `WebSearch` | 交互会话**每会话 200 次**（`maxWebSearchesPerSession`）                                                    | 撞顶时返回稳定错误码 `SEARCH_QUOTA_EXCEEDED`，让模型知道换方案而不是继续调                                                    |
 
-三条实现约束值得单独点：
+实现上有三条约束：
 
-- **数值必须可查、可改**。每一项都是 settings 键（kebab-case），文档里列一次、代码里读一处。避免 Claude Code 那种"改一个 `BASH_MAX_OUTPUT_LENGTH` 需要同步改三处默认值"的散落；
-- **撞顶错误要教模型下一步做什么**。`Read: file too large, pass allow_large:true or use offset+limit` 远比 `Read: 256KB limit` 有用，前者模型能立即自愈、后者只能瞎猜；这条与 [agent-loop.md §2.3](./agent-loop.md) "错误是数据"的自修复一脉相承；
-- **后台进程管理尚未交付**。当前 `process-runner` 在 timeout 到达时会终止整棵进程树；命令接口没有“转后台”能力，也不会在超时后保留进程句柄。需要更长运行时间时，调用方只能在硬顶范围内显式提高 `timeoutMs`。后续若要支持真正的后台命令，需要独立实现持久化的进程管理器（start / status / output / terminate / attach），并补充进程重连、CLI 退出、崩溃恢复与孤儿进程测试。在该能力交付前，文档和工具 schema 不应宣称 timeout 会把命令移入后台。
+- 数值必须可查、可改。每一项都是 settings 键（kebab-case），文档里列一次、代码里读一处，避免 Claude Code 那种"改一个 `BASH_MAX_OUTPUT_LENGTH` 需要同步改三处默认值"的散落；
+- 撞顶错误要告诉模型下一步做什么。`Read: file too large, pass allow_large:true or use offset+limit` 比 `Read: 256KB limit` 有用，前者模型能立即自愈，后者只能猜；这条与 [agent-loop.md §2.3](./agent-loop.md) "错误是数据"的自修复相同；
+- 后台进程管理尚未交付。当前 `process-runner` 在 timeout 到达时会终止整棵进程树；命令接口没有“转后台”能力，也不会在超时后保留进程句柄。需要更长运行时间时，调用方只能在硬顶范围内显式提高 `timeoutMs`。后续若要支持真正的后台命令，需要独立实现持久化的进程管理器（start / status / output / terminate / attach），并补充进程重连、CLI 退出、崩溃恢复与孤儿进程测试。在该能力交付前，文档和工具 schema 不应宣称 timeout 会把命令移入后台。
 
 ## 3. 统一执行结果
 
@@ -263,16 +263,16 @@ interface ToolExecutionResult<T = unknown> {
 
 ### 3.1 Artifact：一等输出类型，不只是"日志文件"
 
-`artifacts[]` 字段上面已经预留了位置，但真实 Claude Code 的实践值得单列一节，因为**多数 agent 只把产物当"落盘文件 + 路径回给模型"，丢掉了产物本身可以承载交互与分享语义**。
+`artifacts[]` 字段上面已经预留了位置，但真实 Claude Code 的实践值得单列一节：多数 agent 只把产物当"落盘文件 + 路径回给模型"，丢掉了产物可以承载的交互与分享语义。
 
 Claude Code 的做法是把 artifact 定为一等公民（出处：https://code.claude.com/docs/en/artifacts ）：工具可以产出 `kind: "html" | "markdown" | "diff" | "chart" | "screenshot"` 的产物，平台负责四种可见性：**私有**（只有本会话看得到）、**组织内公开**（团队成员可访问）、**分享链接**（拿到 URL 的人可访问，可撤销）、**发外链**（永久公开）。产物本身可交互：HTML 里可以有脚本、可以填表、可以把用户点回来的动作以 `&lt;artifact-reply&gt;` 消息形式送回会话，形成"生成 → 让人在页面上标注 → 页面回灌到会话 → 修改"的闭环。
 
 对 mod-agent 的落地：
 
-- **不要把 artifact 只当"落盘 + 路径"**。`TaskArtifact` 表（见 [data-and-events.md §2](./data-and-events.md)）已经有 `sha256` 与 `uri`，再加三个字段：`kind`（受控枚举，不是自由字符串）、`visibility`（同上四态）、`share_token`（可空，撤销即置空）；
-- **产物类型必须白名单**。当前 MVP 支持 `diff` / `markdown` / `screenshot` 三类（都是本仓库现有能力的自然产物），`html` 与 `chart` 留到 Phase 5 团队与 Web 控制台阶段（见 [roadmap.md](./roadmap.md)）；
-- **HTML 类必须 iframe 沙箱隔离**。真实 Claude Code 的 artifact 页跑在 claude.ai 域下的独立沙箱 iframe，不给同源 cookie。我们如果 Phase 5 上 `kind: "html"`，也必须走独立子域 + CSP `sandbox` 属性，禁止 `allow-same-origin`。这一条与 [security.md §3](./security.md) 的沙箱基线同源，只是从"命令子进程"扩到"用户可打开的产物页"；
-- **回灌通道复用消息队列**。`&lt;artifact-reply&gt;` 事件与 [agent-loop.md §2.6](./agent-loop.md) Channels 事件走同一条 `pendingExternalEvents` 队列、同样受"跨来源不携带用户权威"约束（[agent-teams.md §4](./agent-teams.md)）。这是 artifact 从"能看"升级为"能对话"的关键：产物不再是终点，是一次交互的中间态。
+- artifact 不只是"落盘 + 路径"。`TaskArtifact` 表（见 [data-and-events.md §2](./data-and-events.md)）已经有 `sha256` 与 `uri`，再加三个字段：`kind`（受控枚举，不用自由字符串）、`visibility`（同上四态）、`share_token`（可空，撤销即置空）；
+- 产物类型走白名单。当前 MVP 支持 `diff` / `markdown` / `screenshot` 三类（都是本仓库现有能力的自然产物），`html` 与 `chart` 留到 Phase 5 团队与 Web 控制台阶段（见 [roadmap.md](./roadmap.md)）；
+- HTML 类必须 iframe 沙箱隔离。真实 Claude Code 的 artifact 页跑在 claude.ai 域下的独立沙箱 iframe，不给同源 cookie。我们如果 Phase 5 上 `kind: "html"`，也必须走独立子域 + CSP `sandbox` 属性，禁止 `allow-same-origin`。这一条与 [security.md §3](./security.md) 的沙箱基线同源，只是从"命令子进程"扩到"用户可打开的产物页"；
+- 回灌通道复用消息队列。`&lt;artifact-reply&gt;` 事件与 [agent-loop.md §2.6](./agent-loop.md) Channels 事件走同一条 `pendingExternalEvents` 队列，同样受"跨来源不携带用户权威"约束（[agent-teams.md §4](./agent-teams.md)）。
 
 Phase 归属：MVP 只做本地产物 + `TaskArtifact` 表落盘，`visibility` 强制 `private`；公开分享与交互回灌留到 Phase 5 团队与企业能力。
 
@@ -324,19 +324,19 @@ Phase 归属：MVP 只做本地产物 + `TaskArtifact` 表落盘，`visibility` 
 
 最高自治档（YOLO）必须配前置守门员（出处同上）：YOLO = 一键放开全部权限，仅推荐隔离环境 / 低风险任务；可选开启 AI 守门员，用一个小而快的模型在每个写操作真正落盘前先判一次，放行或拦截。守门员有额外成本与延迟；生产 / 敏感数据默认不开 YOLO。
 
-权限模型分两层，别混为一谈（Zed 实证，出处：https://zed.dev/docs/ai/tools ）：
+权限模型分两层（Zed 实证，出处：https://zed.dev/docs/ai/tools ）：
 
 1. **Profile（工具可用性）**：决定某 agent 线程挂载哪组工具（read / search / edit / terminal / mcp…），不挂载即物理不可用；
 2. **Tool Permission（行为）**：对每个已挂载工具设三态：自动批准 / 自动拒绝 / 逐次确认；
 3. 终端工具额外叠加 OS 级沙箱：限制可访问的网络主机（`allow_hosts` / `allow_all_hosts`）。
 
-能不能用，与用的时候要不要问人，是两个正交维度，应分别配置。
+"能不能用"与"用的时候要不要问人"是两个正交维度，分别配置。
 
 ### 5.2 Claude Code 实证：判定顺序、规则语法与持久度（出处：https://code.claude.com/docs/en/permissions 、https://code.claude.com/docs/en/permission-modes ，v2.1.300 核实）
 
-它有六种权限模式：`default`（界面里叫 Manual）、`acceptEdits`、`plan`、`auto`、`dontAsk`、`bypassPermissions`，其中 `dontAsk` 的语义值得单记：**会问的一律拒绝**，而不是全放行，这使它成为无人值守场景里比 bypass 安全得多的默认档。另有一张"任何模式都不会自动批准"的清单：命中显式 ask 规则的调用、组织设为 ask 的 connector、需要人交互的工具、critical path 上的 `rm` 与 `rmdir`、跨会话消息防护、目录外读取（开关式）。这张清单是"自治上限"的可执行定义，我们的审批表应当有对应的一列 bypass-immune，而不是把高风险动作写成"默认审批"。
+它有六种权限模式：`default`（界面里叫 Manual）、`acceptEdits`、`plan`、`auto`、`dontAsk`、`bypassPermissions`，其中 `dontAsk` 会问的一律拒绝，不会全放行，是无人值守场景里比 bypass 安全得多的默认档。另有一张"任何模式都不会自动批准"的清单：命中显式 ask 规则的调用、组织设为 ask 的 connector、需要人交互的工具、critical path 上的 `rm` 与 `rmdir`、跨会话消息防护、目录外读取（开关式）。这张清单是"自治上限"的可执行定义，我们的审批表应当有对应的一列 bypass-immune，高风险动作不写成"默认审批"。
 
-判定顺序是 deny、ask、allow，第一个命中的结论生效，**规则写得具体与否不参与排序**，且任何一层的 deny 全局无法在别处放行。这一点容易写错：直觉方案是"更具体的规则优先"，那会让团队级 deny 被个人级 allow 精确规则翻掉。
+判定顺序是 deny、ask、allow，第一个命中的结论生效，规则写得具体与否不参与排序，任何一层的 deny 全局无法在别处放行。若按"更具体的规则优先"实现，团队级 deny 会被个人级 allow 精确规则翻掉。
 
 规则语法的四个坑会直接决定白名单是否误伤：
 
@@ -345,7 +345,7 @@ Phase 归属：MVP 只做本地产物 + `TaskArtifact` 表落盘，`visibility` 
 3. wrapper 会先剥离再匹配（`timeout`、`nice`、`nohup`、`stdbuf`、`command`、裸 `xargs` 等），但 `npx`、`docker exec`、`mise exec` 这类"再套一层执行入口"的**不剥**；
 4. 路径规则的锚点有四种（`//` 文件系统绝对、`~/` 相对 home、`/` 相对**该 settings 文件所在目录**、裸路径相对 cwd），且同一 pattern 在 allow 与 deny 下**目录深度语义不同**：`Edit(src/**)` 作 allow 时只覆盖 `<cwd>/src`，`Read(secrets/**)` 作 deny 时匹配任意深度。写收权规则可以偷懒，写放权规则不行。
 
-审批的持久度按动作类型分档，不是一把梭：Bash 的"不再询问"按仓库加命令永久落盘，文件修改的批准**只活到会话结束**（官方原话"A file-modification approval isn't saved to the file."），WebFetch 按仓库加域名永久。工作区信任又是另一档：接受只对当次会话有效、不写盘，也没有持久化开关。这个三档划分比"要么记住要么每次都问"精细，建议照抄进 §5 表的"失效时间"列。
+审批的持久度按动作类型分档：Bash 的"不再询问"按仓库加命令永久落盘，文件修改的批准**只活到会话结束**（官方原话"A file-modification approval isn't saved to the file."），WebFetch 按仓库加域名永久。工作区信任又是另一档：接受只对当次会话有效、不写盘，也没有持久化开关。建议把这三档照抄进 §5 表的"失效时间"列。
 
 ## 6. Skills · 工程流程复用
 
@@ -389,7 +389,7 @@ flowchart LR
 
 规模与落地：规范的客户端展示页列出 46 个产品支持，包括 Claude Code、ChatGPT/Codex、Cursor、GitHub Copilot、VS Code、Gemini CLI、OpenHands、Goose、Amp 等。安装路径的通用位置是项目根的 `.agents/skills/`，Claude Code 另扫 `.claude/skills/`（个人 `~/.claude/skills/`、项目 `.claude/skills/`）。规范建议正文 <5000 token / <500 行。
 
-要清醒的边界：规范只定义了目录里放什么，没有定义目录放哪、重名怎么解、遇到没见过的 frontmatter 字段怎么办。跨 agent 移植时坏掉的正是这三件事，所以 [§6.3](#_6-3-选择与版本管理) 要求自己维护 `id` / `version` / `content_hash`，不要指望标准替你解决。
+规范的边界：只定义了目录里放什么，没有定义目录放哪、重名怎么解、遇到没见过的 frontmatter 字段怎么办。跨 agent 移植时容易坏的正是这三件事，所以 [§6.3](#_6-3-选择与版本管理) 要求自己维护 `id` / `version` / `content_hash`。
 
 安全（规范原文强调）：只从可信来源装技能。恶意技能可以让 agent 以与其声称目的不符的方式调用工具或执行代码，造成数据外泄或未授权访问。启用前需审计 `SKILL.md` 及其所有附带文件（`scripts/`、图片、资源），重点看异常的网络调用、与声称目的不符的文件访问模式。从外部 URL 取数的技能风险尤其高，即使技能本身可信，它的外部依赖也可能随时间变坏。把装技能当成装软件来对待。
 
@@ -421,8 +421,8 @@ my-skill/
   scripts/helper.py # 被工具调用，而非被读入上下文
 ```
 
-- **按需加载**：与规则文件常驻不同，技能正文只在被触发时进入上下文，常驻的只有技能名 + description 清单，长参考资料几乎零成本；
-- **`SKILL.md` 建议 ≤ 500 行**：详细参考拆到 `reference.md` / `examples.md`，正文用相对路径引用，由模型按需自读；
+- 按需加载：与规则文件常驻不同，技能正文只在被触发时进入上下文，常驻的只有技能名 + description 清单，长参考资料几乎零成本；
+- `SKILL.md` 建议 ≤ 500 行：详细参考拆到 `reference.md` / `examples.md`，正文用相对路径引用，由模型按需自读；
 - frontmatter 的 `description` 决定模型何时自动触发；`paths`（glob）限定只在命中某类文件时触发；命令名取自目录名，用户可 `/name` 手动调用。
 
 ### 6.2 触发路径与执行模式（inline / fork）
@@ -430,7 +430,7 @@ my-skill/
 技能有两条等价的触发路径，最终汇合到同一个"展开技能 prompt"的逻辑：
 
 1. **用户手动调用**：输入 `/commit [参数]`，CLI 解析出技能名与参数，展开 prompt 后交给主循环；
-2. **模型程序化调用**：用户只说"帮我提交代码"，模型理解意图后调用 `skill` 工具，工具返回的是展开后的指令文本（元工具：它返回的不是数据，而是给模型的指令），模型在随后的回合按它执行。
+2. **模型程序化调用**：用户只说"帮我提交代码"，模型理解意图后调用 `skill` 工具，工具返回的是展开后的指令文本（元工具：返回给模型的是指令，不是数据），模型在随后的回合按它执行。
 
 只支持手动会漏掉用户根本不知道有这个技能的场景；只支持模型自动调用又失去精确触发时机，两条路径都要有。
 
@@ -507,26 +507,26 @@ fork 的安全约束：工具集受 frontmatter `allowed-tools` 白名单限制�
 | 追加上下文     | 向上下文加事实（PostToolUse 的 additionalContext） |
 | 替换输出       | 改模型看到的工具输出（updatedToolOutput）          |
 
-阻断能力要按事件区分，不能笼统承诺"exit 2 就拦"。可阻断的是 `PreToolUse`、`UserPromptSubmit`、`UserPromptExpansion`、`Stop`、`SubagentStop`、`TeammateIdle`、`TaskCreated`（回滚这次创建）、`TaskCompleted`、`ConfigChange`、`PostToolBatch`、`PreCompact`、`PreModelSwitch`、`Elicitation`、`ElicitationResult`、`WorktreeCreate` 与 `WorktreeRemove`（这两个任何非零退出都算失败）；不可阻断的走专门契约：`PermissionRequest` 要返回 `decision` 对象、`PostToolUse` 与 `PostToolUseFailure` 的 stderr 是展示给模型、`PermissionDenied` 用 `retry: true`、`SubagentStart` 与 `SessionStart` 等的 stderr 只给人看、`DirectoryAdded` 只进 debug log。stdout 里还能改三样东西，层次分明：`updatedInput` 改入参、`updatedToolOutput` 改返回、`displayContent` **只改显示而不改模型输入**，这一档是审计与体验分离的现成范式。
+阻断能力要按事件区分，不能笼统承诺"exit 2 就拦"。可阻断的是 `PreToolUse`、`UserPromptSubmit`、`UserPromptExpansion`、`Stop`、`SubagentStop`、`TeammateIdle`、`TaskCreated`（回滚这次创建）、`TaskCompleted`、`ConfigChange`、`PostToolBatch`、`PreCompact`、`PreModelSwitch`、`Elicitation`、`ElicitationResult`、`WorktreeCreate` 与 `WorktreeRemove`（这两个任何非零退出都算失败）；不可阻断的走专门契约：`PermissionRequest` 要返回 `decision` 对象、`PostToolUse` 与 `PostToolUseFailure` 的 stderr 是展示给模型、`PermissionDenied` 用 `retry: true`、`SubagentStart` 与 `SessionStart` 等的 stderr 只给人看、`DirectoryAdded` 只进 debug log。stdout 里还能改三样东西，层次分明：`updatedInput` 改入参、`updatedToolOutput` 改返回、`displayContent` 只改显示、不改模型输入，可以用来分离审计与体验。
 
 其余数值口径：timeout 默认按类型 600 秒（command / http / mcp_tool）、30 秒（prompt）、60 秒（agent），并按事件下调（`MessageDisplay` 10 秒、`SessionEnd` 全体共享 1.5 秒）；同一事件下所有匹配的 hook **并行执行**；`additionalContext`、`systemMessage`、`initialUserMessage` 的注入长度上限都是 **10,000 字符**；hook 的 allow 不能越过 settings 的 deny 规则，但 hook 的 deny 在 `bypassPermissions` 下依然生效；`UserPromptSubmit` 只能追加、不能替换用户输入。
 
 除上表的核心事件外，还有 Notification、SubagentStop、PreCompact、SessionStart 的 `source` 等更细挂点（如压缩前、子 agent 停止、通知时）。对 mod-agent：
 
-- MVP 先做上表 6 个事件 + 阻断/追加/替换三类决策，覆盖 90% 场景；其余事件按真实需求再补，但**事件名要一次性预留** `PostToolBatch`、`PermissionRequest`、`InstructionsLoaded` 三个位，它们分别对应并行批次收敛、规则未命中时的决策外移、规则加载可观测，事后补名会牵动事件流；
+- MVP 先做上表 6 个事件 + 阻断/追加/替换三类决策，覆盖 90% 场景；其余事件按真实需求再补，但 `PostToolBatch`、`PermissionRequest`、`InstructionsLoaded` 三个事件名要一次性预留，它们分别对应并行批次收敛、规则未命中时的决策外移、规则加载可观测，事后补名会牵动事件流；
 - Hook 是确定性扩展：比让模型临场改行为可靠，也让用户/组织在不写代码的前提下，把确定性逻辑插进主循环；
-- Hook 与 Auto Mode 的 Stop hook 是同一套引擎：`/goal` 本质就是封装了一个会话级 Stop hook（见 [autonomy.md §1.5](./autonomy.md#_1-5-真实-claude-code-证据-goal-其实是-stop-hook-的封装)）；
+- Hook 与 Auto Mode 的 Stop hook 是同一套引擎：`/goal` 封装了一个会话级 Stop hook（见 [autonomy.md §1.5](./autonomy.md#_1-5-真实-claude-code-证据-goal-其实是-stop-hook-的封装)）；
 - CI/无人值守默认不自动加载仓库自带 hooks（`--bare`，见 [security.md §3](./security.md#_3-沙箱基线)），防止恶意仓库借 hook 执行任意代码。
 
 ## 7. Plugins 与 Mods：扩展的打包与函数级扩展点
 
-出处：Claude Code `plugins/overview`、`plugins/components`、`plugins/manifest-reference`、`plugins/marketplace-reference`、`plugins/mods/*` 与 `anthropics/claude-code/tree/main/plugins` v2.1.300 实证。Skills / Hooks / MCP / Subagents / Output styles / Workflows 各管一段能力，但真实团队会遇到两类问题：**一个想复用的能力横跨多个组件（比如"code review 包"要同时挂 skill + hook + subagent + MCP），怎么打包？以及"给所有工具调用注入统一校验"或"改写系统提示的某一节"这类需求，frontmatter 那一层够不着，怎么办？** Claude Code 的答案分别是 Plugins 与 Mods。mod-agent 应当同样预留两层，但把它们放在**不同的信任级**。
+出处：Claude Code `plugins/overview`、`plugins/components`、`plugins/manifest-reference`、`plugins/marketplace-reference`、`plugins/mods/*` 与 `anthropics/claude-code/tree/main/plugins` v2.1.300 实证。Skills / Hooks / MCP / Subagents / Output styles / Workflows 各管一段能力，但真实团队会遇到两类问题：**一个想复用的能力横跨多个组件（比如"code review 包"要同时挂 skill + hook + subagent + MCP），怎么打包？以及"给所有工具调用注入统一校验"或"改写系统提示的某一节"这类需求，frontmatter 那一层够不着，怎么办？** Claude Code 分别用 Plugins 与 Mods 解决。mod-agent 应当同样预留两层，并把它们放在不同的信任级。
 
 > **已落地范围（2026-12-11）**：只做了**声明式 bundle** 的 `skills` + `mcpServers` 两个字段（`src/plugins/manifest.ts` + `discovery.ts`，发现位置 `.mod/plugins/*/plugin.json` 与 `~/.mod/plugins/*/plugin.json`）。没有 marketplace、没有安装/卸载命令、没有代码签名、**没有 mods**——本节其余内容是设计对照，不要当成已有能力读。决策与理由见 [ADR 2026-12-11](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md) 决策 2。
 
 ### 7.1 Plugin：声明式扩展的打包与分发单位
 
-Plugin 不是一个新扩展点，它是"把已有的六类扩展点打包成一个可分发单位"。组件目录约定与真实实现一致，字段全部可选、按需放：
+Plugin 把已有的六类扩展点打包成一个可分发单位。组件目录约定与真实实现一致，字段全部可选、按需放：
 
 ```text
 my-plugin/
@@ -544,11 +544,11 @@ my-plugin/
   themes/ · monitors/ · mods/    # 见下文 §7.2
 ```
 
-**三种覆写语义必须一次定清楚**（这是 guide.md §10.3 反复强调的"最容易写错的地方"）：追加（`skills`）只加不减、替换（`commands` / `agents` / `outputStyles` / `workflows` / `themes`）顶掉默认扫描、合并（`hooks` / `mcpServers` / `lspServers`）与用户已有配置合并加载。**mod-agent 的清单 schema 要在文档里显式声明每个字段的语义，不能让实现者靠猜**——一份 plugin.json 的 `skills: ["./custom"]` 是"追加"还是"只扫这里"，写错就是"装了插件反而少了 skill"的诡异 bug。
+三种覆写语义必须一次定清楚（这是 guide.md §10.3 反复强调的"最容易写错的地方"）：追加（`skills`）只加不减、替换（`commands` / `agents` / `outputStyles` / `workflows` / `themes`）顶掉默认扫描、合并（`hooks` / `mcpServers` / `lspServers`）与用户已有配置合并加载。mod-agent 的清单 schema 要在文档里显式声明每个字段的语义——一份 plugin.json 的 `skills: ["./custom"]` 是"追加"还是"只扫这里"，写错就是"装了插件反而少了 skill"的诡异 bug。
 
 **Marketplace 是分发单位**，`marketplace.json` 声明 `plugins[]`，每个条目的 `source` 允许几种形态：仓库内相对路径、`github{repo,ref,sha}`、任意 git `url{...}`、`npm{package,version,registry}`、`archive{url,sha256}`。MVP 只做前两种 + 本地路径即可，其他形态按需再加。
 
-**没有代码签名机制**是必须显式声明的现实，不是"我们还没做"：真实 Claude Code 唯一能提供的完整性只有 `archive` 源的 `sha256` 与 marketplace 名对应的源域校验（保留 marketplace 名要求来自 `github.com/anthropics/`）。mod-agent 侧的兜底四件套：
+当前没有代码签名机制：真实 Claude Code 唯一能提供的完整性只有 `archive` 源的 `sha256` 与 marketplace 名对应的源域校验（保留 marketplace 名要求来自 `github.com/anthropics/`）。mod-agent 侧的兜底四件套：
 
 1. **保留 marketplace 名 + 源域校验**（同 Claude Code 逻辑），其他 marketplace 明确标注为"第三方"，并在安装界面展示来源；
 2. **`archive` 与 `github` 类源要求 sha / ref 锁定**，防止"上游 force-push 之后我这边悄悄换代码"；
@@ -557,7 +557,7 @@ my-plugin/
 
 ### 7.2 Mods：函数级扩展点，能改写别的扩展
 
-Mods 是**用 TypeScript 函数挂钩引擎事件**的插件。核心签名：
+Mods 用 TypeScript 函数挂钩引擎事件。核心签名：
 
 ```ts
 export function register(on, options) {
@@ -568,28 +568,28 @@ export function register(on, options) {
 }
 ```
 
-`$` 是 mods API（`$.model.complete` / `$.fs.read` / `$.ui.open` / `$.http.fetch` 等），`e` 是**深度冻结**的事件输入，`next(e)` 是中间件式继续。事件点按组：`tool.*`、`prompt.*`、`command.*`、`turn.*`、`session.*`、`agent.*`、`ui.*`、`plugin.*`、`engine.*`、`telemetry.*`，另有一族 `classic.<Event>` 把 §6.5 那些 settings 型 hook 事件也接进来。**巧思是"每个 API 方法同时是同名事件"**：`fs.read`、`model.complete`、`ui.open` 既能调也能拦。
+`$` 是 mods API（`$.model.complete` / `$.fs.read` / `$.ui.open` / `$.http.fetch` 等），`e` 是深度冻结的事件输入，`next(e)` 是中间件式继续。事件点按组：`tool.*`、`prompt.*`、`command.*`、`turn.*`、`session.*`、`agent.*`、`ui.*`、`plugin.*`、`engine.*`、`telemetry.*`，另有一族 `classic.<Event>` 把 §6.5 那些 settings 型 hook 事件也接进来。每个 API 方法同时是同名事件：`fs.read`、`model.complete`、`ui.open` 既能调也能拦。
 
-Mods 与 skills / plugins 的关键差别在**能改写别的扩展点向模型呈现的内容**：`prompt.section` 改系统提示词的某一节、`skill.prompt` 改某个 skill 展开后的正文、`tool.describe` 改工具描述、`command.describe` 改命令描述。frontmatter 那一层做不到这件事，因为它是"声明"、不是"函数"。
+Mods 与 skills / plugins 的关键差别在于能改写别的扩展点向模型呈现的内容：`prompt.section` 改系统提示词的某一节、`skill.prompt` 改某个 skill 展开后的正文、`tool.describe` 改工具描述、`command.describe` 改命令描述。frontmatter 那一层做不到这些，因为它是声明，不能执行函数。
 
 ### 7.3 两层扩展的信任分级（mod-agent 的核心决策）
 
-声明式扩展能被审计、能被策略管控，但它改不动引擎怎么想；函数级扩展能力强、但每一分能力都是攻击面。所以 mod-agent 必须把两层放在**不同的信任级**，明确到规则：
+声明式扩展能被审计、能被策略管控，但它改不动引擎怎么想；函数级扩展能力强、但每一分能力都是攻击面。mod-agent 必须把两层放在不同的信任级，明确到规则：
 
-| 层               | 载体                 | 触发                     | 关闭方式                                                                         | 谁负责审                                       |
-| ---------------- | -------------------- | ------------------------ | -------------------------------------------------------------------------------- | ---------------------------------------------- |
-| Plugin（声明式） | 目录 + `plugin.json` | `/plugin` 装、启动时加载 | `disableAllPlugins`、`disableAllHooks`、`/plugin` disable                        | 用户在装前跑 `mod plugin details`              |
-| Mods（函数级）   | `hooks/*.js` 模块    | 引擎事件驱动             | **不受 `disableAllHooks` 影响**，只有 `--safe-mode` 与 `mod plugin disable` 能关 | 用户**逐个显式批准**，装完第一次触发时再问一次 |
+| 层               | 载体                 | 触发                     | 关闭方式                                                                     | 谁负责审                                   |
+| ---------------- | -------------------- | ------------------------ | ---------------------------------------------------------------------------- | ------------------------------------------ |
+| Plugin（声明式） | 目录 + `plugin.json` | `/plugin` 装、启动时加载 | `disableAllPlugins`、`disableAllHooks`、`/plugin` disable                    | 用户在装前跑 `mod plugin details`          |
+| Mods（函数级）   | `hooks/*.js` 模块    | 引擎事件驱动             | 不受 `disableAllHooks` 影响，只有 `--safe-mode` 与 `mod plugin disable` 能关 | 用户逐个显式批准，装完第一次触发时再问一次 |
 
-内建 mod 的四个示范各是一类：`diff` 接管 `/diff` 并自己绘制面板（**UI 接管型**）；`agents-md` 负责读 `AGENTS.md`（**规则加载型**，见 [context-engineering.md §2.1](./context-engineering.md)）；`sec-default` 是守护组织配置不被用户 mod 绕过的策略 mod（**策略 mod**，见下）；`telemetry` 给其它 mod 提供上报方法（**基础设施型**）。
+内建 mod 的四个示范各是一类：`diff` 接管 `/diff` 并自己绘制面板（UI 接管型）；`agents-md` 负责读 `AGENTS.md`（规则加载型，见 [context-engineering.md §2.1](./context-engineering.md)）；`sec-default` 是守护组织配置不被用户 mod 绕过的策略 mod（策略 mod，见下）；`telemetry` 给其它 mod 提供上报方法（基础设施型）。
 
-**策略 mod 是一个必须单列的模式**：真实 Claude Code 的 `sec-default` 最先加载、managed 与 deny 规则优先、**用户关不掉**。这是"用同一个 mod 机制反过来守护配置"的做法，`plugin.register` 事件可以返回 `{refuse}` 拒绝其他 mod 注册。mod-agent 若上 mods，第一版就要有等价的"内核策略 mod"，否则 mods 系统会自己变成越权通道。
+策略 mod 需要单独处理：真实 Claude Code 的 `sec-default` 最先加载、managed 与 deny 规则优先、用户关不掉。它用同一个 mod 机制反过来守护配置，`plugin.register` 事件可以返回 `{refuse}` 拒绝其他 mod 注册。mod-agent 若上 mods，第一版就要有等价的"内核策略 mod"，否则 mods 系统会自己变成越权通道。
 
 ### 7.4 落地节奏
 
-- **Phase 4（Skills / MCP 同期）**：Plugin 声明式打包 + 本地 marketplace + 保留 marketplace 名 + `mod plugin details` 审计入口。这一期只做"把已有的 6 类扩展点打包成一份目录 + 装/卸/启用/禁用"，不做在线 marketplace。**2026-12-11 只先落了最窄的一层**：`plugin.json` + `skills` / `mcpServers`，没有 marketplace、没有装/卸命令、没有 `details` 审计入口；bundle 的 MCP server 只能补空（settings 同名优先），且仍要过启动审批；
+- **Phase 4（Skills / MCP 同期）**：Plugin 声明式打包 + 本地 marketplace + 保留 marketplace 名 + `mod plugin details` 审计入口。这一期只做"把已有的 6 类扩展点打包成一份目录 + 装/卸/启用/禁用"，不做在线 marketplace。2026-12-11 只先落了最窄的一层：`plugin.json` + `skills` / `mcpServers`，没有 marketplace、没有装/卸命令、没有 `details` 审计入口；bundle 的 MCP server 只能补空（settings 同名优先），且仍要过启动审批；
 - **Phase 5（团队与企业）**：企业 managed 层的 `blockedMarketplaces` / `strictKnownMarketplaces`、远程 marketplace（`github` / `npm` / `archive` 三档 source）；
 - **Phase 6+（引擎事件总线稳定之后）**：Mods 函数级扩展点。前提是 §6.5 的事件清单已经收敛、子代理与 team 事件也已经稳定，否则改一次事件名就要重跑一遍 mod 兼容性；策略 mod（"用户关不掉的那一个"）与 mods 同期上，不留裸奔窗口；
-- **反 sprawl 边界**：`themes/`（配色）、`monitors/`（进程外监控）、语音输入、屏幕阅读器适配、状态栏自定义、终端配置等 —— 都属"用户体验层"的扩展，本设计文档不预留结构，Phase 6 后按需再加。这一档如果提前抽象，会变成"为了未来可能的插件写一堆现在没人用的字段"。
+- **反 sprawl 边界**：`themes/`（配色）、`monitors/`（进程外监控）、语音输入、屏幕阅读器适配、状态栏自定义、终端配置等都属"用户体验层"的扩展，本设计文档不预留结构，Phase 6 后按需再加。
 
-> 与 §6 Skills / §1 MCP / §6.5 Hooks 的关系：它们都是**组件类型**，Plugin 是它们的**打包与分发单位**，Mods 是一个**新组件类型**（函数级、能改写别的组件）。四者共同构成 mod-agent 的扩展体系，全景对照见 [claude-code-guide.md §10.6](./claude-code-guide.md#_10-6-扩展点全景对照)。
+> 与 §6 Skills / §1 MCP / §6.5 Hooks 的关系：它们都是组件类型，Plugin 是它们的打包与分发单位，Mods 是一个新组件类型（函数级、能改写别的组件）。四者共同构成 mod-agent 的扩展体系，全景对照见 [claude-code-guide.md §10.6](./claude-code-guide.md#_10-6-扩展点全景对照)。

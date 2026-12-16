@@ -2,7 +2,7 @@
 
 > 基线：`master` @ `7e7b49b` + 2026-12-11 的扩展面收敛（行数按工作区实测，计非空行）。`src/` 共 100 个 TS 文件、28,029 行；`tests/` 45 个测试文件（另有 3 个 fixture）、16,908 行、817 条用例（`npm run test:coverage`：813 通过 / 4 跳过 / 0 失败，行覆盖 86.47%）。
 >
-> 目录、行数、依赖边都是脚本扫 `src/` 得出的，不是照抄文档。§1–§4 是"地图"，随代码更新；§5 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。
+> 目录、行数、依赖边都由脚本扫 `src/` 得出。§1–§4 是"地图"，随代码更新；§5 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。
 
 ## 1. 一句话形状
 
@@ -22,7 +22,7 @@
 | `.devcontainer/` | Codespaces / 容器开发环境                                             | 与 README 的 Codespaces 徽章对应                                      |
 | `.vscode/`       | 团队共享的 settings/extensions                                        | 个人 workspace 不入库                                                 |
 | `dist/` `tmp/`   | 构建产物与临时文件                                                    | 均已 gitignore                                                        |
-| `.mod/`          | 运行时产物（`artifacts/` 里的交付报告），gitignore                    | 不是源码，排查任务时应看这里而不是 `src/`                             |
+| `.mod/`          | 运行时产物（`artifacts/` 里的交付报告），gitignore                    | 非源码，排查任务时看这里，不看 `src/`                                 |
 | `.workbuddy-ai/` | 外部工具的项目记忆（`memory/*.md`），gitignore                        | 与 mod-agent 自身无关                                                 |
 
 ## 3. `src/` 逐个目录
@@ -37,7 +37,7 @@
 | `sdk/`      | 1    | 117   | `query()`：与 CLI 同一内核，只换入参与出参形状（ADR-10）                                                           |
 | `index.ts`  | 1    | 123   | 包的公共导出面，分层 re-export                                                                                     |
 
-`cli/` 里的分工值得记住：`index.ts` 只做**装配与解析**（122 行）；`commands/` 按根命令 / doctor / trust / config / worktree 分五个注册模块，`execute/` 放对应的执行体（`main.ts` 355 行、`diagnostics.ts` 294 行、`worktree.ts` 226 行），`args.ts` 收全局选项、参数解析与错误分流；`session.ts` 把 runtime 与 `driveTask` 组装成一次会话；`repl.ts` 是交互壳；`tui.ts` 是滚动历史 / 备用屏两套渲染（颜色走 `color.ts`、diff 块走 `diff.ts`、宽度与裁剪在 `text.ts`，三处都不依赖事件结构）；`approval.ts`、`io.ts`、`render.ts` 分别是审批、I/O 抽象、输出格式；`provider.ts`、`credentials.ts`、`setup.ts`、`config-migration.ts`、`set-key.ts` 是"第一次怎么跑起来"这条链；`doctor.ts`、`worktree-review.ts`、`models-command.ts` 是三个独立子命令。`main.ts` 只有 9 行，`process` 相关都收在这一层。
+`cli/` 的分工：`index.ts` 只做装配与解析（122 行）；`commands/` 按根命令 / doctor / trust / config / worktree 分五个注册模块，`execute/` 放对应的执行体（`main.ts` 355 行、`diagnostics.ts` 294 行、`worktree.ts` 226 行），`args.ts` 收全局选项、参数解析与错误分流；`session.ts` 把 runtime 与 `driveTask` 组装成一次会话；`repl.ts` 是交互壳；`tui.ts` 是滚动历史 / 备用屏两套渲染（颜色走 `color.ts`、diff 块走 `diff.ts`、宽度与裁剪在 `text.ts`，三处都不依赖事件结构）；`approval.ts`、`io.ts`、`render.ts` 分别是审批、I/O 抽象、输出格式；`provider.ts`、`credentials.ts`、`setup.ts`、`config-migration.ts`、`set-key.ts` 是"第一次怎么跑起来"这条链；`doctor.ts`、`worktree-review.ts`、`models-command.ts` 是三个独立子命令。`main.ts` 只有 9 行，`process` 相关都收在这一层。
 
 ### 3.2 内核
 
@@ -90,16 +90,16 @@ flowchart TD
     E -.审批后 resume.-> F
 ```
 
-`runTask` 的循环体用注释划了 10 段，这就是它真实的骨架：① 取消与预算 → ② 上下文装配（含压缩与锚点块）→ ③ 模型决策（流式或整段）→ ④ 解析决策 → ⑤ `final` 时验证并交付 / ⑥ `ask` 时暂停等人 / ⑦ 工具执行（只读可并行、写操作串行）→ ⑦-a 需要审批就落库并退出 → ⑧ 结果回灌 → ⑨ 进度守卫 → ⑩ 检查点。
+`runTask` 的循环体用注释划了 10 段，骨架如下：① 取消与预算 → ② 上下文装配（含压缩与锚点块）→ ③ 模型决策（流式或整段）→ ④ 解析决策 → ⑤ `final` 时验证并交付 / ⑥ `ask` 时暂停等人 / ⑦ 工具执行（只读可并行、写操作串行）→ ⑦-a 需要审批就落库并退出 → ⑧ 结果回灌 → ⑨ 进度守卫 → ⑩ 检查点。
 
-工具调用内部是一条固定顺序，顺序本身就是安全不变式：
+工具调用内部按固定顺序执行，该顺序是安全不变式：
 
 ```text
 查表 → Zod 校验 → 工具自校验 → PreToolUse Hook → 策略判定 → 审批（必要时）
      → 执行（sandbox）→ PostToolUse Hook → 结果裁剪/脱敏 → 大结果落盘 → 记账与事件
 ```
 
-Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执行会变成"批准 A、执行 B"。这条在 `tools/executor.ts` 里有注释和回归用例守着。
+Hook 必须在策略判定之前：钩子能改写入参，先判定后执行会变成"批准 A、执行 B"。这条在 `tools/executor.ts` 里有注释和回归用例守着。
 
 ## 5. 依赖关系实测
 
@@ -119,7 +119,7 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 | `cli`     | 几乎全部                                                                                                               | 14         |
 | `sdk`     | runtime, model, config, observability, validation, shared                                                              | 1          |
 
-结论：**无环，方向基本正确**，`shared` 是干净叶子，`runtime` 不碰 `node:child_process`（0 处）、也不直连厂商适配器，provider 差异完全关在 `model/` 内。唯一越界的是 `node:fs`：`loop/artifacts.ts`（落产物）与 `runtime.ts`（写计划文件、`realpath` 工作区、读 `package.json`）——这两处本该走注入的 workspace I/O，现在被边界规则钉成显式例外。原有 4 条"借道"已于 2026-12-15 全部消除：
+结论：无环，方向基本正确。`shared` 是叶子层，`runtime` 不碰 `node:child_process`（0 处）、也不直连厂商适配器，provider 差异只在 `model/` 内。唯一越界的是 `node:fs`：`loop/artifacts.ts`（落产物）与 `runtime.ts`（写计划文件、`realpath` 工作区、读 `package.json`）；这两处应走注入的 workspace I/O，目前由边界规则列为显式例外。原有 4 条"借道"已于 2026-12-15 全部消除：
 
 | 原边                                 | 实际引用                                             | 归宿                                                        |
 | ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------- |
@@ -154,14 +154,14 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 遗留：`tools.ts` 795 行仍是最大的阶段模块（批处理 + 审批 + 进度 + 范围守卫四件事），是下一轮的候选切口。
 
-**2. ✅ 门面拆成四块（2026-12）。** `runtime.ts` 2,013 → 1,126 行：状态迁移进 `lifecycle.ts`、`run()` / `runInternal` 进 `turn.ts`、工具与 MCP 装配进 `capabilities.ts`，门面只留构造、`appendEvent` 与方法转发。原建议的"`registerBuiltinTools` 移到 `tools/assembly.ts`"**没有采纳**——它依赖插件 / 技能 / MCP 三套加载器，放进 `tools/` 会形成 `tools → runtime` 的反向依赖，所以留在 `capabilities.ts`。还没做完的是 `createTask` 内部：预算归一、模式校验、MCP 启动审批、worktree 决策、种子消息写入仍在一个函数里，值得再按"校验 / 审批 / 落库"切三段。
+**2. ✅ 门面拆成四块（2026-12）。** `runtime.ts` 2,013 → 1,126 行：状态迁移进 `lifecycle.ts`、`run()` / `runInternal` 进 `turn.ts`、工具与 MCP 装配进 `capabilities.ts`，门面只留构造、`appendEvent` 与方法转发。原建议的"`registerBuiltinTools` 移到 `tools/assembly.ts`"没有采纳：它依赖插件 / 技能 / MCP 三套加载器，放进 `tools/` 会形成 `tools → runtime` 的反向依赖，所以留在 `capabilities.ts`。`createTask` 内部尚未拆分：预算归一、模式校验、MCP 启动审批、worktree 决策、种子消息写入仍在一个函数里，可按"校验 / 审批 / 落库"切三段。
 
 **3. ✅ `cli/index.ts` 的命令注册与执行已分离（2026-12-12 落地）。** 原文件 1,402 行同时做注册与业务执行；现在 `index.ts` 只剩 122 行的装配、`parseAsync` 与退出码分流，注册按根命令 / doctor / trust / config / worktree 拆到 `cli/commands/*`，执行体按 `main` / `diagnostics` / `worktree` 拆到 `cli/execute/*`，`resolveCwd`、`applyModelOverrides`、`reportFailure` 等参数与错误分流集中到 `cli/args.ts`。`CliContext` 挪到 `cli/context.ts`，避免注册模块反向 import 入口。对外仍只导出 `runCli` / `CliContext`，`tests/cli.test.ts` 76 条与 `tests/sdk.test.ts` 11 条未改一行。校验：`npm run typecheck`、`npm run lint:eslint`、`npm test`（815 通过 / 4 跳过）、`npm run build` + `node dist/cli/main.js --version` 全绿。
 
-**4. ✅ 分层约束已进 CI（2026-12-10 落地）。** 规则表在 `eslint.boundaries.mjs`，`eslint.config.mjs` 只做 `...boundaryConfigs()` 展开（不然根配置要从 67 行涨到 430 行）。表里按目录声明"不能依赖谁"：`shared` 禁一切跨层 + 禁 fs/child_process/http/net（它是纯函数层）；`store`、`model`、`policy`、`context`、`tools`、`sandbox`、`validation`、`mcp`、`sdk` 各自禁掉不该依赖的上层；`runtime` 禁 `node:child_process`、禁直连厂商适配器、禁反向依赖 `cli`/`sdk`。规则只覆盖"今天成立"的边，留白的就是 §5 表里那 4 条借道——把它们消除后再收紧。`runtime` 的 `node:fs` 单列成一条针对 `loop/artifacts.ts`、`runtime.ts` 的例外记录，其他 runtime 文件新增读盘会直接红（产物落盘原来散在 `loop.ts`，现在只在这一个文件里）。
+**4. ✅ 分层约束已进 CI（2026-12-10 落地）。** 规则表在 `eslint.boundaries.mjs`，`eslint.config.mjs` 只做 `...boundaryConfigs()` 展开（否则根配置要从 67 行涨到 430 行）。表里按目录声明"不能依赖谁"：`shared` 禁一切跨层 + 禁 fs/child_process/http/net（它是纯函数层）；`store`、`model`、`policy`、`context`、`tools`、`sandbox`、`validation`、`mcp`、`sdk` 各自禁掉不该依赖的上层；`runtime` 禁 `node:child_process`、禁直连厂商适配器、禁反向依赖 `cli`/`sdk`。规则只覆盖当时成立的边，留白的是 §5 表里那 4 条借道，消除后再收紧。`runtime` 的 `node:fs` 单列成一条针对 `loop/artifacts.ts`、`runtime.ts` 的例外记录，其他 runtime 文件新增读盘会直接红（产物落盘原来散在 `loop.ts`，现在只在这一个文件里）。
 最新一次全量 `npm run lint:eslint` 零告警；用临时违规文件验证过三类规则（跨层、`node:child_process`、`node:fs/promises`）都会拦，且同一行只报一次（探针已删）。
 
-**5. ✅ 覆盖率基线已建立（2026-12-10 落地），并已升级为门禁（2026-12-12 落地，P0；同日 P1、P2 连续 ratchet）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`；`coverage.thresholds` 已按实测基线 ratchet 为 **语句 87.7 / 分支 77.15 / 函数 89.3 / 行 90.55**（比最新实测值低约 0.5pp 以吸收平台差异，四项都高于上一轮门槛，回退到补测试之前会直接红）。阈值只允许往上抬，不开 `autoUpdate`（它会改写配置文件、把门槛变化混进业务 diff）。CI 自 2026-12-12 起只在 ubuntu 腿采集并上传 `coverage-lcov`（门槛失败也上传，便于定位），windows 腿保持普通测试（§7 第 10 条）。
+**5. ✅ 覆盖率基线已建立（2026-12-10 落地），并已升级为门禁（2026-12-12 落地，P0；同日 P1、P2 连续 ratchet）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`；`coverage.thresholds` 已按实测基线 ratchet 为语句 87.7 / 分支 77.15 / 函数 89.3 / 行 90.55（比最新实测值低约 0.5pp 以吸收平台差异，四项都高于上一轮门槛，回退到补测试之前会直接红）。阈值只允许往上抬，不开 `autoUpdate`（它会改写配置文件、把门槛变化混进业务 diff）。CI 自 2026-12-12 起只在 ubuntu 腿采集并上传 `coverage-lcov`（门槛失败也上传，便于定位），windows 腿保持普通测试（§7 第 10 条）。
 
 当前基线（2026-12-12 P2 复测，本机 `--testTimeout=120000`）：语句 88.19%、分支 77.65%、函数 89.78%、行 91.04%（1,167 通过 / 5 跳过 / 0 失败，共 1,172 条）。P0 时为 85.89% / 75.06% / 88.97% / 88.87%（999 通过 / 4 跳过）；P1 时为 87.66% / 77.1% / 89.44% / 90.52%（1,138 通过 / 5 跳过）。P1 增量来自 6 个新测试文件共 130 条（`tools-builtin-edges` 46 含 1 条 POSIX 跳过、`mcp-trust` 25、`worktree-execute` 16、`settings` 20、`sandbox-selection` 13、`set-key` 10），另在 `tests/loop.test.ts` 补 10 条批处理边界：repo / command 的失败与预算分支、MCP 信任存储的损坏/超限/脱敏、worktree 执行体的 0/多匹配与 clean 跳过、分层配置合并与写入失败、沙箱选择的 fail-closed、`set-key` 的拒绝与写盘失败、并行只读组封顶与累计拒绝收口。同一轮还修了 `runtime/loop/index.ts` 的一个真实缺陷：执行器抛异常时会穿出生成器、把任务留在 `executing`；现在统一收口成 `failed` / `cancelled` 终态。P2 继续补低收益区共 27 条：`message-blocks` 3 条（块拼接与空行占位）、`cli/setup.ts` 16 条（首次引导的取消、非法输入、写盘失败与后端不一致）、`tests/model.test.ts` 8 条（两个适配器的消息块映射、无 Key、流式无 body）；没有为数字造浅用例，`main()` 这类进程入口仍未硬测。
 
@@ -173,25 +173,25 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 | `skills`        | 87.6%  | `model`   | 92.9%  |
 | `sandbox`       | 87.9%  | `store`   | 90.1%  |
 
-`policy` 91.8%、`context` 93.7%、`patch` 96.1%、`validation` 98.2%、`worktree` 90.7%，安全与上下文这两块仍然最扎实。目前最薄的是**入口装配与少数重型模块**：`cli/main.ts` 0%（1 行入口，不可测）、`cli/index.ts` 47.5%（剩下的主要是 `main()` 的进程级逻辑）、`cli/tui.ts` 84.1%、`policy/pathguard.ts` 84.5%；`model/anthropic.ts` 已从 83.7% 抬到 87.8%，`model/openai-compat.ts` 从 85.0% 抬到 92.8%，`message-blocks.ts` 与 `cli/setup.ts` 已到 100%。
+`policy` 91.8%、`context` 93.7%、`patch` 96.1%、`validation` 98.2%、`worktree` 90.7%，安全与上下文这两块覆盖最高。最薄的是入口装配与少数重型模块：`cli/main.ts` 0%（1 行入口，不可测）、`cli/index.ts` 47.5%（剩下的主要是 `main()` 的进程级逻辑）、`cli/tui.ts` 84.1%、`policy/pathguard.ts` 84.5%；`model/anthropic.ts` 已从 83.7% 抬到 87.8%，`model/openai-compat.ts` 从 85.0% 抬到 92.8%，`message-blocks.ts` 与 `cli/setup.ts` 已到 100%。
 
-分支 77.65% 仍是比行覆盖更值得看的口径——剩下的大头在防御性分支（超时、断流、并发冲突的 `catch` 路径）与重型模块：`runtime/loop/tools.ts`（54 个未命中分支，72.7%）、`tools/builtin/repo.ts`（36 / 78.8%）、`mcp/trust.ts`（28 / 77.8%）、`mcp/http-security.ts`（25.2% 未命中）与 `policy/pathguard.ts`。P1 已把 `tools/builtin/command.ts` 抬到 93.8%、`cli/execute/worktree.ts` 86.3%、`cli/set-key.ts` 94.4%；P2 补了模型适配器的消息映射与构造期错误分支。下一轮要抬就抬 `loop/tools.ts` 的并行审批与 `policyDomains` 分支，别用行覆盖刷数字。
+分支覆盖 77.65% 比行覆盖更能反映缺口，剩下的大头在防御性分支（超时、断流、并发冲突的 `catch` 路径）与重型模块：`runtime/loop/tools.ts`（54 个未命中分支，72.7%）、`tools/builtin/repo.ts`（36 / 78.8%）、`mcp/trust.ts`（28 / 77.8%）、`mcp/http-security.ts`（25.2% 未命中）与 `policy/pathguard.ts`。P1 已把 `tools/builtin/command.ts` 抬到 93.8%、`cli/execute/worktree.ts` 86.3%、`cli/set-key.ts` 94.4%；P2 补了模型适配器的消息映射与构造期错误分支。下一轮优先补 `loop/tools.ts` 的并行审批与 `policyDomains` 分支。
 
-**6. ✅ 类型检查强度已收口（2026-12-11 落地）。** 三件事一起做，缺一件都不算"类型安全"：
+**6. ✅ 类型检查强度已收口（2026-12-11 落地）。** 三件事一起做，缺一件类型检查都不完整：
 
-- **类型感知 lint**：`eslint.config.mjs` 从 `recommended` 换成 `recommendedTypeChecked`，TS 文件经 `projectService` 接入 tsconfig，`.mjs` 脚本明确走 `disableTypeChecked`（否则会以"文件不在 project 里"报错，把真问题埋掉）。
-- **严格档位当契约**：`tsconfig.json` 增补 `noUnusedLocals` / `noUnusedParameters` / `noImplicitReturns` / `allowUnreachableCode: false` / `allowUnusedLabels: false` / `noUncheckedSideEffectImports` / `moduleDetection: force`，并把 `evals/` 纳入 include。`scripts/verify-tsconfig-guard.mjs` 校验这 14 项档位仍开着、且四个源目录的每个 `.ts` 都在编译列表里。
-- **载荷类型有唯一来源**：`shared/contracts.ts` 新增 `TaskEventPayloads`，`EventSink.emit` / `Runtime.appendEvent` 按事件类型约束载荷；`cli/render.ts` 与 `runtime/driver.ts` 只在读库边界收窄一次。顺带修掉三处真 bug：`retry.api` 读的是不存在的 `delayMs`/`reason`、计划文件里 `[object Object]` 的验证项、以及发了却没声明的 `approval.expired`（`tests/event-contract.test.ts` 现在双向校验）。
+- 类型感知 lint：`eslint.config.mjs` 从 `recommended` 换成 `recommendedTypeChecked`，TS 文件经 `projectService` 接入 tsconfig，`.mjs` 脚本明确走 `disableTypeChecked`（否则会以"文件不在 project 里"报错，把真问题埋掉）。
+- 严格档位写入契约：`tsconfig.json` 增补 `noUnusedLocals` / `noUnusedParameters` / `noImplicitReturns` / `allowUnreachableCode: false` / `allowUnusedLabels: false` / `noUncheckedSideEffectImports` / `moduleDetection: force`，并把 `evals/` 纳入 include。`scripts/verify-tsconfig-guard.mjs` 校验这 14 项档位仍开着、且四个源目录的每个 `.ts` 都在编译列表里。
+- 载荷类型有唯一来源：`shared/contracts.ts` 新增 `TaskEventPayloads`，`EventSink.emit` / `Runtime.appendEvent` 按事件类型约束载荷；`cli/render.ts` 与 `runtime/driver.ts` 只在读库边界收窄一次。顺带修掉三处真 bug：`retry.api` 读的是不存在的 `delayMs`/`reason`、计划文件里 `[object Object]` 的验证项、以及发了却没声明的 `approval.expired`（`tests/event-contract.test.ts` 现在双向校验）。
 
 `npm run lint` 里新增 `lint:tsconfig` / `lint:types` / `lint:package` 三道守卫，CI 的 lint job 同步执行。
 
 **6b. ✅ 第二轮：`exactOptionalPropertyTypes` + 断言收敛（2026-12-11 落地）。** 上一轮的 `strict` 仍允许"把 `undefined` 显式赋给可选属性"，而那正是配置合并、DB 读回、MCP wire 数据里最常见的失真来源。
 
-- **开关与写法**：`tsconfig.json` 打开 `exactOptionalPropertyTypes`（`verify-tsconfig-guard.mjs` 的档位清单增至 15 项）。接口一律写 `?: T`，**不允许**为了通过检查而写成 `?: T | undefined`；"可能没有值"在赋值处用 `...(x !== undefined ? { x } : {})` 折叠成"没有这个键"。唯一例外是 `McpStdioConfig.transport`——它直接来自 Zod `.optional()` 的推断，用 `type StdioTransport = 'stdio' | undefined` 别名收口。
-- **判别式联合代替裸 `undefined`**：`OpenDatabaseResult` / `OpenResult` 改成 `{ db: X; reason?: undefined } | { db?: undefined; reason: string }`，`if (!opened.db)` 之后 `reason` 必为字符串；`TaskEvent.parentCallId` 改为必填 `string | null`。
-- **修出一个真 bug**：`{ ...DEFAULT_BUDGET, ...settings.budget }` 会被配置里显式的 `undefined` 抹掉默认预算。改为 `runtime/budget.ts` 的 `mergeBudget(base, ...layers)`（`BudgetLayer` 映射类型允许 `undefined`，逐字段 `??`），`tests/runtime.test.ts` 有对应回归用例。
-- **断言收敛**：新增 `shared/guards.ts`（`isRecord` / `errnoCode` / `stringField` / `numberField` / `parseEnum`），删掉 `cli/tui.ts`、`mcp/trust.ts`、`config/settings.ts`、`shared/casts.ts` 四份重复的 `isPlainObject`；`(err as NodeJS.ErrnoException).code` 全部换成 `errnoCode()`；DB 枚举列改 `parseEnum`（失败即 `INTERNAL_ERROR`，不再把脏值当枚举用）；`sqlite.ts` 的 `getTask(...) as TaskState` 改 `requireTask()`（读不回来就是内部错误，而不是让 `undefined` 流下去）；MCP wire 数据、SSE 载荷、Worker 消息、TS AST 字段全部改运行时判形状。新增 `ModelMessageSchema`，`session_messages.content_json` 读回时校验。
-- **仍然保留的 `as`（有意为之）**：`cli/render.ts` 的 `payloadOf`（19 种载荷的编译期唯一来源，集中在一处）、`mcp/client.ts` 的子 schema 递归入口、`shared/json-schema.ts` 的 Zod 返回值、`tools/registry.ts` 的逆变规则、`store/driver.ts` 的动态 import、以及 `sqlite.ts` 里"自己 schema、自己 SELECT"的行类型。前四处都在注释里写了为什么不能用守卫替代。
+- 开关与写法：`tsconfig.json` 打开 `exactOptionalPropertyTypes`（`verify-tsconfig-guard.mjs` 的档位清单增至 15 项）。接口一律写 `?: T`，禁止为了通过检查而写成 `?: T | undefined`；"可能没有值"在赋值处用 `...(x !== undefined ? { x } : {})` 折叠成"没有这个键"。唯一例外是 `McpStdioConfig.transport`——它直接来自 Zod `.optional()` 的推断，用 `type StdioTransport = 'stdio' | undefined` 别名收口。
+- 判别式联合代替裸 `undefined`：`OpenDatabaseResult` / `OpenResult` 改成 `{ db: X; reason?: undefined } | { db?: undefined; reason: string }`，`if (!opened.db)` 之后 `reason` 必为字符串；`TaskEvent.parentCallId` 改为必填 `string | null`。
+- 修出一个真 bug：`{ ...DEFAULT_BUDGET, ...settings.budget }` 会被配置里显式的 `undefined` 抹掉默认预算。改为 `runtime/budget.ts` 的 `mergeBudget(base, ...layers)`（`BudgetLayer` 映射类型允许 `undefined`，逐字段 `??`），`tests/runtime.test.ts` 有对应回归用例。
+- 断言收敛：新增 `shared/guards.ts`（`isRecord` / `errnoCode` / `stringField` / `numberField` / `parseEnum`），删掉 `cli/tui.ts`、`mcp/trust.ts`、`config/settings.ts`、`shared/casts.ts` 四份重复的 `isPlainObject`；`(err as NodeJS.ErrnoException).code` 全部换成 `errnoCode()`；DB 枚举列改 `parseEnum`（失败即 `INTERNAL_ERROR`，不再把脏值当枚举用）；`sqlite.ts` 的 `getTask(...) as TaskState` 改 `requireTask()`（读不回来就是内部错误，不让 `undefined` 流下去）；MCP wire 数据、SSE 载荷、Worker 消息、TS AST 字段全部改运行时判形状。新增 `ModelMessageSchema`，`session_messages.content_json` 读回时校验。
+- 保留的 `as`（有意为之）：`cli/render.ts` 的 `payloadOf`（19 种载荷的编译期唯一来源，集中在一处）、`mcp/client.ts` 的子 schema 递归入口、`shared/json-schema.ts` 的 Zod 返回值、`tools/registry.ts` 的逆变规则、`store/driver.ts` 的动态 import、以及 `sqlite.ts` 里"自己 schema、自己 SELECT"的行类型。前四处都在注释里写了为什么不能用守卫替代。
 
 验证：`npx tsc --noEmit` 0 错误、`npm run lint`（含 15 项档位守卫）、`npm test` 815 通过 / 4 跳过、`npm run build:all`、`npm run eval` 全绿。
 
@@ -203,13 +203,13 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 - `model/message-blocks.ts`（27 行）——`stringifyBlocks(blocks: readonly TextualBlock[])`，用结构最小契约代替两套 `ContentBlock` 类型；`thinking` / `tool_use` 一律返回空串，和原实现一致。
 - `shared/casts.ts`（18 行）——`asRecord`、`numberOr`，同时收掉 `tools/executor.ts` 里的第三份 `asRecord`。
 
-顺带解开一处协议耦合：`anthropic.ts` 原本反过来从 `openai-compat.ts` 借 5 个 helper。结果两个适配器从 525 / 575 行降到 495 / 505 行，`model/` 净增 30 行但重复逻辑归零；`tests/model.test.ts` 的 `classifyHttpError` / `parseRetryAfter` 改从 `provider-http.js` 导入。校验：`npm run typecheck`、`npm test`（783 通过 / 4 跳过）、`npm run eval`（39/39，53.6 s）、`npm run lint` 全绿——纯搬移不改变任何可观测行为，这几条就是它的回归证据。
+顺带解开一处协议耦合：`anthropic.ts` 原本反过来从 `openai-compat.ts` 借 5 个 helper。结果两个适配器从 525 / 575 行降到 495 / 505 行，`model/` 净增 30 行但重复逻辑归零；`tests/model.test.ts` 的 `classifyHttpError` / `parseRetryAfter` 改从 `provider-http.js` 导入。校验：`npm run typecheck`、`npm test`（783 通过 / 4 跳过）、`npm run eval`（39/39，53.6 s）、`npm run lint` 全绿。纯搬移不改变任何可观测行为，上述校验即回归证据。
 
-**尚未做**：SSE 迭代没并进 `provider-http.ts`。两个适配器的事件形状、`content_block_*` 与 `choices[].delta` 的语义差异太大，强行合会造出一个带分支的"万能解析器"，不如各自留 `parseAnthropicStream` / `parseOpenAIStream`，共用底下的 `streaming.ts`。
+**尚未做**：SSE 迭代没并进 `provider-http.ts`。两个适配器的事件形状、`content_block_*` 与 `choices[].delta` 的语义差异太大，强行合并会得到带分支的"万能解析器"，所以各自保留 `parseAnthropicStream` / `parseOpenAIStream`，共用底下的 `streaming.ts`。
 
-**7. 测试时长集中在少数几个重型文件。** 全量 114 s，但 `cli.test.ts` 76 条占 97 s、`worktree.test.ts` 8 条占 58 s：它们每个用例都真起 `git` 与 CLI 子进程。建议把 git fixture 改成"一份模板目录 + 复制"，而不是每条用例重新 `git init` 加重建历史；CI 双 OS 跑全量，这一项会放大成两倍成本。
+**7. 测试时长集中在少数几个重型文件。** 全量 114 s，但 `cli.test.ts` 76 条占 97 s、`worktree.test.ts` 8 条占 58 s：它们每个用例都真起 `git` 与 CLI 子进程。建议把 git fixture 改成"一份模板目录 + 复制"，每条用例不再重新 `git init` 加重建历史；CI 双 OS 跑全量，这一项会放大成两倍成本。
 
-> 顺带一条环境教训：早期在旧 `node_modules`（vitest 3.2.7，而 lockfile 是 5.1.2）上跑全量时，`worktree-review.test.ts` 有一条会撞 30 s 超时；`npm install` 把依赖对齐 lockfile 后，同一套用例在 vitest 5.1.2 下 **0 失败**。遇到"数字不对劲"先确认 `npm ls vitest` 与 lockfile 一致，再去怀疑用例本身。
+> 环境教训：早期在旧 `node_modules`（vitest 3.2.7，而 lockfile 是 5.1.2）上跑全量时，`worktree-review.test.ts` 有一条会撞 30 s 超时；`npm install` 把依赖对齐 lockfile 后，同一套用例在 vitest 5.1.2 下 0 失败。遇到数字异常，先确认 `npm ls vitest` 与 lockfile 一致，再排查用例。
 
 **8. ✅ 文档与代码的漂移（2026-12-10 已修）。** `docs/architecture.md` §5 原列 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/`，`src/` 下都不存在。现在 §5 是实际结构 + 单列"设计稿里有、代码里没有"（TUI 在 `cli/tui.ts`，计划逻辑在 `tools/builtin/plan.ts` + plan 模式，Skills 在 `.mod/skills`），§4 技术选型逐行改成代码里真在用的值；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。取舍过程记在 [ADR_2026-12-10_TECH_SELECTION.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md)。
 
@@ -217,27 +217,27 @@ Hook 必须在策略判定**之前**：钩子能改写入参，先判定后执�
 
 **11. ✅ 扩展面收敛（2026-12-11 落地，[ADR](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md) 决策 1–4）。** 四件事一起做，因为它们是同一类问题：设计稿里的东西要么换个位置存在、要么不该做，但一直只写在文档里。现在：`ExecutionPlan` 的步骤带 `status`，`exit_plan_mode` 在已有计划时即修订并发 `task.plan_updated`（修订号随检查点持久化）；`src/plugins/` 用声明式 bundle 扩展 skills 与 mcpServers（settings 同名 server 优先，bundle 不能覆盖）；`infra/docker/Dockerfile` 与 `docker-image.yml` 补上沙箱镜像的构建与发布（**本机无 Docker，未做真实构建**）；`skills/loader.ts` 支持四根优先级与 sha256 指纹，`.mod/` 继续 gitignore。回归证据：`tests/skills.test.ts`、`tests/plugins.test.ts`，以及 `tests/loop.test.ts` / `tests/tools.test.ts` 里的计划修订与 bundle 集成用例。
 
-**9. 可选：三个偏胖的模块。** `tools/builtin/repo.ts` 730 行 6 个工具、`policy/engine.ts` 的 `evaluateValidation` 369 行、`tools/executor.ts` 的 `execute` 273 行。都属于"读得下去但再长就难受"，建议按改动频率决定，不必为拆而拆。
+**9. 可选：三个偏胖的模块。** `tools/builtin/repo.ts` 730 行 6 个工具、`policy/engine.ts` 的 `evaluateValidation` 369 行、`tools/executor.ts` 的 `execute` 273 行。都属于"读得下去但再长就难受"，建议按改动频率决定，不必强拆。
 
 ### 不建议做的事
 
-不引入 monorepo、向量库、图编排框架，也不把 SQLite 换成 Postgres。这与 ADR-1（单主循环）、ADR-4（混合检索而非纯向量）、ADR-7（CLI-first）一致；在 26k 行、单进程 CLI 的规模下，这些改造只增加心智负担，不改善任何可观测指标。
+不引入 monorepo、向量库、图编排框架，也不把 SQLite 换成 Postgres。这与 ADR-1（单主循环）、ADR-4（混合检索而非纯向量）、ADR-7（CLI-first）一致；在 26k 行、单进程 CLI 的规模下，这些改造只增加心智负担，没有可观测收益。
 
 ## 7. 如果要动手，按这个顺序
 
-1. ✅ **边界 lint**（已完成，见 §6.4）→ `npm run lint`。
-2. ✅ **覆盖率基线**（已完成，见 §6.5）→ `npm run test:coverage`。
-3. ✅ **抽 `provider-http.ts` + `shared/casts.ts`**（已完成，见 §6.6；纯搬移、行为不变）→ `npm run typecheck && npm run test`。
-4. ✅ **拆 `loop.ts`**：第一阶段（无状态辅助进 `runtime/loop/`）与第二阶段（从 `runTask` 抽带状态阶段，`runTask` 1,731 → 551 行）都已完成，见 §6.1；每步都跑了 `npm test` 与 `npm run eval`。
-5. ✅ **同步 `architecture.md` §5 与 `docs/index.md`**（已完成）：§5 改成实际结构并列出「设计稿里有、代码里没有」的 `planner/` / `tui/` / `plugins/` / `infra/` / `.agent/`，§4 技术选型改回代码里真实在用的（`node:sqlite`、自研 MCP、自研日志、无向量库）；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)，并修掉「monorepo 结构」这句过时描述。→ `npm run lint:links && npm run lint`。
-6. ✅ **词法检索加探测式 ripgrep**（已完成，见 §6.10 / [ADR](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 2）→ `npm test`（`tests/repo-search-ripgrep.test.ts`）。
-7. ✅ **`store/driver.ts` 把 `node:sqlite` 收在一层后面**（已完成，见 [ADR](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 1）：`sqlite.ts` 不再 `import("node:sqlite")`，只调 `openDatabase()`；驱动不可用仍返回可读原因并降级到内存 Store。→ `npm test`（`tests/store-driver.test.ts`）。
-8. ✅ **MCP 对端契约测试**（已完成，见 [ADR](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 4）：`tests/fixtures/mcp-sdk-server.mjs` / `mcp-sdk-http-server.mjs` 用官方 SDK 起 stdio 与 Streamable HTTP 两个对端，tap 传输把两个方向的 JSON-RPC 记进探针文件；`tests/mcp-conformance.test.ts` 4 条锁握手参数、请求形状、工具级错误语义 → `npm test`。
-9. ✅ **扩展面收敛四项**（已完成，见 [ADR 2026-12-11](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md)）：
+1. ✅ 边界 lint（已完成，见 §6.4）→ `npm run lint`。
+2. ✅ 覆盖率基线（已完成，见 §6.5）→ `npm run test:coverage`。
+3. ✅ 抽 `provider-http.ts` + `shared/casts.ts`（已完成，见 §6.6；纯搬移、行为不变）→ `npm run typecheck && npm run test`。
+4. ✅ 拆 `loop.ts`：第一阶段（无状态辅助进 `runtime/loop/`）与第二阶段（从 `runTask` 抽带状态阶段，`runTask` 1,731 → 551 行）都已完成，见 §6.1；每步都跑了 `npm test` 与 `npm run eval`。
+5. ✅ 同步 `architecture.md` §5 与 `docs/index.md`（已完成）：§5 改成实际结构并列出「设计稿里有、代码里没有」的 `planner/` / `tui/` / `plugins/` / `infra/` / `.agent/`，§4 技术选型改回代码里真实在用的（`node:sqlite`、自研 MCP、自研日志、无向量库）；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)，并修掉「monorepo 结构」这句过时描述。→ `npm run lint:links && npm run lint`。
+6. ✅ 词法检索加探测式 ripgrep（已完成，见 §6.10 / [ADR](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 2）→ `npm test`（`tests/repo-search-ripgrep.test.ts`）。
+7. ✅ `store/driver.ts` 把 `node:sqlite` 收在一层后面（已完成，见 [ADR](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 1）：`sqlite.ts` 不再 `import("node:sqlite")`，只调 `openDatabase()`；驱动不可用仍返回可读原因并降级到内存 Store。→ `npm test`（`tests/store-driver.test.ts`）。
+8. ✅ MCP 对端契约测试（已完成，见 [ADR](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md) 决策 4）：`tests/fixtures/mcp-sdk-server.mjs` / `mcp-sdk-http-server.mjs` 用官方 SDK 起 stdio 与 Streamable HTTP 两个对端，tap 传输把两个方向的 JSON-RPC 记进探针文件；`tests/mcp-conformance.test.ts` 4 条锁握手参数、请求形状、工具级错误语义 → `npm test`。
+9. ✅ 扩展面收敛四项（已完成，见 [ADR 2026-12-11](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md)）：
    - 计划变成可执行状态：步骤带 `status`、`exit_plan_mode` 支持修订（`task.plan_updated`）、修订号随检查点走 → `npm test`（`tests/loop.test.ts`、`tests/tools.test.ts`）；
    - 插件 bundle：`src/plugins/manifest.ts` + `discovery.ts`，只扩展 skills 与 mcpServers，MCP 冲突只补空 → `tests/plugins.test.ts`；
    - 沙箱镜像与发布：`infra/docker/Dockerfile` + `.github/workflows/docker-image.yml`，**本机无 Docker，未做真实构建**；
    - 技能多根 + 指纹：`skills/loader.ts` 四根优先级与 sha256 指纹，`.mod/` 继续 gitignore → `tests/skills.test.ts`。
-10. ✅ **`test:coverage` 接进 CI 的 ubuntu 腿**（2026-12-12 落地）：windows 腿仍跑 `npm test`，ubuntu 腿跑 `npm run test:coverage`、按 `coverage.thresholds` 卡门禁并上传 `coverage-lcov`（门槛失败也上传，便于定位）。→ 推送后看 Actions。
+10. ✅ `test:coverage` 接进 CI 的 ubuntu 腿（2026-12-12 落地）：windows 腿仍跑 `npm test`，ubuntu 腿跑 `npm run test:coverage`、按 `coverage.thresholds` 卡门禁并上传 `coverage-lcov`（门槛失败也上传，便于定位）。→ 推送后看 Actions。
 
-第 3 步之后才动 `loop.ts`：先把重复的 HTTP 层收掉，拆主循环时才不会两边同时改。第 4 步是纯体力活，建议单独开 PR，改动动机与影响面写清楚，避免和功能改动混在一起。第一阶段的模块边界已经换了位置（`runtime/loop/*`），外部只经 `loop/index.ts` 的导出面访问，深路径导入一律改成了 `loop/index.js`。
+第 3 步之后才动 `loop.ts`：先收掉重复的 HTTP 层，拆主循环时两边不会同时改。第 4 步工作量大但机械，建议单独开 PR，写清改动动机与影响面，不和功能改动混在一起。第一阶段的模块边界已经换了位置（`runtime/loop/*`），外部只经 `loop/index.ts` 的导出面访问，深路径导入一律改成了 `loop/index.js`。

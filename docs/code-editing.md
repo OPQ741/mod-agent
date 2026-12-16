@@ -56,7 +56,7 @@ flowchart TD
     style W fill:#d4edda
 ```
 
-越靠上的检查越便宜。能靠内存状态否掉的，就别去读盘；能靠匹配次数否掉的，就别去写盘。所有红色出口都不是报错完事，而是把原因回喂给模型，让它重读或补上下文。自修复靠的就是这一步。
+越靠上的检查越便宜。能靠内存状态否掉的，就别去读盘；能靠匹配次数否掉的，就别去写盘。所有红色出口都会把原因回喂给模型，让它重读或补上下文，自修复就靠这一步。
 
 ### 2.2 为什么默认是 search-and-replace
 
@@ -106,7 +106,7 @@ search-and-replace 最被低估的优势正是**幻觉安全**：全文件重写
 - 为任务建独立 Git Worktree / 工作副本，不在用户现有工作区混写；
 - 若必须在本机目录内工作，只按路径白名单改任务授权文件；用户已有修改是基线，不允许 `git reset --hard` / `git clean -fd` 清场；
 - 应用补丁前校验文件 hash 是否与生成补丁时一致；变了就重读并重算补丁；
-- 取消任务不等于自动回滚所有改动：保留 diff，提供丢弃本 Agent 变更操作，且回滚只针对 Agent 自己产生的提交 / 补丁。
+- 取消任务不会自动回滚所有改动：保留 diff，提供丢弃本 Agent 变更操作，且回滚只针对 Agent 自己产生的提交 / 补丁。
 
 ### 3.1 影子仓库快照（Shadow Git，Cline 实证，出处：https://docs.cline.bot/core-workflows/checkpoints ）
 
@@ -152,7 +152,7 @@ flowchart TD
 
 ### 3.3 Worktree 隔离的四条硬拦截
 
-出处：Claude Code `worktrees.md` v2.1.300 实证（https://code.claude.com/docs/en/worktrees ）。给任务开独立 worktree 只完成了"物理隔离"，还差"防回流主检出"。真实 Claude Code 在隔离会话期间强制四条规则，任何一条不满足直接拒绝执行而不是弹提示，值得原样落到我们的 `Sandbox/Worktree` 层与 [security.md §4.2](./security.md) 判定管线：
+出处：Claude Code `worktrees.md` v2.1.300 实证（https://code.claude.com/docs/en/worktrees ）。给任务开独立 worktree 只完成了"物理隔离"，还差"防回流主检出"。真实 Claude Code 在隔离会话期间强制四条规则，任何一条不满足直接拒绝执行，不弹提示，值得原样落到我们的 `Sandbox/Worktree` 层与 [security.md §4.2](./security.md) 判定管线：
 
 | 规则                                   | 拦什么                                                                                        | 为什么必须是硬拦截                                                                |
 | -------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -194,7 +194,7 @@ flowchart TD
 
 两条实现约束：
 
-- **`WorktreeCreate` / `WorktreeRemove` 是 bypass-immune 的**（[claude-code-guide.md §7.4](./claude-code-guide.md) 已列，官方文档明写"任何非零退出都算失败"）。这不是普通 hook 那种"exit 2 才阻断"的语义，而是"hook 挂了 → worktree 建立失败 → 整个动作失败"。这条要写进我们 hook 引擎的事件契约（[tools-and-extensions.md §6.5](./tools-and-extensions.md)），别按通用 hook 的宽容退出处理；
+- **`WorktreeCreate` / `WorktreeRemove` 是 bypass-immune 的**（[claude-code-guide.md §7.4](./claude-code-guide.md) 已列，官方文档明写"任何非零退出都算失败"）。语义是"hook 挂了 → worktree 建立失败 → 整个动作失败"，与普通 hook 的"exit 2 才阻断"不同。这条要写进我们 hook 引擎的事件契约（[tools-and-extensions.md §6.5](./tools-and-extensions.md)），别按通用 hook 的宽容退出处理；
 - **worktree 生命周期要能被审计**。`task_checkpoints.workspace_snapshot_ref` 字段（[data-and-events.md §2](./data-and-events.md)）存的不只是路径，还应存 `worktree_branch` + `base_commit_sha`，这样恢复任务时能重新定位到那一份具体 worktree；孤儿 worktree（用户 rm 掉了目录但库里还在）走 §3.4 那条"外部改动或目录丢失"的 `worktree_resume_refused` 启动失败枚举，不静默重建。
 
 ## 4. 变更规模与范围保护
@@ -215,4 +215,4 @@ flowchart TD
 - 禁止用相对路径，一律绝对路径；
 - 禁止让模型直接改测试文件来让测试变绿。测试文件改动单独标记并在验证层告警；
 - search 锚不唯一时拒绝应用并回喂；
-- 测试通过也不等于全部正确：仍需检查是否真的实现了验收条件、是否动了无关逻辑、是否引入安全风险；缺测试时明确标注验证缺口。
+- 测试通过后仍需检查是否真的实现了验收条件、是否动了无关逻辑、是否引入安全风险；缺测试时明确标注验证缺口。

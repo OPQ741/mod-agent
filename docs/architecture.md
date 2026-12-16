@@ -2,7 +2,7 @@
 
 > 本文说明模块职责和依赖关系：任务由哪个模块推进，策略在哪里判定，状态与事件如何持久化。具体机制见对应专题文档。
 
-> 这里的“六层”说的是职责，不是将来必须创建六个目录。Runtime 推进任务；Policy、Store 与日志横向约束并记录整个过程；其余模块围绕它提供计划、上下文、模型与执行能力。
+> 这里的“六层”指职责划分，不要求拆成六个目录。Runtime 推进任务；Policy、Store 与日志横向约束并记录整个过程；其余模块围绕它提供计划、上下文、模型与执行能力。
 
 ## 阅读方式
 
@@ -54,12 +54,12 @@ flowchart TD
 
 各层的职责如下：
 
-- **L1** 对接终端三种交互：任务输入、进度与审批展示、最终 diff 审阅；
-- **L2** 负责想清楚做哪几步，并在执行中动态重规划；
-- **L3** 是自由 ReAct 主循环，叠加 Reflexion 与 evaluator-optimizer 两个固化子流程；
-- **L4** 是被 ACI 反向定制过的工具表面（输出裁剪、结构化报错）；
-- **L5** 单独成一层：长时程 coding 的成败主要由上下文工程决定；
-- **L6** 是横切关注点：沙箱、权限、密钥、事件日志贯穿所有下层，不是某模块私有职责。
+- L1 对接终端三种交互：任务输入、进度与审批展示、最终 diff 审阅；
+- L2 负责拆分步骤，并在执行中动态重规划；
+- L3 是自由 ReAct 主循环，叠加 Reflexion 与 evaluator-optimizer 两个固化子流程；
+- L4 是按 ACI 反向定制的工具表面（输出裁剪、结构化报错）；
+- L5 单独成层：长时程 coding 的成败主要由上下文工程决定；
+- L6 是横切关注点：沙箱、权限、密钥、事件日志贯穿所有下层，不归属某个模块。
 
 一次请求从输入到交付大致经过这条路径：
 
@@ -97,7 +97,7 @@ flowchart LR
 - **ADR-1**：默认只保留一个能写入的主循环。子任务只有在输入、输出和责任边界明确时才创建，避免并行修改产生不一致。
 - **ADR-2**：状态告诉调度器任务现在在哪一步；检查点保存可恢复的执行现场；事件保留发生过什么。三者同事务更新并相互关联，避免界面与持久化记录不一致。
 - **ADR-3**：优先提供结构化工具，例如读取文件或精确编辑。Shell 保留给构建、测试、安装等难以固定为单一工具形状的任务。
-- **ADR-8**：动作是否允许由独立的 Policy 层判断，而不是由模型在文本中承诺自己会谨慎执行。
+- **ADR-8**：动作是否允许由独立的 Policy 层判断，模型在文本中承诺会谨慎执行不作数。
 
 比如，agent 想执行 `rm -rf node_modules`，Policy 层按风险标签判定这是高风险命令，先弹出确认；你点了同意，它才在沙箱里执行，并把这一步写进事件日志。
 
@@ -120,7 +120,7 @@ flowchart LR
 | 协议 / 规范      | 解决谁和谁的通信            | mod-agent 的角色                                                                                                                              |
 | ---------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | **MCP**          | agent ↔ 工具 / 数据         | 作为 Host 消费工具（[tools-and-extensions.md §1](./tools-and-extensions.md#_1-工具分层)）                                                     |
-| **A2A**          | agent ↔ 外部 agent          | 未来可被发现 / 可调用的 remote agent（可选）；**不是内部编排协议**                                                                            |
+| **A2A**          | agent ↔ 外部 agent          | 未来可被发现 / 可调用的 remote agent（可选）；不用于内部编排                                                                                  |
 | **ACP**          | agent ↔ 编辑器客户端        | 未来被 Zed 等编辑器当作外部 agent 挂入（可选）                                                                                                |
 | **AGENTS.md**    | 项目 ↔ 任何 coding agent    | 仓库根放一份给所有 agent 读（[data-and-events.md §4.1](./data-and-events.md#_4-1-为什么直接采用-agents-md-开放标准实证)）                     |
 | **Agent Skills** | 人 ↔ 任何 agent（流程复用） | 技能目录 + `SKILL.md`，跨工具可移植（[tools-and-extensions.md §6.0](./tools-and-extensions.md#_6-0-agent-skills-已是一个开放标准-2026-核实)） |
@@ -141,8 +141,8 @@ flowchart TB
 
 两个影响选型的近期变化（2026）：
 
-1. **MCP 治理归属变了**：Anthropic 已于 2025-12-09 将 MCP 捐给 Linux 基金会旗下的 Agentic AI Foundation（AAIF），创始成员含 AWS、Anthropic、Block、Bloomberg、Cloudflare、Google、Microsoft、OpenAI；基金会明确不干预技术方向，日常仍走 SEP 流程。这意味着 MCP 不再是单一厂商的赌注，长期协议废弃风险下降。选型评审再被问到这协议谁说了算，答案是基金会，不是某家厂商。
-2. **MCP 现行规范是 2026-07-28**（替代 2025-11-25），握手与会话已移除、改无状态内核。这是自发布以来最大的一次改版，实现细节见 [tools-and-extensions.md §1.2](./tools-and-extensions.md#_1-2-2026-07-28-规范改了什么-必读-影响所有-mcp-代码)。
+1. MCP 治理归属变更：Anthropic 已于 2025-12-09 将 MCP 捐给 Linux 基金会旗下的 Agentic AI Foundation（AAIF），创始成员含 AWS、Anthropic、Block、Bloomberg、Cloudflare、Google、Microsoft、OpenAI；基金会明确不干预技术方向，日常仍走 SEP 流程。MCP 由基金会治理，长期协议废弃风险下降。
+2. MCP 现行规范是 2026-07-28（替代 2025-11-25），握手与会话已移除、改无状态内核。这是自发布以来最大的一次改版，实现细节见 [tools-and-extensions.md §1.2](./tools-and-extensions.md#_1-2-2026-07-28-规范改了什么-必读-影响所有-mcp-代码)。
 
 ## 3. 组件职责边界
 
@@ -161,11 +161,11 @@ flowchart TB
 | Model Gateway      | Provider 适配、路由、用量统计、结构化输出校验                                                                                            | 不与任务持久化耦合成一个大类                                  |
 | Plugin Bundle      | 声明式 bundle（技能目录 + MCP server）的发现、校验与合并（`src/plugins/`，详见 [tools-and-extensions.md §7](./tools-and-extensions.md)） | 不加载进程内代码、不越 Policy 授权、不静默覆盖用户的 MCP 配置 |
 
-> 上表是**职责边界（目标态）**。已落地与否见 §5：`Planner` 没有、也**不再计划**独立的实现（计划是 `ExecutionPlan` 的状态，见 [ADR 2026-12-11](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md) 决策 1）；`Plugin Loader` 收敛成 bundle（决策 2），不做函数级 mod；`Session Manager` 只是 `cli/session.ts` 的一次会话组装（不做 fork / branch / export）。
+> 上表是职责边界（目标态）。已落地与否见 §5：`Planner` 没有，也不再计划独立实现（计划是 `ExecutionPlan` 的状态，见 [ADR 2026-12-11](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md) 决策 1）；`Plugin Loader` 收敛成 bundle（决策 2），不做函数级 mod；`Session Manager` 只是 `cli/session.ts` 的一次会话组装（不做 fork / branch / export）。
 
 ## 4. 技术选型
 
-表中"MVP 选型"是**代码里的实际选型**（`package.json` 的运行时依赖只有 `commander`、`chalk`、`typescript`、`zod` 四项），"备选 / 升级"才是还没做的方向。每一项为什么这样判、什么条件下重判、怎么验收，记录在 [tech-stack.md](./tech-stack.md)。
+表中"MVP 选型"是代码里的实际选型（`package.json` 的运行时依赖只有 `commander`、`chalk`、`typescript`、`zod` 四项），"备选 / 升级"是尚未实施的方向。每一项为什么这样判、什么条件下重判、怎么验收，记录在 [tech-stack.md](./tech-stack.md)。
 
 | 层次          | MVP 选型                                   | 备选 / 升级            | 理由                                              |
 | ------------- | ------------------------------------------ | ---------------------- | ------------------------------------------------- |
@@ -187,7 +187,7 @@ flowchart TB
 
 ## 5. 代码仓库结构
 
-下面是**当前仓库实际结构**（`master` @ `04022d2`）。目录即 `ls src/` 的结果，不是设想；每一项都能在 `src/` 里点到文件。
+下面是当前仓库实际结构（`master` @ `04022d2`）。目录取自 `ls src/` 的结果；每一项都能在 `src/` 里点到文件。
 
 ```text
 src/
@@ -239,13 +239,13 @@ docs/                   # VitePress 站点：docs/*.md 是正文；audit/ 是档
 
 早期设计稿里的 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/` 与现在的实现对应关系如下：
 
-- **`planner/`**：仍然没有独立规划器或重规划器，**以后也不建**。计划能力是 `tools/builtin/plan.ts`（`enter_plan_mode` / `exit_plan_mode`）加 runtime 的 plan 模式判定；`ExecutionPlan` 的步骤带 `status`，`exit_plan_mode` 在已有计划时即为**修订**（发 `task.plan_updated`），所以计划和执行是同一个对象的两面，不需要额外的规划器进程。决策与边界见 [ADR 2026-12-11 决策 1](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md)。
+- **`planner/`**：仍然没有独立规划器或重规划器，以后也不建。计划能力是 `tools/builtin/plan.ts`（`enter_plan_mode` / `exit_plan_mode`）加 runtime 的 plan 模式判定；`ExecutionPlan` 的步骤带 `status`，`exit_plan_mode` 在已有计划时即为修订（发 `task.plan_updated`），计划和执行共用同一个对象，不需要额外的规划器进程。决策与边界见 [ADR 2026-12-11 决策 1](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md)。
 - **`tui/`**：TUI 是 `cli/tui.ts` 一个文件，不拆组件目录（已在 ADR 里明确不做，理由是不为拆而拆）。
-- **`plugins/`**：有声明式 **bundle**（`src/plugins/manifest.ts` + `discovery.ts`），但只扩展两类东西——技能目录与 MCP server。**没有** Plugin Loader、没有命令型 hook、没有函数级 mod：Node 的 `vm` 不是安全边界，进程内加载第三方代码等于把权限模型交出去。bundle 的 MCP server 只能补空，settings 里的同名 server 永远优先。
-- **`infra/`、`Dockerfile`**：现在有 `infra/docker/Dockerfile`（沙箱运行时镜像：node + git + ripgrep + 编译工具链）与 `.github/workflows/docker-image.yml`（tag 触发、构建推 GHCR、推完 smoke test）。**镜像不是 CLI 的发布物**：CLI 走 npm，容器里跑的是被调起的项目命令；默认后端仍是受限子进程，Docker 要显式启用并在 `settings.sandbox.image` 指定镜像。
-- **`.agent/skills/`**：实际约定是 `.mod/skills/<name>/SKILL.md`，整个 `.mod/` 被 gitignore 且**这是有意为之**——克隆一个陌生仓库不该让它的技能正文直接成为你的指令集。共享技能走多根：`project` > `~/.mod/skills` > `MOD_AGENT_SKILLS_DIR` > `plugin:<name>`，同名按优先级先到先得，并用正文 sha256 指纹区分"同一份内容"与"被影子覆盖"（后者留告警）。
+- **`plugins/`**：有声明式 bundle（`src/plugins/manifest.ts` + `discovery.ts`），但只扩展两类东西——技能目录与 MCP server。没有 Plugin Loader、没有命令型 hook、没有函数级 mod：Node 的 `vm` 不是安全边界，进程内加载第三方代码等于把权限模型交出去。bundle 的 MCP server 只能补空，settings 里的同名 server 永远优先。
+- **`infra/`、`Dockerfile`**：现在有 `infra/docker/Dockerfile`（沙箱运行时镜像：node + git + ripgrep + 编译工具链）与 `.github/workflows/docker-image.yml`（tag 触发、构建推 GHCR、推完 smoke test）。镜像不随 CLI 发布：CLI 走 npm，容器里跑的是被调起的项目命令；默认后端仍是受限子进程，Docker 要显式启用并在 `settings.sandbox.image` 指定镜像。
+- **`.agent/skills/`**：实际约定是 `.mod/skills/<name>/SKILL.md`，整个 `.mod/` 被 gitignore 这是有意为之：克隆一个陌生仓库不该让它的技能正文直接成为你的指令集。共享技能走多根：`project` > `~/.mod/skills` > `MOD_AGENT_SKILLS_DIR` > `plugin:<name>`，同名按优先级先到先得，并用正文 sha256 指纹区分"同一份内容"与"被影子覆盖"（后者留告警）。
 
-模块边界约束（由 `eslint.boundaries.mjs` 在 CI 里检查，不是口头约定）：
+模块边界约束（由 `eslint.boundaries.mjs` 在 CI 里检查）：
 
 - `runtime` 不直接 `import fs` / `child_process` / 模型厂商 SDK，一律通过接口注入；
 - `node:fs` 在 `runtime` 里只有两处显式例外：`loop/artifacts.ts` 与 `runtime.ts`，其余 runtime 文件新增读盘会直接报错；

@@ -38,19 +38,19 @@ interface TaskEvent<T = unknown> {
 
 `task.plan_ready` 是首次提交，`task.plan_updated` 是同一份计划的修订（步骤状态推进或范围调整）：两者 payload 同形（`{ revision, steps, done, blocked, plan, planFilePath }`），消费端按类型区分"计划范围变了"与"计划在推进"，不靠比对 payload 猜。计划步骤自带 `status`（`pending` / `in_progress` / `done` / `blocked`），修订号随计划一起落检查点，`--resume` 之后接着数。
 
-CLI 全屏 TUI 直接消费结构化 `TaskEvent`，而不是先把事件格式化成不可追踪的字符串：assistant 增量按 `taskId + turn` 合并，工具调用按 `taskId + callId` 维护 `started → progress → completed/failed`，审批按 `taskId + approvalId` 从 `pending → resolved` 更新。每条消息保留内部稳定 ID、role 与状态；终端只显示 role / 状态 / 摘要，不回显敏感工具参数。事件条目与普通日志共用 1,000 条上限，每条消息正文仍限制 16,000 字符，避免结构化生命周期引入新的无界内存增长。重绘时从事件尾部逆向收集当前视口所需的行，不再对完整历史做全量 wrap / flatten；历史数组采用延迟压缩，避免每条新事件都移动整个队列。运行 `pnpm run bench:tui` 可生成 10,000 条混合 assistant/tool 事件并测量事件分发吞吐，使用 `TUI_BENCH_EVENTS` 可调整规模。`stream-json` 和行式 REPL 的输出契约保持不变。
+CLI 全屏 TUI 直接消费结构化 `TaskEvent`，不先把事件格式化成不可追踪的字符串：assistant 增量按 `taskId + turn` 合并，工具调用按 `taskId + callId` 维护 `started → progress → completed/failed`，审批按 `taskId + approvalId` 从 `pending → resolved` 更新。每条消息保留内部稳定 ID、role 与状态；终端只显示 role / 状态 / 摘要，不回显敏感工具参数。事件条目与普通日志共用 1,000 条上限，每条消息正文仍限制 16,000 字符，避免结构化生命周期引入新的无界内存增长。重绘时从事件尾部逆向收集当前视口所需的行，不再对完整历史做全量 wrap / flatten；历史数组采用延迟压缩，避免每条新事件都移动整个队列。运行 `pnpm run bench:tui` 可生成 10,000 条混合 assistant/tool 事件并测量事件分发吞吐，使用 `TUI_BENCH_EVENTS` 可调整规模。`stream-json` 和行式 REPL 的输出契约保持不变。
 
-`agent.message_delta` 已随真流式落地：`capabilities.streaming === true` 的后端走 `gateway.stream()`，主循环把文本增量按阈值（160 字符或 8 个 SSE 块）合并成该事件，payload 为 `{ turn, text }`。它是**合并后的增量**而不是逐 token —— 事件要落库，逐 token 会把事件表撑爆。消费端把它拼起来就是本轮正文，与最终 `task.completed` 里的 summary 一致。
+`agent.message_delta` 已随真流式落地：`capabilities.streaming === true` 的后端走 `gateway.stream()`，主循环把文本增量按阈值（160 字符或 8 个 SSE 块）合并成该事件，payload 为 `{ turn, text }`。它是合并后的增量，不逐 token 发送：事件要落库，逐 token 会把事件表撑爆。消费端把它拼起来就是本轮正文，与最终 `task.completed` 里的 summary 一致。
 
 `tool.progress` 用于长命令（构建、测试）的增量输出：沙箱每来一块 stdout/stderr 就回调一次，主循环按 `PROGRESS_TICK_MS = 200` 合并成一条事件，payload 为 `{ callId, tool, stream, text }`。三条边界：
 
 - 只有声明了 `streamsOutput` 的工具（`command.run` / `test.run`）会发，只读调用不发 —— 给每个工具挂定时器只是浪费调度；
-- 单条正文上限 4000 字符，超出截断；**完整输出仍然只在 `tool.completed` 里**，进度不是结果；
+- 单条正文上限 4000 字符，超出截断；完整输出只在 `tool.completed` 里，进度事件不承载结果；
 - 增量在离开内核前就脱敏（`redactSecrets`），因为这条路径直接通向终端与事件表，不经过"工具结果回灌模型"那一步的清洗。
 
-`file.changed` 带得住"改了什么"：载荷是 `{ path, additions?, deletions?, diff? }`。diff 由 `patch/diff.ts` 从**改动前后的内容**算出，来源是写文件工具经 `ToolExecutionContext.trackChange` 上报的 before/after —— 刻意不走 `tool.output`，那里会原样进模型上下文，几百行 diff 纯属浪费 token。写入事件表前再经 `formatUnifiedDiffBounded()` 按 120 行 / 8 KB 双上限截断，超出时末尾显式写 `… 省略 N 行 diff`，避免读者把它当成完整改动。两个落点：交互 TUI 按列宽折叠着色渲染；`--output-format text` 只多一段 `+N/-M` 统计、**不打印 diff 正文**（否则脚本按行解析会直接失败）。
+`file.changed` 记录"改了什么"：载荷是 `{ path, additions?, deletions?, diff? }`。diff 由 `patch/diff.ts` 从改动前后的内容算出，来源是写文件工具经 `ToolExecutionContext.trackChange` 上报的 before/after。它不走 `tool.output`，因为那里会原样进模型上下文，几百行 diff 会白白消耗 token。写入事件表前再经 `formatUnifiedDiffBounded()` 按 120 行 / 8 KB 双上限截断，超出时末尾显式写 `… 省略 N 行 diff`，避免读者把它当成完整改动。两个落点：交互 TUI 按列宽折叠着色渲染；`--output-format text` 只多一段 `+N/-M` 统计，不打印 diff 正文（否则脚本按行解析会失败）。
 
-一次真实任务在流水账上长什么样（这几行合起来就是当时到底发生了什么的全部证据）：
+一次真实任务在流水账上的样子（这几行就是当时发生了什么的全部记录）：
 
 ```mermaid
 sequenceDiagram
@@ -76,7 +76,7 @@ sequenceDiagram
     RT->>ST: task.completed
 ```
 
-没有哪一步是改一行状态字段就完事的，每一步都是追加一条新记录。所以崩溃后能重放到任意一点；审计时能回答第 7 步到底是谁批准的、批准的是什么参数。`approval.decided` 里那个 `hash=a1b2` 就是干这个用的（见 [§3](#_3-数据一致性规则)）。
+每一步都追加一条新记录，不改状态字段。因此崩溃后能重放到任意一点，审计时能回答第 7 步由谁批准、批准的参数是什么。`approval.decided` 里的 `hash=a1b2` 用于此（见 [§3](#_3-数据一致性规则)）。
 
 > 不把每个 token 都永久写库：流式发送文本增量，但只持久化重要生命周期事件、完成消息与必要审计内容。
 > 例如，模型生成的文本增量可以实时显示在终端，但不必逐字写入数据库。数据库保留任务开始、工具完成和审批结果等关键事件。
@@ -101,11 +101,11 @@ sequenceDiagram
     L->>DB: 追加 checkpoint.created / task.completed
 ```
 
-每一步动作和它的结果都落成一条新事件往后追加，从不覆盖旧记录；凡是要审批的动作，问和答各记一条，而且答的那条和当时的参数哈希绑死，防止审批通过后模型偷偷把参数换掉。
+每一步动作和它的结果都追加为新事件，不覆盖旧记录。需要审批的动作，请求和决定各记一条，决定与当时的参数哈希绑定，防止审批通过后模型替换参数。
 
 ### 1.1 事件化会话对象（OpenHands SDK 实证）
 
-OpenHands 把一次交互抽象成一个 `Conversation` 对象（出处：https://github.com/OpenHands/software-agent-sdk ）。对外只暴露 `send_message` / `run`，内部把每一步产出为**不可变事件**（agent 动作 / 工具结果 / 状态更新），连同 conversation / workspace 一起被 SDK 拥有。对 mod-agent 的启示：
+OpenHands 把一次交互抽象成一个 `Conversation` 对象（出处：https://github.com/OpenHands/software-agent-sdk ）。对外只暴露 `send_message` / `run`，内部把每一步产出为不可变事件（agent 动作 / 工具结果 / 状态更新），连同 conversation / workspace 一起被 SDK 拥有。对 mod-agent 的启示：
 
 - 会话模型对齐：一个 `Conversation` 绑定一个 `workspace`，事件是 SDK 显式拥有的一等概念（"This repository owns agents, tools, conversations, workspaces, events, the REST/WebSocket API…"）；
 - 工作区抽象为"本机目录"与"临时容器"两档（对应 [architecture.md](./architecture.md) 沙箱 / 运行时抽象）；
@@ -113,35 +113,35 @@ OpenHands 把一次交互抽象成一个 `Conversation` 对象（出处：https:
 
 ### 1.2 会话记录：用 parentUuid 串成一条链表（真实 Claude Code 证据）
 
-除了进 SQLite 的结构化表，真实 Claude Code 每次运行还往本地写一份会话 transcript（JSONL）：`~/.claude/projects/<把工作目录转义的目录名>/<会话 id>.jsonl`。它本质是一条用 `parentUuid` 串起来的链表，每写一条消息盖上 `uuid` / `parentUuid` / 时间戳 / 类型等字段。三个精妙处：
+除了进 SQLite 的结构化表，真实 Claude Code 每次运行还往本地写一份会话 transcript（JSONL）：`~/.claude/projects/<把工作目录转义的目录名>/<会话 id>.jsonl`。它是一条用 `parentUuid` 串起来的链表，每写一条消息盖上 `uuid` / `parentUuid` / 时间戳 / 类型等字段。三个设计点：
 
-- **工具结果的父指针指向发起它的那条 assistant 消息**，而不是物理上一条。某个工具结果能精确回溯到哪个 assistant turn 的哪次调用请求了它，因果是显式连边、不靠时间顺序猜；
-- **压缩边界断物理链、留逻辑链**：压缩把一段历史换成摘要时，`parentUuid` 置空（物理断开，好让 prompt 缓存稳定），但另存 `logicalParentUuid` 保住原父指针，读时再桥接，压缩不破坏追踪的逻辑连续性；
-- **`promptId` 只盖在用户消息行**（用户输入与工具结果回注行，这两种内部算 `user` 类型），作为定位锚点。
+- 工具结果的父指针指向发起它的那条 assistant 消息，不指向物理上的前一条。某个工具结果能精确回溯到哪个 assistant turn 的哪次调用请求了它，因果由显式连边给出，不靠时间顺序推断；
+- 压缩边界断开物理链、保留逻辑链：压缩把一段历史换成摘要时，`parentUuid` 置空（物理断开，好让 prompt 缓存稳定），另存 `logicalParentUuid` 保留原父指针，读时再桥接，压缩后追踪的逻辑连续性不受影响；
+- `promptId` 只盖在用户消息行（用户输入与工具结果回注行，这两种内部算 `user` 类型），作为定位锚点。
 
-怎么从记录重建一次 prompt 的多个 turn：沿 `parentUuid` 走连边，从任意消息回溯到根，或从起点往下顺子边展开，就能把 assistant turn、它发起的工具调用、回来的结果层层连起来。`promptId` 是定位锚点、不是分组键（只在 user 行，按它分组会漏掉不带它的 assistant 行）。对 mod-agent：
+从记录重建一次 prompt 的多个 turn：沿 `parentUuid` 走连边，从任意消息回溯到根，或从起点往下顺子边展开，就能把 assistant turn、它发起的工具调用、回来的结果层层连起来。`promptId` 只是定位锚点，不能当分组键（它只在 user 行，按它分组会漏掉不带它的 assistant 行）。对 mod-agent：
 
 - 本地 transcript 可作为 SQLite 之外的第二份、人类可读的审计/恢复格式（JSONL 追加写入，崩溃也不丢历史）；
 - 子 agent / workflow 各写自己的文件，每条委派链的追踪分开（见 [verification-and-multiagent.md](./verification-and-multiagent.md)、[dynamic-workflows.md](./dynamic-workflows.md)）；
 - 这是默认就在、不依赖遥测开关的那份 trace，对没有接 OTel 后端的单机用户尤其重要。
 
-事件模型还有三处它的字段设计值得直接对齐（出处：https://code.claude.com/docs/en/headless 、https://code.claude.com/docs/en/sub-agents ，v2.1.300 核实）：
+事件模型还有三处字段设计值得直接对齐（出处：https://code.claude.com/docs/en/headless 、https://code.claude.com/docs/en/sub-agents ，v2.1.300 核实）：
 
-1. **每条消息带一个指向"谁发起我"的父调用 ID**。它的 `parent_tool_use_id` 有三种取值：主会话为 `null`、子代理产生的消息指向派生它的那次工具调用 ID、fork 型 skill 用固定前缀区分。有了这一个字段，一次混合输出的流就能按执行主体完整拆开，不需要额外的会话表。我们的 `EventEnvelope` 应当有等价的 `parentCallId`，并且**明确规定它可空**，而不是用 `agentId` 之类的字符串默认空值来混淆"主线程"与"未知"。
-2. **会话起点事件是一份自描述体检单**。它的第一条事件把本次会话实际生效的东西全列出来：模型、工具集、每个 MCP server 的连接状态与配置来源、已加载插件、斜杠命令与 skill 清单、子代理清单、工作目录、程序版本、当前权限模式、API 凭证来源、能力位。这是把"环境装配结果"当成**事件而不是配置**来记，事后调试与"为什么这台机器行为不同"全靠它。我们的 `SessionStarted` 事件应当携带同等内容（配置指纹见 [system-prompt.md §1](./system-prompt.md)）。
-3. **终止原因是枚举，不是布尔**。它的收尾事件用 `subtype` 区分 `success`、`error_max_turns`、`error_during_execution`、`error_max_budget_usd`、`error_max_structured_output_retries`，并带 `num_turns`、`duration_ms` 与 `duration_api_ms` 两个时长、`permission_denials` 拒绝清单。预算撞线、轮次撞线、执行中异常是三类不同的失败，[agent-loop.md §6](./agent-loop.md) 的循环防护要各自可辨，[usage.md §4](./usage.md) 的退出码也才有稳定语义。
+1. 每条消息带一个指向"谁发起我"的父调用 ID。它的 `parent_tool_use_id` 有三种取值：主会话为 `null`、子代理产生的消息指向派生它的那次工具调用 ID、fork 型 skill 用固定前缀区分。有了这一个字段，一次混合输出的流就能按执行主体完整拆开，不需要额外的会话表。我们的 `EventEnvelope` 应当有等价的 `parentCallId`，并明确规定它可空，不用 `agentId` 之类的字符串默认空值混淆"主线程"与"未知"。
+2. 会话起点事件是一份自描述的环境清单。它的第一条事件列出本次会话实际生效的内容：模型、工具集、每个 MCP server 的连接状态与配置来源、已加载插件、斜杠命令与 skill 清单、子代理清单、工作目录、程序版本、当前权限模式、API 凭证来源、能力位。环境装配结果按事件记录，不按配置记录，事后调试与排查"为什么这台机器行为不同"都依赖它。我们的 `SessionStarted` 事件应当携带同等内容（配置指纹见 [system-prompt.md §1](./system-prompt.md)）。
+3. 终止原因用枚举，不用布尔。它的收尾事件用 `subtype` 区分 `success`、`error_max_turns`、`error_during_execution`、`error_max_budget_usd`、`error_max_structured_output_retries`，并带 `num_turns`、`duration_ms` 与 `duration_api_ms` 两个时长、`permission_denials` 拒绝清单。预算撞线、轮次撞线、执行中异常是三类不同的失败，[agent-loop.md §6](./agent-loop.md) 的循环防护要各自可辨，[usage.md §4](./usage.md) 的退出码也才有稳定语义。
 
 ### 1.3 收尾事件、重试事件与 transcript 稳定性契约
 
-出处：Claude Code `headless.md`、`worktrees.md` v2.1.300 实证。上一节的三条对齐只覆盖了主循环事件。真实 Claude Code 还有三条事件契约值得直接抄进我们的 `EventEnvelope` schema：
+出处：Claude Code `headless.md`、`worktrees.md` v2.1.300 实证。上一节的三条对齐只覆盖主循环事件。真实 Claude Code 还有三条事件契约值得直接抄进我们的 `EventEnvelope` schema：
 
-**① 收尾事件除 `subtype` 还要带 `startup_failure_reason` 枚举**。会话启动阶段失败（不是运行中失败）在 `result` 消息里以独立字段回吐，例如 `worktree_unverified`（worktree 建立但没通过 `[§4.2 判定管线](./security.md)` 的启动自检）、`worktree_resume_refused`（恢复时 worktree 目录被外部改动或删除）、`credentials_unavailable`（多设备切换时凭据不匹配）等。运行中失败靠 `subtype`，启动失败靠 `startup_failure_reason`，两条独立枚举不能混。mod-agent 的 `SessionStart` 与 `SessionFailed` 事件必须携带这个字段，否则 `--resume` 报错时脚本无法分支处理。
+① 收尾事件除 `subtype` 还要带 `startup_failure_reason` 枚举。会话启动阶段失败（非运行中失败）在 `result` 消息里以独立字段回吐，例如 `worktree_unverified`（worktree 建立但没通过 `[§4.2 判定管线](./security.md)` 的启动自检）、`worktree_resume_refused`（恢复时 worktree 目录被外部改动或删除）、`credentials_unavailable`（多设备切换时凭据不匹配）等。运行中失败靠 `subtype`，启动失败靠 `startup_failure_reason`，两条独立枚举不能混。mod-agent 的 `SessionStart` 与 `SessionFailed` 事件必须携带这个字段，否则 `--resume` 报错时脚本无法分支处理。
 
-**② 每一次模型请求重试都是一条独立事件 `retry.api`**。真实 Claude Code 的 `system/api_retry` 事件带 `attempt`、`max_retries`、`retry_delay_ms`、`error_status`（HTTP 状态码）、`error`（枚举：`overloaded` / `rate_limit` / `network` / `server_error` 等）。这条事件是"重试过程可回放"的基础：模型网关的重试如果只写在日志里、不进事件流，长任务崩溃恢复时就无法判断"上一次是不是撞了 rate limit"，也就无法正确决定退避时长。我们的 `Model Gateway` 层每次退避重试都要往事件流追加一条 `retry.api`，与 [model-gateway.md §4 重试与限流](./model-gateway.md) 一一对应。
+② 每一次模型请求重试都是一条独立事件 `retry.api`。真实 Claude Code 的 `system/api_retry` 事件带 `attempt`、`max_retries`、`retry_delay_ms`、`error_status`（HTTP 状态码）、`error`（枚举：`overloaded` / `rate_limit` / `network` / `server_error` 等）。这条事件是"重试过程可回放"的基础：模型网关的重试如果只写在日志里、不进事件流，长任务崩溃恢复时就无法判断"上一次是不是撞了 rate limit"，也就无法正确决定退避时长。我们的 `Model Gateway` 层每次退避重试都要往事件流追加一条 `retry.api`，与 [model-gateway.md §4 重试与限流](./model-gateway.md) 一一对应。
 
-**③ 收尾字段 `permission_denials` 数组随 `result` 一起返**。真实 Claude Code 的一条 prompt 结束时会带一个数组，记录这一轮里所有被拒动作的 `{ tool_name, tool_input_redacted, denial_reason, mode }`。它比独立事件 `approval.decided` 多了一件事：**跨审批来源的收敛视图**——既包括用户手拒、也包括 `dontAsk` 自动拒、`bypass-immune` 硬拒、`plan` 模式拒。这一份份"本轮被拒清单"是审计、评测、循环防护（[agent-loop.md §6](./agent-loop.md) 的拒绝追踪）三条链路的共用输入，必须放在收尾事件里，不能只散在事件流中。
+③ 收尾字段 `permission_denials` 数组随 `result` 一起返回。真实 Claude Code 的一条 prompt 结束时会带一个数组，记录这一轮里所有被拒动作的 `{ tool_name, tool_input_redacted, denial_reason, mode }`。它比独立事件 `approval.decided` 多了一件事：跨审批来源的收敛视图——既包括用户手拒、也包括 `dontAsk` 自动拒、`bypass-immune` 硬拒、`plan` 模式拒。这份"本轮被拒清单"是审计、评测、循环防护（[agent-loop.md §6](./agent-loop.md) 的拒绝追踪）三条链路的共用输入，必须放在收尾事件里，不能只散在事件流中。
 
-**transcript 稳定性契约**：真实 Claude Code 明确警告 `~/.claude/projects/**/*.jsonl` 里的行格式是"内部格式，版本之间会变"，不承诺向后兼容。mod-agent 要做相反的选择——**本地 transcript JSONL 一旦落定就是稳定接口，版本间只加字段不删字段、不改字段类型**，因为我们把 JSONL 定位为"SQLite 之外的第二份审计/恢复格式"（§1.2 已定），如果它随版本漂移，用户拿 `jq` / `grep` 写的脚本会静默失效。这个契约需要写进 [development-guide.md](./development-guide.md) 的"实现坑清单"。
+transcript 稳定性契约：真实 Claude Code 明确警告 `~/.claude/projects/**/*.jsonl` 里的行格式是"内部格式，版本之间会变"，不承诺向后兼容。mod-agent 的选择相反：本地 transcript JSONL 一旦落定就是稳定接口，版本间只加字段不删字段、不改字段类型，因为我们把 JSONL 定位为"SQLite 之外的第二份审计/恢复格式"（§1.2 已定），如果它随版本漂移，用户拿 `jq` / `grep` 写的脚本会静默失效。这个契约需要写进 [development-guide.md](./development-guide.md) 的"实现坑清单"。
 
 ## 2. 持久化表（SQLite）
 
@@ -195,6 +195,6 @@ PostgreSQL 是团队阶段的权威库；MVP 用 SQLite 落地同一套逻辑模
 
 > 比如，仓库根放一份全局 `AGENTS.md`（如"用 pnpm 不用 npm"），`frontend/` 目录再放一份专门约束前端的。agent 改 `frontend/components/X.tsx` 时，会把根目录和 `frontend/` 的两份规则都读进来，离文件更近的那份优先级更高。
 
-**兼容读取策略（Devin 实证，出处：https://docs.devin.ai/cli/reference/configuration/config-file ）**：Devin 提供 `read_config_from` 开关，可选择性导入 `AGENTS.md`（含 `AGENTS.local.md`、历史名 `AGENT.md`、`.windsurfrules`）以及 Cursor / Windsurf / Claude / OpenCode / Zed 等竞品的规则文件。mod-agent 启动时同样以开关方式兼容读取 `AGENTS.md` + 已知竞品规则文件，逐项可关。
+兼容读取策略（Devin 实证，出处：https://docs.devin.ai/cli/reference/configuration/config-file ）：Devin 提供 `read_config_from` 开关，可选择性导入 `AGENTS.md`（含 `AGENTS.local.md`、历史名 `AGENT.md`、`.windsurfrules`）以及 Cursor / Windsurf / Claude / OpenCode / Zed 等竞品的规则文件。mod-agent 启动时同样以开关方式兼容读取 `AGENTS.md` + 已知竞品规则文件，逐项可关。
 
-**记忆目录结构（Claude Code 实证，出处：https://code.claude.com/docs/en/memory ）**：记忆分两层，一份索引常驻、每个记忆一个独立文件按需读；索引有硬上限（前 200 行 / 25KB 先到为准），主题文件写回时自动加 `modified: ISO8601` 时间戳（详见 [context-engineering.md §5](./context-engineering.md#_5-压缩-compaction-与外置记忆)）。
+记忆目录结构（Claude Code 实证，出处：https://code.claude.com/docs/en/memory ）：记忆分两层，一份索引常驻、每个记忆一个独立文件按需读；索引有硬上限（前 200 行 / 25KB 先到为准），主题文件写回时自动加 `modified: ISO8601` 时间戳（详见 [context-engineering.md §5](./context-engineering.md#_5-压缩-compaction-与外置记忆)）。

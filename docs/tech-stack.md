@@ -1,6 +1,6 @@
 # 技术栈选型与落地
 
-一句话结论：外部推荐的这套栈共 22 项，其中 **14 项已经在代码里跑着**，**4 项判定为不替换**（T-06 / T-15 的官方 SDK 不当 transport、T-12 Drizzle、T-18 Pino），**1 项已定但未开工**（T-17 Playwright），**1 项基线判定后降级为条件触发**（T-10 FTS5），**2 项设了触发条件暂缓**（T-05 Ink、T-19 OTel）。缺口的顺序不是"先补 UI 框架和 ORM"，而是"先把已有的检索排序修对，再谈索引，最后才是浏览器、trace 与 PTY"。
+一句话结论：外部推荐的这套栈共 22 项，其中 14 项已经在代码里跑着，4 项判定为不替换（T-06 / T-15 的官方 SDK 不当 transport、T-12 Drizzle、T-18 Pino），1 项已定但未开工（T-17 Playwright），1 项基线判定后降级为条件触发（T-10 FTS5），2 项设了触发条件暂缓（T-05 Ink、T-19 OTel）。缺口优先级：先把已有的检索排序修对，再谈索引，最后才是浏览器、trace 与 PTY。
 
 - 基线：`master` @ `42f891a`（2026-12-14）
 - 运行时依赖事实：`package.json` 的 `dependencies` 只有 `commander`、`chalk`、`typescript`、`zod` 四项
@@ -13,10 +13,10 @@
 每个候选项问三个问题，第二问答不上就保留现状：
 
 1. 现在的实现，解决了这个库想解决的那个问题吗？
-2. 换这个库有**可测量**的收益（不是纸面优点）吗？
+2. 换这个库有可测量的收益吗？
 3. 切换代价谁付：用户装环境、CI 加编译链，还是维护者背兼容？
 
-一条总原则：**这个仓库最稀缺的资产是"可审计的安全边界 + 零运行时依赖的分发形态"**。任何新增依赖都要回答"它替我承担了哪部分我承担不了的责任"；答不上就不装。
+一条总原则：这个仓库最稀缺的资产是"可审计的安全边界 + 零运行时依赖的分发形态"。任何新增依赖都要回答"它替我承担了哪部分我承担不了的责任"；答不上就不装。
 
 ## 1. 逐项裁决
 
@@ -53,28 +53,28 @@
 
 ### P0 · 沙箱证据闭环（挂到 roadmap Phase 2 验收）{#p0}
 
-现状比外界以为的好：Docker 硬化参数已经写死在 `buildDockerArgs`（`--cap-drop=ALL`、`no-new-privileges`、`--read-only`、三处有上限的 tmpfs、`--pids-limit`、`--memory`、`--cpus`、按属主传 `--user`），CI 的 `docker-sandbox` job 也真的跑 `tests/sandbox-docker.integration.test.ts`（文件系统隔离、断网、掉能力、取消时回收容器）。
+现状：Docker 硬化参数已经写死在 `buildDockerArgs`（`--cap-drop=ALL`、`no-new-privileges`、`--read-only`、三处有上限的 tmpfs、`--pids-limit`、`--memory`、`--cpus`、按属主传 `--user`），CI 的 `docker-sandbox` job 也真的跑 `tests/sandbox-docker.integration.test.ts`（文件系统隔离、断网、掉能力、取消时回收容器）。
 
 缺的是"证据能对上口径"这三处：
 
-1. **限额只断言了参数，没断言生效**：`--memory 2g` / `--cpus 1` / `--pids-limit 256` 写进了 argv，但容器内 cgroup 读数没人核对，镜像或 Docker 版本变化可能让上限落空。
-2. **非 root 只在 Linux 宿主成立**：`resolveWorkspaceOwner` 在 `win32` 直接返回 `undefined`，因而没有 `--user`，容器内是 root。这一条在代码注释里写明了，但没有进入用户可见的声明。
-3. **验收项还是空的**：[roadmap.md §3](./roadmap.md#_3-mvp-验收清单) 的"沙箱非 root、资源限额、工作区挂载限制与网络策略已验证"一直没勾，因为证据没落到那条上。
+1. 限额只断言了参数，没断言生效：`--memory 2g` / `--cpus 1` / `--pids-limit 256` 写进了 argv，但容器内 cgroup 读数没人核对，镜像或 Docker 版本变化可能让上限落空。
+2. 非 root 只在 Linux 宿主成立：`resolveWorkspaceOwner` 在 `win32` 直接返回 `undefined`，因而没有 `--user`，容器内是 root。这一条在代码注释里写明了，但没有进入用户可见的声明。
+3. 验收项还是空的：[roadmap.md §3](./roadmap.md#_3-mvp-验收清单) 的"沙箱非 root、资源限额、工作区挂载限制与网络策略已验证"一直没勾，因为证据没落到那条上。
 
-**动作**：集成测试补一条容器内 `/sys/fs/cgroup/memory.max`、`cpu.max`、`pids.max` 读数断言；Windows 宿主启用 Docker 时，在 `doctor` 与交付报告里显式写"容器内 uid=0（宿主无 uid 映射）"；`roadmap.md` §3 该项勾选并注明适用范围。
+动作：集成测试补一条容器内 `/sys/fs/cgroup/memory.max`、`cpu.max`、`pids.max` 读数断言；Windows 宿主启用 Docker 时，在 `doctor` 与交付报告里显式写"容器内 uid=0（宿主无 uid 映射）"；`roadmap.md` §3 该项勾选并注明适用范围。
 
-**顺带修掉的真实缺陷（本机实跑才暴露）**：Windows 客户端 + WSL 里的 Linux 守护进程，`C:\…:/workspace:rw` 会被 Docker 判成 `invalid volume specification`，容器根本起不来。加了 `resolveDaemonMountSource()`：Docker Desktop 用原路径，WSL/Linux 守护进程映射成 `/mnt/<drive>/…`，认不出守护进程时 fail-closed。解析放在**构造后端**这一步，不进每条命令，也不让每条命令前多跑一次 `docker info`。
+顺带修掉的真实缺陷（本机实跑才暴露）：Windows 客户端 + WSL 里的 Linux 守护进程，`C:\…:/workspace:rw` 会被 Docker 判成 `invalid volume specification`，容器根本起不来。加了 `resolveDaemonMountSource()`：Docker Desktop 用原路径，WSL/Linux 守护进程映射成 `/mnt/<drive>/…`，认不出守护进程时 fail-closed。解析放在构造后端这一步，不进每条命令，也不让每条命令前多跑一次 `docker info`。
 
-**验收**：
+验收：
 
 - [x] 容器内 `memory.max` / `cpu.max` / `pids.max` 与 `--memory` / `--cpus` / `--pids-limit` 一致。本机 Windows + WSL2（cgroup v2）实跑通过：`536870912` / `50000 100000` / `128`；Linux 分支另在 WSL2 Ubuntu 22.04 以 uid 1000 实跑通过（同一组读数）
 - [x] 网络档 `none` 时容器内连 127.0.0.1 之外的地址失败（本机实跑，`connect` 以 42 退出）
 - [x] Windows 宿主跑 Docker 后端时 `mod doctor` 输出 `容器用户    root(no-uid-mapping)`，且 `挂载` 显示 `/mnt/c/…:/workspace:rw`（本机 Docker 档实跑）
 - [x] 交付报告写同一份事实：`buildDeliverySummary` 接收 `sandboxFacts`，输出 `## Sandbox isolation`（Backend / Image / Mount / Network / Container user / Limits），取不到事实时明写 "Not reported — no sandbox backend was selected"，不留空让人默认有隔离。本机 Docker 档实跑产物 `delivery-report-*.txt` 已核对（见下）
-- [x] **非 root 容器用户**：Linux 宿主实跑 `--user <uid>:<gid>`，容器内 `process.getuid()` 等于工作区属主（见下方"非 root 宿主复跑"）
+- [x] 非 root 容器用户：Linux 宿主实跑 `--user <uid>:<gid>`，容器内 `process.getuid()` 等于工作区属主（见下方"非 root 宿主复跑"）
 - [x] `roadmap.md` §3 安全项已勾选（2026-12-14）
 
-**产品级验证（2026-12-14，真实 Docker，走 CLI 而非测试夹具）**：临时工作区写 `.mod/settings.json`（`sandbox.enabled` + `requireIsolation` + `search.priorityDirs`），用 `--script` 回放跑两个任务，读 `task_events` 与交付报告产物核对：
+产品级验证（2026-12-14，真实 Docker，走 CLI 而非测试夹具）：临时工作区写 `.mod/settings.json`（`sandbox.enabled` + `requireIsolation` + `search.priorityDirs`），用 `--script` 回放跑两个任务，读 `task_events` 与交付报告产物核对：
 
 | 探针（`command.run`）           | 结果                     | 说明                                                        |
 | ------------------------------- | ------------------------ | ----------------------------------------------------------- |
@@ -85,24 +85,24 @@
 | `cat /sys/fs/cgroup/memory.max` | `2147483648`             | 与默认 `memory=2g` 一致，限额真生效                         |
 | `node -e …`                     | `TOOL_PERMISSION_DENIED` | 内联求值被策略拦下，策略层在沙箱之外仍然生效                |
 
-**一个容易踩的坑**：镜像自带的 entrypoint 会改写"不存在的命令"。`node:22-alpine` 的 `docker-entrypoint.sh` 在首个参数不是已知命令时，会 `set -- node "$@"`，于是执行 `rg --version` 得到的是 `MODULE_NOT_FOUND: /workspace/rg`，而不是 `command not found`。排查"容器里为什么没有某个工具"时先看这条，别误判成我们拼错了 argv。
+一个容易踩的坑：镜像自带的 entrypoint 会改写"不存在的命令"。`node:22-alpine` 的 `docker-entrypoint.sh` 在首个参数不是已知命令时，会 `set -- node "$@"`，于是执行 `rg --version` 得到的是 `MODULE_NOT_FOUND: /workspace/rg`，不是 `command not found`。排查"容器里为什么没有某个工具"时先看这条，别误判成我们拼错了 argv。
 
-**非 root 宿主复跑（2026-12-14，WSL2 Ubuntu 22.04 + Docker 29.10.2）**：Windows 宿主没有 uid 映射，`resolveWorkspaceOwner()` 直接返回 `undefined`，所以"容器内非 root"这条只能换 Linux 宿主证。做法是在本机 WSL 里下一份临时 Linux node（`/opt/mod-verify/node22`，不装进系统）、把仓库复制到 ext4（`/mnt/c` 上跑不了：`node_modules` 里的 esbuild 是 win32 版）、`pnpm install --frozen-lockfile --ignore-scripts`，然后以 `uid 1000` 用 `setpriv` 换身份（不创建系统账号，Docker 走 daemon 已监听的 `tcp://127.0.0.1:2375`）跑同一个测试文件：
+非 root 宿主复跑（2026-12-14，WSL2 Ubuntu 22.04 + Docker 29.10.2）：Windows 宿主没有 uid 映射，`resolveWorkspaceOwner()` 直接返回 `undefined`，所以"容器内非 root"这条只能换 Linux 宿主证。做法是在本机 WSL 里下一份临时 Linux node（`/opt/mod-verify/node22`，不装进系统）、把仓库复制到 ext4（`/mnt/c` 上跑不了：`node_modules` 里的 esbuild 是 win32 版）、`pnpm install --frozen-lockfile --ignore-scripts`，然后以 `uid 1000` 用 `setpriv` 换身份（不创建系统账号，Docker 走 daemon 已监听的 `tcp://127.0.0.1:2375`）跑同一个测试文件：
 
 | 宿主身份                       | 工作区属主  | 事实里的 `containerUser`        | 容器内 `getuid:getgid` | 结果     |
 | ------------------------------ | ----------- | ------------------------------- | ---------------------- | -------- |
 | root（WSL 默认 `wsl -e bash`） | `0:0`       | `root(workspace-owned-by-root)` | `0:0`                  | 2/2 通过 |
 | uid 1000                       | `1000:1000` | `uid 1000:1000`                 | `1000:1000`            | 2/2 通过 |
 
-**这轮暴露并修掉的声明漏洞**：宿主以 root 运行时，工作区属主是 0，`--user 0:0` 与不传等价、容器内仍是 root，但原实现按 `owner` 存在就写成 `{kind:'uid', uid:0}`，`doctor` 会显示 `workspace-owner(0:0)` 且 root 警告不触发 —— 事实声明与真实隔离水平相反。修法是抽出纯函数 `containerUserFor(owner)`：`uid === 0` 归到 `root`，原因细分 `no-uid-mapping`（win32）与 `workspace-owned-by-root`（宿主自己是 root），`doctor` 与交付报告都按原因给出不同措辞。集成测试的断言也从"平台三元"改成"与真实属主一致"，因此 root 宿主这一跑不是白跑，而是把新分支也压住了。
+这轮暴露并修掉的声明漏洞：宿主以 root 运行时，工作区属主是 0，`--user 0:0` 与不传等价、容器内仍是 root，但原实现按 `owner` 存在就写成 `{kind:'uid', uid:0}`，`doctor` 会显示 `workspace-owner(0:0)` 且 root 警告不触发 —— 事实声明与真实隔离水平相反。修法是抽出纯函数 `containerUserFor(owner)`：`uid === 0` 归到 `root`，原因细分 `no-uid-mapping`（win32）与 `workspace-owned-by-root`（宿主自己是 root），`doctor` 与交付报告都按原因给出不同措辞。集成测试的断言也从"平台三元"改成"与真实属主一致"，root 宿主这一跑把新分支也压住了。
 
 ### P0 · 隔离声明可读化（挂到 roadmap Phase 2 验收）{#p0-doctor}
 
-`doctor` 已经输出 `sandbox.backend` / `degraded` / `coverage`（`runtime/runtime.ts` 的 `DoctorReport`），但用户看不出"这一档到底隔离了什么"。这正是 `sandbox/index.ts` 头部那条纪律要防的事：不能让"跑了沙箱后端"被读成"全都隔离了"。
+`doctor` 已经输出 `sandbox.backend` / `degraded` / `coverage`（`runtime/runtime.ts` 的 `DoctorReport`），但用户看不出"这一档到底隔离了什么"。`sandbox/index.ts` 头部那条纪律：不能让"跑了沙箱后端"被读成"全都隔离了"。
 
-**动作**：`doctor` 在 Docker 档输出五项——镜像、workspace 挂载路径、network 档、容器 uid、限额；`rg` 探测失败时给出"回退内置索引，大仓库会慢"的可行动提示（**不打包 rg 二进制**，理由见 §4）。
+动作：`doctor` 在 Docker 档输出五项——镜像、workspace 挂载路径、network 档、容器 uid、限额；`rg` 探测失败时给出"回退内置索引，大仓库会慢"的可行动提示（不打包 rg 二进制，理由见 §4）。
 
-**验收**：
+验收：
 
 - [x] `tests/doctor.test.ts` 断言五个字段，并覆盖两条边界：宿主后端不假装有容器限额、容器内 root 必须触发警告
 - [x] 未装 Docker 的机器上 `doctor` 不崩：沙箱选择失败转成 `formatSandboxUnavailableReport`（报原因 / 结论 / 两条修复路径），`exit=1` 表示环境不达标而不是解析崩
@@ -111,9 +111,9 @@
 
 ### P1 · 本地索引（Phase 3 前置）{#p1}
 
-外部推荐"SQLite FTS5 做本地索引"。结论：**能做的不是问题，值不值得做才是**——所以先跑基线再决定。本机 Node 22.23.2 的 `node:sqlite` 确实支持 `CREATE VIRTUAL TABLE … USING fts5`，技术上零新依赖。
+外部推荐"SQLite FTS5 做本地索引"。结论：能做的不是问题，值不值得做才是——所以先跑基线再决定。本机 Node 22.23.2 的 `node:sqlite` 确实支持 `CREATE VIRTUAL TABLE … USING fts5`，技术上零新依赖。
 
-**T3.0 基线（2026-12-14 实测，rg 15.2.0）**：`evals/index-baseline.json` 20 条查询 + 1 条负控（期望 `src/` 零命中，防止检索器虚报）；多词 AND 取交集，排序按"命中行数"。`pnpm run bench:search` 可复跑，逐条明细落在 `evals/index-baseline-result.json`。
+T3.0 基线（2026-12-14 实测，rg 15.2.0）：`evals/index-baseline.json` 20 条查询 + 1 条负控（期望 `src/` 零命中，防止检索器虚报）；多词 AND 取交集，排序按"命中行数"。`pnpm run bench:search` 可复跑，逐条明细落在 `evals/index-baseline-result.json`。
 
 | 排序方式                                | @3  | @5  | @10  | MRR  |
 | --------------------------------------- | --- | --- | ---- | ---- |
@@ -122,42 +122,42 @@
 | V-B 命中数 × 路径权重（src>tests>docs） | 90% | 95% | 100% | 0.78 |
 | V-D 严格目录分档（`priorityDirs` 语义） | 95% | 95% | 100% | 0.82 |
 
-**判定**：召回@5 = 90%（门槛 85%）、精度@3 = 80%（门槛 75%）→ `TOOLING_SUFFICIENT`。本仓库不缺"能不能找到"，缺的是"先读哪份"；而排序问题用一条排序规则就能从 25% 拉到 80%，再靠目录分档到 95%，FTS5 在这条轴上没有独立价值。
+判定：召回@5 = 90%（门槛 85%）、精度@3 = 80%（门槛 75%）→ `TOOLING_SUFFICIENT`。本仓库不缺"能不能找到"，缺的是"先读哪份"；排序问题用一条排序规则就能从 25% 拉到 80%，再靠目录分档到 95%，FTS5 在这条轴上没有独立价值。
 
-**改道（D-4，2026-12-14）**：
+改道（D-4，2026-12-14）：
 
-1. **已落地**：`repo.search_text` 的 rg 路径与内置扫描路径统一按"目录分档 → 命中数降序 → 路径升序"返回。此前 rg 路径按路径名排序（`files.sort()`），基线 @3 只有 25% —— 这是真缺陷，不是理论推演。
-2. **已落地为可选配置**：`settings.search.priorityDirs`（有序数组，按层替换而非并集，避免打乱声明顺序）。声明后靠前目录优先；不声明（默认空）保持纯命中数排序，对已有仓库零行为变化。基线里声明 `src > tests > docs` 得 @3 95%，高于加权版 90% —— 分档不会被测试文件的高计数翻盘。
+1. 已落地：`repo.search_text` 的 rg 路径与内置扫描路径统一按"目录分档 → 命中数降序 → 路径升序"返回。此前 rg 路径按路径名排序（`files.sort()`），基线 @3 只有 25%，这是真缺陷。
+2. 已落地为可选配置：`settings.search.priorityDirs`（有序数组，按层替换而非并集，避免打乱声明顺序）。声明后靠前目录优先；不声明（默认空）保持纯命中数排序，对已有仓库零行为变化。基线里声明 `src > tests > docs` 得 @3 95%，高于加权版 90% —— 分档不会被测试文件的高计数翻盘。
 
    ```json
    { "search": { "priorityDirs": ["src", "tests", "docs"] } }
    ```
 
-3. **FTS5 降级为条件触发**：仓库规模到 rg 不可接受（>2 万文件，或单次搜索中位 >2s）、或需要跨仓离线召回时才启动；届时用同一份 baseline 做前后对比，不改口径。
+3. FTS5 降级为条件触发：仓库规模到 rg 不可接受（>2 万文件，或单次搜索中位 >2s）、或需要跨仓离线召回时才启动；届时用同一份 baseline 做前后对比，不改口径。
 
-**保留的验收（改道后仍有效）**：
+保留的验收（改道后仍有效）：
 
 - [x] `repo.search_text` 按相关性排序而非字典序，且 rg 与内置扫描两条路形状一致（`tests/tools.test.ts`、`tests/tools-builtin-edges.test.ts` 各一例）
 - [ ] 探测失败时整体降级为 `LIKE` / 自研倒排，并记 `index.backend`，不静默半失败（仅当真的引入索引时适用）
 - [ ] `PRAGMA integrity_check` 或行数与文件数对不上时 drop 重建，且重建不阻塞主循环（同上）
 - [x] 相对纯 `rg` 基线有可测提升（同一份 20 条：精度@3 25% → 95%，召回@5 35% → 95%）
 
-**复核触发**：索引体积超过仓库本身的 3 倍，或建索引耗时超过每千文件 5 秒。
+复核触发：索引体积超过仓库本身的 3 倍，或建索引耗时超过每千文件 5 秒。
 
-**延迟备注**：基线 20 条里每查询中位 760–850ms，但这是 Windows 上一次查询要起 2 个 rg 进程的代价（进程启动占大头），不是搜索本身慢；真实工具一次调用只起 1 个进程。**延迟不能当作上索引的理由**。
+延迟备注：基线 20 条里每查询中位 760–850ms，但这是 Windows 上一次查询要起 2 个 rg 进程的代价（进程启动占大头），不是搜索本身慢；真实工具一次调用只起 1 个进程。延迟不能当作上索引的理由。
 
-**调用边增量（2026-12-14，`repo.impact` 升级）**：原先 `repo.impact` 只做反向导入图——谁 import 了变更文件。本轮在 Repo Map 索引里加 AST 解析：导入绑定（具名 / 命名空间 / 默认，跳过 `import type` 与类型仅命名项）+ 调用点（`foo(...)`、`ns.foo(...)`、`obj.method(...)`），解析到导入绑定后建调用边。impact 的 BFS 同时走导入边与调用边，受影响文件带 `invoked`：`true` 表示真的调用了变更模块，`false` 表示只是 import / 引用。
+调用边增量（2026-12-14，`repo.impact` 升级）：原先 `repo.impact` 只做反向导入图——谁 import 了变更文件。本轮在 Repo Map 索引里加 AST 解析：导入绑定（具名 / 命名空间 / 默认，跳过 `import type` 与类型仅命名项）+ 调用点（`foo(...)`、`ns.foo(...)`、`obj.method(...)`），解析到导入绑定后建调用边。impact 的 BFS 同时走导入边与调用边，受影响文件带 `invoked`：`true` 表示真的调用了变更模块，`false` 表示只是 import / 引用。
 
 - [x] 三种调用点（直接标识符、命名空间成员、具名对象方法）都建边，`tests/repo-impact.test.ts` 覆盖
 - [x] `import type` 不产生依赖边；纯类型使用者不出现在 `affected`
 - [x] 传递调用链到达：`A → B → C` 变更时，C 的调用方也被标出（depth 递增）
 - [ ] 符号级回溯（未开工）：barrel `export { x } from './core'` 上的调用，沿符号定义追到 `core` 定义文件；依赖符号索引的增量缓存，排到下一增量
 
-**当前边界（不做声明外的事）**：v1 不做实例类型解析，`this.method`、原型方法、工厂返回对象上的方法不在调用边里；跨模块重导出尚未沿符号定义回溯；调用边只解析"对象名能对上导入绑定"的情况，对不上就漏掉而不是猜一个目标。
+当前边界（不做声明外的事）：v1 不做实例类型解析，`this.method`、原型方法、工厂返回对象上的方法不在调用边里；跨模块重导出尚未沿符号定义回溯；调用边只解析"对象名能对上导入绑定"的情况，对不上就漏掉，不猜一个目标。
 
 ### P2 · 按需触发的能力 {#p2}
 
-这五项都不进 P0/P1，触发条件写清楚，避免"技术栈里列了所以装一个"。
+这五项都不进 P0/P1，触发条件写清楚，避免"技术栈里列了就装一个"。
 
 | 项                    | 触发条件                                               | 验收口径                                                                                                                              |
 | --------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
@@ -169,49 +169,49 @@
 
 ## 3. 决策记录
 
-按"外部推荐 → 现状 → 结论"记录，包括被撤回的提议（留痕比结论本身重要）。
+按"外部推荐 → 现状 → 结论"记录，包括被撤回的提议。留痕与结论同等重要。
 
-**T-05 Ink 暂缓**。`cli/tui.ts` 已有 30 KB 原生实现，且 `TuiIo` 已经抽象出两套 IO，替换成本落在"重写渲染层"而不是"装个库"。Ink 带 React reconciler，会和"审批提示必须抢在流式输出之间"的时序打架，对高频 token 追加也没有天然优势。设门槛而不是否决：需要多面板可交互时再评估，且先在 `TuiIo` 后加一层 view model。
+T-05 Ink 暂缓。`cli/tui.ts` 已有 30 KB 原生实现，且 `TuiIo` 已经抽象出两套 IO，替换成本在"重写渲染层"，不是"装个库"。Ink 带 React reconciler，会和"审批提示必须抢在流式输出之间"的时序打架，对高频 token 追加也没有天然优势。设门槛，不否决：需要多面板可交互时再评估，且先在 `TuiIo` 后加一层 view model。
 
-**T-06 官方模型 SDK 不作 transport**。真正的资产在 `provider-http` + `streaming` + `gateway`：重试要发成 `task/api_retry` 事件、`--base-url` 要能覆盖、出口要过 `mcp/http-security` 那套私网校验。SDK 自带 fetch / 超时 / 重试，等于把这三块的内部控制权交出去。要用就只取**类型与工具 schema**，或做可选 adapter 并用现成的 `--script` 回放通道跑行为一致性对比。
+T-06 官方模型 SDK 不作 transport。真正的资产在 `provider-http` + `streaming` + `gateway`：重试要发成 `task/api_retry` 事件、`--base-url` 要能覆盖、出口要过 `mcp/http-security` 那套私网校验。SDK 自带 fetch / 超时 / 重试，等于把这三块的内部控制权交出去。要用就只取类型与工具 schema，或做可选 adapter 并用现成的 `--script` 回放通道跑行为一致性对比。
 
-**T-08 Tree-sitter 只在多语言时引**。TS 项目里编译器 API 给的是语义（类型、导出、引用），语法树给不了；而 native addon 会破坏"单文件 bundle + 无原生模块"的分发形态。多语言真要做，用 wasm + worker（`tools/builtin/repo.ts` 已经在用 worker 跑重活）。
+T-08 Tree-sitter 只在多语言时引。TS 项目里编译器 API 给的是语义（类型、导出、引用），语法树给不了；而 native addon 会破坏"单文件 bundle + 无原生模块"的分发形态。多语言真要做，用 wasm + worker（`tools/builtin/repo.ts` 已经在用 worker 跑重活）。
 
-**T-09 ripgrep 保持探测式，不打包二进制**。`audit/ADR_2026-12-10_TECH_SELECTION.md` 决策 2 已定：探测 `rg --version`，可用则走 rg，不可用回退自研实现，`engine` 字段标注。曾提议"打包分发 rg 二进制"——**撤回**：与"不做硬依赖"的决策冲突，改成 doctor 给提示。复核触发：发行包把 rg 预装成事实标准时，删掉自研路径。
+T-09 ripgrep 保持探测式，不打包二进制。`audit/ADR_2026-12-10_TECH_SELECTION.md` 决策 2 已定：探测 `rg --version`，可用则走 rg，不可用回退自研实现，`engine` 字段标注。曾提议"打包分发 rg 二进制"——撤回：与"不做硬依赖"的决策冲突，改成 doctor 给提示。复核触发：发行包把 rg 预装成事实标准时，删掉自研路径。
 
-**T-10 FTS5 新增；2026-12-14 降级为条件触发**。见 P1：基线显示纯 `rg` 召回@5 已 90%，FTS5 的增量集中在排序，而排序缺陷用一行排序规则就修掉了（字母序 25% → 命中数降序 80%）。与 ADR-4（混合检索而非纯向量）一致：先把词法做对，再谈索引与向量。
+T-10 FTS5 新增；2026-12-14 降级为条件触发。见 P1：基线显示纯 `rg` 召回@5 已 90%，FTS5 的增量集中在排序，而排序缺陷用一行排序规则就修掉了（字母序 25% → 命中数降序 80%）。与 ADR-4（混合检索而非纯向量）一致：先把词法做对，再谈索引与向量。
 
-**T-11 SQLite 保持，风险关在一个文件里**。`node:sqlite` 仍标 experimental（启动会打 `ExperimentalWarning`），所以 `store/driver.ts` 只暴露 `openDatabase` 与两个结构类型。复核触发：Node 升到下一个 LTS 仍 experimental，或出现绕不开的 API 变更。
+T-11 SQLite 保持，风险关在一个文件里。`node:sqlite` 仍标 experimental（启动会打 `ExperimentalWarning`），所以 `store/driver.ts` 只暴露 `openDatabase` 与两个结构类型。复核触发：Node 升到下一个 LTS 仍 experimental，或出现绕不开的 API 变更。
 
-**T-12 Drizzle 不做**。Store 是事件溯源 + 版本冲突重试（`runtime/task-write.ts`），写入密集、SQL 手写更可控；Drizzle 的 SQLite 驱动不基于 `node:sqlite`，等于把刚隔离掉的 experimental 依赖再焊死一遍。表只有五六张，查询构建的收益撑不起这个代价。
+T-12 Drizzle 不做。Store 是事件溯源 + 版本冲突重试（`runtime/task-write.ts`），写入密集、SQL 手写更可控；Drizzle 的 SQLite 驱动不基于 `node:sqlite`，等于把刚隔离掉的 experimental 依赖再焊死一遍。表只有五六张，查询构建的收益撑不起这个代价。
 
-**T-13 Docker 保持"默认子进程 + 显式 Docker"**。ADR 决策 3 已定，不回到"默认 Docker"：那会把首次运行门槛换成"Docker Desktop 已装且在跑"。安全诉求用 `requireIsolation` + fail-closed 表达，不靠默认值。本次补证据时修掉一处平台缺陷：Windows 客户端 + WSL 里的 Linux 守护进程，挂载源必须映射成 `/mnt/<drive>/…`（`resolveDaemonMountSource()`），否则 `docker run` 直接报 invalid volume specification。
+T-13 Docker 保持"默认子进程 + 显式 Docker"。ADR 决策 3 已定，不回到"默认 Docker"：那会把首次运行门槛换成"Docker Desktop 已装且在跑"。安全诉求用 `requireIsolation` + fail-closed 表达，不靠默认值。本次补证据时修掉一处平台缺陷：Windows 客户端 + WSL 里的 Linux 守护进程，挂载源必须映射成 `/mnt/<drive>/…`（`resolveDaemonMountSource()`），否则 `docker run` 直接报 invalid volume specification。
 
-**T-14 PTY 可选**。当前 `spawn(executable, args[])` 不经 shell，生命周期与输出上限都有；PTY 只对交互式命令有价值，且是原生模块。做成 optionalDependency 比做成默认依赖更符合分发形态。
+T-14 PTY 可选。当前 `spawn(executable, args[])` 不经 shell，生命周期与输出上限都有；PTY 只对交互式命令有价值，且是原生模块。做成 optionalDependency 比做成默认依赖更符合分发形态。
 
-**T-15 MCP 继续自研**。`mcp/http-security.ts` 要先解析 DNS、核对私网段、pin 到 socket 的 `lookup`、且不跟随重定向；官方 SDK 的 transport 抽象表达不了"校验后 pin"。曾提议"用官方 SDK 替换 transport"——**撤回**：已用 SDK 起对端跑 `tests/mcp-conformance.test.ts`（4 条，锁线格式），这是更便宜的防漂移方式。复核触发：自研 Client 连续两个版本跟不上 spec。
+T-15 MCP 继续自研。`mcp/http-security.ts` 要先解析 DNS、核对私网段、pin 到 socket 的 `lookup`、且不跟随重定向；官方 SDK 的 transport 抽象表达不了"校验后 pin"。曾提议"用官方 SDK 替换 transport"——撤回：已用 SDK 起对端跑 `tests/mcp-conformance.test.ts`（4 条，锁线格式），这是更便宜的防漂移方式。复核触发：自研 Client 连续两个版本跟不上 spec。
 
-**T-18 Pino 不引**。`logger.ts` 已在写入口统一过 `redactSecrets`，pino 的 `redact` 路径收益已被覆盖；剩下的 child logger 与 transport 现在没有多目标 sink 需求。曾提议"P1 换成 Pino"——**撤回**，理由与 ADR 决策 5 一致。触发条件：需要日志轮转、多路 sink、或采样降噪。
+T-18 Pino 不引。`logger.ts` 已在写入口统一过 `redactSecrets`，pino 的 `redact` 路径收益已被覆盖；剩下的 child logger 与 transport 现在没有多目标 sink 需求。曾提议"P1 换成 Pino"——撤回，理由与 ADR 决策 5 一致。触发条件：需要日志轮转、多路 sink、或采样降噪。
 
-**T-19 OTel 暂缓**。`traceId` 已经在 `LogRecord` 和事件里透传，缺的是导出与看板消费者。等有外部消费方再引，否则只是把本地字段多包一层。
+T-19 OTel 暂缓。`traceId` 已经在 `LogRecord` 和事件里透传，缺的是导出与看板消费者。等有外部消费方再引，否则只是把本地字段多包一层。
 
-**T-21 simple-git 不做**。worktree 要 `--no-checkout`、detached HEAD、`--porcelain` 逐行解析，还要靠 stderr 判定失败原因；simple-git 是同一 CLI 的包装，错误对象反而会吞掉 stderr 细节。
+T-21 simple-git 不做。worktree 要 `--no-checkout`、detached HEAD、`--porcelain` 逐行解析，还要靠 stderr 判定失败原因；simple-git 是同一 CLI 的包装，错误对象反而会吞掉 stderr 细节。
 
-**T-20 自研 Patch / T-22 VitePress 保持**。Patch Engine 的安全校验（read-before-edit、mtime 外部修改检测、参数 hash）是产品核心，第三方 diff 库不提供这些语义；VitePress 已在用，注意 `2.0.0-alpha.21` 是 alpha，锁版本。
+T-20 自研 Patch / T-22 VitePress 保持。Patch Engine 的安全校验（read-before-edit、mtime 外部修改检测、参数 hash）是产品核心，第三方 diff 库不提供这些语义；VitePress 已在用，注意 `2.0.0-alpha.21` 是 alpha，锁版本。
 
 ## 4. 明确不做
 
-- 不引 **Drizzle**：见 T-12。
-- 不换 **simple-git**：见 T-21。
-- 不引 **Pino**：见 T-18。
-- 不把 **官方模型 SDK** 当 transport：见 T-06；只作类型来源与对端。
-- 不把 **MCP SDK** 当 transport：见 T-15；只作对端测试。
-- 不引 **tree-sitter native binding**：见 T-08。
-- 不把 **ripgrep** 变成硬依赖或随包分发二进制：见 T-09。
-- 不把 **Docker** 设为默认后端：见 T-13。
+- 不引 Drizzle：见 T-12。
+- 不换 simple-git：见 T-21。
+- 不引 Pino：见 T-18。
+- 不把 官方模型 SDK 当 transport：见 T-06；只作类型来源与对端。
+- 不把 MCP SDK 当 transport：见 T-15；只作对端测试。
+- 不引 tree-sitter native binding：见 T-08。
+- 不把 ripgrep 变成硬依赖或随包分发二进制：见 T-09。
+- 不把 Docker 设为默认后端：见 T-13。
 
 ## 5. 与既有决策的关系
 
 不与 `architecture.md` 的 ADR-1…ADR-11 冲突；与 `audit/ADR_2026-12-10_TECH_SELECTION.md` 的决策 1–5 一致（本次新增 T-10 FTS5 与 P0 证据闭环两条，均未推翻已落地决策；T-10 经 T3.0 基线后降级为条件触发，见 P1 的 D-4）。
 
-本文新增的裁决只在两种情况下改动：外部推荐的库出现**这个仓库真正缺的能力**，或复现了现有实现解决不了的问题。改动时同步三处：本文、`architecture.md` §4、`docs/index.md` 的技术栈摘要。
+本文新增的裁决只在两种情况下改动：外部推荐的库出现这个仓库真正缺的能力，或复现了现有实现解决不了的问题。改动时同步三处：本文、`architecture.md` §4、`docs/index.md` 的技术栈摘要。

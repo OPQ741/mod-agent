@@ -56,7 +56,7 @@ Provider / 权限配置分层（Claude Code settings，出处：https://code.cla
 
 工程含义：
 
-- 两套后端各自维护一份消息历史：因为 system 位置、工具调用 / 结果的载体都不同，运行时按后端分别维护，而不是在一种格式上反复转换；
+- 两套后端各自维护一份消息历史：因为 system 位置、工具调用 / 结果的载体都不同，运行时按后端分别维护，不在一种格式上反复转换；
 - 网关对外暴露的统一事件（文本增量、工具调用开始 / 参数完整、结束、用量）与上述具体事件解耦；
 - 工具块何时算完整是流式提前执行的触发点（见 [tools-and-extensions.md §2.4](./tools-and-extensions.md#_2-4-并行工具执行) 与 [agent-loop.md §2.4](./agent-loop.md#_2-4-流式窗口里提前执行工具)）。
 
@@ -106,12 +106,12 @@ mod models add --id azure --provider openai-compat --model gpt-4o \
 
 ### 1.5 参数方言与降级（同一份请求体，各家接受度不同）
 
-传输解决了"请求怎么到达"，还剩一层：**请求体里的字段名各家不统一**。同一个 Chat Completions 形状，o 系列 / gpt-5 拒收 `max_tokens`（只认 `max_completion_tokens`）且拒收非默认 `temperature`；部分网关不认 `stream_options.include_usage`；`reasoning_effort` 只有一部分实现支持。把这些写死进适配器，接一个推理模型就 400 一次。
+传输解决了"请求怎么到达"，还剩一层：请求体里的字段名各家不统一。同一个 Chat Completions 形状，o 系列 / gpt-5 拒收 `max_tokens`（只认 `max_completion_tokens`）且拒收非默认 `temperature`；部分网关不认 `stream_options.include_usage`；`reasoning_effort` 只有一部分实现支持。把这些写死进适配器，接一个推理模型就 400 一次。
 
 策略分两层（`src/model/dialect.ts`）：
 
-1. **按模型名预判**：`^(o[1-9]|gpt-5)` 直接发 `max_completion_tokens` 且不发 `temperature`，省掉一次必然失败的往返。只猜这两个前缀——猜错要付一次重试，多猜只是多付；
-2. **按 400 降级**：报错里必须**同时**出现参数名与否定词（`unsupported` / `does not support` / `unrecognized` / `unknown parameter` / `invalid`）才视为方言问题。`max_tokens is too large: 8192 > 4096` 不含否定词，原样抛给用户——把它当兼容问题重发，只会让真实配置错误多绕一圈、原因还被藏起来。
+1. 按模型名预判：`^(o[1-9]|gpt-5)` 直接发 `max_completion_tokens` 且不发 `temperature`，省掉一次必然失败的往返。只猜这两个前缀——猜错要付一次重试，多猜只是多付；
+2. 按 400 降级：报错里必须同时出现参数名与否定词（`unsupported` / `does not support` / `unrecognized` / `unknown parameter` / `invalid`）才视为方言问题。`max_tokens is too large: 8192 > 4096` 不含否定词，原样抛给用户。把它当兼容问题重发，只会让真实配置错误多绕一圈、原因还被藏起来。
 
 降级是单调的：`max_tokens` → `max_completion_tokens` → `none`（干脆不发上限），每个参数只会更保守一次，因此循环必然收敛，退无可退时把原始错误抛出去。`stream_options` 的结论按**端点**记忆（网关能力，与模型无关），其余三项按**模型**记忆（同一进程里 `/model` 换到另一家，不能把 A 的结论套给 B）。只有成功响应才写入记忆——失败可能是网络或额度问题，用它改写方言会污染下一次请求。
 
@@ -121,15 +121,15 @@ mod models add --id azure --provider openai-compat --model gpt-4o \
 
 接一家新后端的成本原来是一次 `--provider` / `--model` / `--base-url` / `--auth` 的四连抄写，`src/model/presets.ts` 把常用服务商压成一个 id：Anthropic、OpenAI、DeepSeek、通义千问、Moonshot/Kimi、智谱 GLM、Gemini 兼容层、OpenRouter、Groq、本机 Ollama。
 
-两条自律写进了预设表：**不含价格**（服务商调价频繁，编数字进代码等于让成本统计骗人；价格显式声明，没声明就标"未核实"），**不含需账号级参数的后端**（Azure 的地址含部署名与资源名，放进去只会让人复制到一个必然 404 的 URL，它留在 §1.4 的示例里）。预设只是默认值，显式参数永远覆盖它。
+两条自律写进了预设表：不含价格（服务商调价频繁，编数字进代码会让成本统计失真；价格显式声明，没声明就标"未核实"），不含需账号级参数的后端（Azure 的地址含部署名与资源名，放进去只会让人复制到一个必然 404 的 URL，它留在 §1.4 的示例里）。预设只是默认值，显式参数永远覆盖它。
 
 同时 `models test --probe` 补上了"能连上 ≠ 能干活"这一步：发一次最小请求、要求模型调一个 `ping` 工具，再检查响应里是否真有工具调用。mod 的每一轮都靠工具推进，一个只吐文本的兼容端点会让 agent 静默降级成聊天机器人——不报错，只是干不了活。探测请求刻意不带 `max_tokens` / `temperature`，免得方言问题被误判成能力问题。
 
 ### 1.7 协议契约测试：官方 SDK 当对端
 
-适配器继续自研（零运行时依赖，见 [ADR 2026-12-10](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md)），但"自己拼的 JSON 是不是 Anthropic 的形状"不能只靠读文档断言。`tests/model-conformance.test.ts` 把 `@anthropic-ai/sdk` 当**测试对端**（devDependency）：用 SDK 的 `fetch` 注入点在进程内截获它生成的请求体，再与 `AnthropicProvider` 的请求体逐字段比对，不触网。
+适配器继续自研（零运行时依赖，见 [ADR 2026-12-10](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md)），但"自己拼的 JSON 是不是 Anthropic 的形状"不能只靠读文档断言。`tests/model-conformance.test.ts` 把 `@anthropic-ai/sdk` 当测试对端（devDependency）：用 SDK 的 `fetch` 注入点在进程内截获它生成的请求体，再与 `AnthropicProvider` 的请求体逐字段比对，不触网。
 
-锁住的是这些容易静默漂移的细节：`input_schema`（不是 `inputSchema`）、`tool_use` / `tool_result` 的 `tool_use_id` 配对、`stream` 只是一个布尔开关、两个 `cache_control` 断点的位置与形状。SDK 升级后若协议变了，这条测试先红，而不是等线上 400；生产构建不会因此多一个依赖。
+锁住的是这些容易静默漂移的细节：`input_schema`（不是 `inputSchema`）、`tool_use` / `tool_result` 的 `tool_use_id` 配对、`stream` 只是一个布尔开关、两个 `cache_control` 断点的位置与形状。SDK 升级后若协议变了，这条测试先红，不等线上 400；生产构建不会因此多一个依赖。
 
 优先级为：对应 Provider 的环境变量 > 当前 Profile 的 `credentialRef` > 旧版 Provider 级 Key。旧版 `anthropic` / `openai` 槽位继续兼容，因此已有用户无需立即迁移；但多个兼容网关应分别配置 Profile Key。删除 Profile 不会自动删除凭证，以避免误删被其它 Profile 共享的凭证引用。
 
@@ -197,13 +197,13 @@ flowchart LR
 路由这一层它给我们的四条可抄事实：
 
 - **对用户暴露别名，不对用户暴露型号**。`opus`、`sonnet`、`haiku`、`fable`、`default`、`best` 加 `[1m]` 变体是一层稳定接口，而别名到具体型号的解析结果**按平台与版本分成四组不同映射**（Anthropic API、Bedrock 与 Agent Platform、Foundry、Claude Platform on AWS 各一套）。任何把某个别名钉死到某个型号的文档都会在下个版本失效，我们的 [usage.md §4](./usage.md) 命令表因此只写 `--model <id>` 而不列型号。
-- **推理档位是独立于模型选择的一个轴**。它有 `low`、`medium`、`high`、`xhigh`、`max` 五档，**每个型号有自己的默认档**（新出的 5.5 一代默认 `medium`，上一代普遍默认 `high`，个别型号默认 `xhigh`），给了不支持的档位则**降级到不超过请求值的最高可用档**而不是报错。"按能力降档而不是失败"这条对网关很实用。
-- **思考预算要显式承认为成本项**。新模型的自适应思考已经关不掉（界面直接显示关不掉的状态），且官方明写思考 token 即使被折叠或被脱敏也照常计费。我们的 [observability-evaluation.md §2](./observability-evaluation.md) 指标里应当有 thinking token 的独立计数。
-- **降级链要有长度上限与作用域**。过载时 `--fallback-model sonnet,haiku` 给一条链，去重后**最多三个型号**，且**只对当轮生效**，不改变会话默认。把降级做成临时行为而不是持久改配置，能避免"降级后没人改回来"这类运维事故。
+- 推理档位是独立于模型选择的一个轴。它有 `low`、`medium`、`high`、`xhigh`、`max` 五档，每个型号有自己的默认档（新出的 5.5 一代默认 `medium`，上一代普遍默认 `high`，个别型号默认 `xhigh`），给了不支持的档位则降级到不超过请求值的最高可用档，不报错。按能力降档这一做法对网关很实用。
+- 思考预算要显式承认为成本项。新模型的自适应思考已经关不掉（界面直接显示关不掉的状态），且官方明写思考 token 即使被折叠或被脱敏也照常计费。我们的 [observability-evaluation.md §2](./observability-evaluation.md) 指标里应当有 thinking token 的独立计数。
+- 降级链要有长度上限与作用域。过载时 `--fallback-model sonnet,haiku` 给一条链，去重后最多三个型号，且只对当轮生效，不改变会话默认。降级做成临时行为，不持久改配置，可避免"降级后没人改回来"这类运维事故。
 
 ### 2.2 辅助模型与速度档
 
-出处：Claude Code `advisor.md`、`fast-mode.md`、`model-config.md` v2.1.300 实证。上一节只讲了"主模型怎么切"。真实 Claude Code 还有三件事值得单列，因为它们都不是"换个更贵的模型"能涵盖的：
+出处：Claude Code `advisor.md`、`fast-mode.md`、`model-config.md` v2.1.300 实证。上一节只讲了"主模型怎么切"。真实 Claude Code 还有三件事需要单列，它们都不是"换个更贵的模型"能涵盖的：
 
 **① Advisor tool：主模型 + 强裁判**。在关键点把决策"升级"给一个更强模型判一次，主模型继续按判决执行。与 subagent 的区别是：advisor 不接管任务、不产生独立上下文，只回答"这一步该不该这么做"；与 model 切换的区别是：切了就一路切到底，advisor 只在关键节点回灌一次。工程要点三条：
 
@@ -218,7 +218,7 @@ flowchart LR
 **③ Fast mode（Opus 高速档）与 effort 是两个正交轴**。同一 Opus 模型换一份 API 端点配置：延迟降到约 2.5 倍快、价格约 2 倍（Anthropic 定价 $8/$40 每 MTok 量级）。三个坑必须写清：
 
 - **首次开启击穿整段缓存**：cache 是按 model + endpoint 组合的，从标准 Opus 切到 fast Opus 相当于换后端，之前所有 cached input 全作废、按 uncached 全价重付一次；
-- **rate limit 自动降级**：撞 fast 端点限流时官方实现是**回落标准端点**而不是排队，UI 要显式提示"当前非 fast 模式"；
+- **rate limit 自动降级**：撞 fast 端点限流时官方实现是回落标准端点，不排队，UI 要显式提示"当前非 fast 模式"；
 - **Alt+O 快捷键与 `/fast` 命令是会话级、不落配置**，重启后回到 settings 里的 `fastMode: boolean`。
 
 对 mod-agent 落地：网关暴露两个正交轴——`effort: low|medium|high|xhigh|max`（模型内部思考预算）与 `speedTier: standard|fast`（后端点选择）——两者组合决定"发给哪个 endpoint 的哪个 model"。用户 UI 上分开展示（避免"我调了 effort 为 max 为什么还这么快"这种误解）。
@@ -258,7 +258,7 @@ Anthropic 接口要求缓存点用 `cache_control` 标记，系统提示词里�
 
 - **动态尾巴不进静态块**：`cwd`、平台、git 状态、当前日期这些每次都变的内容，必须放在静态块之后；`CLAUDE.md` / `AGENTS.md` 因项目而异，放进首条 user 的 `<system-reminder>`，而不是系统提示词，否则静态块每个项目一份、缓存碎片化；
 - **内置工具分区排序、MCP 工具追加在后**：工具列表变化不能动到前面的静态前缀（见 [tools-and-extensions.md §1.1](./tools-and-extensions.md#_1-1-mcp-连接生命周期-工具发现、路由与调用)）；
-- **前缀缓存极其脆弱**：缓存点之前的任何一个字节变化，都会让其后的缓存全部失效，所以静态内容必须稳定、确定性渲染（无随机顺序、无时间戳）；
+- 前缀缓存很脆弱：缓存点之前的任何一个字节变化，都会让其后的缓存全部失效，所以静态内容必须稳定、确定性渲染（无随机顺序、无时间戳）；
 - **缓存与压缩互相矛盾**：为腾窗口而裁剪、压缩历史，会改变已缓存的前缀。需要按缓存热度权衡：刚缓存上、利用率还低时不动它，等缓存 TTL 过期或窗口逼近上限再压缩（见 [context-engineering.md §5.1](./context-engineering.md#_5-1-分层压缩流水线-从最廉价到最重)）；
 - **会话内切换 model / speedTier 都击穿缓存，切 advisor / effort 不击穿**。这四类操作要按"是否改动 system 静态块"分类：切 model（含别名重解析到新后端）与开/关 fast mode（切后端点）都会让 cached prompt 全废、按 uncached 全价重付一次；advisor 走 tool 通道、effort 走 `thinking.budget_tokens` 参数，两者都不动前缀、缓存继续命中。UI 上第一次做击穿类切换要有"这一轮按全价重付"的显式提示，不能让用户以为换模型免费。
 

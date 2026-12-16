@@ -1,10 +1,10 @@
 # Repo Map · 仓库地图
 
-> 基线：2026-12-14，`master`，包管理器 **pnpm**（唯一），Node 22。仓库 293 个受版本控制的文件，`src/` 113 个 TS 文件。
+> 基线：2026-12-14，`master`，包管理器 pnpm（唯一），Node 22。仓库 293 个受版本控制的文件，`src/` 113 个 TS 文件。
 
-这份文档回答三个问题：**仓库里每个位置是什么**、**谁在消费它**、**改它要跑什么校验**。
+这份文档回答三个问题：仓库里每个位置是什么、谁在消费它、改它要跑什么校验。
 
-它和 [codebase-map.md](./codebase-map.md) 分工不同：codebase-map 深入 `src/` 内部（目录职责、真实依赖边、结构债与覆盖率），这里只管**仓库这一层**——根配置文件、脚本、工作流、文档集、生成物，以及它们之间的门禁关系。想知道"主循环怎么跑"看 codebase-map；想知道"改 `.github/` 要同步什么"看这里。
+它和 [codebase-map.md](./codebase-map.md) 分工不同：codebase-map 深入 `src/` 内部（目录职责、真实依赖边、结构债与覆盖率），这里只管仓库这一层——根配置文件、脚本、工作流、文档集、生成物，以及它们之间的门禁关系。想知道"主循环怎么跑"看 codebase-map；想知道"改 `.github/` 要同步什么"看这里。
 
 ## 0. 仓库结构
 
@@ -70,7 +70,7 @@ flowchart LR
     M --> L
 ```
 
-一句话：**源码经 `scripts/` 变成产物，产物和校验经 `.github/workflows/` 变成门禁，`docs/` 经 VitePress 变成站点**。所有入口都用 pnpm，没有第二条命令面。
+一句话：源码经 `scripts/` 变成产物，产物和校验经 `.github/workflows/` 变成门禁，`docs/` 经 VitePress 变成站点。所有入口都用 pnpm，没有第二条命令面。
 
 ## 2. 根目录速查
 
@@ -140,7 +140,7 @@ flowchart LR
 | `bench-tui.mjs` / `bench-agent.mjs` | `pnpm run bench:tui` / `bench:agent`、tui-benchmark | 事件分发或端到端链路性能回退                                                         |
 | `bench-search.mjs`                  | `pnpm run bench:search`                             | 检索排序 / 召回偏离基线（数据集在 `evals/`）                                         |
 
-约定：**新增校验脚本必须挂进 `package.json` 的 `lint` 汇总**，否则 `verify-package-contract.mjs` 会拦——"有脚本没人跑"等于没有。
+约定：新增校验脚本必须挂进 `package.json` 的 `lint` 汇总，否则 `verify-package-contract.mjs` 会拦——"有脚本没人跑"等于没有。
 
 ## 5. `.github/`
 
@@ -163,7 +163,7 @@ flowchart LR
 
 配套：
 
-- `.github/actions/setup/action.yml` —— 复合 action：装 pnpm（版本取自 `packageManager`）→ 装 Node（`.nvmrc`）→ 恢复 pnpm store 缓存 → `pnpm install --frozen-lockfile`。**所有需要依赖的 job 都调它**，避免六份安装步骤各自漂移。
+- `.github/actions/setup/action.yml` —— 复合 action：装 pnpm（版本取自 `packageManager`）→ 装 Node（`.nvmrc`）→ 恢复 pnpm store 缓存 → `pnpm install --frozen-lockfile`。所有需要依赖的 job 都调它，避免六份安装步骤各自漂移。
 - `codeql/codeql-config.yml` —— CodeQL 的路径与查询配置。
 - `ISSUE_TEMPLATE/*.yml`、`pull_request_template.md` —— 表单化收集复现信息与自检清单。
 - `CODEOWNERS`、`dependabot.yml`、`copilot-instructions.md` —— review 指派、依赖更新、Copilot 入口（只指向 AGENTS.md）。
@@ -186,7 +186,7 @@ flowchart LR
 2. `docs/index.md` 的「文档导航」表；
 3. `docs/public/llms.txt` 的页面清单与命令段。
 
-`audit/` 的约定：文件带日期，**记录当时的结论与当时的命令写法**，后续不回改内容；引用其中数字前先核对基线日期。所以历史页里的 `npm run` 字样是存档，不是现在的命令面。档案**不需要**登记到上面三处——它不是站点页面，只在 [index.md 的「评审存档」](./index.md#评审存档) 里按目录整体指过去。
+`audit/` 的约定：文件带日期，记录当时的结论与当时的命令写法，后续不回改内容；引用其中数字前先核对基线日期。所以历史页里的 `npm run` 字样是存档，不是现在的命令面。档案不需要登记到上面三处——它不是站点页面，只在 [index.md 的「评审存档」](./index.md#评审存档) 里按目录整体指过去。
 
 ## 7. 不入库的生成物
 
