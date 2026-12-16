@@ -1,19 +1,16 @@
 /**
  * 模型层统一契约（model-gateway.md §1）。
  *
- * 业务层只面对 `ModelRequest / ModelResponse`；厂商差异（system 的位置、
- * 工具调用的载体、工具结果怎么回灌、结束原因叫什么）全部关在适配层里，
- * 不渗进业务代码。
+ * 业务层只面对 `ModelRequest / ModelResponse`，厂商差异（system 的位置、
+ * 工具调用的载体、工具结果回灌方式、结束原因命名）都在适配层处理。
  */
 
 import type { ContentBlock, ModelMessage } from '../shared/message'
 import type { ToolSpec } from '../shared/tool-spec'
 
 /**
- * 消息契约与工具声明都已下沉到 shared/：store 要按 schema 解析消息，
- * tools 产出 ToolSpec，两者放在 model 里都会形成反向依赖（architecture-layers.md §4）。
- *
- * 保留 re-export 是为了不动既有调用点——各层与测试都按 ../model/types 取这些类型。
+ * 消息契约与工具声明在 shared/，避免 store、tools 反向依赖 model（architecture-layers.md §4）。
+ * 这里 re-export 以保持既有调用点不变。
  */
 export type { ContentBlock, ModelMessage, ToolSpec }
 export { ContentBlockSchema, ModelMessageSchema } from '../shared/message'
@@ -48,11 +45,9 @@ export interface ModelResponse {
   /** 单请求成本（美元，按 list price 客户端估算，不是账单）。 */
   costUsd?: number
   /**
-   * "这段纯文本是提问，不是结论"的显式信号。
-   *
-   * 没有它，主循环只能把"没有工具调用的纯文本"一律当成 final ——
-   * 于是契约里的 `ask` 决策永远走不到，任务会在模型其实在等人回答时被判成完成。
-   * 只有后端/回放器能给出这个信号；给不出时一律按 final 处理（fail-safe 到"继续"。
+   * 显式信号：这段纯文本是提问，不是结论。
+   * 没有它，主循环把无工具调用的纯文本一律当 final，`ask` 决策无法触发。
+   * 只有后端/回放器能给出；给不出时按 final 处理。
    */
   decisionHint?: 'ask'
 }
@@ -69,14 +64,12 @@ export interface ModelRequest {
   /** 思考预算（模型内部推理深度，与"快慢档"是两个正交轴）。 */
   effort?: 'low' | 'medium' | 'high'
   /**
-   * 内置工具数量 —— 前缀缓存断点。
+   * 内置工具数量，即前缀缓存断点。
    *
-   * `ToolRegistry.assemble()` 把内置工具按字母序排在前面、MCP 工具追加在后。
-   * 断点打在**内置工具的最后一条**上，追加的 MCP 工具就落在缓存前缀之外：
-   * MCP server 抖动只会让尾部重新计费，不会把整段工具 schema 的缓存作废。
+   * `ToolRegistry.assemble()` 把内置工具按字母序排前、MCP 工具追加在后。
+   * 断点打在最后一个内置工具上，MCP 工具落在缓存前缀之外，其抖动不会让整段工具 schema 缓存失效。
    *
-   * 不传时按"全部工具都可缓存"处理（没有 MCP 追加的调用点都是这种情形）。
-   * 只对支持显式断点的后端（Anthropic）有效；OpenAI 兼容端点自动缓存，忽略此字段。
+   * 不传时视为全部工具可缓存。只对支持显式断点的后端（Anthropic）有效，OpenAI 兼容端点忽略。
    */
   cacheToolBreakpoint?: number
 }
@@ -91,8 +84,7 @@ export interface ModelCapabilities {
 /**
  * Provider 接口（model-gateway.md §1）。
  *
- * `capabilities` 让网关知道这个模型能不能干某件事 —— 把不具备工具调用能力的模型
- * 派去跑 Agent 任务，是运行时才炸、排查极贵的一类错误。
+ * `capabilities` 让网关判断模型能否做某件事，避免把不支持工具调用的模型派去跑 Agent 任务，到运行时才出错。
  */
 export interface ModelProvider {
   readonly id: string
@@ -100,10 +92,10 @@ export interface ModelProvider {
   generate(input: ModelRequest, signal?: AbortSignal): Promise<ModelResponse>
   /**
    * 可选流式方法。只有 `capabilities.streaming === true` 的 provider 才需要实现；
-   * 没有它时网关退回 `generate()`，业务层行为不变（只是没有增量输出）。
+   * 没有它时网关退回 `generate()`，只是没有增量输出。
    *
-   * 最后一个 chunk 必须是 `{ type: "end", response }`，且 response 要与同一请求
-   * 走 `generate()` 时**逐字段一致** —— 调用方据此决定"要不要把它当真"。
+   * 最后一个 chunk 必须是 `{ type: "end", response }`，且 response 与同一请求
+   * 走 `generate()` 的结果逐字段一致。
    */
   generateStream?(input: ModelRequest, signal?: AbortSignal): AsyncIterable<ModelStreamChunk>
 }
@@ -114,15 +106,14 @@ export type ModelDelta =
   | { type: 'thinking'; thinking: string }
   /** 一个工具块开始。`index` 是后端给的块序号，用于并行调用时区分。 */
   | { type: 'tool_start'; index: number; id: string; name: string }
-  /** 工具参数 JSON 的片段：必须按 `index` 累积到完整后再 `JSON.parse`。 */
+  /** 工具参数 JSON 的片段：按 `index` 累积到完整后再 `JSON.parse`。 */
   | { type: 'tool_args'; index: number; partialJson: string }
   | { type: 'tool_stop'; index: number }
 
 /**
  * 流上的一个 chunk。
  *
- * `end` 必须**最后**出现且只出现一次。没收到 `end` 的流是残缺的：
- * 网关会把它当错误，而不是把半截文本当成一轮完整响应。
+ * `end` 必须最后出现且只出现一次。没收到 `end` 的流不完整，网关按错误处理。
  */
 export type ModelStreamChunk = ModelDelta | { type: 'end'; response: ModelResponse }
 
@@ -161,13 +152,7 @@ export function estimateMessagesTokens(messages: readonly ModelMessage[]): numbe
 export interface ModelPricing {
   inputUsdPerMTok: number
   outputUsdPerMTok: number
-  /**
-   * 缓存读写单价。
-   *
-   * 显式允许 `undefined`：这两个字段来自 Zod 解析后的用户配置，`.optional()` 的
-   * 推断结果就是 `number | undefined`。写成可选但不可 undefined 会让每个
-   * "配置 → 定价"的交接点都要手工剔除 undefined，得不偿失。
-   */
+  /** 缓存读写单价。允许 `undefined`，因为 Zod `.optional()` 解析出来就是 `number | undefined`。 */
   cacheReadUsdPerMTok?: number | undefined
   cacheWriteUsdPerMTok?: number | undefined
 }

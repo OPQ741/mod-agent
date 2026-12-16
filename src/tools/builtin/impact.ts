@@ -2,8 +2,8 @@
  * Impact analysis for changed repository files.
  *
  * 两层边：
- * 1. **导入边**：谁 import 了 changed file（文件级依赖，直接或传递）；
- * 2. **调用边**：谁在文件里调用了 changed file 绑定进来的符号（标识符 / 命名空间成员）。
+ * 1. 导入边：谁 import 了 changed file（文件级依赖，直接或传递）；
+ * 2. 调用边：谁在文件里调用了 changed file 绑定进来的符号（标识符 / 命名空间成员）。
  *
  * v1 的调用边不产生导入边之外的新文件——能调用就一定有导入绑定；它的独立价值是
  * 标出 `invoked`：这份受影响文件是真的调用了变更模块里的符号，还是只 import / 引用了它。

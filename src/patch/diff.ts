@@ -1,8 +1,6 @@
 /**
  * Unified diff 生成（code-editing.md §5）。
- *
- * 交付物必须包含：文件列表、逐文件 diff、增删行统计。这里产出可人读的
- * unified diff 与机器可用的 hunk 结构。
+ * 产出可读的 unified diff 与结构化 hunk。
  */
 
 export interface DiffHunk {
@@ -24,7 +22,7 @@ export interface DiffSummary {
   files: FileDiff[]
   totalAdditions: number
   totalDeletions: number
-  /** 变更文件数，供"计划改一个组件却动了几十个文件"的范围保护判断。 */
+  /** 变更文件数，供范围保护判断。 */
   fileCount: number
 }
 
@@ -89,18 +87,15 @@ export interface DiffBudget {
   maxChars?: number
 }
 
-/** 事件与终端共用的双上限：一屏能看完，事件表也不会被单个大文件撑爆。 */
+/** 事件与终端共用的行数、字符数上限。 */
 export const DEFAULT_EVENT_DIFF_BUDGET: Required<DiffBudget> = {
   maxLines: 120,
   maxChars: 8_000,
 }
 
 /**
- * 生成**有界**的 unified diff 文本。
- *
- * 与 `formatUnifiedDiff` 的差别只有一个：超出预算时截断并显式标注省略量。
- * 这个标注不是装饰 —— 终端与事件表的读者必须知道"这不是完整的改动"，
- * 否则会以为 120 行就是全部。
+ * 生成有界的 unified diff 文本。
+ * 超出预算时截断并标注省略量，让读者知道这不是完整改动。
  */
 export function formatUnifiedDiffBounded(diff: FileDiff, budget: DiffBudget = {}): string {
   const full = formatUnifiedDiff(diff)
@@ -131,8 +126,7 @@ type Op =
   | { type: 'add'; b: number }
 
 /**
- * 经典 LCS 动态规划。对超大文件（>4000 行）退化为"整段替换"，
- * 避免 O(n²) 内存把进程打爆 —— diff 的正确性由 hunk 表达，不靠逐行最优。
+ * LCS 动态规划。超大文件（n*m 超过 16M）退化为整段替换，避免 O(n²) 内存。
  */
 export function lcsDiff(before: readonly string[], after: readonly string[]): Op[] {
   const n = before.length
@@ -144,7 +138,7 @@ export function lcsDiff(before: readonly string[], after: readonly string[]): Op
     ]
   }
 
-  // dp 用 Uint32Array 压内存
+  // dp 用 Uint32Array 省内存
   const width = m + 1
   const dp = new Uint32Array((n + 1) * width)
   for (let i = n - 1; i >= 0; i -= 1) {

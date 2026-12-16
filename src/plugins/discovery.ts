@@ -1,17 +1,14 @@
 /**
  * 插件 bundle 的发现（ADR 2026-12-11 · 决策 2）。
  *
- * 扫描位置与技能根保持同一套思维：**项目根优先于用户根**。
+ * 扫描位置，项目根优先于用户根：
  * - `<workspace>/.mod/plugins/<name>/plugin.json`
  * - `~/.mod/plugins/<name>/plugin.json`
  *
- * `.mod/` 仍在 `.gitignore` 里（见 ADR 决策 4）：bundle 也可以是本地私有的，
- * 想让团队共享就把 bundle 目录放进 `MOD_AGENT_SKILLS_DIR` 之外的自有仓库，
- * 由使用者自己 checkout 到 `~/.mod/plugins`。
+ * `.mod/` 在 `.gitignore` 里（见 ADR 决策 4），团队共享 bundle 需自行 checkout 到 `~/.mod/plugins`。
  *
- * 这里只做三件事：读、校验、把相对路径解析成**确认落在 bundle 根内**的绝对路径。
- * 不做的事：不执行 bundle 里的任何代码，不替 bundle 申请权限 ——
- * 它声明的 MCP server 一样要走启动审批。
+ * 只做读取、校验，并把相对路径解析为确认落在 bundle 根内的绝对路径。
+ * 不执行 bundle 里的代码，其声明的 MCP server 仍走启动审批。
  */
 
 import { promises as fs } from 'node:fs'
@@ -67,7 +64,7 @@ export async function discoverPlugins(options: PluginDiscoveryOptions): Promise<
     for (const bundle of found) {
       const existing = byName.get(bundle.name)
       if (existing) {
-        // 同名不覆盖：项目根已经赢了，用户根那一份只留一条告警
+        // 同名不覆盖，只记一条告警
         warnings.push(
           `plugin "${bundle.name}" from ${bundle.source} is shadowed by ${existing.source}`,
         )
@@ -120,8 +117,7 @@ async function scanRoot(
       continue
     }
 
-    // 目录名与 manifest.name 不一致时以 manifest 为准，但要留痕：用户改目录名后
-    // "为什么日志里叫另一个名字"是最常见的困惑
+    // 目录名与 manifest.name 不一致时以 manifest 为准，并留一条告警
     if (parsed.data.name !== entry.name) {
       warnings.push(
         `plugin directory "${entry.name}" declares name "${parsed.data.name}"; using the declared name`,
@@ -135,7 +131,7 @@ async function scanRoot(
     for (const declared of parsed.data.skills) {
       const resolved = await resolveInside(realRoot, declared)
       if (resolved === undefined) {
-        // bundle 不能借 `../..` 把技能根指向仓库外：那等于把任意目录读进上下文
+        // 防止用 `../..` 把技能根指向 bundle 外的任意目录
         warnings.push(
           `plugin ${parsed.data.name}: skill path "${declared}" escapes the bundle directory; ignored`,
         )
@@ -157,7 +153,7 @@ async function scanRoot(
   return bundles
 }
 
-/** 解析相对路径并要求它真的落在 bundle 根内（realpath 之后再判，符号链接同样挡）。 */
+/** 解析相对路径，要求 realpath 后仍在 bundle 根内（符号链接同样拦截）。 */
 async function resolveInside(root: string, relative: string): Promise<string | undefined> {
   const target = await realpathOrUndefined(path.resolve(root, relative))
   if (target === undefined) return undefined
@@ -178,7 +174,7 @@ async function readIfFile(candidate: string): Promise<string | undefined> {
   try {
     const stat = await fs.stat(candidate)
     if (!stat.isFile()) return undefined
-    // manifest 是配置，不是数据仓库：2MB 已经远超合理范围
+    // manifest 超过 2MB 视为异常
     if (stat.size > 2 * 1024 * 1024) return undefined
     return await fs.readFile(candidate, 'utf8')
   } catch {
@@ -188,9 +184,7 @@ async function readIfFile(candidate: string): Promise<string | undefined> {
 
 /**
  * 把 bundle 声明的 MCP server 合进 settings 的服务器表。
- *
- * 冲突规则：**settings 显式声明的同名 server 永远优先**。bundle 是被安装进来的
- * 第三方东西，不能靠重名把用户手写的 `command` 换掉 —— 那是提权路径。
+ * 同名时 settings 显式声明的优先，避免 bundle 通过重名替换用户手写的 `command`。
  */
 export function mergeBundleMcpServers(
   bundles: readonly PluginBundle[],

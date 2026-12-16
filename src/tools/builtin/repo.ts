@@ -2,11 +2,11 @@
  * 仓库类内置工具（tools-and-extensions.md §1 / context-engineering.md §1.1）。
  *
  * ACI 纪律（SWE-agent 实证，直接决定模型表现）：
- * - **强制绝对路径**：Anthropic 实测改成强制绝对路径后，模型再没犯过相对路径错误；
- * - **文件查看器每轮只显示有限行**，带行号与省略标记，告知上下各省略了多少行；
- * - **全目录搜索只列文件名与命中计数**，给更多上下文反而让模型困惑；结果超阈值
+ * - 强制绝对路径：Anthropic 实测改成强制绝对路径后，模型再没犯过相对路径错误；
+ * - 文件查看器每轮只显示有限行，带行号与省略标记，告知上下各省略了多少行；
+ * - 全目录搜索只列文件名与命中计数，给更多上下文反而让模型困惑；结果超阈值
  *   就要求收窄查询，而不是硬塞；
- * - **空输出也要有固定说法**，沉默是歧义的。
+ * - 空输出也要有固定说法，沉默是歧义的。
  */
 
 import { promises as fs } from 'node:fs'
@@ -231,12 +231,7 @@ export function createReadFileTool(
       }
 
       const content = raw.toString('utf8')
-      /**
-       * 只记到 `ctx`：它是**当前任务**的编辑会话。
-       *
-       * 这里曾经还写一份 runtime 级的已读表，于是已读记录跨任务共享 ——
-       * 任务 B 没读过的文件，只要任务 A 读过就能直接改。
-       */
+      // 只记到 `ctx`（当前任务的编辑会话），已读记录不跨任务共享
       ctx.trackRead(resolved, stat.mtimeMs, content)
 
       const lines = content.split('\n')
@@ -807,7 +802,7 @@ function splitStatAndPatch(stdout: string): { stat: string; diff: string } {
 const GitStageInputSchema = z.object({
   path: AbsolutePath,
   /**
-   * 要暂存的**具体文件**（绝对路径）。
+   * 要暂存的具体文件（绝对路径）。
    *
    * 刻意不接受仓库根、通配符或 pathspec 魔法：暂存范围必须可枚举、一一对应，
    * 审批才等于"批准 A、执行 A"。整仓暂存等于把 git_commit 的边界一起放开。
@@ -820,7 +815,7 @@ export type GitStageInput = z.infer<typeof GitStageInputSchema>
  * 把绝对文件路径转成 `git add -- <pathspec>` 的相对形式。
  *
  * 拒绝三类输入：仓库根本身（`. `）、逃出仓库（`..`）、以及 pathspec 魔法/通配
- * （`:(exclude)`、`*`、`?`、`[...]`）。后一类在 `--` 之后**依然是**路径规格，
+ * （`:(exclude)`、`*`、`?`、`[...]`）。后一类在 `--` 之后依然是路径规格，
  * 不是普通文件名字符 —— `git add -- '*'` 会把整仓加进去。
  * 空格不拒绝：文件名里带空格是合法的。
  */
@@ -860,8 +855,7 @@ export function createGitStageTool(deps: RepoToolContext): AgentTool<GitStageInp
     isConcurrencySafe: () => false,
     policyPaths: (input) => [input.path, ...input.files],
     /**
-     * 审批绑定的是**具体文件列表**：`git add -- <a> <b>`。
-     * 不是"任意 git add"——这是这个工具存在的全部理由。
+     * 审批绑定的是具体文件列表：`git add -- <a> <b>`，而不是任意 git add。
      */
     policyCommand: (input) => ({
       executable: 'git',
@@ -910,7 +904,7 @@ export function createGitStageTool(deps: RepoToolContext): AgentTool<GitStageInp
 const GitCommitInputSchema = z.object({
   path: AbsolutePath,
   /**
-   * 提交信息。**不允许空信息**：`git commit` 空信息会拉起编辑器，
+   * 提交信息。不允许空信息：`git commit` 空信息会拉起编辑器，
    * headless 下就是挂住；而自动生成的信息通常没有价值。
    */
   message: z
@@ -927,10 +921,10 @@ export type GitCommitInput = z.infer<typeof GitCommitInputSchema>
  * 只做 commit：不暂存、不 push、不 amend。
  *
  * 这里的边界是刻意收窄的：
- * - **不自动 `git add`**：暂存区是用户（或模型显式调用命令）已经确认的范围，
+ * - 不自动 `git add`：暂存区是用户（或模型显式调用命令）已经确认的范围，
  *   工具悄悄扩大它，会让"我只想提交这两个文件"变成整仓提交；
- * - **不 push**：推送是外部副作用，需要独立的粒度与审批；
- * - **不 amend**：改写已有提交会丢历史，且没有撤销路径。
+ * - 不 push：推送是外部副作用，需要独立的粒度与审批；
+ * - 不 amend：改写已有提交会丢历史，且没有撤销路径。
  *
  * 因此输入里根本没有 `files` / `push` / `amend` 这类字段 —— 模型请求不到，
  * 也就不存在"判决参数 A、执行参数 B"的空间。

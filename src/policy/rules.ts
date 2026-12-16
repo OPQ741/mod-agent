@@ -5,17 +5,17 @@
  * - `Bash`                      该工具的一切调用
  * - `Bash(npm run build)`       精确匹配（加了 `--watch` 就不命中）
  * - `Bash(npm run *)`           前缀匹配
- * - `Bash(ls:*) ≡ Bash(ls *)`   官方明确 `:*` 与"尾部空格 + 星号"等价
- * - `Bash(ls*)`                 前缀匹配但**不要求分隔符**，会连带命中 `lsof`
+ * - `Bash(ls:*)`                与 `Bash(ls *)` 等价
+ * - `Bash(ls*)`                 前缀匹配，不要求分隔符，会命中 `lsof`
  * - `Read(~/.ssh/**)`           路径 glob（四种锚点）
  * - `WebFetch(domain:*.a.com)`  域名（子域，不含 apex）
  * - `Bash(run_in_background:true)` 参数级
  * - `mcp__server__tool`         MCP 工具（全名）
  *
- * 两个最容易写错的语义，这里显式分开实现：
- * 1. **same pattern 在 allow 与 deny 下深度语义不同**：`Edit(src/**)` 作 allow 时只覆盖
- *    `<cwd>/src`，`Read(secrets/**)` 作 deny 时匹配任意深度。两者不是同一个匹配器。
- * 2. **规则写得具体与否不参与排序**。判定序固定为 deny → ask → allow，先命中者生效。
+ * 两点语义：
+ * 1. 同一个 pattern 在 allow 与 deny 下深度不同：`Edit(src/**)` 作 allow 时只覆盖
+ *    `<cwd>/src`，`Read(secrets/**)` 作 deny 时匹配任意深度。
+ * 2. 规则写得具体与否不参与排序，判定序固定为 deny → ask → allow。
  */
 
 import path from 'node:path'
@@ -38,8 +38,7 @@ export interface PermissionRule {
 const RULE_RE = /^([A-Za-z0-9_\-*.]+)(?:\((.*)\))?$/
 
 /**
- * 解析 `Tool(pattern)`。非法规则直接抛错 —— 权限规则是代码，
- * 解析不了的规则等于没写的规则，静默跳过会留下一个"我以为拦住了"的洞。
+ * 解析 `Tool(pattern)`。非法规则直接抛错，静默跳过会让规则悄悄失效。
  */
 export function parseRule(raw: string): PermissionRule {
   const trimmed = raw.trim()
@@ -86,15 +85,11 @@ export function parseRule(raw: string): PermissionRule {
   let matcher = requireSeparator ? normalized.slice(0, -2) : normalized
 
   if (!requireSeparator) {
-    // 只剥**单层**通配符 `*`，`**`（任意深度）必须原样保留。
-    // 一律剥掉会让 `Write(src/**)` 退化成 `Write(src/)`,扂一层子目录都匹配不到，
-    // 实际效果是"这条 deny/allow 规则完全不生效"。
+    // 只剥单层 `*`，保留 `**`；否则 `Write(src/**)` 会退化成 `Write(src/)`，规则失效。
     matcher = matcher.replace(/\*+$/, (stars) => (stars.length >= 2 ? stars : ''))
   }
 
-  // `Write(**)` / `Write(*)` 的含义是"这个工具的所有调用"，等价于 `Write`。
-  // 不清成空串后按"前缀匹配空串"处理 —— 那种组合会让规则匹配不到任何东西，
-  // 表现为"我以为拒了整个工具，其实一条都没挡住"。
+  // `Write(**)` / `Write(*)` 等价于 `Write`，即该工具的所有调用。
   if (matcher.length === 0 || matcher === '**') {
     return { raw: trimmed, tool, kind: 'all', matcher: '*', requireSeparator: false }
   }
@@ -114,7 +109,7 @@ function isParamPattern(pattern: string): boolean {
  * ------------------------------------------------------------------ */
 
 /**
- * 命令文本匹配。输入是**剥离 wrapper 后的单段命令文本**（`executable args...`）。
+ * 命令文本匹配。输入是剥离 wrapper 后的单段命令文本（`executable args...`）。
  */
 export function matchCommand(rule: PermissionRule, segmentText: string): boolean {
   const text = segmentText.trim()
@@ -150,11 +145,9 @@ export interface PathMatchContext {
 }
 
 /**
- * 路径规则匹配。
- *
- * `effect` 决定深度语义 —— 这是本函数最关键的分支：
- * - `allow`：`src/**` 只匹配 `<cwd>/src` 下的内容（收权可以偷懒，放权不行）；
- * - `deny` / `ask`：`secrets/**` 匹配任意深度（写收权规则可以偷懒）。
+ * 路径规则匹配。`effect` 决定深度语义：
+ * - `allow`：`src/**` 只匹配 `<cwd>/src` 下的内容；
+ * - `deny` / `ask`：`secrets/**` 匹配任意深度。
  */
 export function matchPath(
   rule: PermissionRule,
@@ -212,9 +205,8 @@ export function matchGlob(
   pattern: string,
   options: { anyDepth?: boolean } = {},
 ): boolean {
-  // 只统一分隔符与盘符大小写，**不用 path.resolve 重新定根**：
-  // Windows 上 `path.resolve("/etc/shadow")` 会变成 `D:\etc\shadow`，
-  // 于是以 POSIX 绝对路径书写的规则（列表里大部分就是这样写的）全部失效。
+  // 只统一分隔符与盘符大小写，不用 path.resolve：Windows 上
+  // `path.resolve("/etc/shadow")` 会变成 `D:\etc\shadow`，POSIX 写法的规则就失效了。
   const t = normalizePath(target)
   let p = normalizePath(pattern)
   if (options.anyDepth && !p.includes('**')) {
@@ -284,7 +276,7 @@ function escapeRegExp(value: string): string {
 /**
  * 域名匹配（security.md §3.1 / claude-code-guide §5.3）：
  * - `example.com`        精确
- * - `*.example.com`      任意子域，**不含 apex**
+ * - `*.example.com`      任意子域，不含 apex
  * - `.example.com`       apex + 任意子域
  * - `*`                  全域
  */
@@ -323,8 +315,7 @@ export function matchParam(rule: PermissionRule, args: Record<string, unknown>):
  * ------------------------------------------------------------------ */
 
 /**
- * bypass-immune 高危路径（security.md §4.2 的最高一档）。
- * 即便会话以 `bypassPermissions` 启动也不豁免。
+ * bypass-immune 高危路径（security.md §4.2）。`bypassPermissions` 下也不豁免。
  */
 export const BYPASS_IMMUNE_PATH_GLOBS: ReadonlyArray<string> = [
   '**/.env',
@@ -352,9 +343,8 @@ export const BYPASS_IMMUNE_PATH_GLOBS: ReadonlyArray<string> = [
 ]
 
 export function matchesBypassImmunePath(absolutePath: string): boolean {
-  // 同时按"原始写法"与"平台原生绝对路径"两副形态匹配：
-  // 免疫清单以 POSIX 绝对路径书写（`/etc/shadow`、`/proc/self/environ`），
-  // 只用 win32 解析结果比对会在 Windows 上整份清单失效。
+  // 同时按原始写法和平台绝对路径匹配：清单用 POSIX 路径书写，
+  // 只比对 win32 解析结果会在 Windows 上失效。
   const resolved = normalizePath(path.resolve(absolutePath))
   const asWritten = normalizePath(absolutePath)
   const candidates = asWritten === resolved ? [resolved] : [asWritten, resolved]

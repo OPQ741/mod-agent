@@ -1,12 +1,10 @@
 /**
  * SQLite 持久化（data-and-events.md §2）。
  *
- * MVP 用 SQLite 落地与 PostgreSQL 相同的逻辑模型：先跑起来，逻辑不变，
- * 以后换库只换驱动。表结构与字段沿用文档里已定义的名字。
+ * 用 SQLite 落地与 PostgreSQL 相同的逻辑模型，表结构与字段沿用文档定义。
  *
- * 运行时用 Node 内置的 `node:sqlite`（Node 22.5+），不引三方原生模块 ——
- * 原生模块在 CI 与多平台下会引入预编译二进制的额外失败面。不可用时由
- * `createStore()` 回落到内存实现，并显式告知调用方。
+ * 使用 Node 内置的 `node:sqlite`（Node 22.5+），避免三方原生模块在 CI 与多平台下的
+ * 预编译二进制问题。不可用时由 `createStore()` 回落到内存实现并告知调用方。
  */
 
 import type { BudgetUsage, TaskEvent, TaskStatus } from '../shared/contracts'
@@ -153,13 +151,7 @@ CREATE INDEX IF NOT EXISTS idx_approvals_task_hash ON approvals (task_id, parame
 CREATE INDEX IF NOT EXISTS idx_messages_task ON session_messages (task_id, seq);
 `
 
-/**
- * 一条版本化迁移。
- *
- * 为什么不再用"散落的 `ensureColumn`"：Agent 持续增加 MCP / Skills / Worktree /
- * Session / Plugin 之后，表结构变更会越来越多；没有版本记录时，
- * 既无法判断"这个库到底升级到哪一步"，也无法保证"一次迁移要么全成、要么全不成"。
- */
+/** 一条版本化迁移，版本记录在 `schema_migrations`。 */
 interface Migration {
   version: number
   name: string
@@ -179,16 +171,13 @@ const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
     name: 'initial-schema',
-    /**
-     * 全部 `CREATE ... IF NOT EXISTS`，因此对"已经在用但没有迁移记录"的旧库也安全：
-     * 它只会补上缺失的表/索引，不会覆盖已有数据。
-     */
+    // 全部 `CREATE ... IF NOT EXISTS`，对没有迁移记录的旧库也安全
     apply: (db) => db.exec(SCHEMA),
   },
   {
     version: 2,
     name: 'task-checkpoints-changed-files',
-    /** 旧库的 `task_checkpoints` 没有 `changed_files_json`，少了它 saveCheckpoint 直接报错。 */
+    // 旧库的 `task_checkpoints` 没有 `changed_files_json`
     apply: (db) =>
       ensureColumnOn(db, 'task_checkpoints', 'changed_files_json', "TEXT NOT NULL DEFAULT '[]'"),
   },
@@ -209,25 +198,14 @@ const MIGRATIONS: readonly Migration[] = [
   },
 ]
 
-/**
- * 幂等补列：列已存在就跳过，可重复执行。
- *
- * 只允许在**迁移脚本内部**使用：`table` / `column` 必须取自本文件的字面量，
- * 不能接受外部输入（PRAGMA / ALTER TABLE 的标识符拼接没有参数化路径）。
- */
+/** 幂等补列。仅限迁移内部使用，标识符直接拼接，参数必须是本文件的字面量。 */
 function ensureColumnOn(db: DatabaseSyncLike, table: string, column: string, ddl: string): void {
   const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name?: unknown }>
   if (rows.some((row) => String(row.name) === column)) return
   db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`)
 }
 
-/** 打开结果：成功给 store，失败给一句人能看懂的原因。 */
-/**
- * 打开结果。
- *
- * 与 `OpenDatabaseResult` 同构的判别式联合：要么拿到 store，要么拿到降级原因。
- * 之前两个字段都可选，`createStore` 里就只能对 `reason` 再兜一次底。
- */
+/** 打开结果，与 `OpenDatabaseResult` 同构：要么拿到 store，要么拿到降级原因。 */
 export type OpenResult =
   { store: SqliteStore; reason?: undefined } | { store?: undefined; reason: string }
 
@@ -244,14 +222,7 @@ export class SqliteStore implements Store {
     this.migrate()
   }
 
-  /**
-   * 按版本顺序执行未应用的迁移。
-   *
-   * 每条迁移在**单独事务**里执行：迁移中途失败就整体回滚，库停在上一版本，
-   * 不会出现"表改了一半、版本号也没记上"的中间态。失败直接抛出，
-   * 由 `open()` 转成可读原因 —— 迁移失败时拒绝进入正常运行状态，
-   * 比带着半升级的库继续跑安全得多。
-   */
+  /** 按版本顺序执行未应用的迁移，每条在单独事务里，失败回滚并抛出，由 `open()` 转成可读原因。 */
   private migrate(): void {
     this.db.exec(MIGRATIONS_TABLE)
     const rows = this.db.prepare('SELECT version FROM schema_migrations').all() as Array<{
@@ -290,18 +261,14 @@ export class SqliteStore implements Store {
     return Number(row?.v ?? 0)
   }
 
-  /**
-   * 打开库文件。驱动细节（`node:sqlite` 的加载、目录创建）在 `driver.ts` 里，
-   * 这里只负责把失败原因转成可读的降级说明——否则用户只会看到"莫名变成了内存模式"，
-   * 分不清是该升级 Node 还是目录没权限。
-   */
+  /** 打开库文件。驱动细节在 `driver.ts`，这里把失败原因转成可读的降级说明。 */
   static async open(file: string): Promise<OpenResult> {
     const opened = await openDatabase(file)
     if (!opened.db) return { reason: opened.reason }
     try {
       return { store: new SqliteStore(opened.db) }
     } catch (err) {
-      // 构造期会跑迁移；迁移失败属于程序缺陷，但仍要带上库路径，方便定位是哪个库。
+      // 构造期会跑迁移，错误里带上库路径
       return { reason: `无法打开 ${file}（${messageOf(err)}）` }
     }
   }
@@ -355,8 +322,7 @@ export class SqliteStore implements Store {
       workspaceRoot: row.workspace_root,
       ...(row.base_commit ? { baseCommit: row.base_commit } : {}),
       ...(row.worktree_ref ? { worktreeRef: row.worktree_ref } : {}),
-      // 列由本模块自己写入，正常不会解析失败；真失败说明行已损坏，
-      // 此时按"新建任务"对齐（默认预算 + 零用量），不会悄悄放大限额。
+      // 解析失败说明行已损坏，按新建任务对齐（默认预算 + 零用量），不放大限额
       budget: parseJsonSchemaOr(row.budget_json, BudgetSchema, DEFAULT_BUDGET),
       usage: parseJson<BudgetUsage>(row.usage_json, createUsage()),
       ...(row.plan_version !== null ? { planVersion: row.plan_version } : {}),
@@ -369,13 +335,7 @@ export class SqliteStore implements Store {
     }
   }
 
-  /**
-   * 写完立刻读回来的那条记录。
-   *
-   * 原来这里是 `(await this.getTask(id)) as TaskState`：写库成功但读不回来属于
-   * 程序缺陷（库半损坏、连接被关），应该带着 taskId 报错，而不是靠断言把它
-   * 伪装成一次成功的写入。
-   */
+  /** 写完立刻读回记录；读不回来说明库异常，带 taskId 报错。 */
   private async requireTask(taskId: string): Promise<TaskState> {
     const task = await this.getTask(taskId)
     if (!task) {
@@ -415,12 +375,7 @@ export class SqliteStore implements Store {
     return this.requireTask(taskId)
   }
 
-  /**
-   * 合并 patch 写库，返回受影响行数。
-   *
-   * `updateTask` 与 `transition` 共用这一条 SQL：状态迁移要在**同一个事务**里
-   * 顺便落 `usage` 这类伴随字段，两段各自拼 UPDATE 迟早会漂移成两套字段映射。
-   */
+  /** 合并 patch 写库，返回受影响行数。`updateTask` 与 `transition` 共用，保证字段映射一致。 */
   private applyUpdate(
     taskId: string,
     patch: Partial<TaskState>,
@@ -471,10 +426,7 @@ export class SqliteStore implements Store {
     return out
   }
 
-  /**
-   * 原子获取任务租约。SQLite 写事务将竞争者串行化；只有租约不存在、已过期
-   * 或当前 owner 重入时才能写入。返回 false 表示另一个 Runtime 仍持有有效租约。
-   */
+  /** 原子获取任务租约：租约不存在、已过期或同 owner 重入时写入。返回 false 表示他人仍持有有效租约。 */
   async acquireTaskLease(
     taskId: string,
     ownerId: string,
@@ -512,7 +464,7 @@ export class SqliteStore implements Store {
     return false
   }
 
-  /** 只允许尚未过期的当前 owner 续约；过期后必须重新竞争获取。 */
+  /** 只有未过期的当前 owner 能续约。 */
   async renewTaskLease(
     taskId: string,
     ownerId: string,
@@ -536,7 +488,7 @@ export class SqliteStore implements Store {
     return changesOf(result) > 0
   }
 
-  /** owner 比对保证旧 Runtime 不会误删新 Runtime 已接管的租约。 */
+  /** 按 owner 匹配删除，不会误删被新 Runtime 接管的租约。 */
   async releaseTaskLease(taskId: string, ownerId: string): Promise<boolean> {
     this.assertOpen()
     const result = this.db
@@ -590,7 +542,7 @@ export class SqliteStore implements Store {
     return rows.map(toEvent)
   }
 
-  /** 状态转换与事件追加在同一事务里，避免"界面显示已完成、库里仍在执行中"。 */
+  /** 状态转换与事件追加在同一事务里。 */
   async transition(
     taskId: string,
     to: TaskStatus,
@@ -601,7 +553,7 @@ export class SqliteStore implements Store {
     this.assertOpen()
     this.db.exec('BEGIN IMMEDIATE')
     try {
-      // 事务内重读：版本号和伴随字段都必须以库里的现状为底，不能用调用方快照
+      // 事务内重读，以库里的现状为准，不用调用方快照
       const current = await this.getTask(taskId)
       if (!current) throw new Error(`Task not found: ${taskId}`)
       if (current.stateVersion !== expectedVersion) {
@@ -657,8 +609,8 @@ export class SqliteStore implements Store {
       if (message === undefined) {
         throw new AppError('INTERNAL_ERROR', `会话消息 JSON 损坏：task ${taskId}`)
       }
-      // Zod 的 `.optional()` 推出 `?: T | undefined`，而 `ModelMessage` 用的是 `?: T`：
-      // 在赋值处把"没值"折叠成"没有这个键"，两种写法才不冲突。
+      // Zod 的 `.optional()` 推出 `?: T | undefined`，而 `ModelMessage` 用 `?: T`，
+      // 在这里把"没值"折叠成"没有这个键"
       const { toolCallId, name, ...rest } = message
       return {
         ...rest,
@@ -911,14 +863,11 @@ export class SqliteStore implements Store {
 
 export interface CreateStoreResult {
   store: Store
-  /** SQLite 不可用时的降级说明（不为 undefined 时表示已回落）。 */
+  /** SQLite 不可用时的降级说明，有值表示已回落。 */
   degradedReason?: string
 }
 
-/**
- * 创建 store。SQLite 不可用时回落到内存实现并显式说明 ——
- * 静默降级会让"以为持久化了、其实没有"变成一次数据丢失事故。
- */
+/** 创建 store。SQLite 不可用时回落到内存实现并返回降级说明。 */
 export async function createStore(options?: { sqliteFile?: string }): Promise<CreateStoreResult> {
   if (!options?.sqliteFile) return { store: new MemoryStore() }
   const opened = await SqliteStore.open(options.sqliteFile)
@@ -942,11 +891,8 @@ function changesOf(result: unknown): number {
 }
 
 /**
- * 解析 JSON 列，调用方声明形状。
- *
- * 只用于"本模块自己写、自己读，且形状无关紧要"的列（事件载荷、用量快照、元信息）。
- * 需要结构保证的列请用 `parseJsonSchema` / `parseJsonSchemaOr`：`as T` 只是让编译器
- * 闭嘴，解析出来的东西可以是任意形状。
+ * 解析 JSON 列，调用方声明形状。只用于形状无关紧要的列（事件载荷、用量快照、元信息），
+ * 需要结构保证的列用 `parseJsonSchema` / `parseJsonSchemaOr`。
  */
 function parseJson<T>(text: string, fallback: T): T {
   try {
@@ -968,7 +914,7 @@ function parseJsonSchema<S extends z.ZodType>(text: string, schema: S): z.infer<
   return parsed.success ? parsed.data : undefined
 }
 
-/** 按 schema 解析 JSON 列；不合法时回退（用于"必须有值"的列，避免半份数据）。 */
+/** 按 schema 解析 JSON 列；不合法时回退（用于必须有值的列）。 */
 function parseJsonSchemaOr<S extends z.ZodType>(
   text: string,
   schema: S,
@@ -978,12 +924,7 @@ function parseJsonSchemaOr<S extends z.ZodType>(
 }
 
 /* ------------------------------------------------------------------ *
- * 行类型
- *
- * `node:sqlite` 的 `StatementSync.get()` / `.all()` 返回 `Record<string, unknown>`，
- * 之前整份映射层都用 `String(row.x)` 硬转：一旦列类型与预期不符（迁移漏加列、
- * 以后换 JSON 列），得到的是 `[object Object]` 这种"看起来有值"的脏数据，而不是
- * 立刻暴露的错误。这里按建表语句把每张表的行形状写清楚，映射层直接读字段。
+ * 行类型：按建表语句写出每张表的行形状，映射层直接读字段，不再用 `String(row.x)` 硬转。
  * ------------------------------------------------------------------ */
 
 interface TaskRow {
@@ -1007,7 +948,7 @@ interface TaskRow {
 }
 
 interface EventRow {
-  /** AUTOINCREMENT 主键：只在 `eventId` 兜底里用得到。 */
+  /** AUTOINCREMENT 主键，仅用于 `eventId`。 */
   id: number
   task_id: string
   seq: number
@@ -1087,8 +1028,7 @@ function toEvent(row: EventRow): TaskEvent {
 }
 
 function toCheckpoint(row: CheckpointRow): Checkpoint {
-  // 计划解析不出来就当作"没存计划"，而不是塞一个空对象冒充合法计划 ——
-  // 空对象会让下游以为计划存在却没有步骤，诊断信息反而更差。
+  // 计划解析失败按未存计划处理，不用空对象冒充
   const plan = row.plan_json ? parseJsonSchema(row.plan_json, ExecutionPlanSchema) : undefined
   return {
     id: row.id,

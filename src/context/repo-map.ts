@@ -1,15 +1,12 @@
 /**
  * Repo Map：仓库级"有哪些文件、各自导出什么"的轻量地图（context-engineering.md §3）。
  *
- * 为什么不用向量检索：代码库的相关性首先来自**引用关系**——被 import 越多的文件，
- * 越可能是入口。这里用 import 图 + PageRank 排序，只输出签名，不输出实现体，
- * 默认控制在 ~800 token 内，让模型"知道有这么个入口"，正文再按需 read_file。
+ * 不用向量检索：代码库的相关性主要来自引用关系，被 import 越多的文件越可能是入口。
+ * 这里用 import 图 + PageRank 排序，只输出签名，默认控制在 ~800 token 内，正文再按需 read_file。
  *
- * 三条纪律：
- * 1. **相对导入 + TypeScript paths**。路径别名按 tsconfig 的正式解析规则处理，不猜；
- * 2. **增量**。按 (mtime, size) 复用上次解析结果，避免每次任务都全量重扫；
- * 3. **确定性**。同样的文件树产出同样的地图（排序按分数后按路径），
- *    否则动态上下文每轮抖动，前缀缓存全废。
+ * 1. 相对导入加 TypeScript paths，别名按 tsconfig 的解析规则处理。
+ * 2. 按 (mtime, size) 复用上次解析结果，避免全量重扫。
+ * 3. 同样的文件树产出同样的地图（先按分数、再按路径排序），避免前缀缓存失效。
  */
 
 import { promises as fs } from 'node:fs'
@@ -36,7 +33,7 @@ const MAX_FILE_BYTES = 512 * 1024
 const MAX_SYMBOLS_PER_FILE = 8
 const MAX_FILES = 2_000
 const DEFAULT_MAX_TOKENS = 800
-/** 仓库太小（文件数低于这个）时不塞地图：消息里再挂一份"清单"只是噪音。 */
+/** 仓库太小（文件数低于这个）时不塞地图。 */
 const DEFAULT_MIN_FILES = 20
 const DAMPING = 0.85
 const ITERATIONS = 12
@@ -221,8 +218,7 @@ export function repoMapIndexFor(root: string): RepoMapIndex {
 }
 
 /**
- * 任务启动时取一份地图。任何失败都只降级为"没有地图"，不阻断任务：
- * 地图是增强项，不是运行前提。
+ * 任务启动时取一份地图。任何失败都降级为"没有地图"，不阻断任务。
  */
 export async function loadRepoMap(
   root: string,
@@ -338,7 +334,7 @@ async function parseFile(
     }
   }
 
-  // 调用边依赖 AST 解析；TypeScript 不可用时静默降级为"只有导入边"，不抛错。
+  // 调用边依赖 AST 解析；TypeScript 不可用时降级为只有导入边。
   let bindings: Binding[] = []
   let callSites: CallSite[] = []
   let typeOnlySpecs: string[] = []
@@ -407,8 +403,7 @@ function resolveCalls(
     if (!resolved) continue
     for (const site of entry.callSites) {
       if (site.local !== binding.local) continue
-      // 具名/默认绑定上的 `obj.method(...)` 同样算调用：v1 不做实例类型解析，
-      // 但对象名能对上导入绑定就先把边建上，漏掉比错建更难排查。
+      // 具名/默认绑定上的 `obj.method(...)` 同样算调用：不做实例类型解析，对象名能对上导入绑定就建边。
       calls.add(resolved)
     }
   }
@@ -433,8 +428,7 @@ async function createTsModuleResolver(root: string): Promise<TsModuleResolver | 
     const directory = path.dirname(fromFile)
     let configPath = configByDirectory.get(directory)
     if (configPath === undefined) {
-      // 传箭头包一层：`ts.sys.fileExists` 是挂在 sys 对象上的方法，
-      // 直接当回调传会丢失 this 绑定（TypeScript 自己也没把它声明成独立函数）。
+      // 用箭头函数包一层：`ts.sys.fileExists` 直接当回调传会丢失 this 绑定。
       configPath =
         ts.findConfigFile(directory, (file) => ts.sys.fileExists(file), 'tsconfig.json') ?? null
       if (configPath) {

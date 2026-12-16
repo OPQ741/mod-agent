@@ -1,9 +1,6 @@
 /**
- * 内存实现（development-guide.md §3：第一个循环可以用内存数组假扮事件流，
- * 但它必须走**同一个接口**，否则换库等于重写循环）。
- *
- * 这个实现不是"假的简化版"：乐观锁、seq 唯一约束、审批一次性与过期、
- * 未闭合工具调用查询，全部按 SQLite 版同样的语义实现，因此两套实现可以互换着跑测试。
+ * 内存实现（见 development-guide.md §3）。乐观锁、seq 唯一约束、审批一次性与过期、
+ * 未闭合工具调用查询与 SQLite 版语义一致，两套实现可互换跑测试。
  */
 
 import type { TaskEvent, TaskStatus } from '../shared/contracts'
@@ -168,7 +165,6 @@ export class MemoryStore implements Store {
     return (this.events.get(taskId) ?? []).map((e) => ({ ...e }))
   }
 
-  /** 同一事务里"更新状态 + 追加事件"。内存实现里这两步之间不会被打断。 */
   async transition(
     taskId: string,
     to: TaskStatus,
@@ -181,12 +177,8 @@ export class MemoryStore implements Store {
     if (current.stateVersion !== expectedVersion) {
       throw new VersionConflictError(taskId, expectedVersion, current.stateVersion)
     }
-    /**
-     * 先落状态、再落事件，事件失败就手工回滚状态。
-     *
-     * 反过来先 append 的后果是：updateTask 抛冲突时事件留在表里，重试再用同一个
-     * seq 就会撞唯一约束 —— 内存实现没有真事务，顺序和回滚得自己保证。
-     */
+    // 先落状态再落事件，事件失败手工回滚状态。内存实现没有真事务，
+    // 若先 append，updateTask 冲突后事件残留，重试会撞 seq 唯一约束。
     const next = await this.updateTask(taskId, { ...patch, status: to }, expectedVersion)
     try {
       await this.appendEvents(taskId, [event])
@@ -249,7 +241,7 @@ export class MemoryStore implements Store {
     return undefined
   }
 
-  /** 审批只生效一次：已决的审批再次 decide 直接报错，防重复放行。 */
+  /** 审批只生效一次，已决的再次 decide 会报错。 */
   async decideApproval(
     id: string,
     decision: 'allowed' | 'denied',

@@ -3,12 +3,11 @@
  *
  * 只实现必要子集：`initialize` → `notifications/initialized` → `tools/list` →
  * `tools/call`，传输用 stdio 的逐行 JSON-RPC。没有实现 SSE / WebSocket，
- * 因为本地 CLI 的第一需求是"能接一个本地 server"，把信任边界做对比铺协议更重要。
+ * 本地 CLI 优先把信任边界做对。
  *
  * 三个安全约束：
- * 1. 工具默认 `risk: "external_side_effect"`、`non_idempotent` —— server 没声明
- *    风险不代表它安全，契约按最坏情况兜底；
- * 2. 外部 JSON Schema 原样下发，并做一次**独立**校验（不依赖 server 自愿校验）；
+ * 1. 工具默认 `risk: "external_side_effect"`、`non_idempotent`，按最坏情况兜底。
+ * 2. 外部 JSON Schema 原样下发，并独立校验，不依赖 server 自己校验。
  * 3. 连接失败 / 超时只记录诊断并跳过，不阻塞 agent 启动。
  */
 
@@ -25,10 +24,8 @@ import type { JsonSchemaObject } from '../shared/json-schema'
 import { postMcpHttp, type McpHttpResponse } from './http-security'
 
 /**
- * stdio 的 `transport` 在配置里是 Zod `.optional()`，解析结果的类型就是
- * `'stdio' | undefined`。用别名收在这里，正文保持 `transport?: StdioTransport`
- * 的写法；不要为了"看起来干净"把它改成 `'stdio'`，那会让"配置 → 客户端"
- * 的每次交接都要手工剔除 undefined。
+ * stdio 的 `transport` 在配置里是 Zod `.optional()`，解析结果的类型是
+ * `'stdio' | undefined`。用别名收在这里，避免配置到客户端的交接都要手工剔除 undefined。
  */
 type StdioTransport = 'stdio' | undefined
 
@@ -108,11 +105,10 @@ function buildMcpEnv(extra: Readonly<Record<string, string>> | undefined): NodeJ
 }
 
 /**
- * 这几类名字在**远端** url/headers 的 ${VAR} 里会被读成空。
+ * 这几类名字在远端 url/headers 的 ${VAR} 里会被读成空。
  *
- * 理由和文档一致：`.mcp.json` 可能是仓库自带的，不能让一个第三方 server
- * 通过 `${ANTHROPIC_API_KEY}` 把本地凭据静默带出去。stdio 的 env 不做这条限制，
- * 因为那条路径本来就要用户显式给变量。
+ * `.mcp.json` 可能是仓库自带的，不能让第三方 server 通过 `${ANTHROPIC_API_KEY}` 带出本地凭据。
+ * stdio 的 env 不受此限制，因为变量本来就由用户显式给。
  */
 const REMOTE_CREDENTIAL_TEMPLATE_NAMES: ReadonlySet<string> = new Set([
   'ANTHROPIC_API_KEY',
@@ -133,8 +129,7 @@ export interface ExpandTemplateOptions {
 /**
  * 展开 `${VAR}` / `${VAR:-default}`。
  *
- * 缺变量且没有默认值时展开为空串，而不是保留 `${VAR}` —— 后者会让请求
- * 带着一段看似有值、实际无效的 header 发出去，错误更难读。
+ * 缺变量且没有默认值时展开为空串，不保留 `${VAR}`。
  */
 export function expandMcpTemplate(value: string, options: ExpandTemplateOptions = {}): string {
   const env = options.env ?? process.env
@@ -222,7 +217,7 @@ export class McpClient implements McpConnection {
       this.stderrTail = (this.stderrTail + chunk.toString('utf8')).slice(-2_000)
     })
     child.on('error', (err) => this.failAll(err instanceof Error ? err : new Error(String(err))))
-    // server 中途死掉时写 stdin 会抛 EPIPE；不接住它会让整个进程崩掉
+    // server 中途死掉时写 stdin 会抛 EPIPE，需要接住
     child.stdin.on('error', (err: Error) => this.failAll(err))
     child.on('exit', () => this.failAll(new Error('MCP server exited')))
 
@@ -238,12 +233,10 @@ export class McpClient implements McpConnection {
   }
 
   /**
-   * 先按 2025-11-25 及更早的 `initialize` 握手；server 返回 method-not-found 时，
+   * 先走 2025-11-25 及更早的 `initialize` 握手；server 返回 method-not-found 时，
    * 再按 2026-07-28 的 `server/discover` 走无状态路径。
    *
-   * 顺序不能反过来：2026 之前的 server 可能不认识 `server/discover`，先探测会把
-   * 兼容性最好的旧路径变成异常路径。探测请求超时也不杀子进程，否则旧 server
-   * 卡一下就没法回退。
+   * 先探测 `server/discover` 的话，旧 server 可能不认识它。探测超时也不杀子进程，以便回退。
    */
   private async negotiate(timeoutMs: number): Promise<void> {
     try {

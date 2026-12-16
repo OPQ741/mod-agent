@@ -1,14 +1,14 @@
 /**
  * 持久化契约（ADR-2 / data-and-events.md §2–§3）。
  *
- * 状态、检查点、事件三件事**各有职责，不能混成一个"唯一事实源"**：
- * - 状态告诉调度器任务现在在哪一步；
- * - 检查点保存可恢复的执行现场；
- * - 事件保留发生过什么，供回放与审计。
+ * 状态、检查点、事件各司其职，不合并为单一事实源：
+ * - 状态：任务当前在哪一步；
+ * - 检查点：可恢复的执行现场；
+ * - 事件：发生过什么，供回放与审计。
  *
  * 一致性规则：
- * - 每次状态转换带 `state_version` 乐观锁（"我基于版本 5 改的，改之前它变成 6 就作废"）；
- * - `append` 与 `transition` 在同一事务里跑，避免内存与数据库各留一份不一致的账本；
+ * - 每次状态转换带 `state_version` 乐观锁，版本已变则本次转换作废；
+ * - `append` 与 `transition` 在同一事务里跑；
  * - 事件按 seq 追加，`(task_id, seq)` 唯一约束；
  * - 审批只生效一次并与 `parameter_hash` 绑定。
  */
@@ -52,15 +52,10 @@ export interface Checkpoint {
   taskId: string
   version: number
   status: TaskStatus
-  /** 存引用与摘要，不存整段 diff —— 把 diff 塞进来会让这张表变成第二个事实源。 */
+  /** 存引用与摘要，不存整段 diff。 */
   plan?: ExecutionPlan
   completedStepIds: string[]
-  /**
-   * 截至该检查点已改动的文件。
-   *
-   * 单独成列，不要塞进 `completedStepIds`：那是**计划步骤**的完成清单，
-   * 混在一起会让恢复方把"改过的文件"当成"做完的步骤"，诊断全错。
-   */
+  /** 截至该检查点已改动的文件。与 `completedStepIds`（计划步骤清单）分开存放。 */
   changedFiles: string[]
   contextSummary?: string
   workspaceSnapshotRef?: string
@@ -152,12 +147,7 @@ export interface Store {
   appendEvents(taskId: string, events: readonly TaskEvent[]): Promise<AppendResult>
   readEventsSince(taskId: string, seq: number): Promise<TaskEvent[]>
   readAllEvents(taskId: string): Promise<TaskEvent[]>
-  /**
-   * 同一事务内"更新状态 + 追加事件"。
-   *
-   * `patch` 用来带上必须与状态一起落地的伴随字段（典型是 `usage`）：
-   * 分两次写会留下"状态已变、用量还是上一轮"的半条事实，恢复后成本账目对不上。
-   */
+  /** 同一事务内更新状态并追加事件。`patch` 携带须与状态一起落地的字段（如 `usage`）。 */
   transition(
     taskId: string,
     to: TaskStatus,

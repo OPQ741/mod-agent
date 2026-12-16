@@ -1,10 +1,8 @@
 /**
  * 包入口。
  *
- * 分层导出，调用方按需取用：
- * - 想直接用内核：`AgentRuntime`；
- * - 想一次调用拿到结果：`query()`（与 `mod --print` 同一内核，ADR-10）；
- * - 想嵌到自己的程序里跑 CLI：`runCli()`（可注入假 I/O，见 `createMemoryIo`）。
+ * 直接用内核：`AgentRuntime`。一次调用拿结果：`query()`（与 `mod --print` 同一内核，ADR-10）。
+ * 嵌入 CLI：`runCli()`（可注入假 I/O，见 `createMemoryIo`）。
  */
 
 /* 运行时内核 */

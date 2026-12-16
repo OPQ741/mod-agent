@@ -1,15 +1,14 @@
 /**
  * 验证流水线（verification-and-multiagent.md §1）。
  *
- * 按**成本从低到高**运行，不要每一轮都盲跑全仓库的耗时任务：
+ * 按成本从低到高运行，避免每一轮都跑全仓库的耗时任务：
  *   diff 可应用 → 格式 → 受影响包的类型检查 → lint → 相关测试 → 构建 → 全量
  *
- * 一旦某一步失败就进入 Repair Loop，不必等到最后一步才发现问题。
+ * 某一步失败即进入 Repair Loop，不等到最后一步。
  *
- * 错误码不同，恢复策略完全不同：`TEST_FAILED` 让模型进 Repair Loop 去修；
- * `NETWORK_BLOCKED` / `NETWORK_INTENT_BLOCKED` 不该让模型反复重写代码
- * （前者是出口真被拦，后者是命令看起来要联网被拒——都不是代码的错）；
- * `TOOL_PERMISSION_DENIED` 更不能让模型换一条命令绕过策略。
+ * 不同错误码的恢复策略不同：`TEST_FAILED` 让模型进 Repair Loop 去修；
+ * `NETWORK_BLOCKED` / `NETWORK_INTENT_BLOCKED` 不是代码的错（出口被拦，或命令被判定要联网），
+ * 不应让模型反复重写代码；`TOOL_PERMISSION_DENIED` 不能让模型换命令绕过策略。
  */
 
 import type { CommandRequestInput, CommandResult, ValidationReport } from '../shared/contracts'
@@ -19,10 +18,7 @@ import { extractFailureSummary } from '../shared/failure-summary'
 export type CheckKind = 'format' | 'typecheck' | 'lint' | 'test' | 'build'
 
 /**
- * 单条验证命令的超时。
- *
- * 一处定义：判定（策略需要知道超时值）与执行（真正 kill 的时间）必须一致，
- * 否则"批准 300s、执行 120s"这类偏差会在事后完全看不出来。
+ * 单条验证命令的超时。策略判定与实际 kill 使用同一个值，避免批准值与执行值不一致。
  */
 export const VALIDATION_TIMEOUT_MS = 300_000
 
@@ -35,11 +31,10 @@ export interface ValidationCheck {
   /** 工作目录。 */
   cwd: string
   /**
-   * 命令的来源，决定它能不能自我授权。
+   * 命令来源，决定能否自我授权。
    *
    * - `user`（默认）：调用方显式给出（CLI `--check`、SDK），视为已授权；
-   * - `discovered`：从仓库内容（`package.json` scripts）里发现的，
-   *   **不能自我授权** —— 仓库内容不该有能力让 agent 执行它自己写的命令。
+   * - `discovered`：从仓库内容（`package.json` scripts）发现，不能自我授权。
    */
   source?: 'user' | 'discovered'
 }
@@ -47,15 +42,15 @@ export interface ValidationCheck {
 export interface RunCheckContext {
   runCommand: (req: CommandRequestInput) => Promise<CommandResult>
   /**
-   * 执行前的授权检查（策略判定）。抛错即视为**没能验证**，记为 `blocked`，
-   * 不记为 `failed` —— 后者会推着模型去改代码、甚至换一条命令绕过策略。
+   * 执行前的授权检查（策略判定）。抛错记为 `blocked`（没能验证），不记为 `failed`，
+   * 以免模型去改代码或换命令绕过策略。
    */
   authorize?: (check: ValidationCheck) => Promise<void>
   /** 大结果落盘，返回可引用的 URI。 */
   persistArtifact: (content: string, kind: string) => Promise<{ uri: string; sha256: string }>
 }
 
-/** 成本递增顺序 —— 流水线严格按这个顺序跑。 */
+/** 成本递增顺序，流水线按此顺序运行。 */
 const COST_ORDER: Readonly<Record<CheckKind, number>> = {
   format: 0,
   typecheck: 1,
@@ -67,8 +62,7 @@ const COST_ORDER: Readonly<Record<CheckKind, number>> = {
 /**
  * 运行检查列表，产出归一化的 ValidationReport。
  *
- * 关键纪律：**不根据模型口头声明伪造通过结果**。每一条 check 的状态都来自
- * 真实执行出来的退出码。
+ * 每条 check 的状态都来自真实执行的退出码，不采信模型的口头声明。
  */
 export async function runChecks(
   checks: readonly ValidationCheck[],
@@ -84,15 +78,9 @@ export async function runChecks(
 
   let requiredFailed = false
   let anyRan = false
-  /**
-   * 有检查**没跑成**（非必过检查失败，或必过检查被策略挡住）。
-   *
-   * 这两种都对应契约里的 `partial`：验证过一部分，但没验证全。
-   * 之前只产出 passed / failed / not_run，`partial` 这个状态是死枚举 ——
-   * 于是"lint 挂了但测试过了"会被报成 passed，等于把一次不完整验证说成全绿。
-   */
+  /** 有检查没跑成（非必过检查失败，或必过检查被策略挡住），对应契约里的 `partial`。 */
   let anyFailed = false
-  /** 必过检查被策略挡住：不许判成代码有问题，但也不许算验证通过。 */
+  /** 必过检查被策略挡住：不判成代码有问题，也不算验证通过。 */
   let requiredBlocked = false
 
   for (const check of ordered) {
@@ -109,7 +97,7 @@ export async function runChecks(
 
     const startedAt = Date.now()
     try {
-      // 授权先于执行：被策略挡住的命令连沙箱都不该进
+      // 授权先于执行，被策略挡住的命令不进沙箱
       if (ctx.authorize) await ctx.authorize(check)
       const result = await ctx.runCommand({
         executable,
@@ -141,7 +129,7 @@ export async function runChecks(
         })
         if (check.required) {
           requiredFailed = true
-          // 便宜的检查先失败就不必再烧贵的：直接停止流水线
+          // 便宜的检查先失败就停止流水线
           break
         }
         anyFailed = true
@@ -157,14 +145,8 @@ export async function runChecks(
         summary: `exit 0 in ${Date.now() - startedAt}ms`,
       })
     } catch (err) {
-      /**
-       * 抛异常 = **没拿到退出码**，因此不计入 `anyRan`。
-       *
-       * 之前这里无条件 `anyRan = true`，于是"所有检查都被策略挡住"会被判成
-       * `failed`。但策略挡住的意思是"这次没能验证"，不是"代码有问题" ——
-       * 报成 failed 会推着模型去改代码、甚至换一条命令绕过策略，
-       * 这正是文档反复禁止的那件事。
-       */
+      // 抛异常说明没拿到退出码，不计入 `anyRan`。
+      // 策略挡住表示这次没能验证，不是代码有问题，所以记 blocked 而不是 failed。
       const appError =
         err instanceof AppError ? err : new AppError('COMMAND_EXIT_NONZERO', String(err))
       report.checks.push({
@@ -176,7 +158,7 @@ export async function runChecks(
       })
       if (check.required) {
         if (appError.code === 'TOOL_PERMISSION_DENIED') {
-          // 被挡住就继续跑后面的检查，但不许算通过（见 requiredBlocked）
+          // 被挡住就继续跑后面的检查，但不算通过（见 requiredBlocked）
           requiredBlocked = true
           continue
         }
@@ -187,13 +169,8 @@ export async function runChecks(
     }
   }
 
-  /**
-   * `requiredBlocked` 单独判 `partial`，不再等到"至少跑过一条"才生效。
-   *
-   * 全部检查都被策略挡住时 `anyRan` 为 false，旧逻辑会落到 `not_run` ——
-   * 交付报告里那行就变成"没有跑验证命令"，而真相是"跑了，但没被授权"。
-   * 这两种情况的补救动作完全不同（一个是"没配验证"，一个是"去加 allow 规则"）。
-   */
+  // `requiredBlocked` 单独判 `partial`：全部检查被策略挡住时 `anyRan` 为 false，
+  // 但结果应是"没被授权"，而不是"没配验证"（`not_run`）。
   report.status = requiredFailed
     ? 'failed'
     : requiredBlocked

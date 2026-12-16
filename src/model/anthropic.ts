@@ -1,9 +1,9 @@
 /**
  * Anthropic Messages API 适配（model-gateway.md §1.2）。
  *
- * 与 OpenAI 兼容侧的四个关键差异：
- * - 系统提示词是独立的 `system` 参数，不是 messages 里的一条 system 角色；
- * - 工具 schema 字段叫 `input_schema`，不包 `type:"function"` 外壳；
+ * 与 OpenAI 兼容侧的四个差异：
+ * - 系统提示词是独立的 `system` 参数，messages 里没有 system 角色；
+ * - 工具 schema 字段叫 `input_schema`，没有 `type:"function"` 外壳；
  * - 工具结果是 `role:"user"` 消息里的 `tool_result` block，靠 `tool_use_id` 配对；
  * - 结束原因叫 `stop_reason`，缓存命中在 `usage.cache_read_input_tokens`。
  */
@@ -37,11 +37,10 @@ export interface AnthropicOptions {
   apiKey?: string
   anthropicVersion?: string
   /**
-   * 鉴权头风格：默认 `x-api-key`（Anthropic 原生）。
+   * 鉴权头风格，默认 `x-api-key`（Anthropic 原生）。
    *
-   * 走企业网关 / 代理时常见两种变体：`bearer`（网关照自己的规则验 token，
-   * 由它换成上游真 key）与 `none`（网关侧已鉴权）。注意 `authStyle: 'none'`
-   * 同时意味着**不再要求 apiKey**，这是匿名网关唯一能用起来的形态。
+   * 企业网关 / 代理常用 `bearer`（网关换成上游真 key）或 `none`（网关侧已鉴权）。
+   * `none` 同时表示不要求 apiKey，匿名网关只能用这种形态。
    */
   authStyle?: ModelAuthStyle
   /** 附加请求头（已展开 `${VAR}`）；鉴权头由 `authStyle` 负责，不接受覆盖。 */
@@ -51,12 +50,7 @@ export interface AnthropicOptions {
   fetchImpl?: typeof fetch
   /** 费用估算单价；不传则用内置默认价（见 `model/catalog.ts`）。 */
   pricing?: ModelPricing
-  /**
-   * 是否发送显式缓存断点（默认开）。
-   *
-   * 关掉是一种逃生阀：代理/网关如果不透传 `cache_control`，会以 400 拒绝整个请求，
-   * 用户至少还有"关掉缓存、先跑起来"这一条路，而不是换后端。
-   */
+  /** 是否发送显式缓存断点（默认开）。代理不透传 `cache_control` 而返回 400 时可关掉。 */
   promptCache?: boolean
 }
 
@@ -64,19 +58,10 @@ export class AnthropicProvider implements ModelProvider {
   readonly id = 'anthropic'
   readonly capabilities: ModelCapabilities = {
     toolCalling: true,
-    /**
-     * SSE 流式已实现（`generateStream`），两条路径共用同一段响应解析，
-     * 所以这里的 `true` 有实现支撑，不是"计划中"的声明。
-     */
     streaming: true,
     structuredOutput: true,
-    /**
-     * 曾经这里是 `true` —— 但 `shared/message.ts` 的内容块里没有 image，
-     * 上层也没有把图片发出去的任何路径。能力位必须与实现一致（types.ts），
-     * 否则未来某个"按能力派活"的分支会把图片任务派给一个发不出图片的后端，
-     * 症状是模型答非所问，而不是一个可归因的报错。真要做多模态：
-     * 先加 image 块与映射，再回来把这个位置改回 true。
-     */
+    // `shared/message.ts` 的内容块没有 image，能力位须与实现一致（见 types.ts）。
+    // 做多模态时先加 image 块与映射，再改为 true。
     vision: false,
   }
 
@@ -108,13 +93,7 @@ export class AnthropicProvider implements ModelProvider {
     return parseAnthropicResponse(json, input.model, this.pricing)
   }
 
-  /**
-   * 真流式（SSE）。
-   *
-   * 关键点：这里**不重写**响应映射。增量被拼成与非流式完全同形状的原始响应，
-   * 最后交给同一个 `parseAnthropicResponse` —— 两条路径的字段永远对得上，
-   * 不会出现"流式少了 requestId / usage 口径不同"这类漂移。
-   */
+  /** SSE 流式。增量拼成与非流式同形状的原始响应，交给同一个 `parseAnthropicResponse`。 */
   async *generateStream(
     input: ModelRequest,
     signal?: AbortSignal,
@@ -130,10 +109,7 @@ export class AnthropicProvider implements ModelProvider {
   }
 
   private async post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
-    /**
-     * `authStyle: 'none'` 表示"网关侧已完成鉴权"，此时没有 Key 也允许发请求；
-     * 其余风格缺 Key 仍然在入口拦下，而不是发一个空头去换一个难解释的 401。
-     */
+    // `authStyle: 'none'` 表示网关侧已鉴权，可以没有 Key；其余风格缺 Key 在入口拦下
     if (!this.apiKey && this.authStyle !== 'none') {
       throw new AppError('MODEL_AUTH_FAILED', 'Anthropic provider requires an apiKey')
     }
@@ -145,7 +121,7 @@ export class AnthropicProvider implements ModelProvider {
     }
     Object.assign(headers, buildAuthHeader(this.authStyle, this.apiKey))
 
-    // 网络、取消、非 2xx 的错误翻译统一在 provider-http 里，两个适配器共用一套
+    // 网络、取消、非 2xx 的错误翻译在 provider-http 里，两个适配器共用
     return postJson({
       url: `${this.baseUrl}/v1/messages`,
       headers,
@@ -157,7 +133,7 @@ export class AnthropicProvider implements ModelProvider {
   }
 }
 
-/** 请求体：非流式与流式只差一个 `stream` 开关，其余字段必须完全一致。 */
+/** 请求体：非流式与流式只差 `stream` 开关。 */
 function buildAnthropicBody(
   input: ModelRequest,
   stream: boolean,
@@ -169,14 +145,10 @@ function buildAnthropicBody(
 
   /**
    * 缓存断点按 Anthropic 的前缀层级（`tools` → `system` → `messages`）打两处：
+   * 1. 内置工具的最后一条：tools + system 一起缓存，MCP 追加的工具在断点之后，不影响命中。
+   * 2. 最后一条消息的最后一个可缓存块：让增长的会话历史也被缓存。
    *
-   * 1. **内置工具的最后一条**：前缀里 tools 在最前，打在这里等于把
-   *    tools + system 一起缓存；MCP 追加工具落在断点之后，不影响命中。
-   * 2. **最后一条消息的最后一个可缓存块**：把不断增长的会话历史也纳入缓存，
-   *    否则每一轮都要为整段历史按全价重付一次输入。
-   *
-   * system 保持字符串形态：它已经落在第 1 个断点覆盖的前缀里，不需要单独
-   * 改成 block 数组（少一处形状变更，也少一处和既有断言的摩擦）。
+   * system 保持字符串，已在第 1 个断点覆盖的前缀内。
    */
   if (promptCache) markMessageCacheTail(messages)
 
@@ -207,8 +179,7 @@ const EPHEMERAL_CACHE = { type: 'ephemeral' } as const
 /**
  * 在工具列表的断点位置写 `cache_control`。
  *
- * 不传断点时按"全部工具都可缓存"处理：没有 MCP 追加的调用点（压缩、子任务）
- * 都是这种形状，把断点落在最后一条才不浪费。
+ * 不传断点时视为全部工具可缓存（压缩、子任务等没有 MCP 追加工具的调用点），断点落在最后一条。
  */
 function applyToolCacheBreakpoint(
   tools: Array<Record<string, unknown>>,
@@ -224,9 +195,7 @@ function applyToolCacheBreakpoint(
 /**
  * 给最后一条消息打缓存断点。
  *
- * 只认 `text` / `tool_result`：`thinking` 块对 `cache_control` 的支持在不同版本上
- * 不一致，打在它上面可能换回一个 400，而收益只是"最后一段思考也进缓存" ——
- * 不值得用请求合法性去换。
+ * 只认 `text` / `tool_result`：`thinking` 块对 `cache_control` 的支持因版本而异，可能返回 400。
  */
 function markMessageCacheTail(messages: Array<Record<string, unknown>>): void {
   const last = messages.at(-1)
@@ -250,17 +219,13 @@ function markMessageCacheTail(messages: Array<Record<string, unknown>>): void {
 /**
  * 消息映射：把统一形状翻成 Anthropic 形状。
  *
- * 配对纪律（development-guide.md §4 "最容易写错三件事" 第 1 条）：
- * tool_result 必须放进 `role:"user"` 消息，且 `tool_use_id` 要能对上前一轮
- * assistant 消息里那个 tool_use block 的 id。
+ * 配对规则（development-guide.md §4）：tool_result 放进 `role:"user"` 消息，
+ * `tool_use_id` 对应前一轮 assistant 的 tool_use block id。
  */
 export function toAnthropicMessage(message: ModelMessage): Record<string, unknown> {
-  // 工具结果：即使 content 是纯字符串，也必须包成 tool_result block 并带上
-  // `tool_use_id`。直接塞成一条 user 文本会丢掉配对关系 ——
-  // 上一轮 assistant 的 tool_use 没有对应结果，API 侧要么报错、
-  // 要么模型把结果误当成"用户又说了句话"，多轮工具调用从此断链。
+  // 工具结果即使是纯字符串，也要包成带 `tool_use_id` 的 tool_result block，保持配对
   if (message.role === 'tool') {
-    // 错误结果必须标 `is_error`，否则模型会把"工具报错"当成"工具给了个奇怪的返回值"
+    // 错误结果标 `is_error`，模型才能区分工具报错与正常返回
     const isError =
       message.name === 'error' ||
       (Array.isArray(message.content) &&
@@ -292,7 +257,7 @@ export function toAnthropicMessage(message: ModelMessage): Record<string, unknow
         blocks.push({ type: 'text', text: block.text })
         break
       case 'thinking':
-        // 思考块原样回传以维持 API 契约，但不渲染、不落上下文分析
+        // 思考块原样回传，不渲染、不参与上下文分析
         blocks.push({ type: 'thinking', thinking: block.thinking })
         break
       case 'tool_use':
@@ -332,8 +297,7 @@ export function parseAnthropicResponse(
         text += typeof block.text === 'string' ? block.text : ''
         break
       case 'thinking':
-        // 上游偶尔把 thinking 塞成对象（错误回显）；只接受字符串，
-        // 否则 `String(obj)` 会得到 `[object Object]` 并原样回灌给模型。
+        // 上游偶尔把 thinking 返回成对象（错误回显），只接受字符串
         thinking.push({
           type: 'thinking',
           thinking: typeof block.thinking === 'string' ? block.thinking : '',
@@ -390,12 +354,7 @@ type StreamBlock =
       name: string
       json: string
       input: Record<string, unknown>
-      /**
-       * 参数是否已经**完整**收到（`content_block_stop` 到达且 JSON 能解析）。
-       *
-       * 断流恢复只认 `complete === true` 的块：半截参数的调用如果被当成
-       * "已完成的工具调用"补进历史，模型会以为一个带着残缺参数的动作执行过了。
-       */
+      /** 参数是否已完整收到（`content_block_stop` 到达且 JSON 可解析）。断流恢复只用完整的块。 */
       complete: boolean
     }
 
@@ -410,8 +369,7 @@ type StreamBlock =
  * - `message_delta`：`stop_reason` 与输出 token
  * - `message_stop`
  *
- * `input_json_delta` 必须**按块累积成完整字符串再解析**：逐片 `JSON.parse`
- * 只会得到"模型调了工具但参数永远是空对象"。
+ * `input_json_delta` 要按块累积成完整字符串再解析，逐片 `JSON.parse` 拿不到完整参数。
  */
 async function* parseAnthropicStream(
   body: ReadableStream<Uint8Array>,
@@ -504,13 +462,9 @@ async function* parseAnthropicStream(
       }
     }
   } catch (err) {
-    /**
-     * 流读取中断（连接重置、代理断开、上游在流中报 error 事件）。
-     *
-     * 这里**不**做末尾兜底解析：断流时最后一块的参数很可能只有半截 JSON，
-     * 兜底会把"残缺参数"解析成 `{}` 或直接丢掉，两种都不诚实。
-     * 只把 `complete === true` 的调用交出去，由主循环决定怎么续。
-     */
+    // 流读取中断（连接重置、代理断开、上游报 error 事件）。
+    // 不做末尾兜底解析：最后一块参数可能只有半截 JSON。
+    // 只交出 `complete === true` 的调用，由主循环决定怎么续。
     throw interruptedStreamError(err, blocks)
   }
 
@@ -570,22 +524,15 @@ function finalizeToolBlock(block: StreamBlock | undefined): void {
     block.json = ''
     return
   }
-  /**
-   * 参数解析失败说明这一块**没收到完整参数**（典型是流在这里断了）。
-   * 保留 `complete: false`，既不拿去执行、也不冒充"已完成"参与断流恢复。
-   */
+  // 解析失败说明参数没收全（通常是流在这里断了），保持 `complete: false`，不执行也不参与断流恢复
   block.complete = false
 }
 
 /**
- * 流中断时抛出什么。
- *
- * 两条不同的处理路径，取决于"断之前有没有吐出过东西"：
- * - 一个增量都没吐（刚建连就断）：仍然是可重试的 `MODEL_NETWORK`，
- *   交给网关按原有退避重试，用户无感；
- * - 已经吐过增量：抛 `MODEL_STREAM_INTERRUPTED`（不可重试），并把
- *   **已完成**的工具调用挂到 `details.toolCalls` —— 主循环据此补配对、
- *   让模型在"已经看过自己说过什么"的基础上继续，而不是整段作废。
+ * 流中断时的错误：
+ * - 还没吐出任何增量：保持可重试的 `MODEL_NETWORK`，由网关退避重试；
+ * - 已吐出增量：抛不可重试的 `MODEL_STREAM_INTERRUPTED`，
+ *   并把已完成的工具调用挂到 `details.toolCalls`，主循环据此补配对后继续。
  */
 function interruptedStreamError(
   err: unknown,

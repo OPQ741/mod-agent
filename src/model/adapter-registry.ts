@@ -5,8 +5,7 @@
  * implementation. Built-ins are registered here so the CLI/provider resolver
  * does not construct protocol clients in multiple places.
  *
- * 传输参数（鉴权风格 / 附加头 / query）在这里只是**透传**：它们属于配置，
- * 不属于协议。适配器只负责"把这个头放到请求上"，不解释它从哪来。
+ * 传输参数（鉴权风格 / 附加头 / query）在这里只透传，属于配置而非协议。
  */
 import { AnthropicProvider } from './anthropic'
 import { OpenAICompatProvider } from './openai-compat'

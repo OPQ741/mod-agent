@@ -1,20 +1,14 @@
 /**
  * 编辑引擎（code-editing.md §2.1）。
  *
- * 五条必须由**代码层强制执行**的护栏，一条都不能只写进系统提示词：
+ * 以下护栏由代码强制执行：
+ * 1. read-before-edit：已存在的文件不在已读表里时，edit / write 直接拒绝；
+ * 2. mtime 检测：读时记录 mtime，写前再取，不一致则要求重读，不覆盖外部修改；
+ * 3. 唯一匹配：0 次视为模型记忆有误，多于 1 次视为上下文不足，都直接失败；
+ * 4. 替换用 split/join，不用 String.replace，避免 `$&`、`$1` 被特殊解释；
+ * 5. 引号容错：匹配前先把弯引号规范化，命中后写回文件里的原始字符串。
  *
- * 1. **read-before-edit**：对已存在的文件执行 edit / write 前，若它不在已读表里直接拒绝。
- *    这保证模型基于文件当前内容、而非想象中的内容来改；
- * 2. **mtime 外部修改检测**：读时记 mtime，写前再取一次。不一致说明用户或别的进程改过，
- *    返回警告要求重读，**绝不静默覆盖**；
- * 3. **唯一匹配是底线**：0 次 = 模型记忆有误（幻觉检测），>1 次 = 上下文不足。
- *    两种情况都宁可失败也不猜测；
- * 4. **替换用 split/join，不用 String.replace**：后者对 `$&`、`$1` 有特殊替换语义，
- *    会让 `new_string` 里的 `$` 被吃掉；
- * 5. **引号容错**：LLM 的 token 化会把直引号映射成弯引号，匹配前先规范化再比对，
- *    但命中后要写回文件里的**原始**字符串，保留文件原有字符风格。
- *
- * 校验顺序按 I/O 成本从低到高：内存状态 → 读盘匹配 → 写盘。尽量早失败、少做无用 I/O。
+ * 校验顺序按 I/O 成本从低到高：内存状态、读盘匹配、写盘。
  */
 
 import { promises as fs } from 'node:fs'
@@ -54,15 +48,11 @@ export interface EditOutcome {
 }
 
 /**
- * 排版字符 → ASCII。
+ * 排版字符转 ASCII。
  *
- * **每一条替换都必须保持长度不变（1 字符 → 1 字符）**。
- * `findOccurrences` 用规范化后的下标去切**原始**字符串，一旦某个替换把 1 个字符
- * 变成 2 个（例如把 `—` 映射成 `--`），它之后的所有下标都会整体偏移，
- * 替换就会落在错误的位置上 —— 表现为文件被静默改坏、工具却返回成功。
- * 中文文档里 `——` 极常见，这条曾经把 `TODO: fix me` 改成 `TODO: fifixed`。
- *
- * 因此破折号统一映射成单个 `-`：`——` ↔ `--` 的互认仍然成立（两侧各映射一次）。
+ * 每条替换必须保持长度不变（1 字符对 1 字符）。`findOccurrences` 用规范化后的下标
+ * 切原始字符串，长度变化会让后续下标整体偏移，导致替换落错位置。
+ * 因此破折号统一映射成单个 `-`，`——` 与 `--` 仍可互认。
  */
 const CURLY_TO_STRAIGHT: ReadonlyArray<[RegExp, string]> = [
   [/[‘’‛]/gu, "'"],
@@ -71,14 +61,14 @@ const CURLY_TO_STRAIGHT: ReadonlyArray<[RegExp, string]> = [
   [/\u00a0/gu, ' '],
 ]
 
-/** 把弯引号等排版字符规范化为 ASCII，仅用于**匹配**，不用于写入。 */
+/** 把弯引号等排版字符规范化为 ASCII，仅用于匹配，不用于写入。 */
 export function normalizeForMatch(text: string): string {
   let out = text
   for (const [pattern, replacement] of CURLY_TO_STRAIGHT) {
     out = out.replace(pattern, replacement)
   }
   if (out.length !== text.length) {
-    // 长度变了就说明有替换破坏了下标对齐；宁可直接失败，也不要在错的位置写文件。
+    // 长度变了说明下标对齐被破坏，直接失败
     throw new AppError(
       'EDIT_NOT_UNIQUE',
       'Internal invariant broken: text normalization changed the string length, ' +
@@ -103,8 +93,7 @@ export function countOccurrences(haystack: string, needle: string): number {
 }
 
 /**
- * 返回 `needle` 在 `haystack` 中的出现位置（规范化比对），
- * 返回的下标可用于**原始** haystack 的切片。
+ * 返回 `needle` 在 `haystack` 中的出现位置（规范化比对），下标可用于原始 haystack。
  */
 export function findOccurrences(haystack: string, needle: string): number[] {
   if (needle.length === 0) return []
@@ -122,8 +111,8 @@ export function findOccurrences(haystack: string, needle: string): number[] {
 }
 
 /**
- * 用 split/join 做替换（不用 String.replace，避免 `$&` / `$1` 陷阱）。
- * 传入的是**原始**文本与出现位置，因此写回的内容保留文件原有字符风格。
+ * 用 split/join 式替换，避免 String.replace 的 `$&` / `$1` 语义。
+ * 基于原始文本与位置，写回内容保留文件原有字符风格。
  */
 export function replaceAtPositions(
   original: string,
@@ -144,11 +133,10 @@ export function replaceAtPositions(
 }
 
 /**
- * 编辑引擎：**一个任务一套**。
+ * 编辑引擎，每个任务一套。
  *
- * 已读表（`readTable`）是 read-before-edit 的唯一依据。它必须是任务级状态：
- * runtime 级共享一份时，任务 A 读过的文件会让任务 B 的"未读即改"通过校验，
- * 护栏在第二个任务上静默失效。装配处见 `AgentRuntime.run()`。
+ * 已读表（`readTable`）是 read-before-edit 的依据，必须是任务级状态，
+ * 否则任务 A 读过的文件会让任务 B 的未读即改通过校验。装配处见 `AgentRuntime.run()`。
  */
 export class EditEngine implements EditSession {
   /** key 为 realpath 后的绝对路径。 */
@@ -193,11 +181,7 @@ export class EditEngine implements EditSession {
 
   /* ---------------- 编辑 ---------------- */
 
-  /**
-   * 精确文本替换（默认档）。
-   *
-   * 失败路径全部回喂模型的三条确定信息：匹配几次、为什么、下一步该干什么。
-   */
+  /** 精确文本替换（默认档）。失败信息包含匹配次数、原因和下一步。 */
   async replace(input: ReplaceEditInput): Promise<EditOutcome> {
     const resolved = path.resolve(input.path)
     const exists = await fileExists(resolved)
@@ -215,7 +199,7 @@ export class EditEngine implements EditSession {
     const expected = input.expectedMatches ?? 1
 
     if (positions.length === 0) {
-      // 幻觉检测：模型给了一个文件里不存在的字符串
+      // 模型给了文件里不存在的字符串
       throw new AppError(
         'EDIT_NOT_FOUND',
         `old_string not found in ${resolved}. Re-read the file — your memory of its content may be stale.`,
@@ -231,8 +215,7 @@ export class EditEngine implements EditSession {
       )
     }
 
-    // 规范化保证等长（见 CURLY_TO_STRAIGHT 的注释），所以规范化下标可直接用于原始文本，
-    // oldString 的字符数也就是要替换掉的原始字符数。
+    // 规范化保持等长（见 CURLY_TO_STRAIGHT），规范化下标可直接用于原始文本。
     const oldLength = input.oldString.length
     const content = replaceAtPositions(before, positions, oldLength, input.newString)
 
@@ -253,7 +236,7 @@ export class EditEngine implements EditSession {
   }
 
   /**
-   * 整文件写入。仅用于新建文件或短小文件；改现有大文件优先补丁化（code-editing.md §2）。
+   * 整文件写入，用于新建文件或短小文件；改现有大文件优先补丁化（code-editing.md §2）。
    */
   async writeWhole(
     absolutePath: string,
@@ -296,7 +279,7 @@ export class EditEngine implements EditSession {
     }
   }
 
-  /** 写盘前的最后一道：read-before-edit + mtime 一致性。 */
+  /** 写盘前检查：已读过且 mtime 未变。 */
   private async assertReadAndFresh(resolved: string): Promise<void> {
     const record = this.readTable.get(resolved)
     if (!record) {
@@ -328,8 +311,7 @@ async function fileExists(target: string): Promise<boolean> {
 
 export function countLines(text: string): number {
   if (text.length === 0) return 0
-  // 末尾换行不计作一行：`"a\n"` 是 1 行而不是 2 行。
-  // 不修这个 off-by-one，diff 统计里每次改动都会凭空多出一行增删。
+  // 末尾换行不计作一行：`"a\n"` 是 1 行。
   const withoutTrailingNewline = text.endsWith('\n') ? text.slice(0, -1) : text
   if (withoutTrailingNewline.length === 0) return 1
   return withoutTrailingNewline.split('\n').length
@@ -350,8 +332,7 @@ function countLineDelta(
  * ------------------------------------------------------------------ */
 
 /**
- * 对 JSON 类配置文件，编辑后做一次格式校验。
- * 防止一个看起来合理的改动把配置写坏 —— 一个坏配置后面每一步都基于坏现场。
+ * 对 JSON 类配置文件，编辑后做一次格式校验，避免把配置写坏。
  */
 export function validateStructuredFile(
   filePath: string,
@@ -359,7 +340,7 @@ export function validateStructuredFile(
 ): { ok: true } | { ok: false; error: string } {
   const lower = filePath.toLowerCase()
   if (lower.endsWith('.json') || lower.endsWith('.jsonc')) {
-    // jsonc 允许注释与尾逗号，这里用宽松策略：先剥注释再 JSON.parse
+    // jsonc 允许注释：先剥注释再 JSON.parse
     const stripped = stripJsonComments(content)
     try {
       JSON.parse(stripped)

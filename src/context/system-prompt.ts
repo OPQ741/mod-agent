@@ -1,13 +1,11 @@
 /**
  * 系统提示词装配（system-prompt.md / model-gateway.md §5）。
  *
- * 前后缀缓存要求把提示词切成**静态**与**动态**两半：
- * - 静态块逐字节不变、确定性渲染（无随机顺序、无时间戳），跨会话都能命中缓存；
- * - 动态尾巴（`cwd`、平台、git 状态、当前日期）必须放在静态块**之后**，
- *   否则缓存点前的任何一个字节变化都会让其后的缓存全部失效。
+ * 前缀缓存要求把提示词切成静态与动态两半：
+ * - 静态块逐字节不变、确定性渲染（无随机顺序、无时间戳），跨会话可命中缓存；
+ * - 动态尾巴（`cwd`、平台、git 状态、当前日期）放在静态块之后。
  *
- * 另外：项目规则（AGENTS.md / CLAUDE.md）**不进系统提示词**，而是放进首条 user 消息的
- * `<system-reminder>` —— 否则每个项目一份静态块，缓存直接碎片化。
+ * 项目规则（AGENTS.md / CLAUDE.md）不进系统提示词，放进首条 user 消息的 `<system-reminder>`，避免每个项目一份静态块。
  */
 
 import type { OutputStyle, TaskMode } from '../shared/contracts'
@@ -32,8 +30,7 @@ export interface StaticPromptOptions {
 /**
  * 静态系统提示词。
  *
- * 硬约束：**确定性渲染**。任何 `Date.now()`、随机顺序、版本号变化都会击穿前缀缓存。
- * 所以这里不写程序版本、不写当前时间。
+ * 必须确定性渲染：不写程序版本、当前时间，也不用随机顺序。
  */
 export function buildStaticSystemPrompt(options: StaticPromptOptions): string {
   const sections: string[] = []
@@ -127,7 +124,7 @@ export interface DynamicContext {
   platform: NodeJS.Platform
   gitBranch?: string
   gitDirty?: boolean
-  /** ISO 日期（放到动态尾巴，绝不进静态块）。 */
+  /** ISO 日期（放在动态尾巴，不进静态块）。 */
   now: string
   mode: TaskMode
   roundsLeft: number
@@ -160,11 +157,9 @@ export function buildDynamicContext(ctx: DynamicContext): string {
 }
 
 /**
- * 锚点（anchors）：每轮从存储的任务状态重建，**永不参与摘要或折叠**。
+ * 锚点（anchors）：每轮从存储的任务状态重建，不参与摘要或折叠。
  *
- * 压缩最危险的失败模式是"摘要漏掉关键事实，之后每一步都信任它"。
- * 目标、计划、最近一次失败、被拒原因、预算余额这几项因此不进消息流，
- * 而是每轮以原文重新注入 —— 哪怕摘要写得很糟，这些锚点也不会漂。
+ * 目标、计划、最近一次失败、被拒原因、预算余额不进消息流，每轮以原文重新注入，避免摘要遗漏关键事实。
  */
 export interface TaskAnchors {
   /** 用户原始目标（不从摘要里取）。 */

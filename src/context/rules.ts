@@ -1,12 +1,9 @@
 /**
  * 规则文件加载（context-engineering.md §2.1 / data-and-events.md §4.1）。
  *
- * 三条语义：
- * 1. **拼接而非覆盖**：从根到当前目录逐级拼接，越靠近被编辑文件的越**靠后**读。
- *    模型最后读到的印象最深，就近优先级由此而来。
- * 2. **AGENTS.md 是第一公民**（开放标准，6 万+ 项目采用，Linux 基金会托管），
- *    不自创私有文件；CLAUDE.md 作为兼容读取。
- * 3. `@import` 递归深度硬上限 4 —— 防止循环引用把上下文吃光。
+ * 1. 从根到当前目录逐级拼接而非覆盖，越靠近被编辑文件的排在越后，就近优先级由此而来。
+ * 2. 以 AGENTS.md 为主，CLAUDE.md 兼容读取。
+ * 3. `@import` 递归深度上限 4，防止循环引用。
  */
 
 import { constants as fsConstants, promises as fs } from 'node:fs'
@@ -35,12 +32,7 @@ export interface RulesBundle {
   memory?: LoadedRuleFile
 }
 
-/**
- * 规则文件发现和导入使用统一的工作区边界。
- *
- * 返回顺序：**根在前、就近在后**。这条顺序是就近覆盖语义的实现方式，
- * 不是"近处覆盖远处"的覆盖逻辑 —— 全部内容都会进入上下文。
- */
+// 规则文件发现和导入使用统一的工作区边界，返回顺序为根在前、就近在后。
 const MAX_IMPORT_FILE_BYTES = 512 * 1024
 const MAX_IMPORT_TOTAL_BYTES = 2 * 1024 * 1024
 const MAX_IMPORT_FILES = 128

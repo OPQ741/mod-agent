@@ -1,22 +1,17 @@
 /**
  * Git Worktree 管理（多任务 / 多 Agent 的文件隔离基础）。
  *
- * 为什么这层必须存在：`EditEngine` 的"按任务隔离"只解决了**已读表**互不污染，
- * 两个任务仍然改同一份工作区文件。Worktree 才是真正的隔离边界 ——
- * 每个任务在自己的检出里工作，主检出保持干净。
+ * `EditEngine` 的按任务隔离只隔离已读表，两个任务仍改同一份工作区文件。
+ * Worktree 是文件层的隔离边界：每个任务在自己的检出里工作，主检出保持干净。
  *
- * 三个刻意的约束：
+ * 约束：
+ * 1. 所有 git 调用都是 `execFile` + argv 数组，`shell: false`；路径与分支名只由本模块生成。
+ * 2. worktree 放在仓库的兄弟目录 `.mod-worktrees/`，不放主检出内部（会让 `git status` 一直脏，
+ *    也会模糊路径守卫的根目录语义）。
+ * 3. 失败信息要可行动：不是 git 仓库时明确提示需要 git 仓库。
  *
- * 1. **不接受用户可拼接的参数进入 shell**：所有 git 调用都是 `execFile` +
- *    argv 数组，`shell: false`。worktree 路径与分支名只由本模块生成。
- * 2. **禁止 worktree 落在主检出内部**：默认放到仓库的**兄弟目录**
- *    `.mod-worktrees/`。放在主检出内部会让 `git status` 永远脏、也让
- *    路径守卫的"根目录"语义变得含混。
- * 3. **失败必须可行动**：不是 git 仓库时明确说"需要 git 仓库"，
- *    而不是把 git 的原始 stderr 甩给用户。
- *
- * 这一版是 PoC：创建 / 查询 / 删除 + CLI 命令入口。**不自动合并**，
- * 任务结束后改动留在 worktree 里，由人或上层调度器决定如何 review / 合并。
+ * 当前提供创建 / 查询 / 删除和 CLI 入口，不自动合并，任务结束后改动留在 worktree 里，
+ * 由人或上层调度器决定如何 review / 合并。
  */
 
 import { execFile } from 'node:child_process'
@@ -75,11 +70,7 @@ export async function findRepoRoot(cwd: string): Promise<string> {
   try {
     const root = await git(cwd, ['rev-parse', '--show-toplevel'])
     if (!root) throw new Error('empty output')
-    /**
-     * Windows 上 git 输出的是 `C:/a/b`（正斜杠），而 fs.realpath / path.join
-     * 一律用反斜杠。不归一化的话，"worktree 是否在主检出内部"这类判断会
-     * 因为分隔符不同而误判成"在外面"。
-     */
+    // Windows 上 git 输出 `C:/a/b`，fs.realpath / path.join 用反斜杠，这里归一化以便路径比较。
     return path.resolve(await fs.realpath(root))
   } catch (err) {
     throw new AppError(
@@ -108,7 +99,7 @@ export async function createWorktree(options: CreateWorktreeOptions): Promise<Wo
     `${path.basename(repoRoot)}-${suffix}`,
   )
 
-  // 同一秒内跑两个任务也要拿到不同的 worktree：先确保路径与分支都不存在
+  // 路径与分支都必须尚不存在
   if (await exists(checkout)) {
     throw new AppError('WORKSPACE_CONFLICT', `worktree 目录已存在：${checkout}`)
   }
@@ -137,8 +128,7 @@ export async function removeWorktree(
   options: { removeBranch?: boolean } = {},
 ): Promise<void> {
   await git(info.repoRoot, ['worktree', 'remove', '--force', info.path])
-  // git 偶尔会留下空目录（比如被外部进程占用过），补一次清理；
-  // EBUSY 重试窗口覆盖并行 worker 下句柄延迟释放的情况。
+  // git 偶尔会留下空目录，补一次清理；重试用于覆盖句柄延迟释放（EBUSY）。
   await fs
     .rm(info.path, { recursive: true, force: true, maxRetries: 12, retryDelay: 200 })
     .catch(() => undefined)
@@ -161,7 +151,7 @@ export async function listWorktrees(repoRoot: string): Promise<WorktreeInfo[]> {
     if (!isManagedPath(wtPath)) continue
     out.push({
       repoRoot,
-      // git 在 Windows 上输出正斜杠；统一成平台路径，避免"同一个目录两个字符串"
+      // git 在 Windows 上输出正斜杠，统一成平台路径
       path: path.resolve(wtPath),
       branch: branchLine ? branchLine.slice('branch '.length).replace(/^refs\/heads\//, '') : '',
       baseCommit: commit,
@@ -183,22 +173,14 @@ export interface WorktreeStatus {
 /**
  * 检查 worktree 是否还有未提交改动 / 未合并提交。
  *
- * `clean` 默认拒绝删除这两类检出：worktree 里的改动就是任务的产出，
- * 静默强删等于把用户几个小时的工作删掉。
+ * `clean` 默认拒绝删除这两类检出，因为 worktree 里的改动就是任务产出。
  */
 export async function worktreeStatus(info: WorktreeInfo): Promise<WorktreeStatus> {
-  /**
-   * 排除 `.mod/`：交付报告等 artifact 是工具自己写的运行产物，
-   * 让它把每个 worktree 都判成"脏"，`clean` 就永远删不掉干净任务。
-   */
+  // 排除 `.mod/`：交付报告等运行产物是工具自己写的，不算改动。
   const porcelain = await git(info.path, ['status', '--porcelain', '--', '.', ':(exclude).mod'])
   const lines = porcelain.length > 0 ? porcelain.split('\n') : []
-  /**
-   * 用 `HEAD..<branch>` 而不是 `baseCommit..<branch>`：`listWorktrees` 里能拿到的
-   * HEAD 是**检出当前**的提交，不是分叉点。拿它当基准的话，任务在 worktree 里
-   * 提交过一次之后 `A..A` 恒为 0，`clean` 就会把带未合并提交的分支一起删掉。
-   * 以主检出的 HEAD 为基准，未合并提交 = 只存在于这条分支上的提交。
-   */
+  // 用 `HEAD..<branch>` 而不是 `baseCommit..<branch>`：`listWorktrees` 读到的 baseCommit
+  // 是检出当前的 HEAD，不是分叉点。以主检出 HEAD 为基准，未合并提交就是只在该分支上的提交。
   const count = await git(info.repoRoot, ['rev-list', '--count', `HEAD..${info.branch}`])
   return {
     dirty: lines.length > 0,
@@ -209,14 +191,11 @@ export async function worktreeStatus(info: WorktreeInfo): Promise<WorktreeStatus
 }
 
 /**
- * 查看某个托管检出里的**未提交改动**（`git diff` + 未跟踪文件）。
+ * 查看托管检出里的未提交改动（`git diff` + 未跟踪文件）。
  *
- * 为什么不 diff 分支：agent 的改动默认不提交，"改了什么"就是工作区里那份 diff；
- * 已提交的内容由 `worktreeStatus.unmergedCommits` 单独报告，`clean` 也会拦。
- *
- * 未跟踪文件不能只列名字：那等于告诉用户"有新文件，但我不给你看"。这里用
- * `git diff --no-index /dev/null <file>` 生成标准补丁，**全程不 `git add`** ——
- * 暂存区属于用户的工作区状态，看 diff 不该改它。
+ * agent 的改动默认不提交，所以看工作区 diff 而不是分支 diff；已提交内容由
+ * `worktreeStatus.unmergedCommits` 报告。未跟踪文件用 `git diff --no-index /dev/null <file>`
+ * 生成补丁，不 `git add`，以免改动暂存区。
  */
 export async function worktreeDiff(
   info: WorktreeInfo,

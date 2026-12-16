@@ -1,12 +1,9 @@
 /**
  * 脚本化 Provider（development-guide.md §4 / §8）。
  *
- * 它是整套自测的地基：让主循环**离线**跑完，不联网、不烧钱、可复现。
- * 每一个 runtime 分支新增时，都应该同时加一条脚本用例。
+ * 让主循环离线跑完，不联网、可复现。新增 runtime 分支时应同时加一条脚本用例。
  *
- * 关键设计：脚本耗尽时**抛异常**，而不是返回 final。
- * 因为"脚本用完了"意味着循环没在该停的地方停下 —— 如果这里兜底返回 final，
- * 测试会假绿，真正的问题（循环空转）被掩盖。
+ * 脚本耗尽时抛异常而不是返回 final，避免循环没在该停的地方停下却测试通过。
  */
 
 import { AppError } from '../shared/errors'
@@ -30,8 +27,7 @@ import {
 /**
  * 一次响应里带多个 `tool_use`（并行工具调用）。
  *
- * 真实的模型会这么干（一次读三个文件），而 `Decision` 只能表达单个调用，
- * 所以单独开一个脚本步类型 —— 否则"并行调用"这条路径在离线测试里根本走不到。
+ * `Decision` 只能表达单个调用，并行调用需要单独的脚本步类型。
  */
 export interface ParallelToolUseStep {
   type: 'parallel_tool_use'
@@ -45,9 +41,8 @@ export interface ParallelToolUseStep {
 /**
  * 直接给定停止原因的响应步。
  *
- * `Decision` 只能表达"tool_use / final / ask"三种**语义**结果，而
- * `max_tokens` / `error` / `unknown` 是**传输层**的结束原因 —— 用脚本重放
- * 才能让主循环里"截断不许当交付"这类分支在离线测试里真的走到。
+ * `Decision` 只有 tool_use / final / ask 三种语义结果，
+ * `max_tokens` / `error` / `unknown` 等传输层结束原因要用这个步类型重放。
  */
 export interface RawResponseStep {
   type: 'raw'
@@ -76,8 +71,7 @@ export interface ScriptedProviderOptions {
   onRequest?: (request: ModelRequest, stepIndex: number) => void
   /**
    * 打开流式回放：`generateStream()` 会把同一份响应切成增量吐出。
-   * 默认 `false` —— 既有用例都走非流式路径，行为不受影响；
-   * 要测"增量事件进入事件流"时显式打开。
+   * 默认 `false`，测增量事件时再打开。
    */
   streaming?: boolean
   /** 流式回放时每个文本增量的字符数。 */
@@ -156,8 +150,7 @@ export class ScriptedProvider implements ModelProvider {
   /**
    * 流式回放：同一份 `ModelResponse` 切成增量吐出。
    *
-   * 它不模拟真实网络的分段节奏（那会让测试变慢且不稳定），只保证
-   * "增量事件能进入事件流、最终结果与非流式路径完全一致"这两件事。
+   * 不模拟真实网络的分段节奏，最终结果与非流式路径一致。
    */
   async *generateStream(
     input: ModelRequest,

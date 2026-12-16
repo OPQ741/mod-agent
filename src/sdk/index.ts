@@ -1,9 +1,8 @@
 /**
  * Agent SDK（ADR-10：CLI 与 SDK 共用同一 runtime 内核）。
  *
- * `query()` 与 `mod --print` 走的是同一个 `AgentRuntime` 与同一个 `driveTask`：
- * 只是把"输出渲染"换成"回调 + 返回值"。这样不会出现"SDK 里能跑，
- * CLI 里行为不一样"这种最难查的漂移 —— 差异只允许存在于入参与出参的形状上。
+ * `query()` 与 `mod --print` 使用同一个 `AgentRuntime` 与 `driveTask`，
+ * 只是把输出渲染换成回调与返回值，差异只在入参与出参的形状上。
  */
 
 import { Logger, Metrics, noopLogger, type LogLevel } from '../observability/logger'
@@ -24,9 +23,8 @@ export interface QueryOptions {
   /** 工作区根目录，默认 process.cwd()。 */
   workspaceRoot?: string
   /**
-   * 运行配置。真实后端必须给 `model`：缺失时 `createTask` 直接抛
-   * `INVALID_INPUT / missing_model`，不会退化成发 `"default"`。
-   * 凭证同样由调用方通过 provider 传入，SDK 不读环境变量与 ~/.mod。
+   * 运行配置。真实后端必须给 `model`：缺失时 `createTask` 抛 `INVALID_INPUT / missing_model`。
+   * 凭证由调用方通过 provider 传入，SDK 不读环境变量与 ~/.mod。
    */
   settings?: Settings
   mode?: TaskMode
@@ -34,8 +32,7 @@ export interface QueryOptions {
   /** 中断信号；取消后任务停在 paused/cancelled，退出码 2。 */
   signal?: AbortSignal
   /**
-   * 审批回调。**不传则一律拒绝**（fail-closed）：SDK 常用于无人值守场景，
-   * 默认放行等于把权限判断悄悄交给模型，这是最危险的一种默认。
+   * 审批回调。不传则一律拒绝（fail-closed），因为 SDK 常用于无人值守场景。
    */
   onApproval?: ApprovalResolver
   /** 逐事件回调，等价于 CLI 的 `--output-format stream-json`。 */
@@ -43,11 +40,9 @@ export interface QueryOptions {
   /** 持久化文件；不传则用内存 store。 */
   sqliteFile?: string
   /**
-   * 是否有可交互的终端。
-   *
-   * 决定"需要确认的动作"是**问人**还是**直接拒绝**：无 TTY 一律拒绝（fail-closed），
-   * 有 TTY 才走审批回调。嵌入方如果自己有 UI，应当把这个位置为 true 并配 `onApproval`，
-   * 否则 SDK 会静默地把该问的动作全部挡掉，而调用方还以为模型自己绕过去了。
+   * 是否有可交互的终端。决定需要确认的动作是问人还是直接拒绝：无 TTY 一律拒绝（fail-closed），
+   * 有 TTY 才走审批回调。嵌入方自带 UI 时应置为 true 并配 `onApproval`，
+   * 否则该问的动作会被全部挡掉。
    */
   hasTty?: boolean
   validationChecks?: readonly ValidationCheck[]

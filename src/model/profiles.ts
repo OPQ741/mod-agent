@@ -50,9 +50,7 @@ export const ModelProfileSchema = z
     pricing: PricingSchema.optional(),
     /**
      * 传输层：鉴权风格、附加头、附加 query（Azure 的 api-version、企业网关的路由头）。
-     *
-     * 与协议正交 —— 同一份 Chat Completions 请求体，可以被 bearer、`api-key`、
-     * 或带签名头的企业网关分别接受。详见 shared/transport.ts。
+     * 与协议无关，详见 shared/transport.ts。
      */
     ...TransportFields,
   })
@@ -139,12 +137,10 @@ export async function saveModelProfiles(
 /**
  * 把画像翻译成"用户设置里该改哪几个字段"。
  *
- * **只做映射，不落盘。** 落盘是 cli 的事：模型层一旦自己写 `~/.mod/settings.json`，
- * 就同时知道了配置文件的路径、合并语义与写入失败怎么报——那属于 config，
- * 让它反向依赖 model 是明确的层间错误（architecture-layers.md §4）。
+ * 只做映射，不落盘。写 `~/.mod/settings.json` 属于 config 层，由 cli 负责
+ * （architecture-layers.md §4）。
  *
- * 返回类型故意不写成 `SettingsInput`：那会把 config 的类型引回 model。
- * 结构兼容由调用点（cli）保证，那里同时看得见两边。
+ * 返回类型不写成 `SettingsInput`，避免 model 依赖 config 的类型；结构兼容由调用点（cli）保证。
  */
 export function profileToSettingsPatch(profile: ModelProfile) {
   return {
@@ -153,14 +149,9 @@ export function profileToSettingsPatch(profile: ModelProfile) {
     baseUrl: profile.baseUrl,
     authRequired: profile.authRequired,
     credentialRef: profile.credentialRef ?? profile.id,
-    /**
-     * 传输层必须一起搬过去，而且要**显式归一化**。
-     *
-     * 只切 model/baseUrl 不切鉴权风格，是"看起来切了、请求还是 401"的经典来源：
-     * 从 Azure 档案切回 Anthropic 时，残留的 `api-key` 风格会让请求发不出
-     * `x-api-key`。所以 `authStyle` 永远写具体值；档案没声明的附加头/query
-     * 用 `null` 显式清空（合并语义里 `null` = 删除键，`undefined` = 没提到）。
-     */
+    // 传输层要一起切换并显式归一化：只切 model/baseUrl 会残留旧的鉴权风格
+    // （如 Azure 的 `api-key`）导致 401。`authStyle` 总是写具体值；
+    // 未声明的附加头/query 用 `null` 清空（合并语义里 `null` 删除键，`undefined` 表示未提及）。
     authStyle: profile.authStyle ?? defaultAuthStyle(profile.provider),
     extraHeaders: profile.extraHeaders ?? null,
     extraQuery: profile.extraQuery ?? null,

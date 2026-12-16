@@ -271,8 +271,8 @@ function responseStatusText(response: IncomingMessage): string {
 }
 
 /**
- * POST one MCP JSON-RPC message. Native http(s).request does not follow
- * redirects; the custom lookup pins the connection to the validated DNS result.
+ * Send one request. Native http(s).request does not follow redirects; the
+ * custom lookup pins the connection to the validated DNS result.
  */
 export async function requestMcpHttp(
   method: 'GET' | 'POST',

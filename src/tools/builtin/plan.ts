@@ -1,9 +1,8 @@
 /**
  * 规划模式工具与延迟加载检索（agent-loop.md §3.2 / tools-and-extensions.md §2.3）。
  *
- * `enter_plan_mode` / `exit_plan_mode` 的典型特征是**不常用**，所以打 `deferred`
- * 标记：平时不占 schema，需要时由 `tool_search` 激活。工具越多，下发的 schema 越占
- * token，模型挑错工具的概率也越大。
+ * `enter_plan_mode` / `exit_plan_mode` 不常用，所以标 `deferred`：平时不占 schema，
+ * 需要时由 `tool_search` 激活，避免 schema 过多占 token、干扰模型选工具。
  */
 
 import { z } from 'zod'
@@ -16,9 +15,8 @@ export interface PlanController {
   /**
    * 进入计划模式。
    *
-   * `taskId` 不是可选的装饰：计划模式是**任务级**状态。同一个 Runtime 可能
-   * 被 SDK / 调度器同时跑多个任务，用 runtime 级布尔值会让任务 A 一进计划模式，
-   * 任务 B 的下一次请求也变成只读 —— 一个任务的状态污染另一个任务。
+   * 计划模式是任务级状态，按 `taskId` 隔离。同一 Runtime 可能并行多个任务，
+   * 不能用 runtime 级布尔值，否则一个任务的计划模式会让其他任务也变成只读。
    */
   enter(taskId: string): Promise<{ active: true; planFilePath: string }>
   /**
@@ -26,7 +24,7 @@ export interface PlanController {
    *
    * 两种入口走同一个方法：
    * - 计划模式里提交 → 离开计划模式，成为本任务的计划；
-   * - 已有计划时再提交 → **修订**（步骤状态推进 / 范围调整），不需要重新进计划模式。
+   * - 已有计划时再提交 → 修订（步骤状态推进 / 范围调整），不需要重新进计划模式。
    *   没有计划也没进计划模式时提交会被拒绝：那不是"执行中更新"，是想绕过计划环节。
    */
   submit(plan: ExecutionPlan, taskId: string): Promise<SubmittedPlan>
@@ -121,10 +119,7 @@ export function createExitPlanModeTool(controller: PlanController): AgentTool<Ex
     isReadOnly: true,
     isConcurrencySafe: () => false,
     validate(input, ctx) {
-      /**
-       * 不在计划模式也允许提交，但仅限"已有计划"的修订 —— 否则 `exit_plan_mode`
-       * 就成了绕过计划模式的快捷方式：不读代码、直接交计划、立刻拿到写权限。
-       */
+      // 不在计划模式时只允许修订已有计划，否则可绕过计划模式直接拿到写权限
       if (!controller.isActive(ctx.taskId) && !controller.hasPlan(ctx.taskId)) {
         throw new AppError(
           'INVALID_INPUT',
@@ -229,9 +224,8 @@ export function createToolSearchTool(options: {
   /**
    * 激活命中的工具名，下一轮请求才带上完整 schema。
    *
-   * 激活同样是**任务级**状态：任务 A 为了做计划激活了 `plan.*`，
-   * 任务 B 的工具表不该因此多出这两个 schema —— 延迟加载的意义是
-   * 按当前任务的需要控制上下文体积，不是全局开一次就永远开着。
+   * 激活同样是任务级状态：一个任务激活 `plan.*` 不影响其他任务的工具表，
+   * 延迟加载按当前任务的需要控制上下文体积。
    */
   activate: (names: string[], taskId: string) => void
 }): AgentTool<ToolSearchInput> {

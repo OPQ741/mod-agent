@@ -1,13 +1,12 @@
 /**
  * Model Gateway：把可靠性与记账关在一处（model-gateway.md §6 / architecture.md ADR-6）。
  *
- * 三件事只有这里做，别处不许各造一套：
- * 1. **超时**：一个 AbortController 贯穿模型请求，取消时连在飞的网络请求一起取消；
- * 2. **重试**：只重试可恢复错误，指数退避**加抖动**，遵守 `Retry-After`；
- * 3. **记账**：用量与成本累计，供预算门禁与 headless 输出使用。
+ * 三件事只在这里做：
+ * 1. 超时：一个 AbortController 贯穿模型请求，取消时在飞的网络请求一起取消；
+ * 2. 重试：只重试可恢复错误，指数退避加抖动，遵守 `Retry-After`；
+ * 3. 记账：用量与成本累计，供预算门禁与 headless 输出使用。
  *
- * 抖动不可省略：限流是所有客户端同时撞上的，固定退避会让大家在同一时刻再次
- * 同时发起请求，形成重试风暴。
+ * 抖动用来避免所有客户端在同一时刻重试。
  */
 
 import { AppError, isRetryableCode } from '../shared/errors'
@@ -23,18 +22,15 @@ import {
 } from './types'
 
 /**
- * 退避事件。字段定义收在 `shared/contracts` 的 `RetryEventPayload`：
- * 它同时是 `retry.api` 事件的载荷，两处各写一份必然会在改名时漏掉一边
- * （`delayMs` → `retryDelayMs` 就这么漏过一次）。
+ * 退避事件。字段定义在 `shared/contracts` 的 `RetryEventPayload`，同时也是 `retry.api` 事件的载荷。
  */
 export type RetryEvent = RetryEventPayload
 
 /**
  * `stream()` 产出的事件。
  *
- * `delta` 是给消费端实时展示的增量；`retry` 是退避记录（必须进事件流，
- * 否则事后无法解释"那 30 秒在等什么"）；`done` 是最终响应，
- * 与 `generate()` 的返回值完全同形状 —— 主循环两条路径可以共用后面的决策代码。
+ * `delta` 是实时展示的增量；`retry` 是退避记录；`done` 是最终响应，
+ * 与 `generate()` 的返回值同形状。
  */
 export type ModelStreamEvent =
   | { type: 'delta'; delta: ModelDelta }
@@ -46,15 +42,13 @@ export interface GatewayOptions {
   /** 单次非流式请求超时（毫秒）。 */
   timeoutMs?: number
   /**
-   * 流式请求的**空闲**超时（毫秒）：多久没有收到任何增量就判定断流。
+   * 流式请求的空闲超时（毫秒）：多久没有收到任何增量就判定断流。
    *
-   * 流式不能复用 `timeoutMs` 当总时长：一个带思考 + 多轮工具调用的长回合，
-   * 正文一直在动，总时长的定时器却会在第 5 分钟把整轮砍掉，而且因为已经吐过
-   * 增量不能重试 —— 用户看到的是"说了半小时，然后失败"。默认取
-   * `min(timeoutMs, 120s)`：不改变"交互式默认尽快失败"的既有口径。
+   * 不复用 `timeoutMs` 当总时长，长回合正文一直在动，却会被总时长定时器砍掉，
+   * 且已吐出增量不能重试。默认取 `min(timeoutMs, 120s)`。
    */
   streamIdleTimeoutMs?: number
-  /** 流式请求的硬上限（毫秒），防止"每 89 秒吐一个字"永远拖住一轮。 */
+  /** 流式请求的硬上限（毫秒）。 */
   streamMaxDurationMs?: number
   maxRetries?: number
   /** 退避上限（毫秒）。 */
@@ -70,10 +64,8 @@ export interface GatewayOptions {
   /**
    * 是否允许流式（默认 true）。
    *
-   * `false` 时 `stream()` 退化成一次 `generate()`，`capabilities.streaming` 也如实报
-   * `false` —— 主循环看的是能力声明，不需要在每个调用点重复判断开关。
-   * 开关放在网关而不是 provider：provider 声明的是"这个协议能不能流"，
-   * 而"这次运行要不要流"是运行时策略（`--no-stream`、回放、排查兼容端点）。
+   * `false` 时 `stream()` 退化成一次 `generate()`，`capabilities.streaming` 也报 `false`。
+   * 开关放在网关：provider 声明协议能否流式，这个开关是运行时策略（`--no-stream`、回放、排查兼容端点）。
    */
   streaming?: boolean
   now?: () => number
@@ -99,9 +91,9 @@ const EMPTY_USAGE: UsageTotals = {
   retries: 0,
 }
 
-/** 流式空闲超时的默认上限：再慢的模型也不该两分钟一个增量都没有（ping 不算增量）。 */
+/** 流式空闲超时的默认上限（ping 不算增量）。 */
 const STREAM_IDLE_CAP_MS = 120_000
-/** 流式单次请求的默认硬上限，防止"很久才吐一个字"无限拖住一轮。 */
+/** 流式单次请求的默认硬上限。 */
 const STREAM_MAX_DURATION_MS = 1_800_000
 
 export class ModelGateway {
@@ -140,10 +132,7 @@ export class ModelGateway {
   }
 
   /**
-   * 能力声明：协议能力与本次运行的开关**取交集**。
-   *
-   * 主循环只问这一处"能不能流"。若这里原样透传 provider 的 `streaming: true`，
-   * `--no-stream` 就只关掉了 `stream()` 的分支，主循环照样走流式路径。
+   * 能力声明：协议能力与本次运行的开关取交集。主循环只看这一处判断能否流式。
    */
   get capabilities(): ModelProvider['capabilities'] {
     if (this.streamingEnabled) return this.provider.capabilities
@@ -164,9 +153,8 @@ export class ModelGateway {
    * 只有 `isRetryableCode` 为 true 的错误会重试（限流 / 过载 / 网络 / 超时）。
    * 参数错误与鉴权失败重试只会重复报错，直接抛。
    *
-   * `options.onRetry` 是**按次**的退避回调：构造期的 `onRetry` 只够写日志，
-   * 而主循环要把每次退避变成一条 `retry.api` 事件（事件流属于某一次任务，
-   * 网关是跨任务的单例，所以不能只在构造期绑）。
+   * `options.onRetry` 是按次的退避回调：构造期的 `onRetry` 只适合写日志，
+   * 网关是跨任务的单例，每个任务的 `retry.api` 事件要用这个回调。
    */
   async generate(
     input: ModelRequest,
@@ -200,14 +188,7 @@ export class ModelGateway {
         delayMs = backoff.delayMs
         this.onRetry?.(backoff.event)
         options?.onRetry?.(backoff.event)
-        /**
-         * 退避等待必须**可被打断**。
-         *
-         * 之前这里是 `await this.sleepFn(wait)`：用户按下停止后，循环要等满
-         * 整个退避（上限 30s）才轮到下一次检查取消信号 —— 实测 abort 在 150ms
-         * 触发，`generate()` 依然在 20s 后才返回。取消是用户能感知的操作，
-         * 不能让它排队等一个纯粹为了省流量的定时器。
-         */
+        // 退避等待可被 signal 打断，取消时不必等满整个退避。
         await this.sleepFn(backoff.event.retryDelayMs, signal)
       }
     }
@@ -219,13 +200,10 @@ export class ModelGateway {
   }
 
   /**
-   * 流式请求。没有流式实现的 provider 会退回一次非流式 `generate()`，
-   * 产出单个 `done` —— 调用方不需要为"这个后端支不支持流式"写两套逻辑。
+   * 流式请求。没有流式实现的 provider 会退回一次 `generate()`，产出单个 `done`。
    *
-   * **重试语义与 `generate()` 不同，这是有意的**：一旦已经有增量吐给消费者，
-   * 就不能再重试 —— 重放会让用户看到重复的半段文本，且模型已经"说出口"的
-   * 内容会被第二次生成覆盖。所以只有"一个 delta 都还没吐出"时（连接失败、
-   * HTTP 错误、首个事件前断开）才允许退避重试。
+   * 重试语义与 `generate()` 不同：已有增量吐给消费者后不再重试，避免重复的半段文本。
+   * 只有一个 delta 都还没吐出时（连接失败、HTTP 错误、首个事件前断开）才退避重试。
    */
   async *stream(
     input: ModelRequest,
@@ -249,12 +227,7 @@ export class ModelGateway {
 
       let sawDelta = false
       const controller = new AbortController()
-      /**
-       * 两条计时器分工：**空闲**计时器在每个增量后重置，**硬上限**只兜底。
-       *
-       * 这里刻意不沿用 `timeoutMs` 做总时长：那会让"活得好好的长回合"在第 5 分钟
-       * 被砍，而且因 `sawDelta` 已经为 true 不允许重试，整轮白跑。
-       */
+      // 空闲计时器在每个增量后重置，硬上限计时器只兜底；不用 `timeoutMs` 做总时长。
       let timeoutKind: 'idle' | 'max' | undefined
       let idleTimer: NodeJS.Timeout | undefined
       const armIdle = (): void => {
@@ -430,8 +403,7 @@ function nextWithAbort<T>(
       .then(() => iterator.next())
       .then(
         (step) => finish(() => resolve(step)),
-        // 上游可能 reject 一个字符串/对象；Promise 的拒绝理由必须是 Error，
-        // 否则调用方拿不到栈，`instanceof AppError` 分流也会全部落空。
+        // 上游可能 reject 字符串或对象，统一转成 Error 以保留栈和 `instanceof AppError` 分流。
         (error: unknown) => finish(() => reject(toError(error))),
       )
   })
@@ -456,7 +428,7 @@ function defaultSleep(ms: number, signal?: AbortSignal): Promise<void> {
   })
 }
 
-/** 取消是**用户意图**，不与其他可重试错误混用一个码。`CANCELLED` 不在 RETRYABLE 里。 */
+/** 取消是用户意图，使用独立的 `CANCELLED` 码，不在可重试集合里。 */
 function abortError(message: string): AppError {
   return new AppError('CANCELLED', message)
 }

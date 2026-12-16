@@ -148,9 +148,6 @@ function emptyTrustFile(): TrustFile {
 
 /**
  * `workspaces` 列：缺省视为空，每项必须是非空字符串。返回去重后的列表。
- *
- * 解析和收窄放在一处：调用方不需要先 `as unknown[]` 再 `as string[]`，
- * 也不需要再补一遍 `typeof !== 'string'` 的检查。
  */
 function parseWorkspaceList(value: unknown): string[] {
   if (value === undefined) return []
@@ -184,8 +181,6 @@ function parseTrustFile(raw: string): TrustFile {
   ) {
     throw new Error('Trust store has an unsupported or invalid format')
   }
-  // 上面已校验 `workspaces` 是数组且每项都是非空字符串；这里再过一遍
-  // 是为了把类型收窄下来，而不是用 `as string[]` 直接宣布。
   const workspaces = parseWorkspaceList(parsed.workspaces)
   if (parsed.entries.length + workspaces.length > MAX_TRUST_ENTRIES) {
     throw new Error('Trust store exceeds ' + MAX_TRUST_ENTRIES + ' entries')
@@ -315,8 +310,8 @@ export class TrustStore {
 
   /**
    * Verify that a path still resolves to the same file that was opened.
-   * Reading/writing continues through the file handle; path checks only prove
-   * that the handle belongs to the canonical trust directory.
+   * Reads and writes go through the handle; the path checks only confirm the
+   * handle belongs to the canonical trust directory.
    */
   private async verifyOpenedFile(
     filePath: string,

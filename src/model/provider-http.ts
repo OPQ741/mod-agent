@@ -1,12 +1,10 @@
 /**
  * Provider 的 HTTP 收口（model-gateway.md §6.2）。
  *
- * 两个适配器原来各写一份：`fetch` 调用、abort/网络错误的 AppError 映射、
- * 非 2xx 的错误分类、`Retry-After` 解析。这些逻辑与"Anthropic 还是 OpenAI"无关 ——
- * 差别只在 URL 与 header。放在这里之后，协议适配层只剩消息映射与响应解析。
+ * 两个适配器共用的 `fetch` 调用、abort/网络错误的 AppError 映射、
+ * 非 2xx 的错误分类和 `Retry-After` 解析。协议适配层只剩消息映射与响应解析。
  *
- * 注意：这里**不设超时**。超时归网关（`gateway.ts` 用 AbortSignal 统一管），
- * 适配器自己再挂一个定时器只会让两个超时互相打断。
+ * 这里不设超时。超时归网关（`gateway.ts` 用 AbortSignal 统一管），避免两个超时互相打断。
  */
 
 import { AppError } from '../shared/errors'
@@ -70,8 +68,8 @@ export interface PostJsonOptions {
 /**
  * 发一次 JSON POST，并把所有失败翻译成 `AppError`。
  *
- * 三种失败各归各位：调用方取消 → `MODEL_TIMEOUT`，网络层异常 → `MODEL_NETWORK`，
- * 非 2xx → `classifyHttpError`。适配器不需要再各自 `try/catch` 一遍。
+ * 三种失败：调用方取消 → `MODEL_TIMEOUT`，网络层异常 → `MODEL_NETWORK`，
+ * 非 2xx → `classifyHttpError`。
  */
 export async function postJson(options: PostJsonOptions): Promise<Response> {
   const url = options.query ? appendQuery(options.url, options.query) : options.url
@@ -100,7 +98,7 @@ export async function postJson(options: PostJsonOptions): Promise<Response> {
   return response
 }
 
-/** 读错误体：读失败不算失败 —— 分类已经拿到状态码了，正文只是给人看的。 */
+/** 读错误体：读失败不算失败，分类已有状态码，正文只给人看。 */
 async function safeReadBody(response: Response): Promise<string> {
   try {
     return await response.text()

@@ -1,8 +1,8 @@
 /**
  * 命令与测试工具（security.md §4 / tools-and-extensions.md §2.5）。
  *
- * 接口是结构化 `executable + args[]`，**绝不接受一整段 shell 字符串** ——
- * 不把模型生成的一整段文本交给有宿主机权限的 shell。
+ * 接口是结构化 `executable + args[]`，不接受整段 shell 字符串，
+ * 避免把模型生成的文本直接交给有宿主机权限的 shell。
  *
  * 命令达到 timeout 时统一终止整个进程树。后台进程管理器尚未实现，
  * 因此 API 不暴露“超时后转后台”选项，避免声明一个执行器并不支持的行为。
@@ -16,10 +16,7 @@ import { isRecord } from '../../shared/guards'
 import { renderCommandResult } from '../executor'
 import { extractFailureSummary } from '../../shared/failure-summary'
 
-/**
- * 实现已下沉到 shared/failure-summary.ts（validation 与交付报告也要用）。
- * 这里 re-export，保住 tests 与既有调用点。
- */
+// 从 shared/failure-summary 再导出。
 export { extractFailureSummary }
 import type { PathGuard } from '../../policy/pathguard'
 
@@ -39,16 +36,12 @@ const CommandRunInputSchema = z.object({
   /** 参数数组。每个元素是一个独立参数，不做 shell 解析。 */
   args: z.array(z.string()).default([]),
   cwd: AbsolutePath,
-  /**
-   * 超时由运行时按 `settings.limits.commandTimeoutMs / commandMaxTimeoutMs`
-   * 补齐与封顶；schema 里写死默认值和上限会让配置完全失效。
-   */
+  /** 超时由运行时按 `settings.limits` 补齐与封顶，schema 里不写默认值。 */
   timeoutMs: z.number().int().positive().optional(),
   reason: z.string().min(1, 'reason is required: explain why this command is needed'),
   /**
-   * 网络档位。**不在这里写默认值**：省略时由运行时按沙箱后端能力补齐
+   * 网络档位。省略时由运行时按沙箱后端能力补齐
    * （Docker → `none`，受限子进程 → `inherit`），见 `normalizeCommandRequest`。
-   * 在工具 schema 里写死 `none` 会让"默认断网"变成一句与后端无关的空话。
    */
   networkProfile: NetworkProfileSchema.optional(),
 })
@@ -64,7 +57,7 @@ const DEFAULT_COMMAND_LIMITS: CommandLimits = {
   maxTimeoutMs: 600_000,
 }
 
-/** 补齐默认值并封顶：策略层与执行层必须用同一个值，否则批准的超时会被悄悄换掉。 */
+/** 补齐默认值并封顶；策略层与执行层必须用同一个值。 */
 export function resolvedCommandTimeout(
   requested: number | undefined,
   limits: CommandLimits = DEFAULT_COMMAND_LIMITS,
@@ -97,7 +90,7 @@ export function createCommandRunTool(deps: {
       reason: input.reason,
     }),
     policyPaths: (input) => [input.cwd],
-    // 长命令值得边跑边看输出（构建、测试），主循环据此开进度 flush
+    // 长命令（构建、测试）需要边跑边看输出，主循环据此开启进度 flush
     streamsOutput: true,
     async execute(input, ctx: ToolExecutionContext) {
       const cwd = deps.pathGuard.assertCwd(input.cwd)
@@ -113,7 +106,7 @@ export function createCommandRunTool(deps: {
           networkProfile: input.networkProfile,
           reason: input.reason,
         },
-        // 增量输出只做转发：节流与事件形状由主循环决定（见 ToolExecutionContext.onOutput）
+        // 增量输出只转发：节流与事件形状由主循环决定（见 ToolExecutionContext.onOutput）
         ctx.onOutput ? { onOutput: ctx.onOutput } : undefined,
       )
 
@@ -146,10 +139,7 @@ export function createCommandRunTool(deps: {
 
 const TestRunInputSchema = z.object({
   cwd: AbsolutePath,
-  /**
-   * 要跑的检查命令（数组形式）。省略时自动从 package.json scripts 里发现
-   * test / typecheck / lint 候选。
-   */
+  /** 要跑的检查命令（数组形式）。省略时从 package.json scripts 发现候选。 */
   command: z.array(z.string()).min(1).optional(),
   /** 只跑匹配这些关键词的目标（透传给测试框架）。 */
   filter: z.string().optional(),
@@ -167,8 +157,8 @@ export interface DiscoveredCheck {
 /**
  * 从 package.json 推断检查命令（verification-and-multiagent.md §2）。
  *
- * 自动发现的命令只是**候选**：执行前必须过 Policy，不直接执行 README 里复制来的
- * 任意命令。上下文工程文档 §2 明确：路径与命令过滤由可信代码执行，不靠模型决定。
+ * 自动发现的命令只是候选，执行前仍要过 Policy，
+ * 不直接执行 README 里复制来的任意命令。
  */
 export function discoverChecks(packageJson: unknown): DiscoveredCheck[] {
   const scripts = readScripts(packageJson)
@@ -206,10 +196,8 @@ function readScripts(packageJson: unknown): Record<string, string> {
 /**
  * 识别包管理器。
  *
- * 两个来源缺一不可：脚本里直接写了 `pnpm xxx` 的仓库，以及只在
- * `packageManager` 字段声明（脚本本身仍是 `tsc --noEmit`）的仓库。
- * 只看脚本文案会在后者上错选 npm —— 装了 pnpm 的项目里多跑一层 npm 未必错，
- * 但会绕过 ci/setup 阶段锁定的那个包管理器版本。
+ * 同时看 `packageManager` 字段和脚本文案：只看脚本会在仅声明
+ * `packageManager` 的仓库上误选 npm，绕过锁定的包管理器版本。
  */
 function detectRunner(packageJson: unknown): 'npm' | 'pnpm' | 'yarn' | 'bun' {
   const declared = isRecord(packageJson) ? packageJson['packageManager'] : undefined
@@ -233,7 +221,7 @@ function toArgs(runner: 'npm' | 'pnpm' | 'yarn' | 'bun', script: string): string
 
 export function createTestRunTool(deps: {
   pathGuard: PathGuard
-  /** 读取 package.json 的注入函数（避免工具直接依赖 fs 之外的环境假设）。 */
+  /** 读取 package.json 的注入函数。 */
   readPackageJson: (cwd: string) => Promise<unknown>
   limits?: Partial<CommandLimits>
 }): AgentTool<TestRunInput> {
@@ -253,12 +241,11 @@ export function createTestRunTool(deps: {
     isReadOnly: false,
     isConcurrencySafe: () => false,
     policyPaths: (input) => [input.cwd],
-    // 验证命令通常最慢，增量输出最有价值
+    // 验证命令通常最慢，增量输出最有用
     streamsOutput: true,
     policyCommand: (input) => ({
       executable: input.command?.[0] ?? 'npm',
-      // filter 会被拼进真实 argv，判定时必须一起算上，否则"批准的命令"和
-      // "执行的命令"差一个参数，审批绑定就形同虚设。
+      // filter 会拼进真实 argv，判定时要一起算上，否则批准的命令和执行的命令不一致。
       args: [...(input.command?.slice(1) ?? ['test']), ...(input.filter ? [input.filter] : [])],
       cwd: input.cwd,
       timeoutMs: resolvedCommandTimeout(input.timeoutMs, limits),
@@ -266,11 +253,10 @@ export function createTestRunTool(deps: {
       reason: 'Run project verification',
     }),
     /**
-     * 把"自动发现的命令"提前到校验阶段落定。
+     * 在校验阶段落定自动发现的命令。
      *
-     * `policyCommand` 是在校验之后求值的（见 runtime/loop.ts 的 decide），所以在这里
-     * 补全 `input.command`，策略层批准的就是**真正要执行的那条命令**。
-     * 若留在 execute 里才发现，无人值守模式下会出现"批准 npm test、实际跑 pnpm run test"。
+     * `policyCommand` 在校验之后求值（见 runtime/loop.ts 的 decide），
+     * 这里补全 `input.command`，策略层批准的就是实际执行的命令。
      */
     async validate(input) {
       if (input.command && input.command.length > 0) return

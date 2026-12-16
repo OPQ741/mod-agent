@@ -1,21 +1,19 @@
 /**
  * Hook 生命周期（tools-and-extensions.md §2.2 第 3 / 7 步）。
  *
- * 执行器只认一个扁平的 `ToolHooks`，而真正的扩展点是**一组**钩子：
+ * 执行器只认一个扁平的 `ToolHooks`，实际扩展点是一组钩子：
  * 观察型（日志、埋点）、入参改写型（补默认值、规范化路径）、
- * 安全型（拦截危险动作）、审计型。它们的失败语义完全不同：
+ * 安全型（拦截危险动作）、审计型。失败语义各不相同：
  *
- * - 观察型 / 审计型出错：不该因为"没记上日志"就让用户的命令跑不起来 → fail-open；
- * - 入参改写型出错：拿不到确定的入参就执行，等于让策略审 A、实际跑 B → fail-closed；
- * - 安全型出错：拦截没生效就是放行 → fail-closed。
+ * - 观察型 / 审计型出错：不因没记上日志就阻断命令 → fail-open；
+ * - 入参改写型出错：入参不确定就不能执行 → fail-closed；
+ * - 安全型出错：拦截没生效等于放行 → fail-closed。
  *
- * 所以这里不是简单地把多个钩子拼起来，而是**按类型决定异常处置**：
- * fail-closed 的钩子异常会被转成 `block`，由执行器回一条
- * `TOOL_PERMISSION_DENIED` 的工具结果，而不是抛出异常掀翻主循环
- * （工具错误是数据不是异常，模型看到"被拦截"还能换做法）。
+ * 因此按类型处置异常：fail-closed 的钩子异常会转成 `block`，
+ * 由执行器回一条 `TOOL_PERMISSION_DENIED` 的工具结果，而不是抛异常。
  *
- * 注意 Hook **不能**成为绕过策略的通道：它改过的入参回到执行器后仍会
- * 重新过 Zod、业务校验与 Policy —— 这一段顺序在 `executor.ts` 里已经钉死。
+ * Hook 不是绕过策略的通道：改写后的入参回到执行器后仍会
+ * 重新过 Zod、业务校验与 Policy（见 `executor.ts`）。
  */
 
 import type { ToolExecutionResult } from '../shared/contracts'
@@ -79,8 +77,7 @@ export interface HookManagerOptions {
 /**
  * 把一组钩子组合成执行器认识的 `ToolHooks`。
  *
- * 执行顺序就是注册顺序：后面的入参型钩子看到的是前面改过的参数
- * （与 shell 管道一致，便于组合出"先规范化、再校验"的链路）。
+ * 执行顺序即注册顺序：后面的入参型钩子看到的是前面改过的参数。
  */
 export class HookManager {
   private readonly hooks: readonly HookDefinition[]
@@ -127,11 +124,8 @@ export class HookManager {
                 action: 'fail-closed',
                 error: message,
               })
-              /**
-               * 转成 block 而不是 throw：执行器会把 block 变成
-               * `TOOL_PERMISSION_DENIED` 的工具结果回喂模型；throw 会被执行器的
-               * fail-open 兜底吞掉，等于安全钩子失效。
-               */
+              // 转成 block 而不是 throw：throw 会被执行器的 fail-open 兜底吞掉，
+              // 安全钩子就失效了。
               return {
                 block: true,
                 reason: `Hook "${hook.name}" (${hook.kind}) failed: ${message}. Failing closed — the action was not executed.`,
@@ -164,10 +158,7 @@ export class HookManager {
             }
             if (hookResult?.additionalContext) contexts.push(hookResult.additionalContext)
           } catch (err) {
-            /**
-             * 后置钩子跑在**执行之后**：这时阻断已经没有意义（副作用已经发生），
-             * 只能记录并继续。要拦必须在 PreToolUse 拦。
-             */
+            // 后置钩子在执行之后运行，阻断已无意义，只记录并继续；要拦请用 PreToolUse。
             this.logger?.warn('hook.post_tool_use_failed', {
               hook: hook.name,
               kind: hook.kind,
@@ -192,7 +183,7 @@ export class HookManager {
     try {
       return hook.matches(toolName)
     } catch (err) {
-      // 匹配器坏了不能静默跳过安全钩子：按命中处理，让钩子自己去决定
+      // 匹配器出错时按命中处理，不能跳过安全钩子
       this.logger?.warn('hook.matcher_failed', {
         hook: hook.name,
         toolName,

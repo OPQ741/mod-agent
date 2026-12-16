@@ -1,14 +1,12 @@
 /**
  * 权限判定引擎（security.md §4.2）。
  *
- * 这是一个**纯函数式**模块：输入是配置规则 + 已展开的结构化入参，输出三态。
- * 它不读模型说了什么，也不读仓库文件里写了什么 —— IssueTrojanBench 实测 66.5% 的
- * 恶意 issue 能穿透全部 agent 与模型层防护，靠提示词叮嘱等于一条没有约束力的建议。
+ * 纯函数式模块：输入是配置规则和已展开的结构化入参，输出三态。
+ * 不读模型输出，也不读仓库文件内容（IssueTrojanBench 实测 66.5% 的恶意 issue
+ * 能穿透 agent 与模型层防护，提示词约束不可靠）。
  *
- * 判定序固定（三段独立检查，**deny 永远第一**，命中即返回，任何模式都不翻案）：
+ * 判定序固定，命中即返回，任何模式都不翻案：
  *   ① deny（含 bypass-immune 危险路径）→ ② allow → ③ 按权限档位裁决
- *
- * 因此这里刻意**不用** switch 的 fallthrough 表达三态，而是三段独立函数。
  */
 
 import type { CommandRequest, PermissionMode, TaskMode, ToolRisk } from '../shared/contracts'
@@ -51,15 +49,7 @@ export interface PolicyDecision {
   parameterHash: string
   /**
    * 累计拒绝已达上限（`maxCumulativeDenials`）。
-   *
-   * 这个标志是**判定结果的一部分**，不是异常：判定引擎是纯函数式的，
-   * 它没有能力"中止任务"，只能把"该停了"这件事如实写进返回值。
-   * 由调用方（执行器 → 主循环）决定怎么收场。
-   *
-   * 之前这里是 `recordDenial()` 直接 `throw DenialLimitExceeded`，
-   * 而 `executor.execute` 与主循环都没有捕获它 —— 生成器一路抛穿，
-   * 任务死在 `executing` 状态、库里的状态永远不再更新，
-   * 同时绕开了"工具错误是数据不是异常"这条整个设计赖以成立的前提。
+   * 引擎不中止任务，只把"该停了"写进返回值，由执行器与主循环收场。
    */
   denialLimitReached?: boolean
 }
@@ -71,9 +61,9 @@ export interface DecisionCore {
   matchedRule?: string
 }
 
-/** auto 档的独立裁决器。不可用时必须回落到 default，而不是直接放行。 */
+/** auto 档的独立裁决器。不可用时回落到 default，不直接放行。 */
 export interface AutoClassifier {
-  /** 便于日志与诊断分辨具体实现（可选，纯描述性）。 */
+  /** 日志与诊断用的实现名。 */
   name?: string
   classify(request: PolicyRequest): Promise<'allow' | 'deny' | 'ask'>
 }
@@ -126,10 +116,8 @@ export class PolicyEngine {
   /* ---------------- 审批记录 ---------------- */
 
   /**
-   * 记录一次"本会话对相同参数放行"（key = tool + 参数 hash）。
-   *
-   * 表按工具名存**一个** hash：批准 `npm test` 后紧接着调 `npm install lodash`，
-   * hash 不同就会重新问 —— 这正是"审批绑定参数"想要的行为。
+   * 记录一次"本会话对相同参数放行"。每个工具名只存一个 hash，
+   * 批准 `npm test` 后再调 `npm install lodash` 会重新询问。
    */
   grantSessionAllow(toolName: string, args: Record<string, unknown>): void {
     this.sessionAllow.set(toolName, parameterHash(args))
@@ -137,12 +125,8 @@ export class PolicyEngine {
 
   /**
    * 直接用 hash 授权（审批落点专用）。
-   *
-   * 审批记录里只保存 `parameterHash` 而不保存完整参数（少存一份可能含密钥的入参），
-   * 所以批准时无法也不该反解出原参数。这里按 hash 原样记账，
-   * 与 `hasSessionAllow` 计算的 `parameterHash(args)` 天然对得上；
-   * 若改成 `grantSessionAllow(tool, { _approval: hash })` 则是给合成对象算 hash，
-   * 两边永远不会相等，表现为"明明批过了还在反复问"。
+   * 审批记录只保存 `parameterHash`（避免多存一份可能含密钥的入参），
+   * 这里按 hash 原样记账，才能与 `hasSessionAllow` 里的 `parameterHash(args)` 对上。
    */
   grantSessionAllowHash(toolName: string, hash: string): void {
     this.sessionAllow.set(toolName, hash)
@@ -162,15 +146,9 @@ export class PolicyEngine {
   }
 
   /**
-   * 派生一个**拥有独立拒绝配额**的引擎（子 Agent 专用）。
-   *
-   * 为什么必须派生：`PolicyEngine` 是 runtime 单例，`cumulativeDenials` 跨父子共享。
-   * 只读子 Agent 里被拒的探查（写文件、外部副作用）会消耗父任务那 20 次额度，
-   * 于是"子任务乱试几次"足以把父任务逼停 —— 而两边的拒绝在事件流里是分开记的，
-   * 账本却共用一份，属于看不见的串账。
-   *
-   * 继承 `sessionAllow`：用户本次会话批准过的具体参数，子任务执行同一次调用
-   * 不该再问一遍；拒绝计数则各自从 0 起算。
+   * 派生一个拒绝配额独立的引擎（子 Agent 专用）。
+   * `PolicyEngine` 是 runtime 单例，不派生的话子 Agent 的被拒探查会消耗父任务的额度。
+   * 继承 `sessionAllow`，拒绝计数各自从 0 起算。
    */
   fork(): PolicyEngine {
     const child = new PolicyEngine({
@@ -197,13 +175,13 @@ export class PolicyEngine {
       parameterHash: parameterHash(request.args),
     }
 
-    // ① deny —— 最高优先级，任何模式（含 bypassPermissions）都不能翻案
+    // ① deny：最高优先级，任何模式（含 bypassPermissions）都不能翻案
     const denied = this.evaluateDeny(request)
     if (denied) {
       return this.asDenial(base, denied, denied.bypassImmune ?? false)
     }
 
-    // ② allow —— 显式放行（含会话级放行）
+    // ② allow：显式放行（含会话级放行）
     const allowed = this.evaluateAllow(request)
     if (allowed) {
       this.consecutiveDenials = 0
@@ -222,18 +200,12 @@ export class PolicyEngine {
   /**
    * 验证命令的判定入口（verification-and-multiagent.md §1）。
    *
-   * 与 `evaluate` 的差别只有一条：**来源决定默认值**。
-   *
-   * - `bypass-immune` 与配置里的 deny 规则**永远生效**，与来源无关 ——
-   *   这正是之前那个洞：验证流水线直接调沙箱，`rm -rf` 明明被判定为
-   *   bypass-immune deny，却照样执行并报 `passed`。
-   * - `无法静态解析的形状` 只拒"从仓库内容里发现的"命令：那条启发式是为
-   *   模型生成的命令设计的，用户自己写进 `--check` 的命令不适用。
-   * - 兜底：用户显式给的命令视为已授权；仓库内容发现的命令**不能自我授权**，
-   *   必须命中显式 allow 规则或本会话审批记录才放行。
-   *
-   * 最后这条是这套判定的核心：`package.json` 的 `scripts.test` 是仓库内容，
-   * 仓库内容不该有能力让 agent 去执行它自己写的命令。
+   * 与 `evaluate` 的差别是命令来源决定默认值：
+   * - bypass-immune 与配置里的 deny 规则始终生效，与来源无关；
+   * - "无法静态解析的形状"只拒从仓库内容里发现的命令，这条启发式针对模型生成的命令，
+   *   不适用于用户写进 `--check` 的命令；
+   * - 兜底：用户显式给的命令视为已授权；仓库内容发现的命令（如 `package.json` 的
+   *   `scripts.test`）不能自我授权，必须命中显式 allow 规则或本会话审批记录。
    */
   async evaluateValidation(
     request: PolicyRequest,
@@ -308,10 +280,8 @@ export class PolicyEngine {
   }
 
   /**
-   * 收口一次拒绝：记账、判断是否到累计上限，并保证**不抛异常**。
-   *
-   * 判定引擎不中止任务，只报告"该停了"。抛异常会让拒绝从"数据"变成"控制流"，
-   * 执行器与主循环的容错设计就全部失效。
+   * 收口一次拒绝：记账并判断是否到累计上限，不抛异常。
+   * 拒绝是数据不是控制流，执行器与主循环不捕获这里的异常。
    */
   private asDenial(
     base: Pick<PolicyDecision, 'timeoutMs' | 'networkProfile' | 'parameterHash'>,
@@ -332,7 +302,7 @@ export class PolicyEngine {
     }
   }
 
-  /** 返回是否已到累计上限。**不抛异常**，见 `asDenial`。 */
+  /** 返回是否已到累计上限，不抛异常，见 `asDenial`。 */
   private recordDenial(): boolean {
     this.consecutiveDenials += 1
     this.cumulativeDenials += 1
@@ -362,7 +332,7 @@ export class PolicyEngine {
       }
     }
 
-    // 只读档（taskMode=ask）：任何写 / 命令都不注册，这里再兜一层
+    // 只读档（taskMode=ask）：写 / 命令工具本就不注册，这里是兜底
     if (request.taskMode === 'ask' && request.risk !== 'read') {
       return {
         effect: 'deny',
@@ -435,7 +405,7 @@ export class PolicyEngine {
   /* ---------------- ③ 权限档位 ---------------- */
 
   private async decideByMode(request: PolicyRequest): Promise<DecisionCore> {
-    // 命中显式 ask 规则 —— 任何模式都不会自动批准
+    // 命中显式 ask 规则：任何模式都不会自动批准
     const askRule = this.matchAgainst(this.askRules, request, 'ask')
     if (askRule) {
       return {
@@ -447,13 +417,8 @@ export class PolicyEngine {
 
     const readOnly = request.risk === 'read'
 
-    /**
-     * 外部副作用（MCP 等）在 bypassPermissions 下仍要显式点头。
-     *
-     * `bypassPermissions` 表达的是"信任这个 agent 在本工作区里的判断"，
-     * 不是"信任任意第三方 server 拿你的凭据去外面做事"。要免打扰只有一条路：
-     * 在 `permissions.allow` 里点名这条规则（那一步在 ② 已经返回 allow 了）。
-     */
+    // 外部副作用（MCP 等）在 bypassPermissions 下仍要确认：该档位只信任 agent 在
+    // 本工作区内的判断。要免确认，在 `permissions.allow` 里点名（② 已处理）。
     if (request.risk === 'external_side_effect' && request.permissionMode === 'bypassPermissions') {
       return {
         effect: 'ask',
@@ -470,7 +435,7 @@ export class PolicyEngine {
         }
 
       case 'dontAsk':
-        // 无人值守档：本该弹框的动作一律自动拒绝，而不是全放行
+        // 无人值守档：本该弹框的动作一律自动拒绝
         if (readOnly) {
           return { effect: 'allow', reason: 'Read inside the workspace is allowed in dontAsk mode' }
         }
@@ -501,7 +466,7 @@ export class PolicyEngine {
       }
 
       case 'plan':
-        // 上面 evaluateDeny 已拦掉非只读；这里剩下的都是只读
+        // evaluateDeny 已拦掉非只读，这里剩下的都是只读
         return { effect: 'allow', reason: 'Plan mode allows read-only tools' }
 
       case 'default':
@@ -509,7 +474,7 @@ export class PolicyEngine {
         if (readOnly) {
           return { effect: 'allow', reason: 'Read-only tools are allowed in default mode' }
         }
-        // 需要交互确认；无 TTY 时拒绝而不是静默放行
+        // 需要交互确认；无 TTY 时拒绝
         if (!this.hasTty) {
           return {
             effect: 'deny',
@@ -522,7 +487,7 @@ export class PolicyEngine {
 
   /**
    * auto 档分类器：与主模型解耦（独立模型、独立限流）。
-   * 分类器不可用 / 抛错 / 拿不准，一律回落 `ask`（fail-closed），绝不直接放行。
+   * 分类器不可用、抛错或拿不准时回落 `ask`（fail-closed）。
    */
   private async classifyWithFallback(request: PolicyRequest): Promise<'allow' | 'deny' | 'ask'> {
     if (!this.classifier) return 'ask'
@@ -548,7 +513,7 @@ export class PolicyEngine {
   }
 
   private ruleMatches(rule: PermissionRule, request: PolicyRequest, effect: RuleEffect): boolean {
-    // 工具名不匹配直接跳过
+    // 工具名不匹配则跳过
     if (!toolNameMatches(rule.tool, request.toolName)) return false
 
     if (rule.kind === 'all') return true
@@ -566,7 +531,7 @@ export class PolicyEngine {
       const segments = parseCommandSegments(request.command)
       if (segments.length === 0) return false
       return segments.every((segment) => {
-        // 只能精确匹配的形状：前缀规则永远放不倒
+        // 只能精确匹配的形状，前缀规则不放行
         if (segment.requiresExact && rule.kind !== 'exact') return false
         return matchCommand(rule, segment.raw)
       })
@@ -574,16 +539,9 @@ export class PolicyEngine {
 
     // 路径类
     if (request.paths && request.paths.length > 0) {
-      /**
-       * 多路径的量化方向**随效应而变**，不能一律 `.some()`：
-       * - deny / ask：任一路径命中就成立（`some`）；
-       * - allow：**每一条**路径都要命中（`every`）。用 `some` 的话，
-       *   `allow: ["Edit(src/**)"]` 会让 `[src/a.ts, ../../etc/passwd]`
-       *   整体放行 —— 一条规则把没被规则覆盖的路径也一起批了。
-       *
-       * 今天只有只读工具会一次给出多个路径，所以这是潜伏缺陷；
-       * 但等第一个多路径写工具出现，它就变成 P0。
-       */
+      // 多路径的量化方向随效应而变：deny / ask 任一路径命中即成立（some），
+      // allow 要求每条路径都命中（every），否则 `allow: ["Edit(src/**)"]`
+      // 会连带放行 `[src/a.ts, ../../etc/passwd]`。
       const matches = (candidate: string): boolean =>
         matchPath(rule, candidate, effect, this.pathCtx)
       return effect === 'allow' ? request.paths.every(matches) : request.paths.some(matches)
@@ -599,9 +557,7 @@ export class PolicyEngine {
  * ------------------------------------------------------------------ */
 
 /**
- * 按工具名索引规则。
- * 单条非法规则会导致整个索引不可用，因此这里**收集错误而不是抛错**，
- * 由调用方决定是拒绝启动还是退化为全 deny。
+ * 按工具名索引规则。任一规则非法即抛错，由配置加载阶段（fail-closed）捕获。
  */
 export function indexRules(raws: readonly string[]): Map<string, PermissionRule[]> {
   const index = new Map<string, PermissionRule[]>()
@@ -610,8 +566,7 @@ export function indexRules(raws: readonly string[]): Map<string, PermissionRule[
     try {
       rule = parseRule(raw)
     } catch {
-      // 非法规则不能静默丢弃 —— 但也不能因为一条坏规则让整个引擎起不来。
-      // 这里抛错，由配置加载阶段（fail-closed）捕获。
+      // 非法规则不静默丢弃，抛错交给配置加载阶段处理。
       throw new Error(`Invalid permission rule: ${JSON.stringify(raw)}`)
     }
     const list = index.get(rule.tool) ?? []

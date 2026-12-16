@@ -1,11 +1,10 @@
 /**
  * 路径守卫（development-guide.md §7 第 4 步 / security.md §3.2 失败模式 2）。
  *
- * 三条硬要求：
- * 1. 判定用 **realpath**，不是字符串比较 —— `.env`、符号链接看解析结果，不看写法；
+ * 1. 判定用 realpath，符号链接看解析结果；
  * 2. 解析后必须落在授权工作区内；
  * 3. 高危清单覆盖"看着像数据、实则是代码"的位置（hook 配置、IDE task 配置、
- *    venv 解释器、`.git` 元数据、CI 配置）—— 它们被沙箱外的受信任程序读取即逃逸。
+ *    venv 解释器、`.git` 元数据、CI 配置），它们会被沙箱外的受信任程序读取。
  */
 
 import { promises as fs, realpathSync } from 'node:fs'
@@ -35,7 +34,7 @@ export interface ResolvedPath {
 
 /**
  * "看着像数据、实则是代码"的高危清单（code-editing.md §3.2 / security.md §3.2）。
- * 命中即需要审批，而不是直接放行写入。
+ * 命中即需要审批。
  */
 export const CODE_LIKE_PATHS: ReadonlyArray<string> = [
   '.git/config',
@@ -85,14 +84,7 @@ export class PathGuard {
     return this.workspaceRoot
   }
 
-  /**
-   * 注入 gitignore 规则。
-   *
-   * 构造是同步的、读 `.gitignore` 是异步的，所以规则只能在构造之后补进来。
-   * 之前这里根本没有调用方 —— `respectGitignore` 写着 `true`、文档说它会拦，
-   * 而 `gitignorePatterns` 恒为空数组，`isGitignored` 恒返回 false。
-   * "看起来有防护"比"没有防护"更危险，因为没人会再去补它。
-   */
+  /** 注入 gitignore 规则。构造是同步的，读 `.gitignore` 是异步的，所以规则在构造之后补入。 */
   setGitignorePatterns(patterns: readonly string[]): void {
     this.gitignorePatterns = [...patterns]
   }
@@ -100,14 +92,10 @@ export class PathGuard {
   /**
    * 解析路径并判断是否在工作区内。
    *
-   * 三条纪律（缺一条都能绕过）：
-   * 1. **存在的路径**用 `fs.realpath`，符号链接看解析结果，不看写法；
-   * 2. **不存在的路径**（新建文件的合法场景）也要解析：向上找到最近存在的祖先
-   *    做 realpath，再把缺失的尾段拼回去。否则"父目录是逃出工作区的符号链接"
-   *    永远识别不出来 —— 之前所有 realpath 异常一律退化成 lexical 路径，
-   *    而注释里那句"调用方会再校验父目录"并没有任何调用方在做；
-   * 3. **其他错误**（EACCES / EIO / ELOOP）必须 fail-closed：把它们当成
-   *    "文件不存在"放行，等于让一次读盘失败变成一次策略失效。
+   * 1. 存在的路径用 `fs.realpath`；
+   * 2. 不存在的路径（新建文件）向上找最近存在的祖先做 realpath，再拼回缺失的尾段，
+   *    这样才能识别"父目录是逃出工作区的符号链接"；
+   * 3. 其他错误（EACCES / EIO / ELOOP）fail-closed，不当作"文件不存在"。
    */
   async resolve(target: string): Promise<ResolvedPath> {
     const lexical = path.resolve(this.workspaceRoot, target)
@@ -130,11 +118,8 @@ export class PathGuard {
           { details: { path: lexical, code: code ?? null } },
         )
       }
-      /**
-       * dangling 符号链接：链接本身存在、目标不存在。`realpath` 报 ENOENT，
-       * 但写入时内核会沿链接去创建目标文件 —— 若目标在工作区外，就是一条真实逃逸。
-       * 所以先看它是不是链接，是就解析到目标再判定（限深，防链接环）。
-       */
+      // dangling 符号链接：realpath 报 ENOENT，但写入会沿链接创建目标文件，
+      // 目标在工作区外即逃逸。是链接就解析到目标再判定（限深防环）。
       if (depth < MAX_LINK_DEPTH) {
         const linkTarget = await this.readLinkTarget(lexical)
         if (linkTarget) return await this.realPathOf(linkTarget, depth + 1)
@@ -143,7 +128,7 @@ export class PathGuard {
     }
   }
 
-  /** 若 `lexical` 是符号链接，返回其**绝对**目标路径；否则 undefined。 */
+  /** 若 `lexical` 是符号链接，返回其绝对目标路径；否则 undefined。 */
   private async readLinkTarget(lexical: string): Promise<string | undefined> {
     try {
       const stat = await fs.lstat(lexical)
@@ -157,8 +142,6 @@ export class PathGuard {
 
   /**
    * 目标不存在时：向上找最近存在的祖先目录，realpath 后再拼回缺失的尾段。
-   * 这样 `.gitignore` 里刚被排除的新目录、新建的深层文件都能正确判定；
-   * 而祖先若是逃出工作区的链接，拼出来的结果自然落在工作区外。
    */
   private async realPathOfNearestAncestor(lexical: string): Promise<string> {
     const tail: string[] = []
@@ -209,9 +192,7 @@ export class PathGuard {
     return this.isInsideRoot(path.resolve(candidate))
   }
 
-  /**
-   * 读路径校验。拒绝：工作区外、bypass-immune 高危路径、被 gitignore 屏蔽的路径。
-   */
+  /** 读路径校验。拒绝：工作区外、bypass-immune 高危路径、被 gitignore 屏蔽的路径。 */
   async assertReadable(target: string): Promise<string> {
     const resolved = await this.resolve(target)
     if (!resolved.insideWorkspace) {
@@ -240,8 +221,8 @@ export class PathGuard {
   }
 
   /**
-   * 写路径校验。在读校验之上，额外对"看着像数据、实则是代码"的位置要求审批。
-   * 返回 `needsApproval` 而不是直接拒绝 —— 这些位置并非一律禁止，但不能静默写。
+   * 写路径校验。在读校验之上，对"看着像数据、实则是代码"的位置返回 `needsApproval`，
+   * 这些位置不是一律禁止，只是不能静默写。
    */
   async assertWritable(
     target: string,
@@ -288,15 +269,13 @@ export class PathGuard {
   /**
    * 命令 cwd 校验（code-editing.md §3.3 规则 ②：cwd 不得落回主检出）。
    *
-   * 必须走 realpath：只做 `path.resolve` + 字符串前缀比较时，工作区内一个
-   * 指向工作区外的符号链接目录能直接过关，命令随后就在那个真实目录里执行 ——
-   * 而 `assertWritable` 是拦 symlinkEscape 的，两处判定不对称。
-   * 这里用同步 realpath：调用频率是"每条命令一次"，不值得为它改成异步签名。
+   * 走 realpath，与 `assertWritable` 拦 symlinkEscape 保持一致。
+   * 用同步 realpath：每条命令只调一次，不值得改成异步签名。
    */
   assertCwd(cwd: string): string {
     const resolved = path.resolve(cwd)
     const real = realpathSyncOrMissing(resolved)
-    // cwd 不存在时命令自己会失败，此时按 lexical 判定即可（不新增拒绝理由）
+    // cwd 不存在时命令自己会失败，按 lexical 判定即可
     const candidate = real ?? resolved
     if (!this.isSubPath(this.workspaceRoot, candidate)) {
       throw new AppError(
@@ -322,8 +301,7 @@ export function matchSimpleIgnore(relPath: string, pattern: string): boolean {
     .trim()
     .replace(/^\/+/, '')
     .replace(/\/+$/, '')
-    // `**/dist` 与 `dist` 在这里等价：本函数不做完整的 gitignore 语义，
-    // 只做"是否被排除"的粗筛，过度精确反而会引入一堆边角 bug。
+    // `**/dist` 与 `dist` 在这里等价：只做"是否被排除"的粗筛，不实现完整 gitignore 语义
     .replace(/^\*\*\//, '')
   if (p.length === 0) return false
   const segments = relPath.split('/')
@@ -341,9 +319,8 @@ export function matchSimpleIgnore(relPath: string, pattern: string): boolean {
 /**
  * 读取工作区根目录的 `.gitignore` 与 `.git/info/exclude`，解析成扁平规则列表。
  *
- * 刻意**不支持**否定规则（`!foo`）：`matchSimpleIgnore` 没有"后匹配覆盖先匹配"
- * 的语义，硬塞进去会把"排除"变成"随机排除"。跳过否定行的后果是可能多拦一点，
- * 落在"多打扰"那一侧 —— 与元数据默认值 fail-closed 的取向一致。
+ * 不支持否定规则（`!foo`）：`matchSimpleIgnore` 没有后匹配覆盖先匹配的语义。
+ * 跳过否定行只会多拦，方向与 fail-closed 一致。
  */
 export async function loadGitignorePatterns(root: string): Promise<string[]> {
   const sources = ['.gitignore', path.join('.git', 'info', 'exclude')]
@@ -372,12 +349,11 @@ export function defaultHome(): string {
  * 路径解析辅助
  * ------------------------------------------------------------------ */
 
-/** 符号链接解析的最大深度，防 `a → b → a` 这类环把判定挂死。 */
+/** 符号链接解析的最大深度，防链接环。 */
 const MAX_LINK_DEPTH = 8
 
 /**
- * 同步 realpath：只在"目标确实不存在"时返回 undefined。
- * 其他错误（权限、IO、链接环）一律上抛 —— 拿不准就拒绝，不猜。
+ * 同步 realpath：只在目标不存在时返回 undefined，其他错误（权限、IO、链接环）上抛。
  */
 function realpathSyncOrMissing(target: string): string | undefined {
   try {

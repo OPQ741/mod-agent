@@ -1,12 +1,12 @@
 /**
  * 编辑类内置工具（code-editing.md §2 / §2.1）。
  *
- * 默认档是 **search-and-replace**，原因见 code-editing.md §2.2：行号编辑会被插入位移
- * 打乱，AST 编辑在语法坏掉的文件上直接报错（而那恰恰是最需要编辑的文件），
- * unified diff 对格式极敏感，整文件重写在大文件上既费 token 又容易漏掉未要求改的代码。
+ * 默认档是 search-and-replace（code-editing.md §2.2）：行号编辑会被插入位移打乱，
+ * AST 编辑在语法损坏的文件上会报错，unified diff 对格式敏感，
+ * 整文件重写在大文件上费 token 且容易漏改。
  *
- * search-and-replace 最被低估的优势是**幻觉安全**：模型给出文件中不存在的字符串会
- * 直接失败，逼着它重读纠正；而整文件重写会把错误内容静默写进去。
+ * search-and-replace 的另一个优点是防幻觉：模型给出文件中不存在的字符串会直接失败，
+ * 促使它重读；整文件重写则会把错误内容静默写入。
  */
 
 import { promises as fs } from 'node:fs'
@@ -57,7 +57,7 @@ export function createEditFileTool(deps: EditToolDeps): AgentTool<EditFileInput>
     async execute(input, ctx: ToolExecutionContext) {
       const guard = await deps.pathGuard.assertWritable(input.path)
       if (guard.needsApproval) {
-        // "看着像数据、实则是代码"的位置：不静默写，抛给策略层走审批
+        // 看似数据、实为代码的位置：不静默写，抛给策略层走审批
         throw new AppError('TOOL_PERMISSION_DENIED', guard.reason ?? 'Path requires approval')
       }
 
@@ -78,10 +78,7 @@ export function createEditFileTool(deps: EditToolDeps): AgentTool<EditFileInput>
       await fs.writeFile(outcome.path, outcome.content, 'utf8')
       await ctx.editEngine.recordWrite(outcome.path, outcome.content)
       ctx.trackWrite(outcome.path)
-      /**
-       * 前后内容交给主循环：它才是决定"事件里放多少 diff"的地方。
-       * 工具自己不持有 sink，也不该替事件表决定载荷大小。
-       */
+      // 前后内容交给主循环，由它决定事件里放多少 diff
       ctx.trackChange?.({ path: outcome.path, before, after: outcome.content })
 
       const diff = diffText(before, outcome.content, outcome.path)
@@ -152,14 +149,8 @@ export function createWriteFileTool(deps: EditToolDeps): AgentTool<WriteFileInpu
       }
 
       const before = exists ? await fs.readFile(guard.path, 'utf8').catch(() => '') : ''
-      /**
-       * 走 `EditEngine.writeWhole` 而不是直接 `fs.writeFile`。
-       *
-       * 它对已存在的文件强制 read-before-edit 与 mtime 一致性校验，并拒绝整写超过
-       * maxBytes 的大文件。直接写会同时绕过这三道护栏，让"覆盖一个模型从没读过、
-       * 且期间被别人改过"的文件变成静默发生的破坏 —— 而 overwrite:true 正是
-       * 最容易被模型顺手用上的那条路径。
-       */
+      // 走 `EditEngine.writeWhole` 而不是直接 `fs.writeFile`：它对已有文件强制
+      // read-before-edit 与 mtime 校验，并拒绝超过 maxBytes 的整写。直接写会绕过这些护栏。
       const outcome = await ctx.editEngine.writeWhole(guard.path, input.content, {
         maxBytes: input.maxBytes,
       })

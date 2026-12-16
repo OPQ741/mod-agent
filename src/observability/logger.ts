@@ -1,11 +1,10 @@
 /**
  * 结构化日志与指标（observability-evaluation.md §1）。
  *
- * 三条纪律：
- * 1. **日志脱敏**：任何写出去的内容都先过 redactSecrets，密钥不落日志；
- * 2. **正文默认不落盘**：流式文本增量只进 TUI，不写日志；落盘的是生命周期事件；
- * 3. **按决策与阻塞时长建模**：三态决策计数与"等审批的墙钟时间"是能拿去改产品的数，
- *    只记 token 看不出该优化什么。
+ * 约定：
+ * 1. 写出的内容先过 redactSecrets，密钥不落日志；
+ * 2. 流式文本增量只进 TUI，日志只记生命周期事件；
+ * 3. 记录三态决策计数与等审批的墙钟时间，这些数能直接指导产品优化。
  */
 
 import { redactSecrets } from '../shared/sanitize'
@@ -134,10 +133,8 @@ export interface MetricSnapshot {
 }
 
 /**
- * 进程内指标。
- *
- * 除 token / 成本外，必须有：`policy.decision.{allow,ask,deny}` 计数与
- * `approval.blocked_ms`（等审批的墙钟时间）—— 后者是"用户在等 agent"的真实成本。
+ * 进程内指标。除 token / 成本外，还记录 `policy.decision.{allow,ask,deny}` 计数与
+ * `approval.blocked_ms`（等审批的墙钟时间，即用户等待 agent 的成本）。
  */
 export class Metrics {
   private readonly counters = new Map<string, number>()

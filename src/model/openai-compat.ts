@@ -4,9 +4,8 @@
  * 覆盖 OpenAI / DeepSeek / 通义 / Moonshot / 本地 vLLM / Ollama 等一切
  * chat-completions 形状的接口。适配层只做协议映射，不做业务判断。
  *
- * 最容易踩的坑是流式工具调用的分片累积：本实现走非流式，规避了那一类 bug；
- * 真要上流式时，`function.arguments` 是按 chunk 增量到达的，必须按 `index` 分别累积、
- * 拼完整后才能 `JSON.parse`（详见 model-gateway.md §1.2）。
+ * 流式工具调用的 `function.arguments` 按 chunk 增量到达，要按 `index` 分别累积，
+ * 拼完整后才能 `JSON.parse`（model-gateway.md §1.2）。
  */
 
 import { asRecord, numberOr } from '../shared/casts'
@@ -33,7 +32,7 @@ import { buildAuthHeader, type ModelAuthStyle } from '../shared/transport'
 import { degrade, initialDialect, unsupportedParam, type OpenAIDialect } from './dialect'
 import { parseSseJson, readSseEvents } from './streaming'
 
-/** 兼容旧入口：曾经从本模块能拿到这个函数，外部引用不断。 */
+/** 兼容旧入口，保留从本模块导出。 */
 export { parseArgsSafely }
 
 export interface OpenAICompatOptions {
@@ -60,10 +59,6 @@ export class OpenAICompatProvider implements ModelProvider {
   readonly id = 'openai-compat'
   readonly capabilities: ModelCapabilities = {
     toolCalling: true,
-    /**
-     * SSE 流式已实现（`generateStream`），与非流式共用同一段响应解析，
-     * 这条声明有实现支撑。
-     */
     streaming: true,
     structuredOutput: true,
     vision: false,
@@ -81,18 +76,12 @@ export class OpenAICompatProvider implements ModelProvider {
   /**
    * 端点是否接受 `stream_options.include_usage`。
    *
-   * OpenAI 官方认这个字段（不带它，流里就没有 usage 块）；但"兼容"端点对未知
-   * 请求参数的容忍度各不相同，少数实现会直接 400。这是**端点能力**而不是模型
-   * 能力，所以按 provider 实例记忆：一旦被拒，后续所有模型都不带。
+   * 少数兼容端点对未知参数直接返回 400。这是端点能力而非模型能力，
+   * 按 provider 实例记忆：一旦被拒，后续所有模型都不带。
    */
   private streamOptionsSupported = true
 
-  /**
-   * 每个模型的参数方言（字段名、要不要发 temperature 等）。
-   *
-   * 按模型分别记忆：同一进程里 `/model` 可能换成另一家的模型，
-   * 把 A 的降级结论套到 B 上会白白发一个不被支持的字段。
-   */
+  /** 每个模型的参数方言（字段名、是否发 temperature 等），按模型分别记忆，因为 `/model` 可能切到另一家。 */
   private readonly dialects = new Map<string, OpenAIDialect>()
 
   constructor(options: OpenAICompatOptions) {
@@ -117,12 +106,10 @@ export class OpenAICompatProvider implements ModelProvider {
   }
 
   /**
-   * 真流式（SSE）。
+   * SSE 流式。
    *
-   * 与非流式共用 `parseOpenAIResponse`：增量在这里被拼回 chat-completions 的
-   * 原始响应形状（`choices[0].message.tool_calls` 仍是**完整** arguments 字符串），
-   * 所以两条路径的结果逐字段一致。工具参数分片按 `index` 累积 ——
-   * 逐片解析只会得到空参数（见文件顶部那条注释）。
+   * 增量被拼回 chat-completions 的原始响应形状，交给 `parseOpenAIResponse`，
+   * 与非流式结果逐字段一致。工具参数分片按 `index` 累积。
    */
   async *generateStream(
     input: ModelRequest,
@@ -154,10 +141,8 @@ export class OpenAICompatProvider implements ModelProvider {
   /**
    * 发请求，并按 400 报错逐级降级参数。
    *
-   * 只有"参数不被支持"这一类 400 会重发（判据见 `dialect.unsupportedParam`）；
-   * 降级是单调的，最多三次就能退到最保守的组合，所以循环一定收敛。
-   * 成功之后才把结论记下来 —— 失败的请求可能是因为网络或额度，
-   * 拿它去改写方言只会把下一次请求也弄坏。
+   * 只有"参数不被支持"的 400 才重发（判据见 `dialect.unsupportedParam`），
+   * 降级单调，最多三次退到最保守组合。成功后才记录方言，失败可能源于网络或额度。
    */
   private async postWithDialect(
     input: ModelRequest,
@@ -181,11 +166,7 @@ export class OpenAICompatProvider implements ModelProvider {
   }
 
   private async post(body: Record<string, unknown>, signal?: AbortSignal): Promise<Response> {
-    /**
-     * 头的顺序是刻意的：附加头先铺，`authStyle` 生成的鉴权头最后写 ——
-     * 即使有人绕过 schema 校验硬塞了 `Authorization`，也以本次鉴权风格为准，
-     * 不会出现"两个来源各写一个头、谁生效看运气"。
-     */
+    // 附加头先铺，`authStyle` 的鉴权头最后写，同名时以鉴权风格为准
     const headers: Record<string, string> = {
       'content-type': 'application/json',
       ...this.extraHeaders,
@@ -205,7 +186,7 @@ export class OpenAICompatProvider implements ModelProvider {
   }
 }
 
-/** 请求体：非流式与流式只差 `stream` 开关（以及流式时是否要 usage 块），其余字段完全一致。 */
+/** 请求体：非流式与流式只差 `stream` 开关和 usage 块。 */
 function buildOpenAIBody(
   input: ModelRequest,
   dialect: OpenAIDialect,
@@ -220,32 +201,21 @@ function buildOpenAIBody(
   const body: Record<string, unknown> = {
     model: input.model,
     messages,
-    /**
-     * 字段名随模型走：o 系列 / gpt-5 只认 `max_completion_tokens`，
-     * 发 `max_tokens` 会直接 400。`none` 表示上游两个都不认，宁可不发上限，
-     * 也不要为了"看起来完整"再吃一个 400。
-     */
+    // 字段名随模型走：o 系列 / gpt-5 只认 `max_completion_tokens`；`none` 表示两个都不认，不发上限
     ...(input.maxTokens !== undefined && dialect.maxTokens !== 'none'
       ? { [dialect.maxTokens]: input.maxTokens }
       : {}),
     ...(input.temperature !== undefined && dialect.sendTemperature
       ? { temperature: input.temperature }
       : {}),
-    /**
-     * `reasoning_effort` 只在调用方显式给了 effort、且端点没拒绝过它时才发。
-     * 没有 effort 就不发 —— 默认档位由服务商决定，替它选一个反而改变行为。
-     */
+    // `reasoning_effort` 只在调用方给了 effort 且端点没拒绝过时才发，默认档位由服务商决定
     ...(input.effort !== undefined && dialect.sendReasoningEffort
       ? { reasoning_effort: input.effort }
       : {}),
     ...(input.stopSequences ? { stop: input.stopSequences } : {}),
     ...(stream ? { stream: true } : {}),
-    /**
-     * `stream_options.include_usage`：不加这一条，OpenAI 的流里**不会**出现 usage 块，
-     * 流式一次调用的计价就只能靠本地估算（AUD-013）。带上它，官方端点会额外吐一个
-     * `choices: []` 的尾块，里面只有 usage —— 解析侧已经把这个尾块当成普通 chunk
-     * 处理（没有 delta 就只更新 usage），不需要特判。
-     */
+    // `stream_options.include_usage`：不带则 OpenAI 流里没有 usage 块（AUD-013）。
+    // 带上后会多一个只含 usage 的 `choices: []` 尾块，解析侧按普通 chunk 处理即可。
     ...(stream && dialect.includeUsage ? { stream_options: { include_usage: true } } : {}),
   }
   if (input.tools.length > 0) {
@@ -388,9 +358,8 @@ export function parseOpenAIResponse(
 /**
  * 合并 tool_call 分片。
  *
- * 流式响应里 `arguments` 是被切成若干片下发的（`{"pa` + `th":"/a"}`），
- * 同一个 `id` 的分片必须**先拼完整串再解析**；逐片解析只会得到一堆残缺 JSON，
- * 表现为"模型明明调用了工具，参数却总是空的"。
+ * 流式响应里 `arguments` 被切成若干片下发（`{"pa` + `th":"/a"}`），
+ * 同一个 `id` 的分片要先拼完整再解析。
  */
 function accumulateCallFragments(rawCalls: readonly unknown[]): Array<{
   id: string
@@ -435,9 +404,9 @@ interface StreamToolCall {
 /**
  * 把 OpenAI 兼容后端的 SSE 拼回 chat-completions 响应。
  *
- * 每个 chunk 的 `choices[0].delta` 只带"这一片"：`content` 是文本增量，
- * `tool_calls` 是**分片**（同一个 `index` 的 `function.arguments` 要逐片拼接）。
- * 拼完之后交给 `parseOpenAIResponse`，与非流式走完全相同的映射与校验。
+ * 每个 chunk 的 `choices[0].delta` 只带这一片：`content` 是文本增量，
+ * `tool_calls` 是分片（同一 `index` 的 `function.arguments` 逐片拼接）。
+ * 拼完后交给 `parseOpenAIResponse`，与非流式走同一套映射与校验。
  */
 async function* parseOpenAIStream(
   body: ReadableStream<Uint8Array>,
@@ -519,11 +488,7 @@ async function* parseOpenAIStream(
         id: requestId,
         model,
         choices: [{ index: 0, message, finish_reason: finishReason }],
-        /**
-         * 有些兼容端点流式不返回 usage（`stream_options.include_usage` 不被支持）。
-         * 这时用本地估算兜底，并把口径写在注释里：预算门禁本来就是估算，
-         * 宁可有量不等于账单，也不要记 0 让成本门禁形同虚设。
-         */
+        // 部分兼容端点流式不返回 usage，此时用本地估算兜底（预算门禁本就是估算），避免记 0
         usage: usageRaw ?? estimateStreamUsage(input, content, toolCalls),
       },
       input.model,
@@ -544,13 +509,11 @@ function estimateStreamUsage(
 }
 
 /**
- * 流中断时抛出什么（与 Anthropic 侧同语义，判据不同）。
+ * 流中断时的错误（语义同 Anthropic 侧，判据不同）。
  *
- * chat-completions 的分片协议**没有**"某个 tool_call 结束"信号：
- * 参数分片只有靠 `finish_reason` 出现才算收齐。所以只有已经看到
- * `finish_reason` 时，才敢把累积出的调用当成"完整"交出去；
- * 更早的断流一律没有可恢复的工具块 —— 这时宁可整轮失败，
- * 也不能把半截参数当成调用补进历史（模型会以为它执行过）。
+ * chat-completions 没有"某个 tool_call 结束"的信号，参数只有在出现
+ * `finish_reason` 后才算收齐。所以只有已见到 `finish_reason` 才把累积的调用当完整交出，
+ * 更早的断流没有可恢复的工具块，避免把半截参数补进历史。
  */
 function interruptedOpenAIStream(
   err: unknown,

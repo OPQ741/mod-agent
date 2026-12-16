@@ -1,10 +1,9 @@
 /**
  * 内置 MCP 预设。
  *
- * 预设只解决"接什么、怎么启动"，不改变 MCP 的信任边界：
- * 外部工具仍然注册成 `mcp__<server>__<tool>`，默认 `external_side_effect`，
- * 调用前仍要显式放行。显式写在 `mcpServers` 的同名 server 永远优先，
- * 这样用户想换 endpoint、加 header 或本地起服务时不必关掉预设。
+ * 预设只决定接什么、怎么启动，不改变 MCP 的信任边界：
+ * 外部工具仍注册成 `mcp__<server>__<tool>`，默认 `external_side_effect`，调用前仍要显式放行。
+ * `mcpServers` 里的同名 server 优先，方便用户换 endpoint 或加 header。
  */
 
 import type { McpHttpConfig, McpServerConfig, McpStdioConfig } from './client'
@@ -13,7 +12,7 @@ export type McpPresetName = 'browser' | 'github'
 
 export interface ResolvedMcpServers {
   servers: Record<string, McpServerConfig>
-  /** 预设被跳过或降级的原因；进日志/doctor，不静默吞掉。 */
+  /** 预设被跳过或降级的原因，进日志/doctor。 */
   warnings: string[]
 }
 

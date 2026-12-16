@@ -8,12 +8,11 @@
  *   第 2 层  折叠旧 observation（超过最近 5 轮的各折叠成一行）
  *   第 3 层  LLM 摘要（兜底档，可插拔）
  *
- * 两条硬约束：
- * 1. **只在 turn boundary 触发** —— 中途压缩会让工具调用配对断裂；
- * 2. **绝不破坏 tool_use 与 tool_result 的配对**。配对错了，模型会收到它没请求过的结果。
+ * 两条约束：
+ * 1. 只在 turn boundary 触发，中途压缩会让工具调用配对断裂。
+ * 2. 不破坏 tool_use 与 tool_result 的配对。
  *
- * 另外，"压缩"与"前缀缓存"互相矛盾：裁剪历史会改变已缓存的前缀。所以触发阈值
- * 做成配置项，让调用方按缓存热度权衡（model-gateway.md §5.2）。
+ * 裁剪历史会改变已缓存的前缀，所以触发阈值做成配置项，由调用方按缓存热度权衡（model-gateway.md §5.2）。
  */
 
 import { estimateTokens } from '../shared/tokens'
@@ -64,9 +63,9 @@ export function shouldCompact(
  *
  * 保序不变量：
  * - 第 0 条（system）永远保留；
- * - 所有连续前置 user（环境块 + 用户请求 + 规则）永远保留 —— 这是"目标漂移"的第一道防线；
+ * - 所有连续前置 user（环境块 + 用户请求 + 规则）永远保留，防止目标漂移；
  * - 末尾若干轮完整保留；
- * - 中间部分按轮折叠，但**成对**处理：一次 tool_use 与它的 tool_result 同进同出。
+ * - 中间部分按轮折叠，tool_use 与它的 tool_result 成对处理。
  */
 export async function compact(
   messages: readonly ModelMessage[],
@@ -88,9 +87,7 @@ export async function compact(
 
   const head = takeHead(messages)
   const tail = takeTail(messages, keepRecent)
-  // 尾区起点**不得早于头区**：消息很短时（比如整个会话只有两三轮），
-  // 尾区会一路推到开头，与头区重叠 —— 拼回去就会把首条 user 重复一遍，
-  // 表现为"压缩后消息反而变多了"。
+  // 尾区起点不得早于头区：消息很短时两者会重叠，首条 user 会被重复。
   const tailStart = Math.max(head.count, messages.length - tail.count)
   const middle = messages.slice(head.count, tailStart)
   const tailMessages = messages.slice(tailStart)
@@ -118,7 +115,7 @@ export async function compact(
       continue
     }
     if (message.role === 'assistant' && containsOnlyToolUse(message)) {
-      // 与它的结果一起折叠：只留一行轨迹，不留下悬空的 tool_use
+      // 与它的结果一起折叠，不留悬空的 tool_use
       folded += 1
       const blocks = Array.isArray(message.content) ? message.content : []
       const calls = blocks.filter(
@@ -142,12 +139,8 @@ export async function compact(
   let summary: string | undefined
   let droppedRounds = 0
 
-  // 规则式还不够：调用兜底摘要器把中段压成一段，仍然保持配对完整。
-  //
-  // 两个"不做"的条件，都是踩过的坑：
-  // - 中段为空时调用摘要毫无收益，只是白烧一次调用；
-  // - 摘要器返回空串（模型拒绝 / 网络失败被调用方吞掉）时**必须回落规则折叠**，
-  //   否则会把中段整段删掉、只留一个空的 `<context-compacted>` —— 那不是压缩，是丢历史。
+  // 规则式还不够时，调用兜底摘要器把中段压成一段。
+  // 中段为空不调用；摘要器返回空串（失败被调用方吞掉）时回落规则折叠，不能只留空的 `<context-compacted>`。
   if (middle.length > 0 && options.summarizer && afterTokens > options.contextWindowTokens * 0.6) {
     const summaryText = (await options.summarizer(middle)).trim()
     if (summaryText.length > 0) {
@@ -180,7 +173,7 @@ export async function compact(
 const MAX_FOLD_CHARS = 220
 /** 工具失败统一渲染成 `Error [CODE]: message`（见 renderToolResultForModel）。 */
 const ERROR_CODE_RE = /^Error \[([A-Z0-9_]+)\]/u
-/** 大结果落盘后输出对象里带 `uri`；这是唯一的回读入口。 */
+/** 大结果落盘后输出对象里带 `uri`，是回读入口。 */
 const ARTIFACT_URI_RE = /"uri"\s*:\s*"([^"]+)"/u
 const PERSISTED_TO_RE = /persisted to ([^\s."]+)/u
 
@@ -243,11 +236,9 @@ function toolTarget(input: Record<string, unknown> | undefined): string | undefi
 }
 
 /**
- * 把一条 observation 折成**结构化一行**：工具名 / 目标 / 状态 / 诊断首段 / 落盘产物。
+ * 把一条 observation 折成结构化一行：工具名 / 目标 / 状态 / 诊断首段 / 落盘产物。
  *
- * 纯文本摘要会把 `file:line`、错误码、artifact uri 压丢 —— 这几样正是"事后要回读"
- * 的锚点。保留它们，模型才知道"这个文件我读过、这次是 TEST_FAILED、完整输出在哪个路径"，
- * 不必靠猜或重新跑一遍。
+ * 保留 `file:line`、错误码、artifact uri，模型事后才知道读过什么、哪里失败、完整输出在哪。
  */
 export function foldObservation(
   text: string,
@@ -313,12 +304,12 @@ function takeTail(
     }
     index -= 1
   }
-  // 回退到该 assistant 之前，确保不切断它的 tool_result
+  // 回退到发起该结果的 assistant 之前，不切断 tool_result
   let start = Math.max(0, index)
   for (let i = messages.length - 1; i > start; i -= 1) {
     const message = messages[i]
     if (message && (message.role === 'tool' || isToolResultUser(message))) {
-      // 结果消息必须留在尾部，往前推 start 直到它的发起 assistant 也在
+      // 结果消息留在尾部时，start 前推到发起它的 assistant
       start = Math.min(start, findOwningAssistant(messages, i))
     }
   }
@@ -356,7 +347,6 @@ export function oneLineDigest(text: string): string {
 
 /**
  * 去重：连续完全相同的 user / tool 消息只留一条。
- * （模型偶尔会重复回灌同一段内容，去重是零成本的纯收益。）
  */
 export function dedupeMessages(messages: readonly ModelMessage[]): ModelMessage[] {
   const out: ModelMessage[] = []
