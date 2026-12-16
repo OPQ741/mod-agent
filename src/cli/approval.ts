@@ -185,8 +185,15 @@ export async function resolveWorkspaceTrust(
   )
   if (storeError) io.err('  信任记录不可用；本次可以临时信任，但无法保存长期信任。\n')
   io.err('  1) 仅本次加载   2) 始终信任此工作区   3) 不加载项目设置\n')
-  const answer = (await io.ask('选择 [默认 3]：'))?.trim() ?? ''
-  if (answer === '1') return true
+  // NFKC 归一化：中文输入法下输入的 "２" 是全角字符，不归一化会被当成无法识别的输入
+  const answer = ((await io.ask('选择 [默认 3]：')) ?? '').normalize('NFKC').trim()
+  if (answer === '1') {
+    io.err(
+      '[工作区信任] 本次已加载项目设置，但仅对本次运行有效，下次启动仍会询问。' +
+        '需要长期生效请选 2，或运行 mod trust --yes。\n',
+    )
+    return true
+  }
   if (answer === '2') {
     if (storeError) {
       io.err('[工作区信任] 信任记录不可用，未保存长期信任；项目设置不会加载。\n')
@@ -194,7 +201,7 @@ export async function resolveWorkspaceTrust(
     }
     try {
       await store.trustWorkspace(options.workspaceRoot)
-      io.err('[工作区信任] 已保存当前工作区信任。\n')
+      io.err('[工作区信任] 已保存当前工作区信任。记录文件：~/.mod/trust-store.json\n')
       return true
     } catch (error) {
       io.err(
@@ -204,6 +211,9 @@ export async function resolveWorkspaceTrust(
       )
       return false
     }
+  }
+  if (answer !== '' && answer !== '3') {
+    io.err(`[工作区信任] 无法识别 "${answer}"，按不加载项目设置处理（不保存信任）。\n`)
   }
   return false
 }

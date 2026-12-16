@@ -235,6 +235,7 @@ describe('approval · 工作区信任', () => {
     expect(once.stderrText()).toContain(`  - ${path.join('.mod', 'settings.json')}`)
     expect(once.stderrText()).toContain('  - settings.local.json')
     expect(once.stderrText()).toContain('它们仍不能绕过 MCP 单独启动审批。')
+    expect(once.stderrText()).toContain('仅对本次运行有效，下次启动仍会询问')
     await expect(new TrustStore(home.root).isWorkspaceTrusted(workspace.root)).resolves.toBe(false)
 
     const always = createMemoryIo({ isTty: true, answers: ['2'] })
@@ -242,10 +243,21 @@ describe('approval · 工作区信任', () => {
       resolveWorkspaceTrust(always, { workspaceRoot: workspace.root, homeDir: home.root }),
     ).resolves.toBe(true)
     expect(always.stderrText()).toContain('已保存当前工作区信任。')
+    expect(always.stderrText()).toContain('~/.mod/trust-store.json')
     await expect(new TrustStore(home.root).isWorkspaceTrusted(workspace.root)).resolves.toBe(true)
   })
 
-  it('3 / 回车 / 乱码都按不加载（fail-closed）', async () => {
+  it('全角数字 "２" 按 2 处理（中文输入法下仍能保存长期信任）', async () => {
+    await writeProjectSettings()
+    const io = createMemoryIo({ isTty: true, answers: ['２'] })
+    await expect(
+      resolveWorkspaceTrust(io, { workspaceRoot: workspace.root, homeDir: home.root }),
+    ).resolves.toBe(true)
+    expect(io.stderrText()).toContain('已保存当前工作区信任。')
+    await expect(new TrustStore(home.root).isWorkspaceTrusted(workspace.root)).resolves.toBe(true)
+  })
+
+  it('3 / 回车 / 乱码都按不加载（fail-closed），乱码要给出明确提示', async () => {
     await writeProjectSettings()
     for (const answer of ['3', '', 'x']) {
       const io = createMemoryIo({ isTty: true, answers: [answer] })
@@ -253,6 +265,8 @@ describe('approval · 工作区信任', () => {
         resolveWorkspaceTrust(io, { workspaceRoot: workspace.root, homeDir: home.root }),
         `answer=${answer}`,
       ).resolves.toBe(false)
+      if (answer === 'x') expect(io.stderrText()).toContain('无法识别 "x"')
+      else expect(io.stderrText()).not.toContain('无法识别')
     }
   })
 
