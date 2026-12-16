@@ -14,7 +14,7 @@
  * 3. 这四个目录下的每个 .ts/.mts/.cts 文件都真的进了编译列表 ——
  *    防止有人用 `exclude` 或改 include 把某个文件"排除在检查之外"。
  *
- * 用法：node scripts/verify-tsconfig-guard.mjs
+ * 用法：node scripts/verify/verify-tsconfig-guard.mjs
  * 退出码：任一检查不通过时为 1。
  */
 
@@ -24,7 +24,7 @@ import { fileURLToPath } from 'node:url'
 
 import ts from 'typescript'
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const configPath = join(root, 'tsconfig.json')
 
 /**

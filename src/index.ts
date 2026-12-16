@@ -33,7 +33,7 @@ export { CliSession } from './cli/session'
 export { createProcessIo, createMemoryIo } from './cli/io'
 export type { CliIo } from './cli/io'
 export { createInteractivePrompter, createDenyResolver } from './cli/approval'
-export { parseOutputFormat, renderEventText, buildJsonResult } from './cli/render'
+export { parseOutputFormat, renderEventText, buildJsonResult } from './cli/ui/render'
 
 /* 模型层 */
 export { ModelGateway, backoffDelay } from './model/gateway'

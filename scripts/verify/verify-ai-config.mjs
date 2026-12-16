@@ -19,7 +19,7 @@
  * 5. 入口文件里引用的 `pnpm run xxx` 必须存在于 package.json，且不许再出现 `npm run`；
  * 6. `lint` 汇总包含 `lint:ai`，且指向本文件。
  *
- * 用法：node scripts/verify-ai-config.mjs
+ * 用法：node scripts/verify/verify-ai-config.mjs
  * 退出码：存在漂移时为 1。
  */
 
@@ -27,7 +27,7 @@ import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from '
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 const scripts = pkg.scripts ?? {}
 const problems = []
@@ -215,8 +215,8 @@ for (const file of entryFiles) {
 }
 
 // ---- 6. lint 汇总必须包含 lint:ai ----
-if (scripts['lint:ai'] !== 'node scripts/verify-ai-config.mjs') {
-  fail('package.json 的 lint:ai 必须指向 scripts/verify-ai-config.mjs')
+if (scripts['lint:ai'] !== 'node scripts/verify/verify-ai-config.mjs') {
+  fail('package.json 的 lint:ai 必须指向 scripts/verify/verify-ai-config.mjs')
 }
 if (typeof scripts.lint !== 'string' || !scripts.lint.includes('lint:ai')) {
   fail('lint 汇总脚本没有包含 lint:ai：新增校验不挂进 lint 就等于没有')

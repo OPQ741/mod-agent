@@ -358,11 +358,11 @@ pnpm run docs        # 本地预览文档站，http://localhost:5173
 
 三条与"检查强度"直接相关的事：
 
-- `pnpm run typecheck` 覆盖 `src/`、`tests/`、`evals/`、`scripts/` 与 `docs/.vitepress/`；`scripts/verify-tsconfig-guard.mjs` 会核对每个源文件都进了编译列表，防止用 `exclude` 把文件排除在检查之外。
+- `pnpm run typecheck` 覆盖 `src/`、`tests/`、`evals/`、`scripts/` 与 `docs/.vitepress/`；`scripts/verify/verify-tsconfig-guard.mjs` 会核对每个源文件都进了编译列表，防止用 `exclude` 把文件排除在检查之外。
 - 除了 `strict`，还开了 `noUncheckedIndexedAccess`、`noUnusedLocals` / `noUnusedParameters`、`noImplicitReturns`、`noUncheckedSideEffectImports`。改小任何一项都会被 `pnpm run lint:tsconfig` 拦下 —— 严格档位当契约对待。
 - `pnpm run lint:eslint` 走类型感知规则（`no-floating-promises`、`no-misused-promises`、`switch-exhaustiveness-check`、`no-base-to-string` 等），`pnpm run lint:types` 禁止 `@ts-ignore` / `@ts-nocheck` / 裸 `@ts-expect-error` 与 `src/` 里的 `any` 逃逸。
 - `exactOptionalPropertyTypes` 是开着的。约定：**接口一律写 `?: T`**（不要为了通过检查写成 `?: T | undefined`），"这次没有值"在赋值处用 `...(x !== undefined ? { x } : {})` 折叠成"没有这个键"。需要"有值/没值"两种形态都表达时，用判别式联合（`{ db: X; reason?: undefined } | { db?: undefined; reason: string }`），让 `if (!x.db)` 之后另一支的字段自动变窄。
-- 外部数据（DB 读回、MCP / SSE wire、Worker 消息、JSON 列、`package.json`）一律先过 `src/shared/guards.ts`（`isRecord` / `stringField` / `numberField` / `parseEnum`）或 Zod schema，不要用 `as` 把 `unknown` 直接说成某个接口。`is` 谓词只保留在**真的做了运行时检查**的地方；只凭一个 `type` 字段就把整个结构断言成某接口的写法，应改成 `isRecord` + 逐字段取值。`sqlite.ts` 的行类型与 `cli/render.ts` 的 `payloadOf` 是仅存的有意保留，注释里写了理由。
+- 外部数据（DB 读回、MCP / SSE wire、Worker 消息、JSON 列、`package.json`）一律先过 `src/shared/guards.ts`（`isRecord` / `stringField` / `numberField` / `parseEnum`）或 Zod schema，不要用 `as` 把 `unknown` 直接说成某个接口。`is` 谓词只保留在**真的做了运行时检查**的地方；只凭一个 `type` 字段就把整个结构断言成某接口的写法，应改成 `isRecord` + 逐字段取值。`sqlite.ts` 的行类型与 `cli/ui/render.ts` 的 `payloadOf` 是仅存的有意保留，注释里写了理由。
 
 日常循环按 §8 的口径走：先给模块补一条最小可验证用例，再写实现，`runtime` 每加一条分支就同时加一条 `ScriptedProvider` 脚本。仓库协作那部分（husky 钩子、Conventional Commits、默认分支 `master` 与 squash merge、文档站标题不能动）见根目录 `CONTRIBUTING.md` 与 `AGENTS.md`，本文不重复。
 

@@ -20,7 +20,7 @@
     "MD034": false,
     // 页内锚点由 VitePress 自定义 slugify 生成（数字开头加下划线、
     // 标点转横线），与 GitHub 算法不一致；锚点有效性改由
-    // scripts/verify-doc-links.mjs 按 VitePress 规则校验
+    // scripts/verify/verify-doc-links.mjs 按 VitePress 规则校验
     "MD051": false,
     // 允许多个连续引用块（VitePress 自定义容器旁的引用）
     "MD028": false,

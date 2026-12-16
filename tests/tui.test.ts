@@ -10,8 +10,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { createMemoryIo } from '../src/cli/io'
-import { runRepl } from '../src/cli/repl'
-import { createScrollbackTuiIo, createTuiIo } from '../src/cli/tui'
+import { runRepl } from '../src/cli/ui/repl'
+import { createScrollbackTuiIo, createTuiIo } from '../src/cli/ui/tui'
 import type { CliSession } from '../src/cli/session'
 import { AppError } from '../src/shared/errors'
 

@@ -19,7 +19,7 @@ import { promisify } from 'node:util'
 
 import { runCli } from '../src/cli/index'
 import { createMemoryIo } from '../src/cli/io'
-import { renderEventText, parseOutputFormat, buildJsonResult } from '../src/cli/render'
+import { renderEventText, parseOutputFormat, buildJsonResult } from '../src/cli/ui/render'
 import { createInteractivePrompter, createDenyResolver } from '../src/cli/approval'
 import { EXIT_ERROR, EXIT_OK, EXIT_BLOCKED } from '../src/runtime/driver'
 import { SqliteStore } from '../src/store/sqlite'

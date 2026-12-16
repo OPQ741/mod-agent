@@ -18,7 +18,7 @@ import {
   renderEventText,
   renderFinalText,
   type JsonResult,
-} from '../src/cli/render'
+} from '../src/cli/ui/render'
 import type {
   TaskEvent,
   TaskEventPayloads,

@@ -8,7 +8,7 @@
 
     // ——— 类型检查强度 ———
     // 这一组是全项目的底线：任何一项被关掉，`pnpm run typecheck` 都会漏掉一整类错误。
-    // `scripts/verify-tsconfig-guard.mjs` 会校验它们仍然开着，防止"为了过 CI"悄悄放宽。
+    // `scripts/verify/verify-tsconfig-guard.mjs` 会校验它们仍然开着，防止"为了过 CI"悄悄放宽。
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,

@@ -6,19 +6,19 @@
  * 交互与 headless 的语义保持一致。
  */
 
-import { EXIT_BLOCKED, EXIT_OK, type DriveResult } from '../runtime/driver'
+import { EXIT_BLOCKED, EXIT_OK, type DriveResult } from '../../runtime/driver'
 import {
   OUTPUT_STYLES,
   OutputStyleSchema,
   TaskModeSchema,
   type OutputStyle,
   type TaskMode,
-} from '../shared/contracts'
-import { createInteractivePrompter } from './approval'
-import { AppError } from '../shared/errors'
-import type { CliIo } from './io'
+} from '../../shared/contracts'
+import { createInteractivePrompter } from '../approval'
+import { AppError } from '../../shared/errors'
+import type { CliIo } from '../io'
 import type { TuiIo } from './tui'
-import type { CliSession } from './session'
+import type { CliSession } from '../session'
 
 export interface ReplOptions {
   session: CliSession

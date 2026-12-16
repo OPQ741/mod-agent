@@ -8,7 +8,7 @@
  * 会误报这些链接。本脚本按 VitePress 1.x 的真实 slug 规则计算锚点，
  * 校验「#fragment」「./xxx.md#fragment」「/xxx#fragment」三类链接。
  *
- * 用法：node scripts/verify-doc-links.mjs
+ * 用法：node scripts/verify/verify-doc-links.mjs
  * 退出码：存在失效链接时为 1。
  */
 
@@ -17,7 +17,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
-const docsRoot = resolve(scriptDir, '..', 'docs')
+const docsRoot = resolve(scriptDir, '..', '..', 'docs')
 
 // ---- 与 VitePress 1.x 完全一致的 slugify 实现 ----
 // 来源：vitepress/dist/node chunk 中的 slugify（rControl / rSpecial / rCombining）

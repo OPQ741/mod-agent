@@ -8,5 +8,9 @@ export default {
   // 数据与样式类文件：仅格式化（注意：prettier 不支持 svg，故单独排除）
   '*.{json,jsonc,yml,yaml,css,scss,html,xml}': ['prettier --write'],
   // Markdown：Prettier 格式化 + markdownlint 修复 + VitePress 链接校验
-  '*.md': ['prettier --write', 'markdownlint-cli2 --fix', 'node scripts/verify-doc-links.mjs'],
+  '*.md': [
+    'prettier --write',
+    'markdownlint-cli2 --fix',
+    'node scripts/verify/verify-doc-links.mjs',
+  ],
 }

@@ -6,9 +6,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { createPalette } from '../src/cli/color'
-import { formatDiffStat, renderDiffBlock } from '../src/cli/diff'
-import { displayWidth } from '../src/cli/text'
+import { createPalette } from '../src/cli/ui/color'
+import { formatDiffStat, renderDiffBlock } from '../src/cli/ui/diff'
+import { displayWidth } from '../src/cli/ui/text'
 
 const plain = createPalette(false)
 const colored = createPalette(true)

@@ -173,15 +173,15 @@ Hook 必须在策略判定之前：钩子能改写入参，先判定后执行会
 | `skills`        | 87.6%  | `model`   | 92.9%  |
 | `sandbox`       | 87.9%  | `store`   | 90.1%  |
 
-`policy` 91.8%、`context` 93.7%、`patch` 96.1%、`validation` 98.2%、`worktree` 90.7%，安全与上下文这两块覆盖最高。最薄的是入口装配与少数重型模块：`cli/main.ts` 0%（1 行入口，不可测）、`cli/index.ts` 47.5%（剩下的主要是 `main()` 的进程级逻辑）、`cli/tui.ts` 84.1%、`policy/pathguard.ts` 84.5%；`model/anthropic.ts` 已从 83.7% 抬到 87.8%，`model/openai-compat.ts` 从 85.0% 抬到 92.8%，`message-blocks.ts` 与 `cli/setup.ts` 已到 100%。
+`policy` 91.8%、`context` 93.7%、`patch` 96.1%、`validation` 98.2%、`worktree` 90.7%，安全与上下文这两块覆盖最高。最薄的是入口装配与少数重型模块：`cli/main.ts` 0%（1 行入口，不可测）、`cli/index.ts` 47.5%（剩下的主要是 `main()` 的进程级逻辑）、`cli/ui/tui.ts` 84.1%、`policy/pathguard.ts` 84.5%；`model/anthropic.ts` 已从 83.7% 抬到 87.8%，`model/openai-compat.ts` 从 85.0% 抬到 92.8%，`message-blocks.ts` 与 `cli/setup.ts` 已到 100%。
 
 分支覆盖 77.65% 比行覆盖更能反映缺口，剩下的大头在防御性分支（超时、断流、并发冲突的 `catch` 路径）与重型模块：`runtime/loop/tools.ts`（54 个未命中分支，72.7%）、`tools/builtin/repo.ts`（36 / 78.8%）、`mcp/trust.ts`（28 / 77.8%）、`mcp/http-security.ts`（25.2% 未命中）与 `policy/pathguard.ts`。P1 已把 `tools/builtin/command.ts` 抬到 93.8%、`cli/execute/worktree.ts` 86.3%、`cli/set-key.ts` 94.4%；P2 补了模型适配器的消息映射与构造期错误分支。下一轮优先补 `loop/tools.ts` 的并行审批与 `policyDomains` 分支。
 
 **6. ✅ 类型检查强度已收口（2026-12-11 落地）。** 三件事一起做，缺一件类型检查都不完整：
 
 - 类型感知 lint：`eslint.config.mjs` 从 `recommended` 换成 `recommendedTypeChecked`，TS 文件经 `projectService` 接入 tsconfig，`.mjs` 脚本明确走 `disableTypeChecked`（否则会以"文件不在 project 里"报错，把真问题埋掉）。
-- 严格档位写入契约：`tsconfig.json` 增补 `noUnusedLocals` / `noUnusedParameters` / `noImplicitReturns` / `allowUnreachableCode: false` / `allowUnusedLabels: false` / `noUncheckedSideEffectImports` / `moduleDetection: force`，并把 `evals/` 纳入 include。`scripts/verify-tsconfig-guard.mjs` 校验这 14 项档位仍开着、且四个源目录的每个 `.ts` 都在编译列表里。
-- 载荷类型有唯一来源：`shared/contracts.ts` 新增 `TaskEventPayloads`，`EventSink.emit` / `Runtime.appendEvent` 按事件类型约束载荷；`cli/render.ts` 与 `runtime/driver.ts` 只在读库边界收窄一次。顺带修掉三处真 bug：`retry.api` 读的是不存在的 `delayMs`/`reason`、计划文件里 `[object Object]` 的验证项、以及发了却没声明的 `approval.expired`（`tests/event-contract.test.ts` 现在双向校验）。
+- 严格档位写入契约：`tsconfig.json` 增补 `noUnusedLocals` / `noUnusedParameters` / `noImplicitReturns` / `allowUnreachableCode: false` / `allowUnusedLabels: false` / `noUncheckedSideEffectImports` / `moduleDetection: force`，并把 `evals/` 纳入 include。`scripts/verify/verify-tsconfig-guard.mjs` 校验这 14 项档位仍开着、且四个源目录的每个 `.ts` 都在编译列表里。
+- 载荷类型有唯一来源：`shared/contracts.ts` 新增 `TaskEventPayloads`，`EventSink.emit` / `Runtime.appendEvent` 按事件类型约束载荷；`cli/ui/render.ts` 与 `runtime/driver.ts` 只在读库边界收窄一次。顺带修掉三处真 bug：`retry.api` 读的是不存在的 `delayMs`/`reason`、计划文件里 `[object Object]` 的验证项、以及发了却没声明的 `approval.expired`（`tests/event-contract.test.ts` 现在双向校验）。
 
 `npm run lint` 里新增 `lint:tsconfig` / `lint:types` / `lint:package` 三道守卫，CI 的 lint job 同步执行。
 
@@ -190,8 +190,8 @@ Hook 必须在策略判定之前：钩子能改写入参，先判定后执行会
 - 开关与写法：`tsconfig.json` 打开 `exactOptionalPropertyTypes`（`verify-tsconfig-guard.mjs` 的档位清单增至 15 项）。接口一律写 `?: T`，禁止为了通过检查而写成 `?: T | undefined`；"可能没有值"在赋值处用 `...(x !== undefined ? { x } : {})` 折叠成"没有这个键"。唯一例外是 `McpStdioConfig.transport`——它直接来自 Zod `.optional()` 的推断，用 `type StdioTransport = 'stdio' | undefined` 别名收口。
 - 判别式联合代替裸 `undefined`：`OpenDatabaseResult` / `OpenResult` 改成 `{ db: X; reason?: undefined } | { db?: undefined; reason: string }`，`if (!opened.db)` 之后 `reason` 必为字符串；`TaskEvent.parentCallId` 改为必填 `string | null`。
 - 修出一个真 bug：`{ ...DEFAULT_BUDGET, ...settings.budget }` 会被配置里显式的 `undefined` 抹掉默认预算。改为 `runtime/budget.ts` 的 `mergeBudget(base, ...layers)`（`BudgetLayer` 映射类型允许 `undefined`，逐字段 `??`），`tests/runtime.test.ts` 有对应回归用例。
-- 断言收敛：新增 `shared/guards.ts`（`isRecord` / `errnoCode` / `stringField` / `numberField` / `parseEnum`），删掉 `cli/tui.ts`、`mcp/trust.ts`、`config/settings.ts`、`shared/casts.ts` 四份重复的 `isPlainObject`；`(err as NodeJS.ErrnoException).code` 全部换成 `errnoCode()`；DB 枚举列改 `parseEnum`（失败即 `INTERNAL_ERROR`，不再把脏值当枚举用）；`sqlite.ts` 的 `getTask(...) as TaskState` 改 `requireTask()`（读不回来就是内部错误，不让 `undefined` 流下去）；MCP wire 数据、SSE 载荷、Worker 消息、TS AST 字段全部改运行时判形状。新增 `ModelMessageSchema`，`session_messages.content_json` 读回时校验。
-- 保留的 `as`（有意为之）：`cli/render.ts` 的 `payloadOf`（19 种载荷的编译期唯一来源，集中在一处）、`mcp/client.ts` 的子 schema 递归入口、`shared/json-schema.ts` 的 Zod 返回值、`tools/registry.ts` 的逆变规则、`store/driver.ts` 的动态 import、以及 `sqlite.ts` 里"自己 schema、自己 SELECT"的行类型。前四处都在注释里写了为什么不能用守卫替代。
+- 断言收敛：新增 `shared/guards.ts`（`isRecord` / `errnoCode` / `stringField` / `numberField` / `parseEnum`），删掉 `cli/ui/tui.ts`、`mcp/trust.ts`、`config/settings.ts`、`shared/casts.ts` 四份重复的 `isPlainObject`；`(err as NodeJS.ErrnoException).code` 全部换成 `errnoCode()`；DB 枚举列改 `parseEnum`（失败即 `INTERNAL_ERROR`，不再把脏值当枚举用）；`sqlite.ts` 的 `getTask(...) as TaskState` 改 `requireTask()`（读不回来就是内部错误，不让 `undefined` 流下去）；MCP wire 数据、SSE 载荷、Worker 消息、TS AST 字段全部改运行时判形状。新增 `ModelMessageSchema`，`session_messages.content_json` 读回时校验。
+- 保留的 `as`（有意为之）：`cli/ui/render.ts` 的 `payloadOf`（19 种载荷的编译期唯一来源，集中在一处）、`mcp/client.ts` 的子 schema 递归入口、`shared/json-schema.ts` 的 Zod 返回值、`tools/registry.ts` 的逆变规则、`store/driver.ts` 的动态 import、以及 `sqlite.ts` 里"自己 schema、自己 SELECT"的行类型。前四处都在注释里写了为什么不能用守卫替代。
 
 验证：`npx tsc --noEmit` 0 错误、`npm run lint`（含 15 项档位守卫）、`npm test` 815 通过 / 4 跳过、`npm run build:all`、`npm run eval` 全绿。
 
@@ -211,7 +211,7 @@ Hook 必须在策略判定之前：钩子能改写入参，先判定后执行会
 
 > 环境教训：早期在旧 `node_modules`（vitest 3.2.7，而 lockfile 是 5.1.2）上跑全量时，`worktree-review.test.ts` 有一条会撞 30 s 超时；`npm install` 把依赖对齐 lockfile 后，同一套用例在 vitest 5.1.2 下 0 失败。遇到数字异常，先确认 `npm ls vitest` 与 lockfile 一致，再排查用例。
 
-**8. ✅ 文档与代码的漂移（2026-12-10 已修）。** `docs/architecture.md` §5 原列 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/`，`src/` 下都不存在。现在 §5 是实际结构 + 单列"设计稿里有、代码里没有"（TUI 在 `cli/tui.ts`，计划逻辑在 `tools/builtin/plan.ts` + plan 模式，Skills 在 `.mod/skills`），§4 技术选型逐行改成代码里真在用的值；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。取舍过程记在 [ADR_2026-12-10_TECH_SELECTION.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md)。
+**8. ✅ 文档与代码的漂移（2026-12-10 已修）。** `docs/architecture.md` §5 原列 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/`，`src/` 下都不存在。现在 §5 是实际结构 + 单列"设计稿里有、代码里没有"（TUI 在 `cli/ui/tui.ts`，计划逻辑在 `tools/builtin/plan.ts` + plan 模式，Skills 在 `.mod/skills`），§4 技术选型逐行改成代码里真在用的值；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。取舍过程记在 [ADR_2026-12-10_TECH_SELECTION.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md)。
 
 **10. ✅ 词法检索加探测式 ripgrep（2026-12-10 落地，ADR 决策 2）。** 内置 `walk()` 只按目录名过滤、不读 `.gitignore`、有 10,000 文件上限，大仓库会把预算花在产物目录上。现在 `repo.search_text` 先探 `rg --version`：可用就走 rg（`-c` 取精确计数 + `-n` 取正文，两轮），不可用或输出不可解析就回退内置实现，两条路结果形状一致，响应里用 `engine` 标注走的哪条。逃生阀是 `MOD_AGENT_DISABLE_RIPGREP=1`。回归证据：`tests/repo-search-ripgrep.test.ts` 11 条（fake runner 回放 rg 输出，不依赖机器装没装 rg）。
 

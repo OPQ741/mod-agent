@@ -11,7 +11,7 @@
  *
  * 用法：
  *   - 由 `package.json` 的 `preinstall` 自动调用，不需要手动跑；
- *   - 直接 `node scripts/verify-package-manager.mjs` 只做静态检查（锁文件与 packageManager 字段）。
+ *   - 直接 `node scripts/verify/verify-package-manager.mjs` 只做静态检查（锁文件与 packageManager 字段）。
  *
  * 逃生阀：`MOD_AGENT_ALLOW_FOREIGN_PM=1`。只在迁移排查、紧急发布这类场景用，
  * 用完之后要补一次 `pnpm install` 把锁文件拉回正轨。
@@ -23,7 +23,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const userAgent = process.env['npm_config_user_agent'] ?? ''
 // user agent 形如 `pnpm/12.25.1 npm/? node/v22.23.2 win32 x64`
 const agentName = /^([^\s/]+)\//.exec(userAgent)?.[1] ?? ''
@@ -32,7 +32,7 @@ const bypassed = process.env['MOD_AGENT_ALLOW_FOREIGN_PM'] === '1'
 const problems = []
 
 // ---- 1. 包管理器身份 ----
-// 直接 `node scripts/verify-package-manager.mjs` 时 userAgent 为空：这不是包管理器调用，
+// 直接 `node scripts/verify/verify-package-manager.mjs` 时 userAgent 为空：这不是包管理器调用，
 // 只做下面的静态检查，不判身份。
 if (agentName && agentName !== 'pnpm') {
   problems.push(

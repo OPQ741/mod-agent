@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks'
-import { createScrollbackTuiIo } from '../dist/cli/tui.js'
+import { createScrollbackTuiIo } from '../../dist/cli/tui.js'
 
 const requestedCount = Number(process.env.TUI_BENCH_EVENTS)
 const eventCount =

@@ -208,7 +208,7 @@ flowchart TD
 
 交付前至少包含：文件列表、逐文件 diff、增删行统计、验收条件映射、执行过的命令与退出码、失败项、潜在风险、未覆盖场景。可计算基准 SHA、产物 SHA 与 Patch ID 追踪变更版本。
 
-实现上有三段：`patch/diff.ts` 产出 `FileDiff`（hunks + 统计），`file.changed` 事件携带经 `formatUnifiedDiffBounded()` 截断的 unified diff 文本（120 行 / 8 KB 双上限，超出标注省略量），`cli/diff.ts` 负责终端渲染——按**显示宽度**裁剪（CJK 占两列）、增删行分别着色、超过 40 行折叠。完整改动不依赖事件表：它始终在磁盘与检查点里。
+实现上有三段：`patch/diff.ts` 产出 `FileDiff`（hunks + 统计），`file.changed` 事件携带经 `formatUnifiedDiffBounded()` 截断的 unified diff 文本（120 行 / 8 KB 双上限，超出标注省略量），`cli/ui/diff.ts` 负责终端渲染——按**显示宽度**裁剪（CJK 占两列）、增删行分别着色、超过 40 行折叠。完整改动不依赖事件表：它始终在磁盘与检查点里。
 
 ## 6. 边界与禁区
 

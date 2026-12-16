@@ -14,10 +14,10 @@ import type {
   TaskEventPayload,
   TaskEventType,
   TaskWarningPayload,
-} from '../shared/contracts'
-import type { MetricSnapshot } from '../observability/logger'
-import type { LoopOutcome } from '../runtime/loop/index'
-import type { PendingApproval } from '../runtime/driver'
+} from '../../shared/contracts'
+import type { MetricSnapshot } from '../../observability/logger'
+import type { LoopOutcome } from '../../runtime/loop/index'
+import type { PendingApproval } from '../../runtime/driver'
 
 export type OutputFormat = 'text' | 'json' | 'stream-json'
 

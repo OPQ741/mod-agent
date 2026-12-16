@@ -22,7 +22,7 @@ import { registerTrustCommands } from './commands/trust'
 import { registerWorktreeCommands } from './commands/worktree'
 import { registerModelCommands } from './models-command'
 import { CREDENTIAL_ENV } from './provider'
-import { restoreTerminal } from './tui'
+import { restoreTerminal } from './ui/tui'
 
 export type { CliContext }
 

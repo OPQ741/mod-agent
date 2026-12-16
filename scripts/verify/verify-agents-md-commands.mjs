@@ -11,7 +11,7 @@
  * 兼容 `npm run xxx`：仓库已切到 pnpm，但历史文档、`.husky` 与第三方模板里可能还有
  * npm 写法。这类引用同样按"脚本是否存在"校验，同时额外报一条"该改成 pnpm"的提示。
  *
- * 用法：node scripts/verify-agents-md-commands.mjs
+ * 用法：node scripts/verify/verify-agents-md-commands.mjs
  * 退出码：存在失效命令引用时为 1。
  */
 
@@ -20,7 +20,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
-const repoRoot = resolve(scriptDir, '..')
+const repoRoot = resolve(scriptDir, '..', '..')
 const agentsPath = resolve(repoRoot, 'AGENTS.md')
 const pkgPath = resolve(repoRoot, 'package.json')
 

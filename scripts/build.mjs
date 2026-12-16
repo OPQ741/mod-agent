@@ -14,7 +14,7 @@
  * 为什么是三个 JS 入口而不是一个：
  * - `dist/cli/main.js` 是可执行入口（`bin`），必须能被 `node` 直接跑；
  * - `dist/index.js` 是包入口（`main` + `exports`），供 SDK 调用方 import；
- * - `dist/cli/tui.js` 只被 `scripts/bench-tui.mjs` 单独引用（TUI 渲染基准）。
+ * - `dist/cli/tui.js` 只被 `scripts/bench/bench-tui.mjs` 单独引用（TUI 渲染基准）。
  *
  * 为什么分三次构建而不是一次多入口：Vite/Rollup 的多入口默认会把共享代码抽成
  * chunk，那样 `dist/cli/main.js` 就不再是单文件了。每个入口独立构建，
@@ -57,7 +57,7 @@ const external = [
 
 /** 不产出类型声明的入口，只有 SDK 入口需要 `.d.ts`。 */
 const cliTarget = { entry: 'src/cli/main.ts', output: 'cli/main.js' }
-const tuiTarget = { entry: 'src/cli/tui.ts', output: 'cli/tui.js' }
+const tuiTarget = { entry: 'src/cli/ui/tui.ts', output: 'cli/tui.js' }
 const sdkTarget = { entry: 'src/index.ts', output: 'index.js' }
 
 async function bundle(target, { declarations = false } = {}) {

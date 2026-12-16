@@ -17,7 +17,7 @@
  *
  * Usage:
  *   pnpm run bench:search
- *   node scripts/bench-search.mjs --check   # exit 1 when the gate is missed
+ *   node scripts/bench/bench-search.mjs --check   # exit 1 when the gate is missed
  *
  * Writes evals/index-baseline-result.json; prints a JSON summary on stdout and
  * a human table on stderr.
@@ -27,7 +27,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 const datasetPath = path.join(repoRoot, 'evals', 'index-baseline.json')
 const resultPath = path.join(repoRoot, 'evals', 'index-baseline-result.json')
 const SCOPE = ['src', 'docs', 'tests']

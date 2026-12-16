@@ -39,7 +39,7 @@ mod-agent/
 ├── tests/                        # 单元测试、集成测试
 ├── evals/                        # 端到端评测
 ├── docs/                         # 架构和使用文档
-├── scripts/                      # 构建、检查、Benchmark
+├── scripts/                      # 构建、检查（verify/）、Benchmark（bench/）
 ├── .github/                      # CI/CD
 ├── package.json
 ├── tsconfig.json
@@ -55,7 +55,7 @@ mod-agent/
 flowchart LR
     A["src/ · tests/ · evals/"] --> B["scripts/build.mjs"]
     B --> C["dist/（三个单文件 + d.ts）"]
-    A --> D["scripts/verify-*.mjs<br/>门禁脚本"]
+    A --> D["scripts/verify/verify-*.mjs<br/>门禁脚本"]
     D --> E["pnpm run lint"]
     A --> F["pnpm run verify<br/>typecheck + test"]
     C --> G["CI build job<br/>冒烟 + 体积预算"]
@@ -80,7 +80,7 @@ flowchart LR
 | `tests/`          | 62 个测试文件（Vitest，离线）                                                                     | `pnpm test`、`pnpm run test:coverage`               |
 | `evals/`          | `cases.json`（39 个端到端场景）、`run.mjs`、`mock-llm/`（Mock 模型 E2E）、`math/`、检索基线数据集 | `pnpm run eval`、`pnpm run eval:mock`、CI eval job  |
 | `docs/`           | VitePress 文档站（29 页）+ `audit/`（13 份档案，不进构建）+ `public/`                             | `pnpm run docs`、`pnpm run docs:build`、deploy-docs |
-| `scripts/`        | 11 个构建 / 校验 / 压测脚本（§4）                                                                 | `package.json` scripts、`.husky`、CI                |
+| `scripts/`        | 构建 / 校验（`verify/`）/ 压测（`bench/`）脚本（§4）                                              | `package.json` scripts、`.husky`、CI                |
 | `infra/docker/`   | 沙箱镜像 `Dockerfile`（只服务 `sandbox.backend: docker`）                                         | `docker-image.yml`、`pnpm run doctor` 提示          |
 | `.github/`        | 12 个 workflow + 复合 action + 模板 + CODEOWNERS（§5）                                            | GitHub Actions、issue / PR 表单                     |
 | `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）                                           | 本地 `git commit`                                   |
@@ -126,21 +126,21 @@ flowchart LR
 
 ## 4. `scripts/` 清单
 
-| 脚本                                | 入口                                                | 失败意味着                                                                           |
-| ----------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `build.mjs`                         | `pnpm run build` / `build:types` / `build:all`      | 打包或类型展平坏了；末尾另有 5 条自检                                                |
-| `check-bundle-size.mjs`             | CI `build` job                                      | 产物 gzip 体积超预算（先查 external 与新增依赖）                                     |
-| `verify-doc-links.mjs`              | `pnpm run lint:links`、pre-commit 的 `*.md`         | 文档页内 / 跨页锚点失效（按 VitePress slug 规则）                                    |
-| `verify-agents-md-commands.mjs`     | `pnpm run lint:agents`                              | AGENTS.md 引用了不存在的 `pnpm run xxx`                                              |
-| `verify-ai-config.mjs`              | `pnpm run lint:ai`                                  | AI 入口被复制正文、`.claude/skills` 与 `.agents/skills` 不一致、入口文件里的命令失效 |
-| `verify-tsconfig-guard.mjs`         | `pnpm run lint:tsconfig`                            | 严格档位被改小，或有源文件没进编译列表                                               |
-| `verify-type-escapes.mjs`           | `pnpm run lint:types`                               | 出现 `@ts-ignore` / `@ts-nocheck` / `src/` 里的 `any` 逃逸                           |
-| `verify-package-contract.mjs`       | `pnpm run lint:package`                             | 入口字段、engines、lint 汇总或 pnpm 契约不一致                                       |
-| `verify-package-manager.mjs`        | `preinstall`（任何包管理器装依赖时先跑）            | 不是 pnpm，或仓库里出现第二份锁文件                                                  |
-| `bench-tui.mjs` / `bench-agent.mjs` | `pnpm run bench:tui` / `bench:agent`、tui-benchmark | 事件分发或端到端链路性能回退                                                         |
-| `bench-search.mjs`                  | `pnpm run bench:search`                             | 检索排序 / 召回偏离基线（数据集在 `evals/`）                                         |
+| 脚本                                      | 入口                                                | 失败意味着                                                                           |
+| ----------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `build.mjs`                               | `pnpm run build` / `build:types` / `build:all`      | 打包或类型展平坏了；末尾另有 5 条自检                                                |
+| `check-bundle-size.mjs`                   | CI `build` job                                      | 产物 gzip 体积超预算（先查 external 与新增依赖）                                     |
+| `verify/verify-doc-links.mjs`             | `pnpm run lint:links`、pre-commit 的 `*.md`         | 文档页内 / 跨页锚点失效（按 VitePress slug 规则）                                    |
+| `verify/verify-agents-md-commands.mjs`    | `pnpm run lint:agents`                              | AGENTS.md 引用了不存在的 `pnpm run xxx`                                              |
+| `verify/verify-ai-config.mjs`             | `pnpm run lint:ai`                                  | AI 入口被复制正文、`.claude/skills` 与 `.agents/skills` 不一致、入口文件里的命令失效 |
+| `verify/verify-tsconfig-guard.mjs`        | `pnpm run lint:tsconfig`                            | 严格档位被改小，或有源文件没进编译列表                                               |
+| `verify/verify-type-escapes.mjs`          | `pnpm run lint:types`                               | 出现 `@ts-ignore` / `@ts-nocheck` / `src/` 里的 `any` 逃逸                           |
+| `verify/verify-package-contract.mjs`      | `pnpm run lint:package`                             | 入口字段、engines、lint 汇总或 pnpm 契约不一致                                       |
+| `verify/verify-package-manager.mjs`       | `preinstall`（任何包管理器装依赖时先跑）            | 不是 pnpm，或仓库里出现第二份锁文件                                                  |
+| `bench/bench-tui.mjs` / `bench-agent.mjs` | `pnpm run bench:tui` / `bench:agent`、tui-benchmark | 事件分发或端到端链路性能回退                                                         |
+| `bench/bench-search.mjs`                  | `pnpm run bench:search`                             | 检索排序 / 召回偏离基线（数据集在 `evals/`）                                         |
 
-约定：新增校验脚本必须挂进 `package.json` 的 `lint` 汇总，否则 `verify-package-contract.mjs` 会拦——"有脚本没人跑"等于没有。
+约定：新增校验脚本必须挂进 `package.json` 的 `lint` 汇总，否则 `verify/verify-package-contract.mjs` 会拦——"有脚本没人跑"等于没有。
 
 ## 5. `.github/`
 

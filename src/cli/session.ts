@@ -15,7 +15,7 @@ import type { Budget, OutputStyle, TaskMode, TaskEvent } from '../shared/contrac
 import type { ModelProvider } from '../model/types'
 import type { Settings } from '../config/settings'
 import type { CliIo } from './io'
-import { buildJsonResult, renderEventText, renderFinalText, type OutputFormat } from './render'
+import { buildJsonResult, renderEventText, renderFinalText, type OutputFormat } from './ui/render'
 import { createDenyResolver, createMcpStartupApprover } from './approval'
 import {
   formatMissingCredentials,

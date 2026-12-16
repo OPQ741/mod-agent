@@ -18,7 +18,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 // 打包后是单文件产物：`dist/index.js` 同时导出 runCli 与 createMemoryIo。
 const distEntry = path.join(repoRoot, 'dist', 'index.js')
 

@@ -11,11 +11,11 @@
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { runRepl, SLASH_HELP } from '../src/cli/repl'
+import { runRepl, SLASH_HELP } from '../src/cli/ui/repl'
 import { createMemoryIo } from '../src/cli/io'
 import type { CliSession } from '../src/cli/session'
 import type { ProviderAuth } from '../src/cli/provider'
-import type { TuiIo } from '../src/cli/tui'
+import type { TuiIo } from '../src/cli/ui/tui'
 import type { DriveResult } from '../src/runtime/driver'
 import type { LoopOutcome } from '../src/runtime/loop/index'
 import { AppError } from '../src/shared/errors'

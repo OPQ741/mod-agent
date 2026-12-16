@@ -14,7 +14,7 @@
  * - `tests/` / `evals/` 里禁止 `@ts-ignore`、`@ts-nocheck` 与裸 `@ts-expect-error`，
  *   但允许 `as any`（测试有时必须构造非法输入）。
  *
- * 用法：node scripts/verify-type-escapes.mjs
+ * 用法：node scripts/verify/verify-type-escapes.mjs
  * 退出码：发现违规时为 1。
  */
 
@@ -22,7 +22,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
 /** 目录规则：`strictAny` 决定是否禁止 any 逃逸。 */
 const TARGETS = [

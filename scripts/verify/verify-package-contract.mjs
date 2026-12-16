@@ -14,7 +14,7 @@
  * 5. 包管理器契约：唯一 pnpm（packageManager / engines.pnpm / 锁文件 / preinstall 守卫），
  *    并且 scripts 里不允许再出现 npm 调用（迁移最容易漏的就是这一层）。
  *
- * 用法：node scripts/verify-package-contract.mjs
+ * 用法：node scripts/verify/verify-package-contract.mjs
  * 退出码：任一检查不通过时为 1。
  */
 
@@ -22,7 +22,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 
 const problems = []
@@ -110,8 +110,8 @@ check(
   'engines.pnpm 必须声明（npm / yarn 装依赖时会读到这条提示，属 warns 级，硬拦截靠 preinstall 守卫）',
 )
 check(
-  scripts.preinstall === 'node scripts/verify-package-manager.mjs',
-  'preinstall 必须是包管理器守卫（scripts/verify-package-manager.mjs）：没有它，npm/yarn 不会报错',
+  scripts.preinstall === 'node scripts/verify/verify-package-manager.mjs',
+  'preinstall 必须是包管理器守卫（scripts/verify/verify-package-manager.mjs）：没有它，npm/yarn 不会报错',
 )
 check(existsSync(join(root, 'pnpm-lock.yaml')), '缺少 pnpm-lock.yaml：CI 用 --frozen-lockfile 安装')
 for (const name of ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'bun.lockb']) {
