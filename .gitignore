@@ -42,8 +42,6 @@ Desktop.ini
 .research/
 
 # 临时文件
-temp/
-tmp/
 **/.tmp/
 
 # VitePress 缓存与构建产物
@@ -53,9 +51,6 @@ docs/.vitepress/dist/
 # TypeScript 增量构建信息
 *.tsbuildinfo
 
-# WorkBuddy 项目记忆（本地辅助数据，不入库）
-.workbuddy/
-.workbuddy-ai/
 
 # mod-agent 运行时产物（会话产物、交付报告落在这里）
 .mod/*

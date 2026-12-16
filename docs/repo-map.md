@@ -89,7 +89,6 @@ flowchart LR
 | `dist/`           | 构建产物（gitignore）                                                                             | `bin` / `main` / `types`、evals、bench、CI 冒烟     |
 | `artifacts/`      | 本地生成产物（覆盖率报告、运行日志等，gitignore）                                                 | `pnpm run test:coverage`、CI 上传 `coverage-lcov`   |
 | `node_modules/`   | pnpm 的虚拟存储与链接（gitignore）                                                                | 所有工具链                                          |
-| `.workbuddy-ai/`  | 外部工具的项目记忆（gitignore，与 mod-agent 无关）                                                | 外部工具                                            |
 | `docker-install/` | 本机装 Docker 时留下的日志（`*.log` 被忽略，未入库）                                              | 无（可随时删除）                                    |
 
 ## 3. 根配置文件
@@ -125,19 +124,19 @@ flowchart LR
 
 ## 4. `scripts/` 清单
 
-| 脚本                                      | 入口                                                | 失败意味着                                                                           |
-| ----------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `build.mjs`                               | `pnpm run build` / `build:types` / `build:all`      | 打包或类型展平坏了；末尾另有 5 条自检                                                |
-| `check-bundle-size.mjs`                   | CI `build` job                                      | 产物 gzip 体积超预算（先查 external 与新增依赖）                                     |
-| `verify/verify-doc-links.mjs`             | `pnpm run lint:links`、pre-commit 的 `*.md`         | 文档页内 / 跨页锚点失效（按 VitePress slug 规则）                                    |
-| `verify/verify-agents-md-commands.mjs`    | `pnpm run lint:agents`                              | AGENTS.md 引用了不存在的 `pnpm run xxx`                                              |
-| `verify/verify-ai-config.mjs`             | `pnpm run lint:ai`                                  | AI 入口被复制正文、`.claude/skills` 与 `.agents/skills` 不一致、入口文件里的命令失效 |
-| `verify/verify-tsconfig-guard.mjs`        | `pnpm run lint:tsconfig`                            | 严格档位被改小，或有源文件没进编译列表                                               |
-| `verify/verify-type-escapes.mjs`          | `pnpm run lint:types`                               | 出现 `@ts-ignore` / `@ts-nocheck` / `src/` 里的 `any` 逃逸                           |
-| `verify/verify-package-contract.mjs`      | `pnpm run lint:package`                             | 入口字段、engines、lint 汇总或 pnpm 契约不一致                                       |
-| `verify/verify-package-manager.mjs`       | `preinstall`（任何包管理器装依赖时先跑）            | 不是 pnpm，或仓库里出现第二份锁文件                                                  |
-| `bench/bench-tui.mjs` / `bench-agent.mjs` | `pnpm run bench:tui` / `bench:agent`、tui-benchmark | 事件分发或端到端链路性能回退                                                         |
-| `bench/bench-search.mjs`                  | `pnpm run bench:search`                             | 检索排序 / 召回偏离基线（数据集在 `evals/`）                                         |
+| 脚本                                      | 入口                                                           | 失败意味着                                                                           |
+| ----------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `build.mjs`                               | `pnpm run build` / `build:watch` / `build:types` / `build:all` | 打包或类型展平坏了；末尾另有 5 条自检                                                |
+| `check-bundle-size.mjs`                   | CI `build` job                                                 | 产物 gzip 体积超预算（先查 external 与新增依赖）                                     |
+| `verify/verify-doc-links.mjs`             | `pnpm run lint:links`、pre-commit 的 `*.md`                    | 文档页内 / 跨页锚点失效（按 VitePress slug 规则）                                    |
+| `verify/verify-agents-md-commands.mjs`    | `pnpm run lint:agents`                                         | AGENTS.md 引用了不存在的 `pnpm run xxx`                                              |
+| `verify/verify-ai-config.mjs`             | `pnpm run lint:ai`                                             | AI 入口被复制正文、`.claude/skills` 与 `.agents/skills` 不一致、入口文件里的命令失效 |
+| `verify/verify-tsconfig-guard.mjs`        | `pnpm run lint:tsconfig`                                       | 严格档位被改小，或有源文件没进编译列表                                               |
+| `verify/verify-type-escapes.mjs`          | `pnpm run lint:types`                                          | 出现 `@ts-ignore` / `@ts-nocheck` / `src/` 里的 `any` 逃逸                           |
+| `verify/verify-package-contract.mjs`      | `pnpm run lint:package`                                        | 入口字段、engines、lint 汇总或 pnpm 契约不一致                                       |
+| `verify/verify-package-manager.mjs`       | `preinstall`（任何包管理器装依赖时先跑）                       | 不是 pnpm，或仓库里出现第二份锁文件                                                  |
+| `bench/bench-tui.mjs` / `bench-agent.mjs` | `pnpm run bench:tui` / `bench:agent`、tui-benchmark            | 事件分发或端到端链路性能回退                                                         |
+| `bench/bench-search.mjs`                  | `pnpm run bench:search`                                        | 检索排序 / 召回偏离基线（数据集在 `evals/`）                                         |
 
 约定：新增校验脚本必须挂进 `package.json` 的 `lint` 汇总，否则 `verify/verify-package-contract.mjs` 会拦——"有脚本没人跑"等于没有。
 
@@ -196,7 +195,6 @@ flowchart LR
 | `docs/.vitepress/{cache,dist}`    | `pnpm run docs` / `docs:build` | VitePress 缓存与站点产物                      |
 | `node_modules/`                   | `pnpm install`                 | 依赖                                          |
 | `.mod/*`（除 `settings.json`）    | CLI 运行时                     | 会话产物、交付报告                            |
-| `.workbuddy-ai/`                  | 外部工具                       | 与仓库无关                                    |
 | `*.log`、`**/.tmp/`、`.research/` | 各类本地过程文件               | 临时                                          |
 
 ## 8. 改动 → 门禁矩阵

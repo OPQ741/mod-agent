@@ -54,6 +54,7 @@
     "docs": "vitepress dev docs --open",
     "docs:build": "vitepress build docs",
     "build": "node scripts/build.mjs",
+    "build:watch": "node scripts/build.mjs --watch",
     "build:types": "node scripts/build.mjs --types",
     "build:all": "node scripts/build.mjs --all",
     "prepack": "pnpm run build:all",

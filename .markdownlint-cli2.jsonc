@@ -41,12 +41,8 @@
     "artifacts/**",
     "docs/.vitepress/cache/**",
     "docs/.vitepress/dist/**",
-    ".workbuddy/**",
-    ".workbuddy-ai/**",
     ".research/**",
     ".mod/**",
-    "temp/**",
-    "tmp/**",
     "**/.tmp/**",
   ],
 }

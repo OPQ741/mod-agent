@@ -41,6 +41,7 @@ pnpm test          # vitest run，离线运行
 pnpm run eval      # 构建后回放 39 个端到端评测场景，离线（JSON 摘要进 stdout）
 pnpm run typecheck # tsc --noEmit（strict）
 pnpm run build      # 只打 JS：dist/ 三个单文件 + sourcemap（约 15s）
+pnpm run build:watch # 监听 JS 源码并自动重打三个入口（不重生成 d.ts，Ctrl+C 退出）
 pnpm run build:types # 只生成 dist/index.d.ts（api-extractor 展平，约 15s）
 pnpm run build:all   # 两者都跑；CI 与 prepack 用这条
 ```

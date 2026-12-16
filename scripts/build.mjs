@@ -2,10 +2,12 @@
 /**
  * 打包脚本：把 TypeScript 源码打成**自包含的 ESM 单文件**。
  *
- * 三种模式：
+ * 四种模式：
  * - `node scripts/build.mjs`——只打 JS（三个入口，约 15s），日常改代码用这条；
  * - `node scripts/build.mjs --types`——只生成 `dist/index.d.ts`；
- * - `node scripts/build.mjs --all`——JS + 类型，CI 与 `prepack` 用这条。
+ * - `node scripts/build.mjs --all`——JS + 类型，CI 与 `prepack` 用这条；
+ * - `node scripts/build.mjs --watch`——监听 JS 源码并自动重打三个入口，
+ *   末尾自检同样会重跑；类型声明不监听（api-extractor 展平太慢），需要时手动跑 `--types`。
  *
  * 为什么把类型拆出去：`.d.ts` 由 api-extractor 展平成单文件，是整个构建里最慢的
  * 一步（20s 上下，占三分之二），而它只在发布和 CI 时才需要完整。日常 `pnpm run build`
@@ -43,9 +45,15 @@ const dist = path.join(root, 'dist')
 const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
 
 const args = new Set(process.argv.slice(2))
+const watchMode = args.has('--watch')
 const wantTypes = args.has('--types') || args.has('--all')
 const wantJs = !args.has('--types')
 const fullBuild = args.has('--all')
+
+if (watchMode && (args.has('--types') || args.has('--all'))) {
+  console.error('[build] --watch 只监听 JS 构建，不能与 --types / --all 同用')
+  process.exit(1)
+}
 
 /** 依赖一律 external：产物只装自己的代码，依赖由 node_modules 提供。 */
 const external = [
@@ -60,8 +68,8 @@ const cliTarget = { entry: 'src/cli/main.ts', output: 'cli/main.js' }
 const tuiTarget = { entry: 'src/cli/ui/tui.ts', output: 'cli/tui.js' }
 const sdkTarget = { entry: 'src/index.ts', output: 'index.js' }
 
-async function bundle(target, { declarations = false } = {}) {
-  await build({
+function viteConfig(target, { declarations = false, watch = false } = {}) {
+  return {
     configFile: false,
     root,
     logLevel: 'warn',
@@ -89,6 +97,7 @@ async function bundle(target, { declarations = false } = {}) {
       sourcemap: true,
       copyPublicDir: false,
       reportCompressedSize: false,
+      ...(watch ? { watch: {} } : {}),
       lib: {
         entry: path.join(root, target.entry),
         formats: ['es'],
@@ -112,7 +121,67 @@ async function bundle(target, { declarations = false } = {}) {
         },
       },
     },
-  })
+  }
+}
+
+async function bundle(target, options = {}) {
+  return build(viteConfig(target, options))
+}
+
+/**
+ * 监听模式：三个入口各自挂一个 Vite/Rollup watcher（输出文件互不重叠），
+ * 全部首次构建完成后每次重建再跑一遍 JS 自检。
+ */
+async function watchAll() {
+  console.log(
+    '[build:watch] 监听 JS 构建（三个入口）；类型声明不会自动重生成，需要时跑 pnpm run build:types',
+  )
+  const built = new Set()
+  const watchers = []
+  let checkTimer
+
+  const scheduleCheck = () => {
+    if (built.size < 3) return
+    clearTimeout(checkTimer)
+    checkTimer = setTimeout(async () => {
+      try {
+        await checkJs()
+        console.log(`[watch] 自检通过 · ${new Date().toLocaleTimeString()}`)
+      } catch (err) {
+        console.error(`[watch] 自检失败：${err instanceof Error ? err.message : String(err)}`)
+      }
+    }, 300)
+  }
+
+  for (const target of [cliTarget, sdkTarget, tuiTarget]) {
+    const watcher = await bundle(target, { watch: true })
+    watchers.push(watcher)
+    watcher.on('event', (event) => {
+      if (event.code === 'START') {
+        console.log(`[watch] 构建 ${target.entry} …`)
+      } else if (event.code === 'BUNDLE_END') {
+        // Rollup watcher 要求显式关闭每次构建的产物句柄
+        event.result?.close?.()
+      } else if (event.code === 'END') {
+        built.add(target.entry)
+        console.log(`[watch] 完成 ${target.entry} → dist/${target.output}`)
+        scheduleCheck()
+      } else if (event.code === 'ERROR') {
+        console.error(
+          `[watch] 构建失败 ${target.entry}：${event.error instanceof Error ? event.error.message : String(event.error)}`,
+        )
+        event.result?.close?.()
+      }
+    })
+  }
+
+  const stop = () => {
+    clearTimeout(checkTimer)
+    for (const watcher of watchers) watcher.close?.()
+    process.exit(0)
+  }
+  process.on('SIGINT', stop)
+  process.on('SIGTERM', stop)
 }
 
 async function check(condition, message) {
@@ -208,6 +277,11 @@ async function reportSizes() {
 async function main() {
   const startedAt = Date.now()
   await cleanOutputs()
+
+  if (watchMode) {
+    await watchAll()
+    return
+  }
 
   if (wantJs) {
     console.log(`[build] ${cliTarget.entry} → dist/${cliTarget.output}`)

@@ -11,12 +11,8 @@ docs/.vitepress/dist/
 
 # 本地研究/辅助数据，不入库
 .research/
-.workbuddy/
-.workbuddy-ai/
 
 # 临时文件 / 运行时产物
-temp/
-tmp/
 **/.tmp/
 .mod/
 

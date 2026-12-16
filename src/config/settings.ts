@@ -292,18 +292,7 @@ export const SettingsSchema = z.object({
     .prefault({}),
   excludeDirs: z
     .array(z.string())
-    .default([
-      'node_modules',
-      '.git',
-      'dist',
-      'build',
-      'coverage',
-      '.next',
-      '.nuxt',
-      'out',
-      '.workbuddy',
-      'temp',
-    ]),
+    .default(['node_modules', '.git', 'dist', 'build', 'coverage', '.next', '.nuxt', 'out']),
   /** 环境变量白名单补充项。 */
   envAllowlist: z.array(z.string()).default([]),
   /** 可复用的模型连接档案（用户级；API Key 存 `~/.mod/credentials.json`）。 */
@@ -352,18 +341,7 @@ export const DEFAULT_SETTINGS: Settings = {
     deniedDomains: [],
     networkMode: 'limited',
   },
-  excludeDirs: [
-    'node_modules',
-    '.git',
-    'dist',
-    'build',
-    'coverage',
-    '.next',
-    '.nuxt',
-    'out',
-    '.workbuddy',
-    'temp',
-  ],
+  excludeDirs: ['node_modules', '.git', 'dist', 'build', 'coverage', '.next', '.nuxt', 'out'],
   envAllowlist: [],
   profiles: [],
 }

@@ -21,9 +21,8 @@
 | `.husky/`        | pre-commit（lint-staged）、commit-msg（commitlint）                   | 与 `lint-staged.config.mjs` 配合                                      |
 | `.devcontainer/` | Codespaces / 容器开发环境                                             | 与 README 的 Codespaces 徽章对应                                      |
 | `.vscode/`       | 团队共享的 settings/extensions                                        | 个人 workspace 不入库                                                 |
-| `dist/` `tmp/`   | 构建产物与临时文件                                                    | 均已 gitignore                                                        |
+| `dist/`          | 构建产物                                                              | 已 gitignore                                                          |
 | `.mod/`          | 运行时产物（`artifacts/` 里的交付报告），gitignore                    | 非源码，排查任务时看这里，不看 `src/`                                 |
-| `.workbuddy-ai/` | 外部工具的项目记忆（`memory/*.md`），gitignore                        | 与 mod-agent 自身无关                                                 |
 
 ## 3. `src/` 逐个目录
 
