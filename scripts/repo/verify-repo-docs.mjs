@@ -24,6 +24,7 @@ import {
   HISTORICAL_MARKER,
   resolveMarkdownOptions,
 } from './markdown-blocks.mjs'
+import { fail, ok, paint } from '../lib/term.mjs'
 import { root, scanRepository } from './scan-repository.mjs'
 
 const problems = []
@@ -190,11 +191,13 @@ for (const [docPath, buildBlocks] of [
 }
 
 if (problems.length > 0) {
-  console.error(`\n发现 ${problems.length} 个仓库文档漂移问题：\n`)
-  for (const problem of problems) console.error(`  ✗ ${problem}`)
+  console.error(`\n${paint.red(`仓库文档与代码不一致，共 ${problems.length} 处：`)}\n`)
+  for (const problem of problems) console.error(`  ${fail(problem)}`)
   process.exit(1)
 }
 
 console.log(
-  `✓ 仓库文档与仓库实际一致（repo-map ${extractBlocks(readFileSync(REPO_MAP_PATH, 'utf8')).size} 个生成块 / codebase-map ${extractBlocks(readFileSync(CODEBASE_MAP_PATH, 'utf8')).size} 个生成块 / 当前态路径全部存在）`,
+  ok(
+    `仓库文档检查通过 · repo-map ${extractBlocks(readFileSync(REPO_MAP_PATH, 'utf8')).size} 块 / codebase-map ${extractBlocks(readFileSync(CODEBASE_MAP_PATH, 'utf8')).size} 块均为最新`,
+  ),
 )

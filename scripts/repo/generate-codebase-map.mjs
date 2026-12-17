@@ -19,6 +19,7 @@ import {
   renderTable,
   resolveMarkdownOptions,
 } from './markdown-blocks.mjs'
+import { ok } from '../lib/term.mjs'
 import { root, scanRepository } from './scan-repository.mjs'
 
 export const CODEBASE_MAP_PATH = join(root, 'docs', 'codebase-map.md')
@@ -92,7 +93,5 @@ export async function syncCodebaseMap(facts = scanRepository()) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const changed = await syncCodebaseMap()
-  console.log(
-    changed ? '✓ docs/codebase-map.md 生成块已更新' : '✓ docs/codebase-map.md 生成块已是最新',
-  )
+  console.log(ok(changed ? 'docs/codebase-map.md 已更新' : 'docs/codebase-map.md 已是最新'))
 }

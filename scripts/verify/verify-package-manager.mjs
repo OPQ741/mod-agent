@@ -64,17 +64,17 @@ if (!existsSync(join(root, 'pnpm-lock.yaml'))) {
 
 if (problems.length > 0) {
   if (bypassed) {
-    console.warn('\n⚠ MOD_AGENT_ALLOW_FOREIGN_PM=1，已跳过包管理器校验：')
+    console.warn(`\n⚠ MOD_AGENT_ALLOW_FOREIGN_PM=1，跳过包管理器检查：`)
     for (const problem of problems) console.warn(`  · ${problem.replace(/\n/g, '\n    ')}`)
   } else {
-    console.error(`\n✗ 包管理器校验失败（${problems.length} 项）：\n`)
+    console.error(`\n✗ 包管理器检查未通过，共 ${problems.length} 项：\n`)
     for (const problem of problems) console.error(`  ✗ ${problem.replace(/\n/g, '\n    ')}`)
     console.error(
-      '\n  这个仓库只用 pnpm：唯一锁文件是 pnpm-lock.yaml，CI 用 pnpm install --frozen-lockfile。\n' +
-        '  临时绕过（仅限迁移排查 / 紧急发布）：MOD_AGENT_ALLOW_FOREIGN_PM=1\n',
+      '\n  这个仓库只用 pnpm，锁文件只认 pnpm-lock.yaml。\n' +
+        '  仅限迁移排查或紧急发布时可临时绕过：MOD_AGENT_ALLOW_FOREIGN_PM=1\n',
     )
     process.exit(1)
   }
 } else {
-  console.log(`✓ 包管理器守卫通过（${agentName || '直接调用'}；pnpm-lock.yaml 存在，无其它锁文件）`)
+  console.log(`✓ 包管理器检查通过 · ${agentName || '直接运行'}，锁文件正常`)
 }

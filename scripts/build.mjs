@@ -39,6 +39,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 import dts from 'vite-plugin-dts'
+import { heading, ok, paint, rule, step } from './lib/term.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const dist = path.join(root, 'dist')
@@ -51,7 +52,7 @@ const wantJs = !args.has('--types')
 const fullBuild = args.has('--all')
 
 if (watchMode && (args.has('--types') || args.has('--all'))) {
-  console.error('[build] --watch 只监听 JS 构建，不能与 --types / --all 同用')
+  console.error(`${paint.red('✗')} --watch 只能监听 JS 构建，不能和 --types / --all 一起用`)
   process.exit(1)
 }
 
@@ -133,9 +134,8 @@ async function bundle(target, options = {}) {
  * 全部首次构建完成后每次重建再跑一遍 JS 自检。
  */
 async function watchAll() {
-  console.log(
-    '[build:watch] 监听 JS 构建（三个入口）；类型声明不会自动重生成，需要时跑 pnpm run build:types',
-  )
+  console.log(heading('mod-agent', 'watch'))
+  console.log(`${paint.dim('  监听 3 个 JS 入口；类型声明需手动跑 pnpm run build:types')}`)
   const built = new Set()
   const watchers = []
   let checkTimer
@@ -146,9 +146,11 @@ async function watchAll() {
     checkTimer = setTimeout(async () => {
       try {
         await checkJs()
-        console.log(`[watch] 自检通过 · ${new Date().toLocaleTimeString()}`)
+        console.log(`  ${ok(`自检通过 ${paint.dim(new Date().toLocaleTimeString())}`)}`)
       } catch (err) {
-        console.error(`[watch] 自检失败：${err instanceof Error ? err.message : String(err)}`)
+        console.error(
+          `  ${paint.red('✗')} 自检失败：${err instanceof Error ? err.message : String(err)}`,
+        )
       }
     }, 300)
   }
@@ -158,17 +160,17 @@ async function watchAll() {
     watchers.push(watcher)
     watcher.on('event', (event) => {
       if (event.code === 'START') {
-        console.log(`[watch] 构建 ${target.entry} …`)
+        console.log(`  ${step(`打包 ${paint.dim(target.entry)}`)}`)
       } else if (event.code === 'BUNDLE_END') {
         // Rollup watcher 要求显式关闭每次构建的产物句柄
         event.result?.close?.()
       } else if (event.code === 'END') {
         built.add(target.entry)
-        console.log(`[watch] 完成 ${target.entry} → dist/${target.output}`)
+        console.log(`  ${ok(`${paint.path(`dist/${target.output}`)} ${paint.dim('已更新')}`)}`)
         scheduleCheck()
       } else if (event.code === 'ERROR') {
         console.error(
-          `[watch] 构建失败 ${target.entry}：${event.error instanceof Error ? event.error.message : String(event.error)}`,
+          `  ${paint.red('✗')} ${target.entry} 打包失败：${event.error instanceof Error ? event.error.message : String(event.error)}`,
         )
         event.result?.close?.()
       }
@@ -184,9 +186,11 @@ async function watchAll() {
   process.on('SIGTERM', stop)
 }
 
+let checksPassed = 0
+
 async function check(condition, message) {
   if (!condition) throw new Error(`构建自检失败：${message}`)
-  console.log(`  ✓ ${message}`)
+  checksPassed += 1
 }
 
 /**
@@ -241,16 +245,10 @@ async function checkTypes() {
 }
 
 async function reportSizes() {
-  const files = [
-    'cli/main.js',
-    'cli/main.js.map',
-    'index.js',
-    'index.js.map',
-    'cli/tui.js',
-    'index.d.ts',
-  ]
+  const artifacts = ['cli/main.js', 'index.js', 'cli/tui.js', 'index.d.ts']
   let total = 0
-  for (const file of files) {
+  const fileWidth = Math.max(...artifacts.map((file) => `dist/${file}`.length))
+  for (const file of artifacts) {
     let size
     try {
       ;({ size } = await fs.stat(path.join(dist, file)))
@@ -258,24 +256,32 @@ async function reportSizes() {
       continue
     }
     total += size
-    console.log(`  ${file.padEnd(20)} ${(size / 1024).toFixed(1).padStart(8)} KB`)
+    console.log(
+      `  ${paint.path(`dist/${file}`.padEnd(fileWidth))}  ${paint.bold(`${(size / 1024).toFixed(1).padStart(7)} KB`)}`,
+    )
   }
-  console.log(`  ${'合计'.padEnd(18)} ${(total / 1024).toFixed(1).padStart(8)} KB`)
+  if (total > 0) {
+    console.log(`  ${rule(fileWidth + 14)}`)
+    console.log(
+      `  ${paint.dim('合计'.padEnd(fileWidth + 2 - 4))}  ${paint.bold(`${(total / 1024).toFixed(1).padStart(7)} KB`)}`,
+    )
+  }
   if (wantJs && !wantTypes) {
     const hasTypes = await fs
       .stat(path.join(dist, 'index.d.ts'))
       .then(() => true)
       .catch(() => false)
-    console.log(
-      hasTypes
-        ? '  类型声明沿用上一次生成的结果；改过对外 API 时跑 pnpm run build:types'
-        : '  未生成类型声明；需要时跑 pnpm run build:types',
-    )
+    return hasTypes
+      ? '类型声明沿用上次结果；改过对外 API 再跑 pnpm run build:types'
+      : '还没生成类型声明；需要时跑 pnpm run build:types'
   }
+  return undefined
 }
 
 async function main() {
   const startedAt = Date.now()
+  console.log(heading('mod-agent', `v${pkg.version} · build`))
+  console.log('')
   await cleanOutputs()
 
   if (watchMode) {
@@ -284,29 +290,28 @@ async function main() {
   }
 
   if (wantJs) {
-    console.log(`[build] ${cliTarget.entry} → dist/${cliTarget.output}`)
+    console.log(paint.dim('  打包 JS 入口…'))
     await bundle(cliTarget)
     // `--all` 时顺带产出类型：一次构建同时拿 JS 与 d.ts，省掉重复跑 SDK 入口
-    console.log(`[build] ${sdkTarget.entry} → dist/${sdkTarget.output}`)
     await bundle(sdkTarget, { declarations: wantTypes })
-    console.log(`[build] ${tuiTarget.entry} → dist/${tuiTarget.output}`)
     await bundle(tuiTarget)
-    console.log('[build] 自检')
     await checkJs()
   }
 
   if (wantTypes && !wantJs) {
-    console.log(`[build] ${sdkTarget.entry} → dist/${sdkTarget.output} + dist/index.d.ts`)
+    console.log(paint.dim('  生成类型声明…'))
     await bundle(sdkTarget, { declarations: true })
   }
 
   if (wantTypes) {
-    console.log('[build] 类型自检')
     await checkTypes()
   }
 
-  console.log(`[build] 完成，用时 ${((Date.now() - startedAt) / 1000).toFixed(1)}s`)
-  await reportSizes()
+  console.log('')
+  const hint = await reportSizes()
+  const seconds = ((Date.now() - startedAt) / 1000).toFixed(1)
+  console.log(`  ${ok(`自检 ${checksPassed} 项通过 ${paint.dim(`· ${seconds}s`)}`)}`)
+  if (hint) console.log(paint.dim(`  · ${hint}`))
 }
 
 await main()

@@ -17,16 +17,28 @@ import type { CliIo } from './io'
 import type { ApprovalResolution, ApprovalResolver, PendingApproval } from '../runtime/driver'
 import type { McpServerStartupRequest } from '../mcp/trust'
 import { TrustStore } from '../config/trust-store'
+import { createPalette, detectColorSupport } from './ui/color'
 
 export function createInteractivePrompter(io: CliIo): ApprovalResolver {
+  const palette = createPalette(detectColorSupport(io))
+  const richErr = (io as CliIo & { richErr?: (text: string) => void }).richErr
+  const show = (text: string): void => {
+    const payload = text.endsWith('\n') ? text : `${text}\n`
+    if (richErr) richErr.call(io, payload)
+    else io.err(payload)
+  }
   return async (request: PendingApproval): Promise<ApprovalResolution> => {
     if (!io.isTty) return denyWithNotice(io, request, '非交互环境')
-    io.err('')
-    io.err(`[审批] 动作需要批准：${request.tool}`)
-    io.err(`       原因：${request.reason || '(未给出)'}`)
-    io.err(`       参数指纹：${request.parameterHash}（参数变了会重新问）`)
-    io.err('')
-    io.err('  1) 允许一次   2) 本会话放行   3) 拒绝')
+    show('')
+    show(`${palette.warn('⚠')} 需要批准：${palette.accent(request.tool)}`)
+    show(`  ${palette.dim('原因')}     ${request.reason || '未说明'}`)
+    show(
+      `  ${palette.dim('参数指纹')} ${request.parameterHash} ${palette.dim('· 参数变了会重新问')}`,
+    )
+    show('')
+    show(
+      `  ${palette.success('1')} 允许一次   ${palette.accent('2')} 本会话放行   ${palette.error('3')} 拒绝`,
+    )
     // 输入结束（Ctrl-D）与直接回车一样按拒绝处理
     const answer = (await io.ask('选择 [默认 3]：'))?.trim() ?? ''
     switch (answer) {
@@ -38,7 +50,7 @@ export function createInteractivePrompter(io: CliIo): ApprovalResolver {
       case '':
         return { decision: 'denied', by: 'user' }
       default:
-        io.err(`无法识别 "${answer}"，按拒绝处理。`)
+        show(`${palette.error('✗')} 无法识别 "${answer}"，按拒绝处理。`)
         return { decision: 'denied', by: 'user' }
     }
   }
@@ -62,6 +74,8 @@ export function createMcpStartupApprover(
   options: { workspaceRoot: string; homeDir?: string },
 ): (request: McpServerStartupRequest) => Promise<boolean> {
   const trustStore = new TrustStore(options.homeDir)
+  const palette = createPalette(detectColorSupport(io))
+  const tag = palette.warn('[MCP 信任]')
   return async (request) => {
     let trustStoreError: string | undefined
     try {
@@ -72,50 +86,57 @@ export function createMcpStartupApprover(
       }
     } catch (error) {
       trustStoreError = error instanceof Error ? error.message : String(error)
-      io.err('[MCP 信任] 无法读取信任记录：' + trustStoreError + '\n')
+      io.err(`${palette.error('✗')} ${tag} 无法读取信任记录：${trustStoreError}\n`)
     }
 
     if (!io.isTty) {
       io.err(
-        '[MCP 信任] 非交互环境不会启动未信任的 server：' +
-          request.serverName +
+        `${palette.error('✗')} ${tag} 非交互环境不会启动未信任的 server：` +
+          palette.accent(request.serverName) +
           '。\n' +
-          '       请在交互模式下确认。\n',
+          `       ${palette.dim('请在交互模式下确认。')}\n`,
       )
       return false
     }
 
-    io.err('\n[MCP 信任] 将启动外部 MCP server：\n')
-    io.err('  名称：' + request.serverName + '\n')
-    io.err('  传输：' + request.transport + '\n')
+    io.err(`\n${palette.warn('⚠')} ${tag} ${palette.accent('将启动外部 MCP server')}：\n`)
+    const row = (label: string, value: string): void => {
+      io.err(`  ${palette.dim(label)} ${value}\n`)
+    }
+    row('名称：', palette.accent(request.serverName))
+    row('传输：', request.transport)
     if (request.transport === 'stdio') {
-      io.err('  命令：' + (request.command ?? '(unknown)') + '\n')
-      io.err('  参数：' + JSON.stringify(request.args ?? []) + '\n')
-      io.err('  环境变量名：' + (request.environmentKeys ?? []).join(', ') + '\n')
+      row('命令：', palette.path(request.command ?? '(unknown)'))
+      row('参数：', palette.dim(JSON.stringify(request.args ?? [])))
+      row('环境变量名：', palette.dim((request.environmentKeys ?? []).join(', ')))
     } else {
-      io.err('  地址：' + (request.url ?? '(invalid URL)') + '\n')
-      io.err('  请求头名称：' + (request.headerNames ?? []).join(', ') + '\n')
+      row('地址：', palette.path(request.url ?? '(invalid URL)'))
+      row('请求头名称：', palette.dim((request.headerNames ?? []).join(', ')))
     }
-    io.err('  配置指纹：' + request.fingerprint.slice(0, 16) + '\n')
+    row('配置指纹：', palette.dim(request.fingerprint.slice(0, 16)))
     if (trustStoreError) {
-      io.err('  信任记录不可用，只能临时允许。\n')
+      io.err(`  ${palette.warn('信任记录不可用，只能临时允许。')}\n`)
     }
-    io.err('  1) 仅本次允许   2) 始终信任这份配置   3) 拒绝\n')
+    io.err(
+      `  ${palette.success('1')} 仅本次允许   ${palette.accent('2')} 始终信任这份配置   ${palette.error('3')} 拒绝\n`,
+    )
 
     const answer = (await io.ask('选择 [默认 3]：'))?.trim() ?? ''
     if (answer === '1') return true
     if (answer === '2') {
       if (trustStoreError) {
-        io.err('[MCP 信任] 信任记录不可用，未保存长期信任；server 不会启动。\n')
+        io.err(`${palette.error('✗')} ${tag} 信任记录不可用，未保存长期信任；server 不会启动。\n`)
         return false
       }
       try {
         await trustStore.trust(options.workspaceRoot, request.serverName, request.fingerprint)
-        io.err('[MCP 信任] 已保存 ' + request.serverName + ' 的配置指纹。\n')
+        io.err(
+          `${palette.success('✓')} ${tag} 已保存 ${palette.accent(request.serverName)} 的配置指纹。\n`,
+        )
         return true
       } catch (error) {
         io.err(
-          '[MCP 信任] 无法保存信任记录，server 不会启动：' +
+          `${palette.error('✗')} ${tag} 无法保存信任记录，server 不会启动：` +
             (error instanceof Error ? error.message : String(error)) +
             '\n',
         )
@@ -123,7 +144,7 @@ export function createMcpStartupApprover(
       }
     }
     if (answer !== '' && answer !== '3') {
-      io.err('[MCP 信任] 无法识别 "' + answer + '"，按拒绝处理。\n')
+      io.err(`${palette.error('✗')} ${tag} 无法识别 "${answer}"，按拒绝处理。\n`)
     }
     return false
   }
@@ -138,22 +159,24 @@ export async function resolveWorkspaceTrust(
   options: { workspaceRoot: string; homeDir?: string; explicitTrust?: boolean },
 ): Promise<boolean> {
   const store = new TrustStore(options.homeDir)
+  const palette = createPalette(detectColorSupport(io))
+  const tag = palette.warn('[工作区信任]')
   let storeError: string | undefined
   try {
     if (await store.isWorkspaceTrusted(options.workspaceRoot)) return true
   } catch (error) {
     storeError = error instanceof Error ? error.message : String(error)
-    io.err('[工作区信任] 无法读取信任记录：' + storeError + '\n')
+    io.err(`${palette.error('✗')} ${tag} 无法读取信任记录：${storeError}\n`)
   }
 
   if (options.explicitTrust) {
     try {
       await store.trustWorkspace(options.workspaceRoot)
-      io.err('[工作区信任] 已信任当前工作区。\n')
+      io.err(`${palette.success('✓')} ${tag} 已信任当前工作区。\n`)
       return true
     } catch (error) {
       io.err(
-        '[工作区信任] 无法保存信任记录：' +
+        `${palette.error('✗')} ${tag} 无法保存信任记录：` +
           (error instanceof Error ? error.message : String(error)) +
           '；按未信任处理。\n',
       )
@@ -169,40 +192,46 @@ export async function resolveWorkspaceTrust(
 
   if (!io.isTty) {
     io.err(
-      '[工作区信任] 当前目录尚未信任；团队/项目设置未加载。请在交互模式下确认，' +
-        '或显式传入 --trust-workspace。\n',
+      `${palette.error('✗')} ${tag} 当前目录尚未信任；团队/项目设置未加载。请在交互模式下确认，` +
+        `或显式传入 ${palette.accent('--trust-workspace')}。\n`,
     )
     return false
   }
 
-  io.err('\n[工作区信任] 当前仓库包含项目级设置文件：\n')
+  io.err(`\n${palette.warn('⚠')} ${tag} 当前仓库包含项目级设置文件：\n`)
   for (const file of projectSettings) {
-    if (existsSync(file)) io.err('  - ' + path.relative(options.workspaceRoot, file) + '\n')
+    if (existsSync(file)) {
+      io.err(`  - ${palette.path(path.relative(options.workspaceRoot, file))}\n`)
+    }
   }
-  io.err('这些文件会影响权限、沙箱和 MCP 配置；' + '它们仍不能绕过 MCP 单独启动审批。\n')
-  if (storeError) io.err('  信任记录不可用，只能临时信任。\n')
-  io.err('  1) 仅本次加载   2) 始终信任此工作区   3) 不加载项目设置\n')
+  io.err(palette.dim('这些文件会影响权限、沙箱和 MCP 配置；它们仍不能绕过 MCP 单独启动审批。\n'))
+  if (storeError) io.err(`  ${palette.warn('信任记录不可用，只能临时信任。')}\n`)
+  io.err(
+    `  ${palette.success('1')} 仅本次加载   ${palette.accent('2')} 始终信任此工作区   ${palette.error('3')} 不加载项目设置\n`,
+  )
   // NFKC 归一化：中文输入法下的全角 "２" 要能识别为 2
   const answer = ((await io.ask('选择 [默认 3]：')) ?? '').normalize('NFKC').trim()
   if (answer === '1') {
     io.err(
-      '[工作区信任] 已加载项目设置，仅对本次运行有效，下次启动仍会询问。' +
-        '长期生效请选 2 或运行 mod trust --yes。\n',
+      `${palette.success('✓')} ${tag} 已加载项目设置，仅对本次运行有效，下次启动仍会询问。` +
+        `长期生效请选 2 或运行 ${palette.accent('mod trust --yes')}。\n`,
     )
     return true
   }
   if (answer === '2') {
     if (storeError) {
-      io.err('[工作区信任] 信任记录不可用，未保存长期信任；项目设置不会加载。\n')
+      io.err(`${palette.error('✗')} ${tag} 信任记录不可用，未保存长期信任；项目设置不会加载。\n`)
       return false
     }
     try {
       await store.trustWorkspace(options.workspaceRoot)
-      io.err('[工作区信任] 已保存当前工作区信任。（~/.mod/settings.json）\n')
+      io.err(
+        `${palette.success('✓')} ${tag} 已保存当前工作区信任。${palette.dim('（~/.mod/settings.json）')}\n`,
+      )
       return true
     } catch (error) {
       io.err(
-        '[工作区信任] 无法保存信任记录；项目设置不会加载：' +
+        `${palette.error('✗')} ${tag} 无法保存信任记录；项目设置不会加载：` +
           (error instanceof Error ? error.message : String(error)) +
           '\n',
       )
@@ -210,7 +239,9 @@ export async function resolveWorkspaceTrust(
     }
   }
   if (answer !== '' && answer !== '3') {
-    io.err(`[工作区信任] 无法识别 "${answer}"，按不加载项目设置处理（不保存信任）。\n`)
+    io.err(
+      `${palette.error('✗')} ${tag} 无法识别 "${answer}"，按不加载项目设置处理（不保存信任）。\n`,
+    )
   }
   return false
 }

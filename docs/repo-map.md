@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> 仓库 325 个受版本控制的文件，`src/` 132 个 TS 文件。
+> 仓库 326 个受版本控制的文件，`src/` 132 个 TS 文件。
 > <!-- repo-stats:end -->
 
 这份文档回答三个问题：仓库里每个位置是什么、谁在消费它、改它要跑什么校验。
@@ -88,7 +88,7 @@ flowchart LR
 | `tests/`             | 71 个测试文件（另有 2 个 fixture）         |
 | `evals/cases.json`   | 39 个端到端场景                            |
 | `docs/`              | 30 篇正文 · 0 份档案 · 5 个 `public/` 文件 |
-| `scripts/`           | 18 个 `.mjs` 脚本                          |
+| `scripts/`           | 19 个 `.mjs` 脚本                          |
 | `.github/workflows/` | 12 个 workflow                             |
 
 <!-- repo-stats:end -->
@@ -168,21 +168,22 @@ flowchart LR
 | `scripts/bench/bench-agent.mjs`              | 155    |
 | `scripts/bench/bench-search.mjs`             | 250    |
 | `scripts/bench/bench-tui.mjs`                | 94     |
-| `scripts/build.mjs`                          | 288    |
-| `scripts/check-bundle-size.mjs`              | 67     |
+| `scripts/build.mjs`                          | 292    |
+| `scripts/check-bundle-size.mjs`              | 71     |
 | `scripts/eslint/boundaries.mjs`              | 175    |
-| `scripts/repo/generate-codebase-map.mjs`     | 87     |
-| `scripts/repo/generate-repo-map.mjs`         | 75     |
+| `scripts/lib/term.mjs`                       | 48     |
+| `scripts/repo/generate-codebase-map.mjs`     | 86     |
+| `scripts/repo/generate-repo-map.mjs`         | 76     |
 | `scripts/repo/markdown-blocks.mjs`           | 106    |
-| `scripts/repo/pre-push-sync.mjs`             | 92     |
+| `scripts/repo/pre-push-sync.mjs`             | 93     |
 | `scripts/repo/scan-repository.mjs`           | 249    |
-| `scripts/repo/verify-repo-docs.mjs`          | 184    |
-| `scripts/verify/verify-ai-config.mjs`        | 224    |
-| `scripts/verify/verify-doc-links.mjs`        | 200    |
-| `scripts/verify/verify-package-contract.mjs` | 129    |
+| `scripts/repo/verify-repo-docs.mjs`          | 187    |
+| `scripts/verify/verify-ai-config.mjs`        | 223    |
+| `scripts/verify/verify-doc-links.mjs`        | 201    |
+| `scripts/verify/verify-package-contract.mjs` | 130    |
 | `scripts/verify/verify-package-manager.mjs`  | 73     |
-| `scripts/verify/verify-tsconfig-guard.mjs`   | 117    |
-| `scripts/verify/verify-type-escapes.mjs`     | 85     |
+| `scripts/verify/verify-tsconfig-guard.mjs`   | 119    |
+| `scripts/verify/verify-type-escapes.mjs`     | 86     |
 
 <!-- repo-stats:end -->
 

@@ -15,6 +15,7 @@
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fail, ok, paint } from '../lib/term.mjs'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const docsRoot = resolve(scriptDir, '..', '..', 'docs')
@@ -217,9 +218,9 @@ for (const file of files) {
 }
 
 if (errors.length > 0) {
-  console.error(`\n发现 ${errors.length} 个失效链接：\n`)
-  for (const e of errors) console.error(`  ✗ ${e}`)
+  console.error(`\n${paint.red(`发现 ${errors.length} 个失效链接：`)}\n`)
+  for (const e of errors) console.error(`  ${fail(e)}`)
   process.exit(1)
 }
 
-console.log(`✓ 校验 ${files.length} 个文档，页面链接与锚点全部有效`)
+console.log(ok(`文档链接检查通过 · ${files.length} 个文档，无断链或失效锚点`))

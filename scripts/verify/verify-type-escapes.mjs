@@ -21,6 +21,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fail, ok, paint } from '../lib/term.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -91,10 +92,10 @@ for (const target of TARGETS) {
 }
 
 if (violations.length > 0) {
-  console.error(`\n发现 ${violations.length} 处类型逃逸：\n`)
-  for (const violation of violations) console.error(`  ✗ ${violation}`)
-  console.error('\n这些写法会让类型检查对相关代码失效，请按提示改成可检查的写法。')
+  console.error(`\n${paint.red(`发现 ${violations.length} 处类型逃逸：`)}\n`)
+  for (const violation of violations) console.error(`  ${fail(violation)}`)
+  console.error(paint.dim('\n  这些写法会让类型检查失效，按提示改掉即可。'))
   process.exit(1)
 }
 
-console.log('✓ 未发现 @ts-ignore / @ts-nocheck / 裸 @ts-expect-error / any 逃逸')
+console.log(ok('类型逃逸检查通过 · 没有 @ts-ignore / any 之类的漏网写法'))

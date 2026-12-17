@@ -22,6 +22,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
+import { fail, heading, ok, paint } from './lib/term.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -55,22 +56,25 @@ for (const [file, budget] of Object.entries(BUDGETS)) {
 }
 
 const width = Math.max(...rows.map((row) => row.file.length), 20)
+console.log(heading('mod-agent', 'bundle size'))
+console.log('')
 for (const row of rows) {
-  const mark = row.over ? '✗' : '✓'
-  console.log(
-    `  ${mark} ${row.file.padEnd(width)}  gzip ${fmt(row.gzipped).padStart(9)}` +
-      ` / 预算 ${fmt(row.budget).padStart(9)}`,
-  )
+  const mark = row.over ? paint.red('✗') : paint.green('✓')
+  const size = paint.bold(fmt(row.gzipped).padStart(9))
+  const budget = paint.dim(`/ ${fmt(row.budget)}`)
+  const delta = row.over ? paint.red(` 超出 ${fmt(row.delta)}`) : ''
+  console.log(`  ${mark} ${paint.path(row.file.padEnd(width))}  ${size} ${budget}${delta}`)
 }
 
 if (problems.length > 0) {
-  console.error(`\n产物体积门禁失败（${problems.length} 项）：\n`)
-  for (const problem of problems) console.error(`  ✗ ${problem}`)
+  console.error(`\n${paint.red(`体积超预算，共 ${problems.length} 项：`)}\n`)
+  for (const problem of problems) console.error(`  ${fail(problem)}`)
   console.error(
-    '\n  先确认增长是否有意：检查新增依赖、scripts/build.mjs 的 external 名单、' +
-      '\n  是否把只在开发期用的模块打进了产物。确认合理后再抬 scripts/check-bundle-size.mjs 的预算。\n',
+    paint.dim(
+      '\n  先排查新增依赖或误打进产物的开发期模块；确认增长合理再调 scripts/check-bundle-size.mjs 的预算。\n',
+    ),
   )
   process.exit(1)
 }
 
-console.log('\n✓ 四个产物的 gzip 体积都在预算内')
+console.log(`\n${ok(paint.dim('四个产物体积都在预算内'))}`)

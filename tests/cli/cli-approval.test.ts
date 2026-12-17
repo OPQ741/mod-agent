@@ -323,8 +323,8 @@ describe('approval · 交互审批 prompter 的 TUI 无关性', () => {
       reason: '写盘',
     })
     expect(first).toMatchObject({ decision: 'allowed', sessionScope: false, by: 'user' })
-    expect(io.stderrText()).toContain('参数指纹：hash-1（参数变了会重新问）')
-    expect(io.stderrText()).toContain('原因：写盘')
+    expect(io.stderrText()).toContain('参数指纹 hash-1 · 参数变了会重新问')
+    expect(io.stderrText()).toContain('原因     写盘')
 
     const second = await prompt({
       approvalId: 'a2',
@@ -333,7 +333,7 @@ describe('approval · 交互审批 prompter 的 TUI 无关性', () => {
       reason: '',
     })
     expect(second).toMatchObject({ decision: 'denied', by: 'user' })
-    expect(io.stderrText()).toContain('原因：(未给出)')
+    expect(io.stderrText()).toContain('原因     未说明')
   })
 
   it('原因缺失时不拼出 undefined', async () => {

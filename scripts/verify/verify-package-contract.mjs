@@ -21,6 +21,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { fail, ok, paint } from '../lib/term.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -136,9 +137,9 @@ for (const [name, command] of Object.entries(scripts)) {
 }
 
 if (problems.length > 0) {
-  console.error(`\n发现 ${problems.length} 个 package.json 契约问题：\n`)
-  for (const problem of problems) console.error(`  ✗ ${problem}`)
+  console.error(`\n${paint.red(`package.json 契约检查未通过，${problems.length} 处需要处理：`)}\n`)
+  for (const problem of problems) console.error(`  ${fail(problem)}`)
   process.exit(1)
 }
 
-console.log('✓ package.json 入口字段、Node 版本、lint 汇总与 pnpm 包管理器契约一致')
+console.log(ok('package.json 契约检查通过'))

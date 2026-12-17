@@ -16,6 +16,7 @@ import { isRecord, stringField } from '../shared/guards'
 import { EXIT_ERROR } from '../runtime/driver'
 import type { CliIo } from './io'
 import { normalizeProviderId } from './provider'
+import { createPalette, detectColorSupport } from './ui/color'
 import type { CliSession } from './session'
 
 /** 根命令上的全局选项。子命令从 `program.opts()` 取同一份。 */
@@ -173,6 +174,8 @@ export function buildBudgetOverride(options: GlobalOptions): Partial<Budget> | u
 export function reportFailure(io: CliIo, err: unknown): number {
   const appError = err instanceof AppError ? err : undefined
   const message = err instanceof Error ? err.message : String(err)
+  const palette = createPalette(detectColorSupport(io))
+  const tag = palette.error('[失败]')
   /**
    * 凭证缺失的 message 本身就是完整说明（含设置命令与自检入口），不再套错误码前缀。
    */
@@ -189,11 +192,13 @@ export function reportFailure(io: CliIo, err: unknown): number {
     return EXIT_ERROR
   }
   if (appError?.code === 'MODEL_AUTH_FAILED') {
-    io.err(`[失败] ${appError.code} ${message}\n`)
-    io.err('提示：运行 /doctor 查看当前后端与凭证状态；401/403 通常是 Key 无效或无权限。\n')
+    io.err(`${tag} ${palette.accent(appError.code)} ${message}\n`)
+    io.err(
+      palette.dim('提示：运行 /doctor 查看当前后端与凭证状态；401/403 通常是 Key 无效或无权限。\n'),
+    )
     return EXIT_ERROR
   }
-  io.err(`[失败]${appError ? ` ${appError.code}` : ''} ${message}\n`)
+  io.err(`${tag}${appError ? ` ${palette.accent(appError.code)}` : ''} ${message}\n`)
   return EXIT_ERROR
 }
 

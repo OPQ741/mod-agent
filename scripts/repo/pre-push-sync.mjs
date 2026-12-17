@@ -19,6 +19,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { ok, paint } from '../lib/term.mjs'
 import { syncCodebaseMap } from './generate-codebase-map.mjs'
 import { syncRepoMap } from './generate-repo-map.mjs'
 import { root, scanRepository } from './scan-repository.mjs'
@@ -35,7 +36,7 @@ function git(args, { allowFailure = false } = {}) {
 }
 
 function abort(message) {
-  console.error(`\n✗ 推送中止：${message}\n`)
+  console.error(`\n${paint.red('✗')} 推送已中止：${message}\n`)
   process.exit(1)
 }
 
@@ -101,7 +102,7 @@ try {
 
 const newHead = git(['rev-parse', '--short', 'HEAD'], { allowFailure: true }) ?? '新提交'
 console.error(
-  `\n✓ 已把仓库统计同步 amend 进当前提交（${headSha?.slice(0, 7)} → ${newHead}），` +
-    '提交内容已变化，请重新执行 git push。\n',
+  `\n${ok(`仓库统计已 amend 进当前提交（${paint.dim(`${headSha?.slice(0, 7)} → ${newHead}`)}）`)}\n` +
+    `${paint.dim('  提交内容变了，重新执行 git push 即可。')}\n`,
 )
 process.exit(1)

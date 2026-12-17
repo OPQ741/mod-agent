@@ -21,6 +21,7 @@ import type { TaskMode } from '../shared/contracts'
 import type { CliIo } from './io'
 import { displayCredentialsPath, saveCredentials, type StoredProviderId } from './credentials'
 import { resolveProvider, type ProviderResolution } from './provider'
+import { createPalette, detectColorSupport } from './ui/color'
 
 interface FirstRunSetupOptions {
   io: CliIo
@@ -44,7 +45,8 @@ export async function runFirstRunSetup(
   options: FirstRunSetupOptions,
 ): Promise<FirstRunSetupResult | undefined> {
   const { io } = options
-  io.out('\n首次运行：未检测到模型凭证。\n')
+  const palette = createPalette(detectColorSupport(io))
+  io.out(`\n${palette.accent('首次运行')}：未检测到模型凭证。\n`)
 
   const provider = await chooseProvider(io, options.defaultProvider)
   if (!provider) return undefined
@@ -126,9 +128,11 @@ export async function runFirstRunSetup(
         : resolution.id
   const effectiveModel = patch.model ?? options.settings.model
   io.out(
-    `✓ 已就绪：${providerLabel} · ${effectiveModel ?? '未指定模型（用 /model 或 --model 设置）'} · ${options.mode}\n`,
+    `${palette.success('✓ 已就绪')}：${palette.accent(providerLabel)} · ${effectiveModel ?? '未指定模型（用 /model 或 --model 设置）'} · ${palette.warn(options.mode)}\n`,
   )
-  io.out(`Key 保存在 ${displayCredentialsPath()}，其余配置在 ${displaySettingsPath()}。\n`)
+  io.out(
+    palette.dim(`Key 保存在 ${displayCredentialsPath()}，其余配置在 ${displaySettingsPath()}。\n`),
+  )
   return { resolution, patch }
 }
 

@@ -23,6 +23,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import ts from 'typescript'
+import { ok, paint } from '../lib/term.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const configPath = join(root, 'tsconfig.json')
@@ -121,11 +122,12 @@ for (const dir of REQUIRED_DIRS) {
 }
 
 if (process.exitCode === 1) {
-  console.error('\ntsconfig 守卫未通过。')
+  console.error(`\n${paint.red('✗')} tsconfig 检查未通过`)
   process.exit(1)
 }
 
 console.log(
-  `✓ tsconfig 严格档位齐全（${REQUIRED_OPTIONS.length} 项），` +
-    `覆盖 ${parsed.fileNames.length} 个类型检查文件`,
+  ok(
+    `tsconfig 检查通过 · ${REQUIRED_OPTIONS.length} 项严格档位齐全，覆盖 ${parsed.fileNames.length} 个文件`,
+  ),
 )

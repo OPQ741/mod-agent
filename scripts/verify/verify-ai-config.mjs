@@ -26,6 +26,7 @@
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ok, paint } from '../lib/term.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -233,11 +234,9 @@ if (existsSync(agentsPath)) {
 }
 
 if (problems.length > 0) {
-  console.error(`\n发现 ${problems.length} 个 AI 入口漂移问题：\n`)
-  for (const problem of problems) console.error(`  ✗ ${problem}`)
+  console.error(`\n${paint.red(`AI 入口检查未通过，${problems.length} 处需要处理：`)}\n`)
+  for (const problem of problems) console.error(`  ${paint.red('✗')} ${problem}`)
   process.exit(1)
 }
 
-console.log(
-  `✓ AI 入口一致（CLAUDE.md 指针 / ${skillNames.length} 个技能 / .claude/skills 与 .agents/skills 对齐 / 入口命令有效）`,
-)
+console.log(ok(`AI 入口一致 · ${skillNames.length} 个技能已对齐，入口命令有效`))
