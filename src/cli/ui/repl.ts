@@ -20,6 +20,8 @@ import type { CliIo } from '../io'
 import type { TuiIo } from './tui'
 import type { CliSession } from '../session'
 import { profileBaseUrl } from '../../model/profiles'
+import { readVersion } from '../args'
+import { createPalette, detectColorSupport, type Palette } from './color'
 import { formatWorkspacePath } from './text'
 
 interface ReplOptions {
@@ -53,9 +55,29 @@ function formatOutputStyle(style: OutputStyle): string {
   return style.charAt(0).toUpperCase() + style.slice(1)
 }
 
+/** /help 的命令名高亮；纯文本环境下原样返回，保持与 SLASH_HELP 一致。 */
+function formatSlashHelp(palette: Palette): string {
+  if (!palette.enabled) return SLASH_HELP
+  return SLASH_HELP.split('\n')
+    .map((line) => {
+      if (!line.startsWith('/')) return palette.dim(line)
+      const match = /^(\S+)(\s+)(.*)$/.exec(line)
+      if (!match) return palette.accent(line)
+      return `${palette.accent(match[1] ?? '')}${match[2] ?? ''}${palette.dim(match[3] ?? '')}`
+    })
+    .join('\n')
+}
+
 export async function runRepl(options: ReplOptions): Promise<number> {
   const { io, session } = options
   const tui = options.tui
+  const palette = createPalette(detectColorSupport(io))
+  /** 写已知安全的彩色文本：TUI 保留 SGR，纯文本 io 直接输出。 */
+  const emit = (text: string): void => {
+    const payload = text.endsWith('\n') ? text : `${text}\n`
+    if (tui?.rich) tui.rich(payload)
+    else io.out(payload)
+  }
   const prompter = createInteractivePrompter(io)
   let mode: TaskMode = options.mode
   let last: { taskId: string; result: DriveResult } | undefined
@@ -90,7 +112,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
     const argument = rest.join(' ').trim()
     switch (command) {
       case 'help':
-        io.out(`${SLASH_HELP}\n`)
+        emit(formatSlashHelp(palette))
         return 'continue'
       case 'exit':
       case 'quit':
@@ -98,39 +120,43 @@ export async function runRepl(options: ReplOptions): Promise<number> {
       case 'mode': {
         const parsed = TaskModeSchema.safeParse(argument)
         if (!parsed.success) {
-          io.err(`用法：/mode ${['ask', 'plan', 'edit', 'autopilot'].join(' | ')}\n`)
+          io.err(`✗ 用法：/mode ${['ask', 'plan', 'edit', 'autopilot'].join(' | ')}\n`)
           return 'continue'
         }
         mode = parsed.data
         tui?.setMode(mode)
-        io.out(`模式已切换为 ${mode}\n`)
+        emit(`${palette.success('✓')} 模式已切换为 ${palette.accent(mode)}`)
         return 'continue'
       }
       case 'model': {
         const auth = session.providerInfo
-        const endpoint = auth?.baseUrl ? ` · 端点 ${auth.baseUrl}` : ''
+        const endpoint = auth?.baseUrl ? ` · 端点 ${palette.path(auth.baseUrl)}` : ''
         if (!argument) {
-          io.out(
-            `当前模型 ${session.modelName ?? '(provider default)'} · 后端 ${auth?.id ?? '未知'}${endpoint}\n` +
-              '切换：/model <id>（限同一后端）；跨后端请用 --provider / --base-url 重启。\n',
+          emit(
+            `🤖 当前模型 ${palette.accent(session.modelName ?? '(provider default)')} · 后端 ${palette.accent(auth?.id ?? '未知')}${endpoint}`,
+          )
+          emit(
+            palette.dim(
+              '切换：/model <id>（限同一后端）；跨后端请用 --provider / --base-url 重启。',
+            ),
           )
           return 'continue'
         }
         try {
           const switched = await session.switchModel(argument)
-          io.out(
-            `已切换：模型 ${argument} · 后端 ${switched.id}` +
-              `${switched.baseUrl ? ` · 端点 ${switched.baseUrl}` : ''}\n`,
+          emit(
+            `${palette.success('✓')} 已切换：模型 ${palette.accent(argument)} · 后端 ${palette.accent(switched.id)}` +
+              `${switched.baseUrl ? ` · 端点 ${palette.path(switched.baseUrl)}` : ''}`,
           )
           if (switched.authRequired && !switched.credentialsPresent) {
-            io.err(`当前后端缺少凭证，运行 /doctor 查看。\n`)
+            io.err(`⚠ 当前后端缺少凭证，运行 /doctor 查看。\n`)
             tui?.setStatus('未配置模型')
           } else {
             tui?.setStatus('就绪')
           }
         } catch (err) {
           if (err instanceof AppError && err.code === 'INVALID_INPUT') {
-            io.err(`${err.message}\n`)
+            io.err(`✗ ${err.message}\n`)
             return 'continue'
           }
           throw err
@@ -143,27 +169,27 @@ export async function runRepl(options: ReplOptions): Promise<number> {
           if (!action || action === 'list') {
             const profiles = await session.listModelProfiles()
             if (profiles.length === 0) {
-              io.out('尚无模型档案。使用 mod models add 创建一个。\n')
+              emit(palette.dim('尚无模型档案。使用 mod models add 创建一个。'))
               return 'continue'
             }
-            io.out('模型档案：\n')
+            emit(`📦 ${palette.accent('模型档案')}：`)
             for (const profile of profiles) {
               const active = profile.id === session.activeProfile
-              io.out(
-                `  ${active ? '●' : ' '} ${profile.id} · ${profile.provider} · ${profile.model} · ${profileBaseUrl(profile)}\n`,
+              emit(
+                `  ${active ? palette.success('●') : ' '} ${active ? palette.accent(profile.id) : profile.id} · ${profile.provider} · ${profile.model} · ${profileBaseUrl(profile)}`,
               )
             }
-            io.out('切换：/models use <id>\n')
+            emit(palette.dim('切换：/models use <id>'))
             return 'continue'
           }
           if (action === 'use' && id) {
             const switched = await session.switchProfile(id)
-            io.out(
-              `已切换模型档案 ${id}：${session.modelName ?? '(provider default)'} · ${switched.id}` +
-                `${switched.baseUrl ? ` · ${switched.baseUrl}` : ''}\n`,
+            emit(
+              `${palette.success('✓')} 已切换模型档案 ${palette.accent(id)}：${session.modelName ?? '(provider default)'} · ${switched.id}` +
+                `${switched.baseUrl ? ` · ${palette.path(switched.baseUrl)}` : ''}`,
             )
             if (switched.authRequired && !switched.credentialsPresent) {
-              io.err('当前档案缺少凭证，运行 mod models set-key <id>。\n')
+              io.err('⚠ 当前档案缺少凭证，运行 mod models set-key <id>。\n')
               tui?.setStatus('未配置模型')
             } else {
               tui?.setStatus('就绪')
@@ -171,76 +197,92 @@ export async function runRepl(options: ReplOptions): Promise<number> {
             return 'continue'
           }
         } catch (err) {
-          io.err(`${err instanceof Error ? err.message : String(err)}\n`)
+          io.err(`✗ ${err instanceof Error ? err.message : String(err)}\n`)
           return 'continue'
         }
-        io.err('用法：/models [list | use <id>]\n')
+        io.err('✗ 用法：/models [list | use <id>]\n')
         return 'continue'
       }
       case 'output-style': {
         if (!argument) {
-          io.out(
-            `当前输出风格：${formatOutputStyle(session.outputStyle)}\n` +
-              `可选：${OUTPUT_STYLES.map(formatOutputStyle).join(' | ')}\n`,
-          )
+          emit(`🎨 当前输出风格：${palette.accent(formatOutputStyle(session.outputStyle))}`)
+          emit(palette.dim(`可选：${OUTPUT_STYLES.map(formatOutputStyle).join(' | ')}`))
           return 'continue'
         }
         const parsed = OutputStyleSchema.safeParse(argument.toLowerCase())
         if (!parsed.success) {
-          io.err(`用法：/output-style ${OUTPUT_STYLES.map(formatOutputStyle).join(' | ')}\n`)
+          io.err(`✗ 用法：/output-style ${OUTPUT_STYLES.map(formatOutputStyle).join(' | ')}\n`)
           return 'continue'
         }
         session.setOutputStyle(parsed.data)
-        io.out(`输出风格已切换为 ${formatOutputStyle(parsed.data)}；从下一个任务开始生效。\n`)
+        emit(
+          `${palette.success('✓')} 输出风格已切换为 ${palette.accent(formatOutputStyle(parsed.data))}；从下一个任务开始生效。`,
+        )
         return 'continue'
       }
       case 'diff': {
         const text = await session.diff(true)
-        io.out(`${text.trimEnd() || '(工作区没有改动)'}\n`)
+        if (text.trim().length === 0) emit(palette.dim('📊 (工作区没有改动)'))
+        else emit(`📊 ${palette.accent('工作区改动')}\n${text.trimEnd()}`)
         return 'continue'
       }
       case 'files': {
         const files = last?.result.outcome?.changedFiles ?? []
-        io.out(files.length > 0 ? `${files.join('\n')}\n` : '(本次会话还没有改动文件)\n')
+        if (files.length > 0) {
+          emit(
+            `📝 ${palette.accent('本次改动文件')}：\n${files.map((file) => palette.path(file)).join('\n')}`,
+          )
+        } else {
+          emit(palette.dim('📝 (本次会话还没有改动文件)'))
+        }
         return 'continue'
       }
       case 'cost': {
         if (!last) {
-          io.out('(还没有跑过任务)\n')
+          emit(palette.dim('💰 (还没有跑过任务)'))
           return 'continue'
         }
         const usage = last.result.usage
         const counters = last.result.metrics.counters
-        io.out(
-          usage
-            ? `轮次 ${usage.rounds} · 工具调用 ${usage.toolCalls} · tokens ${usage.inputTokens}/${usage.outputTokens} · $${usage.costUsd.toFixed(4)}\n`
-            : '(无用量记录)\n',
-        )
+        if (usage) {
+          emit(
+            `💰 轮次 ${palette.accent(String(usage.rounds))} · 工具调用 ${palette.accent(String(usage.toolCalls))} · tokens ${palette.accent(`${usage.inputTokens}/${usage.outputTokens}`)} · ${palette.success(`$${usage.costUsd.toFixed(4)}`)}`,
+          )
+        } else {
+          emit(palette.dim('💰 (无用量记录)'))
+        }
         const policyCounters = Object.entries(counters).filter(([key]) =>
           key.startsWith('policy.decision.'),
         )
         if (policyCounters.length > 0) {
-          io.out(`${policyCounters.map(([key, value]) => `${key}=${value}`).join(' · ')}\n`)
+          emit(palette.dim(policyCounters.map(([key, value]) => `${key}=${value}`).join(' · ')))
         }
         return 'continue'
       }
       case 'status': {
         if (!last) {
-          io.out('(还没有跑过任务)\n')
+          emit(palette.dim('📌 (还没有跑过任务)'))
           return 'continue'
         }
         const state = await session.runtime.store.getTask(last.taskId)
-        io.out(`${last.taskId} · ${state?.status ?? 'unknown'}\n`)
+        const status = state?.status ?? 'unknown'
+        const statusTone =
+          status === 'completed'
+            ? palette.success(status)
+            : status === 'failed' || status === 'cancelled'
+              ? palette.error(status)
+              : palette.warn(status)
+        emit(`📌 ${palette.accent(last.taskId)} · ${statusTone}`)
         return 'continue'
       }
       case 'doctor': {
-        const text = await session.doctorText()
-        io.out(text.endsWith('\n') ? text : `${text}\n`)
+        const text = await session.doctorText(palette)
+        emit(text.endsWith('\n') ? text.slice(0, -1) : text)
         return 'continue'
       }
       case 'resume': {
         if (!argument) {
-          io.err('用法：/resume <任务 id>\n')
+          io.err('✗ 用法：/resume <任务 id>\n')
           return 'continue'
         }
         tui?.setStatus('运行中')
@@ -259,7 +301,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         return 'continue'
       }
       default:
-        io.err(`未知命令：/${command}（/help 看全部）\n`)
+        io.err(`✗ 未知命令：/${command}（/help 看全部）\n`)
         return 'continue'
     }
   }
@@ -272,12 +314,17 @@ export async function runRepl(options: ReplOptions): Promise<number> {
       tui?.getStatus?.() ?? (auth?.authRequired && !auth.credentialsPresent ? '未配置模型' : '就绪')
     const model = session.modelName ?? '默认模型'
     const workspace = formatWorkspacePath(session.runtime.workspaceRoot)
+    const version = readVersion()
     if (tui?.splash) {
-      tui.splash({ workspace, model, mode, status })
+      tui.splash({ workspace, model, mode, status, version })
     } else {
-      io.out(`🤖 mod-agent · ${model} · ${mode}\n`)
-      const statusText = status === '就绪' ? '✓ 就绪' : `⚠ ${status}`
-      io.out(`📁 ${workspace} · ${statusText} · 输入任务开始，/help 查看命令\n`)
+      emit(
+        `🤖 ${palette.brand('mod-agent')} ${palette.dim(`v${version}`)} · ${palette.accent(model)} · ${palette.warn(mode)}`,
+      )
+      const statusText = status === '就绪' ? palette.success('✓ 就绪') : palette.warn(`⚠ ${status}`)
+      emit(
+        `📁 ${palette.path(workspace)} · ${statusText} · ${palette.dim('输入任务开始，/help 查看命令')}`,
+      )
     }
   }
 

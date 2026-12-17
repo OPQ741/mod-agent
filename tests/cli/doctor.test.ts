@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from '../../src/config/settings'
-import { formatDoctorReport, formatSandboxUnavailableReport } from '../../src/cli/doctor'
+import {
+  formatDoctorReport,
+  formatSandboxUnavailableReport,
+  styleDoctorReport,
+} from '../../src/cli/doctor'
+import { createPalette } from '../../src/cli/ui/color'
+import { stripAnsi } from '../../src/cli/ui/text'
 import type { DoctorReport } from '../../src/runtime/runtime'
 import type { SandboxIsolationFacts } from '../../src/sandbox/types'
 import type { ProviderAuth } from '../../src/cli/provider'
@@ -153,5 +159,21 @@ describe('doctor search engine', () => {
     )
     expect(output).toContain('检索        内置 walk（rg 不可用')
     expect(output).toContain('安装 ripgrep 后自动切回')
+  })
+})
+
+describe('doctor 终端样式', () => {
+  it('彩色模式克制着色：无逐行图标、关键状态有色，纯文本内容不变；关闭颜色时原样返回', () => {
+    const plain = formatDoctorReport(report('restricted-subprocess'), auth, DEFAULT_SETTINGS)
+    const palette = createPalette(true)
+    const styled = styleDoctorReport(plain, palette)
+    expect(styled).toContain('\x1b[')
+    expect(styled).not.toContain('📁')
+    expect(styled).not.toContain('🤖')
+    expect(styled).toContain('\x1b[32m已配置')
+    expect(styled).toContain('\x1b[33m')
+    expect(stripAnsi(styled)).toContain('当前不是 OS 级沙箱')
+    expect(stripAnsi(styled)).toContain('模型后端')
+    expect(styleDoctorReport(plain, createPalette(false))).toBe(plain)
   })
 })

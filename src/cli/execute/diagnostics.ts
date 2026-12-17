@@ -12,7 +12,8 @@ import { loadModelProfiles, userSettingsPath } from '../../config/settings'
 import { EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from '../../runtime/driver'
 import type { CommandInput } from '../context'
 import type { CliIo } from '../io'
-import { formatDoctorReport, formatSandboxUnavailableReport } from '../doctor'
+import { formatDoctorReport, formatSandboxUnavailableReport, styleDoctorReport } from '../doctor'
+import { createPalette, detectColorSupport } from '../ui/color'
 import { CliSession } from '../session'
 import { applyWorkspaceSandboxPolicy } from '../../sandbox/index'
 import { AppError } from '../../shared/errors'
@@ -73,6 +74,7 @@ export async function executeWorkspaceTrust(input: {
 
 export async function executeDoctor(input: CommandInput & { asJson: boolean }): Promise<number> {
   const { io, env } = input
+  const palette = createPalette(detectColorSupport(io))
   const { workspaceRoot, workspaceTrusted, loaded } = await loadTrustedSettings(io, input)
   // 全局的 --model / --provider / --base-url 在 doctor 上同样生效，便于确认参数是否被读到
   const overrides = applyModelOverrides(loaded.settings, {
@@ -127,13 +129,16 @@ export async function executeDoctor(input: CommandInput & { asJson: boolean }): 
         )
       } else {
         io.out(
-          formatSandboxUnavailableReport({
-            workspaceRoot,
-            node: process.version,
-            platform: process.platform,
-            settings,
-            message: error.message,
-          }),
+          styleDoctorReport(
+            formatSandboxUnavailableReport({
+              workspaceRoot,
+              node: process.version,
+              platform: process.platform,
+              settings,
+              message: error.message,
+            }),
+            palette,
+          ),
         )
       }
       return EXIT_ERROR
@@ -176,12 +181,15 @@ export async function executeDoctor(input: CommandInput & { asJson: boolean }): 
       )
     } else {
       io.out(
-        formatDoctorReport(
-          report,
-          resolution,
-          settings,
-          loaded.warnings,
-          userSettingsPath(input.homeDir),
+        styleDoctorReport(
+          formatDoctorReport(
+            report,
+            resolution,
+            settings,
+            loaded.warnings,
+            userSettingsPath(input.homeDir),
+          ),
+          palette,
         ),
       )
     }

@@ -41,6 +41,7 @@ export interface TuiSplashInfo {
   model: string
   mode: string
   status: string
+  version: string
 }
 
 export interface TuiIo extends CliIo {
@@ -51,6 +52,8 @@ export interface TuiIo extends CliIo {
   getStatus?(): string
   /** 打印两行启动横幅（带图标与颜色）；不提供则退回纯文本两行。 */
   splash?(info: TuiSplashInfo): void
+  /** 由本层生成的已知安全彩色文本（保留 SGR）；模型输出仍走剥离颜色的 out。 */
+  rich?(text: string): void
   /** `fullscreen` 自带标题栏，REPL 不再往正文里塞启动横幅。 */
   readonly screen?: 'scrollback' | 'fullscreen'
 }
@@ -220,7 +223,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       const sep = palette.dim(' · ')
       // `write` 保留本层 SGR：splash 是唯一允许带颜色的输出入口，模型正文仍走 stripAnsi 的 out。
       write(
-        `🤖 ${palette.brand('mod-agent')}${sep}${palette.accent(info.model)}${sep}${palette.warn(info.mode)}\n`,
+        `🤖 ${palette.brand('mod-agent')} ${palette.dim(`v${info.version}`)}${sep}${palette.accent(info.model)}${sep}${palette.warn(info.mode)}\n`,
       )
       const statusText = ready ? palette.success('✓ 就绪') : palette.warn(`⚠ ${info.status}`)
       write(
@@ -230,6 +233,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     // 模型正文 / 工具输出是不可信内容：连颜色码一起剥，避免它改写终端配色。
     out: (text) => write(stripAnsi(text)),
     err: (text) => write(stripAnsi(text), true),
+    rich: (text) => write(text),
     ask: (question) => base.ask(question),
     event(item) {
       const payload = isRecord(item.payload) ? item.payload : {}
@@ -829,6 +833,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     isTty: base.isTty,
     out: (text) => append(text, 'normal'),
     err: (text) => append(text, 'warn'),
+    rich: (text) => append(text, 'normal'),
     event,
     async ask(question: string): Promise<string | null> {
       const prompt = question.replace(/\s+/g, ' ').trim() || '>'

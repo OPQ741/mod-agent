@@ -33,7 +33,7 @@ mod
 ```
 
 ```text
-🤖 mod-agent · claude-sonnet-4-5 · plan
+🤖 mod-agent v0.0.0 · claude-sonnet-4-5 · plan
 📁 D:\repos\shopfront · ✓ 就绪 · 输入任务开始，/help 查看命令
 > _
 ```

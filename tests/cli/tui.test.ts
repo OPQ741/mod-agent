@@ -13,6 +13,7 @@ import { createMemoryIo } from '../../src/cli/io'
 import { runRepl } from '../../src/cli/ui/repl'
 import { createScrollbackTuiIo, createTuiIo } from '../../src/cli/ui/tui'
 import { stripAnsi } from '../../src/cli/ui/text'
+import { readVersion } from '../../src/cli/args'
 import type { CliSession } from '../../src/cli/session'
 import { AppError } from '../../src/shared/errors'
 
@@ -81,8 +82,8 @@ describe('cli/tui', () => {
     expect(code).toBe(0)
     const output = base.stdoutText()
     expect(output).toBe(
-      '\x1b]0;✦ mod-agent · plan · my-app\x07' +
-        '🤖 mod-agent · claude-sonnet-4-5 · plan\n' +
+      '\x1b]0;✳️ mod-agent · plan\x07' +
+        `🤖 mod-agent v${readVersion()} · claude-sonnet-4-5 · plan\n` +
         '📁 ~/projects/my-app · ✓ 就绪 · 输入任务开始，/help 查看命令\n',
     )
     expect(output.match(/mod-agent/g)).toHaveLength(2)
@@ -103,8 +104,8 @@ describe('cli/tui', () => {
 
     const output = base.stdoutText()
     expect(output).toBe(
-      '\x1b]0;✦ mod-agent · plan · w · 未配置模型\x07' +
-        '🤖 mod-agent · claude-sonnet-4-5 · plan\n' +
+      '\x1b]0;✳️ mod-agent · plan · 未配置模型\x07' +
+        `🤖 mod-agent v${readVersion()} · claude-sonnet-4-5 · plan\n` +
         '📁 /w · ⚠ 未配置模型 · 输入任务开始，/help 查看命令\n',
     )
     expect(output).not.toMatch(/^状态：/m)
@@ -118,17 +119,59 @@ describe('cli/tui', () => {
     try {
       const base = createMemoryIo({ isTty: true })
       const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'plan' })
-      tui.splash?.({ workspace: '/w', model: 'claude-sonnet-4-5', mode: 'plan', status: '就绪' })
+      tui.splash?.({
+        workspace: '/w',
+        model: 'claude-sonnet-4-5',
+        mode: 'plan',
+        status: '就绪',
+        version: '1.2.3',
+      })
       tui.close()
       const output = base.stdoutText()
       expect(output).toContain('\x1b[')
-      expect(output).toContain('✦ mod-agent · plan · w')
+      expect(output).toContain('✳️ mod-agent · plan')
       expect(stripAnsi(output)).toBe(
-        '🤖 mod-agent · claude-sonnet-4-5 · plan\n📁 /w · ✓ 就绪 · 输入任务开始，/help 查看命令\n',
+        '🤖 mod-agent v1.2.3 · claude-sonnet-4-5 · plan\n📁 /w · ✓ 就绪 · 输入任务开始，/help 查看命令\n',
       )
       // 状态变化同步刷新终端标题
       tui.setStatus('运行中')
-      expect(base.stdoutText()).toContain('\x1b]0;✦ mod-agent · plan · w · 运行中\x07')
+      expect(base.stdoutText()).toContain('\x1b]0;✳️ mod-agent · plan · 运行中\x07')
+    } finally {
+      if (previousForce === undefined) delete process.env.FORCE_COLOR
+      else process.env.FORCE_COLOR = previousForce
+      if (previousNoColor === undefined) delete process.env.NO_COLOR
+      else process.env.NO_COLOR = previousNoColor
+    }
+  })
+
+  it('REPL 斜杠命令的彩色输出经 TUI 保留 SGR', async () => {
+    const previousForce = process.env.FORCE_COLOR
+    const previousNoColor = process.env.NO_COLOR
+    delete process.env.NO_COLOR
+    process.env.FORCE_COLOR = '1'
+    try {
+      const base = createMemoryIo({ isTty: true, answers: ['/model', '/nope', '/exit'] })
+      const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'plan' })
+      const session = {
+        runtime: { workspaceRoot: '/w' },
+        modelName: 'claude-sonnet-4-5',
+        providerInfo: {
+          id: 'anthropic',
+          baseUrl: 'https://api.anthropic.com',
+          credentialsPresent: true,
+          authRequired: true,
+          notes: [],
+        },
+      } as unknown as CliSession
+      await runRepl({ session, io: tui, mode: 'plan', tui })
+      tui.close()
+      const output = base.stdoutText()
+      expect(output).toContain('\x1b[')
+      expect(stripAnsi(output)).toContain(
+        '当前模型 claude-sonnet-4-5 · 后端 anthropic · 端点 https://api.anthropic.com',
+      )
+      expect(output).toContain('\x1b[31m✗')
+      expect(stripAnsi(output)).toContain('未知命令：/nope（/help 看全部）')
     } finally {
       if (previousForce === undefined) delete process.env.FORCE_COLOR
       else process.env.FORCE_COLOR = previousForce

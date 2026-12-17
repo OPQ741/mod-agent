@@ -12,6 +12,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { runRepl, SLASH_HELP } from '../../src/cli/ui/repl'
+import { readVersion } from '../../src/cli/args'
 import { createMemoryIo } from '../../src/cli/io'
 import type { CliSession } from '../../src/cli/session'
 import type { ProviderAuth } from '../../src/cli/provider'
@@ -110,7 +111,7 @@ describe('cli/repl · 循环与空输入', () => {
     expect(code).toBe(0)
     const out = io.stdoutText()
     expect(out).toBe(
-      '🤖 mod-agent · 默认模型 · edit\n📁 /repo · ✓ 就绪 · 输入任务开始，/help 查看命令\n',
+      `🤖 mod-agent v${readVersion()} · 默认模型 · edit\n📁 /repo · ✓ 就绪 · 输入任务开始，/help 查看命令\n`,
     )
     expect(out).not.toContain('输入需求即开始')
   })

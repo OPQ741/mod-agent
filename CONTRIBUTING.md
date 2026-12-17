@@ -97,11 +97,7 @@ pnpm dlx pin-github-action .github/workflows/*.yml
 - 必须通过 CI 全部必需检查（`ci.yml` 与 `dependency-review.yml`、`codeql.yml`、`secret-scan.yml` 中的安全类 workflow 都是 required checks），由 `CODEOWNERS` 指派的 reviewer 批准。
 - 单人阶段可自审通过；引入协作者后强制外部 review。
 
-上述由仓库 Settings → Branches → Branch protection rule 配置。分支名与大格式化 commit 的 blame 归属通过 `.git-blame-ignore-revs` 隔离，本地一次性配置：
-
-```bash
-git config blame.ignoreRevsFile .git-blame-ignore-revs
-```
+上述由仓库 Settings → Branches → Branch protection rule 配置。
 
 ## 提出 PR 的流程
 

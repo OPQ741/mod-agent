@@ -25,7 +25,8 @@ import {
 } from './provider'
 import { AppError } from '../shared/errors'
 import { isRecord, stringField } from '../shared/guards'
-import { formatDoctorReport } from './doctor'
+import { formatDoctorReport, styleDoctorReport } from './doctor'
+import type { Palette } from './ui/color'
 import type { ModelProfile } from '../model/profiles'
 import {
   activeProfileSettingsPatch,
@@ -384,8 +385,8 @@ export class CliSession {
     return this.runtime.doctor()
   }
 
-  /** 交互式 `/doctor` 的人读输出；与 `mod doctor` 共用同一套字段。 */
-  async doctorText(): Promise<string> {
+  /** 交互式 `/doctor` 的人读输出；与 `mod doctor` 共用同一套字段。传 palette 则上色 + 图标。 */
+  async doctorText(palette?: Palette): Promise<string> {
     const report = await this.doctor()
     const auth: ProviderAuth = this.providerAuth ?? {
       id: 'scripted',
@@ -393,7 +394,8 @@ export class CliSession {
       authRequired: false,
       notes: ['no provider auth information'],
     }
-    return formatDoctorReport(report, auth, this.settings)
+    const plain = formatDoctorReport(report, auth, this.settings)
+    return palette ? styleDoctorReport(plain, palette) : plain
   }
 
   async diff(statOnly = true): Promise<string> {

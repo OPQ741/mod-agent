@@ -130,7 +130,6 @@ flowchart LR
 | `Makefile`                             | 跨语言统一入口（`make install/lint/check`），目标与 scripts 一一对应                      | 人工；改 scripts 时同步                             |
 | `.nvmrc`                               | Node 22；CI 用它装 Node                                                                   | `verify-package-contract.mjs`、CI                   |
 | `.gitattributes`                       | 文本统一 LF（Windows 脚本除外）                                                           | 人工                                                |
-| `.git-blame-ignore-revs`               | 大格式化提交的 blame 隔离                                                                 | 人工                                                |
 | `.editorconfig`                        | 编辑器缩进 / 换行基线                                                                     | 编辑器                                              |
 | `AGENTS.md`                            | 给 AI 编码代理的操作手册（任务→入口对照、硬性边界）                                       | `pnpm run lint:ai`                                  |
 | `.agents/`                             | 团队技能正文 `skills/<name>/SKILL.md`（Claude Code / Codex / mod-agent 共用，随仓库分发） | `pnpm run lint:ai`                                  |

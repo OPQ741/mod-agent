@@ -12,6 +12,84 @@ import type { Settings } from '../config/settings'
 import type { SandboxContainerUser, SandboxResourceLimits } from '../sandbox/types'
 import { resolveContextWindowTokens, resolveModelProfile } from '../model/catalog'
 import type { ProviderAuth } from './provider'
+import type { Palette } from './ui/color'
+import { displayWidth } from './ui/text'
+
+const DOCTOR_LABEL_WIDTH = 12
+const DOCTOR_WARN_LABELS = new Set(['安全警告', '安全提示', '建议', '修复'])
+
+function styleDoctorValue(label: string, value: string, palette: Palette): string {
+  if (label === '工作区' || label === '模型端点') return palette.path(value)
+  if (label === '模型后端') {
+    if (value.includes('缺失')) return palette.error(value)
+    if (value.includes('已配置')) return palette.success(value)
+    return value
+  }
+  if (label === 'MCP') {
+    if (value.includes('失败')) return palette.error(value)
+    if (value.includes('已连接')) return palette.success(value)
+  }
+  if (label === '验证命令' && value === '(未发现)') return palette.dim(value)
+  return value
+}
+
+const DOCTOR_LABELS = [
+  '隔离策略',
+  '容器用户',
+  '安全警告',
+  '安全提示',
+  '模型后端',
+  '模型端点',
+  '凭证来源',
+  '模型窗口',
+  '计费单价',
+  '验证命令',
+  '策略版本',
+  '工作区',
+  '运行时',
+  '存储',
+  '检索',
+  '沙箱',
+  '镜像',
+  '挂载',
+  '网络',
+  '限额',
+  '建议',
+  '原因',
+  '结论',
+  '修复',
+  '提示',
+  'MCP',
+  '工具',
+].sort((a, b) => b.length - a.length)
+
+/**
+ * 给 `formatDoctorReport` 的纯文本输出做克制的着色。
+ *
+ * 纯文本版本保持不变（管道 / 日志 / 测试用）；只有真正连着支持颜色的终端时才走这里：
+ * 标签统一暗色、路径与关键状态用语义色、警告行黄色，不再给每行堆图标。
+ */
+export function styleDoctorReport(text: string, palette: Palette): string {
+  if (!palette.enabled) return text
+  const styled = text.split('\n').map((line) => {
+    if (line.length === 0) return line
+    const config = /^\[配置\]\s*(.*)$/.exec(line)
+    if (config) return `${palette.warn('⚠')} ${palette.warn(config[1] ?? '')}`
+    if (/^ {6,}\S/.test(line)) return `  ${palette.dim(line.trim())}`
+    for (const label of DOCTOR_LABELS) {
+      if (!line.startsWith(label)) continue
+      const rest = line.slice(label.length)
+      const match = /^\s+(.*)$/.exec(rest)
+      if (!match) continue
+      const padded = label + ' '.repeat(Math.max(1, DOCTOR_LABEL_WIDTH - displayWidth(label)))
+      const raw = match[1] ?? ''
+      if (DOCTOR_WARN_LABELS.has(label)) return `${palette.warn(padded)} ${palette.warn(raw)}`
+      return `${palette.dim(padded)} ${styleDoctorValue(label, raw, palette)}`
+    }
+    return line
+  })
+  return styled.join('\n')
+}
 
 function formatContainerUser(user: SandboxContainerUser): string {
   if (user.kind === 'uid') return `workspace-owner(${user.uid}:${user.gid})`
