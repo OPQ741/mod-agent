@@ -38,6 +38,9 @@ import { redactSecrets } from '../shared/sanitize'
 import type { TaskScopedState } from './capabilities'
 import type { RunOptions } from './runtime'
 
+/** Poll persisted cancellation so another Runtime instance can interrupt active work. */
+const TASK_CANCEL_POLL_MS = 1_000
+
 /** 执行层需要的宿主能力；可变项一律是 getter，避免拿到过期引用。 */
 interface TurnDeps {
   store: Store
@@ -144,6 +147,8 @@ export class TaskRunner {
     let leaseAcquired = false
     let heartbeatTimer: NodeJS.Timeout | undefined
     let heartbeatInFlight: Promise<void> | undefined
+    let cancellationPollTimer: NodeJS.Timeout | undefined
+    let cancellationPollInFlight: Promise<void> | undefined
     let leaseController: AbortController | undefined
 
     try {
@@ -162,6 +167,28 @@ export class TaskRunner {
       }
 
       leaseController = new AbortController()
+      cancellationPollTimer = setInterval(() => {
+        if (leaseController?.signal.aborted || cancellationPollInFlight) return
+        cancellationPollInFlight = this.store
+          .getTask(taskId)
+          .then((current) => {
+            if (!current || (current.status !== 'cancelling' && !current.cancelRequestedAt)) return
+            leaseController?.abort(
+              new AppError('CANCELLED', 'Task cancellation requested by another Runtime'),
+            )
+          })
+          .catch((error: unknown) => {
+            this.logger.warn('runtime.cancel_poll_failed', {
+              taskId,
+              error: error instanceof Error ? error.message : String(error),
+            })
+          })
+          .finally(() => {
+            cancellationPollInFlight = undefined
+          })
+      }, TASK_CANCEL_POLL_MS)
+      cancellationPollTimer.unref?.()
+
       const signal = options.signal
         ? AbortSignal.any([options.signal, leaseController.signal])
         : leaseController.signal
@@ -203,7 +230,8 @@ export class TaskRunner {
       return yield* this.runInternal(taskId, existing, { ...options, signal }, scoped)
     } finally {
       if (heartbeatTimer) clearInterval(heartbeatTimer)
-      await heartbeatInFlight
+      if (cancellationPollTimer) clearInterval(cancellationPollTimer)
+      await Promise.all([heartbeatInFlight, cancellationPollInFlight])
       if (leaseAcquired) {
         try {
           await this.store.releaseTaskLease(taskId, this.leaseOwnerId)
