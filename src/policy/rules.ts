@@ -162,8 +162,9 @@ export function matchPath(
   // 四种锚点
   let anchored: string
   if (pattern.startsWith('//')) {
-    // 文件系统绝对路径
-    anchored = pattern.slice(1)
+    // 双斜杠是规则语法的锚点标记；其后的内容才是文件系统绝对路径。
+    // POSIX 绝对路径因此以三个斜杠开头（例如 ///home/user/file），Windows 则为 //C:\\...
+    anchored = pattern.slice(2)
   } else if (pattern.startsWith('~/')) {
     anchored = path.join(ctx.homeDir, pattern.slice(2))
   } else if (pattern.startsWith('/')) {
