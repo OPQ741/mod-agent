@@ -87,8 +87,7 @@ describe('sandbox Docker coverage', () => {
         workspaceRoot: 'C:\\work\\repo',
         maxOutputChars: 4096,
         maxTotalOutputBytes: 4096,
-        runProcess: async () =>
-          fakeDockerResult({ spawnError: 'ENOENT', exitCode: 1 }),
+        runProcess: async () => fakeDockerResult({ spawnError: 'ENOENT', exitCode: 1 }),
       })
       await expect(failing.resolveMountSource()).rejects.toMatchObject({
         code: 'SANDBOX_UNAVAILABLE',
@@ -102,9 +101,7 @@ describe('sandbox Docker coverage', () => {
     expect(
       resolveDaemonMountSource('C:\\work\\repo', 'Docker Desktop', 'win32'),
     ).toBe('C:\\work\\repo')
-    expect(
-      resolveDaemonMountSource('D:\\work\\repo', 'Ubuntu', 'win32'),
-    ).toBe('/mnt/d/work/repo')
+    expect(resolveDaemonMountSource('D:\\work\\repo', 'Ubuntu', 'win32')).toBe('/mnt/d/work/repo')
     expect(() =>
       resolveDaemonMountSource('/tmp/work', 'Ubuntu', 'win32'),
     ).toThrow(/Cannot map Windows workspace path/u)
