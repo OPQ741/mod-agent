@@ -24,6 +24,7 @@ export interface CliIo {
   /** 可选结构化事件通道；全屏 TUI 用它维护消息 / 工具调用生命周期。 */
   event?(event: TaskEvent): void
   /** Wait for stdout/stderr backpressure to clear; absent on memory/test IO. */
+  /** The driver awaits this before requesting the next runtime event. */
   drain?(): Promise<void>
   /**
    * 问一行。返回 null 表示输入已结束（Ctrl-D / 非交互 / 已关闭），
