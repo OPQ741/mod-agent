@@ -45,6 +45,40 @@ describe('sandbox/executable-resolver', () => {
     expect(resolved.viaCmdHost).toBe(false)
   })
 
+  it('Windows：显式路径带扩展名时直接检查文件，不追加 PATHEXT', async () => {
+    const dir = await tempDir()
+    const executable = path.join(dir, 'tool.exe')
+    await fs.writeFile(executable, '', 'utf8')
+
+    const found = await resolveExecutable(executable, ['--flag'], {
+      platform: 'win32',
+      env: { PATH: '', PATHEXT: '.CMD' },
+      cwd: dir,
+    })
+    expect(found.command).toBe(executable)
+    expect(found.viaCmdHost).toBe(false)
+
+    const missing = await resolveExecutable(path.join(dir, 'missing.exe'), [], {
+      platform: 'win32',
+      env: { PATH: '', PATHEXT: '.CMD' },
+      cwd: dir,
+    })
+    expect(missing.command).toBe(path.join(dir, 'missing.exe'))
+    expect(missing.viaCmdHost).toBe(false)
+  })
+
+  it('Windows：PATH 目录不可读/不存在时按未命中处理', async () => {
+    const dir = await tempDir()
+    const missingPath = path.join(dir, 'missing-bin')
+    const resolved = await resolveExecutable('missing-tool', [], {
+      platform: 'win32',
+      env: { PATH: missingPath, PATHEXT: '.CMD' },
+      cwd: missingPath,
+    })
+    expect(resolved.command).toBe('missing-tool')
+    expect(resolved.viaCmdHost).toBe(false)
+  })
+
   it('Windows：PATH 里的 npm.cmd 会被解析成 cmd.exe 包装', async () => {
     const dir = await tempDir()
     await fs.writeFile(path.join(dir, 'npm.cmd'), '@echo off\r\n', 'utf8')
