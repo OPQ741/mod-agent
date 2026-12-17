@@ -43,7 +43,7 @@ export type ApprovalResolver = (
 
 export interface DriveOptions {
   signal?: AbortSignal
-  onEvent?: (event: TaskEvent) => void
+  onEvent?: (event: TaskEvent) => unknown
   /** 审批求解器。不传或返回 denied 都停在审批点（fail-closed），退出码为 2。 */
   resolveApproval?: ApprovalResolver
   /** 连续审批轮次上限，防止反复审批的死循环。到顶后停在当前审批点，退出码为 2。 */
@@ -115,7 +115,7 @@ export async function driveTask(
     let step = await iterator.next()
     while (!step.done) {
       const event = step.value
-      options.onEvent?.(event)
+      await options.onEvent?.(event)
       if (event.type === 'approval.required') {
         pendingApproval = toPendingApproval(event)
       }
