@@ -31,11 +31,11 @@ function sseResponse(blocks: readonly string[]): Response {
 }
 
 function openAIEvent(data: unknown): string {
-  return `data: ${JSON.stringify(data)}\\n\\n`
+  return `data: ${JSON.stringify(data)}\n\n`
 }
 
 function anthropicEvent(event: string, data: unknown): string {
-  return `event: ${event}\\ndata: ${JSON.stringify(data)}\\n\\n`
+  return `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`
 }
 
 const openAINonStream = {
@@ -131,7 +131,7 @@ describe('provider conformance · parallel tool calls', () => {
             choices: [],
             usage: { prompt_tokens: 10, completion_tokens: 8, total_tokens: 18 },
           }),
-          'data: [DONE]\\n\\n',
+          'data: [DONE]\n\n',
         ])) as unknown as typeof fetch,
     })
 
