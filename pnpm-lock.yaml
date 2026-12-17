@@ -261,6 +261,9 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@22.20.8)(@vitest/coverage-v8@5.1.2)(vite@8.4.2(@types/node@22.20.8)(jiti@2.7.0)(yaml@2.9.1))
+      vue:
+        specifier: ^3.5.47
+        version: 3.5.47(typescript@5.9.3)
 
 packages:
 

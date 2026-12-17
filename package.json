@@ -104,7 +104,8 @@
     "vite": "^8.3.8",
     "vite-plugin-dts": "^5.1.2",
     "vitepress": "2.0.0-alpha.21",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "vue": "^3.5.47"
   },
   "dependencies": {
     "chalk": "^6.0.1",
