@@ -76,6 +76,18 @@ describe('policy/command: 复合命令拆分', () => {
     expect(splitCommandLine("echo 'x; y'")).toHaveLength(1)
   })
 
+  it('转义的操作符和引号不参与命令拆分，末尾反斜杠保留', () => {
+    expect(splitCommandLine(String.raw`echo \\&\\& true && npm test`)).toEqual([
+      String.raw`echo \\&\\& true`,
+      'npm test',
+    ])
+    expect(splitCommandLine(String.raw`echo "a\\" && b" && npm test`)).toEqual([
+      String.raw`echo "a\\" && b"`,
+      'npm test',
+    ])
+    expect(splitCommandLine('echo trailing\\')).toEqual(['echo trailing\\'])
+  })
+
   it('git status && rm -rf 拆出两段 —— 前缀规则不再被后半段蹭到', () => {
     const segments = parseCommandSegments(cmd('git', ['status', '&&', 'rm', '-rf', '/']))
     expect(segments.map((s) => s.executable)).toEqual(['git', 'rm'])
@@ -102,6 +114,11 @@ describe('policy/command: wrapper 剥离', () => {
 
   it('环境变量赋值前缀被跳过', () => {
     expect(stripWrappers(['FOO=bar', 'npm', 'test']).executable).toBe('npm')
+  })
+
+  it('env 和 timeout 的裸参数会被识别为 wrapper 参数', () => {
+    expect(stripWrappers(['env', 'FOO=bar', 'npm', 'test']).executable).toBe('npm')
+    expect(stripWrappers(['timeout', '5', 'npm', 'test']).executable).toBe('npm')
   })
 
   it('npx / docker exec / mise 不剥离 —— 真正执行的内容在参数里', () => {
@@ -244,6 +261,13 @@ describe('policy/rules: 规则解析与匹配', () => {
     const rule = parseRule('Read(secrets/**)')
     expect(matchPath(rule, '/repo/a/b/secrets/x', 'deny', { cwd: '/repo', homeDir: '/h' })).toBe(
       true,
+    )
+  })
+
+  it('带通配符目录名的 deny 路径不走裸目录名快速路径', () => {
+    const rule = parseRule('Read(secret*/**)')
+    expect(matchPath(rule, '/repo/secret-a/key', 'deny', { cwd: '/repo', homeDir: '/h' })).toBe(
+      false,
     )
   })
 
