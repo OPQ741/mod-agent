@@ -26,10 +26,13 @@ import {
 import { AppError } from '../shared/errors'
 import { isRecord, stringField } from '../shared/guards'
 import { formatDoctorReport } from './doctor'
-import { profileToSettingsPatch, type ModelProfile } from '../model/profiles'
-import { loadModelProfiles } from '../config/settings'
-import { saveUserSettings } from '../config/settings'
-import { defaultAuthStyle } from '../shared/transport'
+import type { ModelProfile } from '../model/profiles'
+import {
+  activeProfileSettingsPatch,
+  applyProfileToSettings,
+  loadModelProfiles,
+  saveUserSettings,
+} from '../config/settings'
 
 interface SessionOptions {
   workspaceRoot: string
@@ -128,49 +131,27 @@ export class CliSession {
     return this.providerAuth
   }
 
-  /** 当前生效的模型 Profile 凭证引用（不包含 Key）。 */
-  get activeCredentialRef(): string | undefined {
-    return this.settings.credentialRef
+  /** 当前启用的模型档案 ID（不包含 Key）。 */
+  get activeProfile(): string | undefined {
+    return this.settings.activeProfile
   }
 
-  /** 列出用户级模型档案，供 REPL 的 /models 使用。 */
-  async listModelProfiles(): Promise<ModelProfile[]> {
+  /** 列出用户级模型档案，供 REPL 的 /models 使用（附带 id 方便展示）。 */
+  async listModelProfiles(): Promise<Array<ModelProfile & { id: string }>> {
     const file = await loadModelProfiles(this.homeDir)
-    return file.profiles
+    return Object.entries(file.profiles).map(([id, profile]) => ({ id, ...profile }))
   }
 
   /** 在当前 REPL 会话中切换完整 Profile，包括 Provider、端点与独立凭证。 */
   async switchProfile(id: string): Promise<ProviderAuth> {
     const file = await loadModelProfiles(this.homeDir)
-    const profile = file.profiles.find((item) => item.id === id)
+    const profile = file.profiles[id]
     if (!profile) {
       throw new AppError('INVALID_INPUT', `找不到模型档案：${id}（运行 /models 查看可用档案）`)
     }
 
-    const nextSettings: Settings = {
-      ...this.settings,
-      model: profile.model,
-      provider: profile.provider,
-      baseUrl: profile.baseUrl,
-      authRequired: profile.authRequired,
-      credentialRef: profile.credentialRef ?? profile.id,
-      // 传输层整体跟着档案走，旧档案的 `api-key` 鉴权风格或 `api-version` 套到新端点会被拒收。
-      authStyle: profile.authStyle ?? defaultAuthStyle(profile.provider),
-      ...(profile.contextWindowTokens
-        ? {
-            limits: {
-              ...this.settings.limits,
-              contextWindowTokens: profile.contextWindowTokens,
-            },
-          }
-        : {}),
-      ...(profile.pricing ? { pricing: profile.pricing } : {}),
-    }
-    // 档案没声明的附加头/query 要删掉，`...this.settings` 会带入上一个档案的 `api-version`。
-    if (profile.extraHeaders) nextSettings.extraHeaders = profile.extraHeaders
-    else delete nextSettings.extraHeaders
-    if (profile.extraQuery) nextSettings.extraQuery = profile.extraQuery
-    else delete nextSettings.extraQuery
+    const withActive: Settings = { ...this.settings, activeProfile: id }
+    const nextSettings = applyProfileToSettings(withActive, profile)
     const resolution = await resolveProvider({
       settings: nextSettings,
       env: this.env,
@@ -178,8 +159,8 @@ export class CliSession {
     })
 
     // Persist first: if the settings file cannot be written, leave the live session unchanged.
-    // 落盘在 cli 这一侧：model 只负责把画像翻译成设置字段（见 profileToSettingsPatch）。
-    await saveUserSettings(profileToSettingsPatch(profile), this.homeDir)
+    // 只写 activeProfile 指针并清掉顶层重复字段，档案本身保持唯一来源。
+    await saveUserSettings(activeProfileSettingsPatch(id), this.homeDir)
     Object.assign(this.settings, nextSettings)
     this.runtime.setProvider(resolution.provider, profile.model, nextSettings)
     this.providerAuth = resolution
@@ -336,7 +317,7 @@ export class CliSession {
   private async emitEvent(event: TaskEvent): Promise<void> {
     try {
       if (this.format === 'stream-json') {
-        this.io.out(`${JSON.stringify(event)}\\n`)
+        this.io.out(`${JSON.stringify(event)}\n`)
         return
       }
       if (this.format === 'text') {
@@ -348,7 +329,7 @@ export class CliSession {
         }
         /**
          * 流式正文写 stdout（它就是结果本身），其余事件写 stderr，
-         * 这样 `mod --print "..."` 重定向得到的是干净的答案。
+         * 这样 `mod --print "..." > answer.txt` 得到的是干净的答案。
          */
         if (event.type === 'agent.message_delta') {
           const text = deltaText(event)
@@ -359,8 +340,9 @@ export class CliSession {
           return
         }
         const line = renderEventText(event)
-        if (line !== undefined) this.io.err(`${line}\\n`)
+        if (line !== undefined) this.io.err(`${line}\n`)
       }
+    
     } finally {
       // The driver awaits this callback, so slow terminal writes apply backpressure
       // to event production instead of allowing an unbounded stdout buffer.
