@@ -203,7 +203,7 @@ describe('sandbox/hardening: Docker 后端', () => {
         workspaceRoot: 'C:\\work\\repo',
         maxOutputChars: 4096,
         maxTotalOutputBytes: 4096,
-        runProcess: async () => fakeDockerResult({ stdout: 'Ubuntu\\n' }),
+        runProcess: async () => fakeDockerResult({ stdout: 'Ubuntu\n' }),
       })
       await expect(backend.resolveMountSource()).resolves.toBe('/mnt/c/work/repo')
 
