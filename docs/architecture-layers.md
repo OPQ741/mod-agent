@@ -2,7 +2,7 @@
 
 > 这份文档回答：改代码时，这一层能依赖谁、出错该返回什么、该不该发事件。
 >
-> 分工：[architecture.md](./architecture.md) 讲为什么这样分层和 ADR 的依据；[codebase-map.md](./codebase-map.md) 讲每个目录放什么、多少行、结构债在哪；本文只讲层与层之间的契约，也是 [eslint.boundaries.mjs](https://github.com/OPQ741/mod-agent/blob/master/eslint.boundaries.mjs) 那张规则表的人读版本。
+> 分工：[architecture.md](./architecture.md) 讲为什么这样分层和 ADR 的依据；[codebase-map.md](./codebase-map.md) 讲每个目录放什么、多少行、结构债在哪；本文只讲层与层之间的契约，也是 [scripts/eslint/boundaries.mjs](https://github.com/OPQ741/mod-agent/blob/master/scripts/eslint/boundaries.mjs) 那张规则表的人读版本。
 >
 > 写作纪律：只写今天成立的契约。还没落地的能力进 §5，不混进正文冒充现状；规则表里故意留白的借道进 §4，不写成理想态，否则 lint 永远是红的。
 
@@ -187,4 +187,4 @@ flowchart TD
 | [security.md](./security.md)                   | 威胁模型、权限判定、沙箱基线           | 改 `policy/` `sandbox/` 时 |
 | [development-guide.md](./development-guide.md) | 先写哪个模块、各模块怎么自测           | 从零加一块能力时           |
 
-一处不一致时的处理：以本文与 `eslint.boundaries.mjs` 为准；两者冲突说明本文过期，改文档并同步规则表，不要迁就 lint。
+一处不一致时的处理：以本文与 `scripts/eslint/boundaries.mjs` 为准；两者冲突说明本文过期，改文档并同步规则表，不要迁就 lint。

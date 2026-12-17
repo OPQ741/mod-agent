@@ -39,7 +39,7 @@ mod-agent/
 ├── tests/                        # 单元测试、集成测试
 ├── evals/                        # 端到端评测
 ├── docs/                         # 架构和使用文档
-├── scripts/                      # 构建、检查（verify/）、Benchmark（bench/）
+├── scripts/                      # 构建、检查（verify/）、Benchmark（bench/）、ESLint 边界规则（eslint/）
 ├── .github/                      # CI/CD
 ├── package.json
 ├── tsconfig.json
@@ -79,9 +79,9 @@ flowchart LR
 | `tests/`          | 65 个测试文件（按模块分包，Vitest，离线）                                                         | `pnpm test`、`pnpm run test:coverage`               |
 | `evals/`          | `cases.json`（39 个端到端场景）、`run.mjs`、`mock-llm/`（Mock 模型 E2E）、`math/`、检索基线数据集 | `pnpm run eval`、`pnpm run eval:mock`、CI eval job  |
 | `docs/`           | VitePress 文档站（29 页）+ `audit/`（13 份档案，不进构建）+ `public/`                             | `pnpm run docs`、`pnpm run docs:build`、deploy-docs |
-| `scripts/`        | 构建 / 校验（`verify/`）/ 压测（`bench/`）脚本（§4）                                              | `package.json` scripts、`.husky`、CI                |
+| `scripts/`        | 构建 / 校验（`verify/`）/ 压测（`bench/`）/ ESLint 边界规则（`eslint/`）脚本（§4）                | `package.json` scripts、`.husky`、CI                |
 | `infra/docker/`   | 沙箱镜像 `Dockerfile`（只服务 `sandbox.backend: docker`）                                         | `docker-image.yml`、`pnpm run doctor` 提示          |
-| `.github/`        | 12 个 workflow + 复合 action + 模板 + CODEOWNERS（§5）                                            | GitHub Actions、issue / PR 表单                     |
+| `.github/`        | 12 个 workflow + 复合 action + 模板 + release-please 配置 + CODEOWNERS（§5）                      | GitHub Actions、issue / PR 表单                     |
 | `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）                                           | 本地 `git commit`                                   |
 | `.devcontainer/`  | Codespaces / 容器开发环境（Node 22 + pnpm 12）                                                    | README 的 Codespaces 徽章                           |
 | `.vscode/`        | 团队共享的 `settings.json` / `extensions.json`                                                    | 编辑器                                              |
@@ -102,7 +102,6 @@ flowchart LR
 | `pnpm-workspace.yaml`                  | pnpm 设置（`overrides`）；pnpm 11 起设置只从这里读                                        | `pnpm run lint:package`                             |
 | `tsconfig.json`                        | 15 项严格档位 + include 覆盖面（档位是契约，只许收紧）                                    | `pnpm run lint:tsconfig`、`typecheck`               |
 | `eslint.config.mjs`                    | flat config（类型感知规则 + 全局忽略）；分层规则经 `...boundaryConfigs()` 展开            | `pnpm run lint:eslint`                              |
-| `eslint.boundaries.mjs`                | 分层依赖规则表（谁能 import 谁）                                                          | 同上                                                |
 | `.prettierrc.json` / `.prettierignore` | 格式口径（100 列、无分号、单引号、LF）                                                    | `pnpm run format:check`                             |
 | `.markdownlint-cli2.jsonc`             | Markdown 规则（中文长行、HTML、锚点等按需放宽）                                           | `pnpm run lint:md`                                  |
 | `commitlint.config.mjs`                | 提交信息规范（Conventional Commits，header 120）                                          | `commit-msg` 钩子、`.github/workflows/pr-title.yml` |
@@ -113,8 +112,6 @@ flowchart LR
 | `.gitattributes`                       | 文本统一 LF（Windows 脚本除外）                                                           | 人工                                                |
 | `.git-blame-ignore-revs`               | 大格式化提交的 blame 隔离                                                                 | 人工                                                |
 | `.editorconfig`                        | 编辑器缩进 / 换行基线                                                                     | 编辑器                                              |
-| `release-please-config.json`           | 版本号与 CHANGELOG 的生成规则                                                             | `release-please.yml`                                |
-| `.release-please-manifest.json`        | 当前版本锚点                                                                              | 同上                                                |
 | `AGENTS.md`                            | 给 AI 编码代理的操作手册（任务→入口对照、硬性边界）                                       | `pnpm run lint:ai`                                  |
 | `.agents/`                             | 团队技能正文 `skills/<name>/SKILL.md`（Claude Code / Codex / mod-agent 共用，随仓库分发） | `pnpm run lint:ai`                                  |
 | `.claude/`                             | Claude Code 入口：`skills/` 下只有指向 `.agents/skills` 的短指针                          | `pnpm run lint:ai`                                  |
@@ -136,6 +133,7 @@ flowchart LR
 | `verify/verify-package-manager.mjs`       | `preinstall`（任何包管理器装依赖时先跑）                       | 不是 pnpm，或仓库里出现第二份锁文件                                                  |
 | `bench/bench-tui.mjs` / `bench-agent.mjs` | `pnpm run bench:tui` / `bench:agent`、tui-benchmark            | 事件分发或端到端链路性能回退                                                         |
 | `bench/bench-search.mjs`                  | `pnpm run bench:search`                                        | 检索排序 / 召回偏离基线（数据集在 `evals/`）                                         |
+| `eslint/boundaries.mjs`                   | 被 `eslint.config.mjs` 通过 `...boundaryConfigs()` 展开        | 分层依赖方向越界（谁不能 import 谁）                                                 |
 
 约定：新增校验脚本必须挂进 `package.json` 的 `lint` 汇总，否则 `verify/verify-package-contract.mjs` 会拦——"有脚本没人跑"等于没有。
 
@@ -163,6 +161,7 @@ flowchart LR
 - `.github/actions/setup/action.yml` —— 复合 action：装 pnpm（版本取自 `packageManager`）→ 装 Node（`.nvmrc`）→ 恢复 pnpm store 缓存 → `pnpm install --frozen-lockfile`。所有需要依赖的 job 都调它，避免六份安装步骤各自漂移。
 - `codeql/codeql-config.yml` —— CodeQL 的路径与查询配置。
 - `ISSUE_TEMPLATE/*.yml`、`pull_request_template.md` —— 表单化收集复现信息与自检清单。
+- `release-please-config.json`、`.release-please-manifest.json`（均在本目录）—— release-please 的版本规则与当前版本锚点，`release-please.yml` 显式传入这两个路径。
 - `CODEOWNERS`、`dependabot.yml`、`copilot-instructions.md` —— review 指派、依赖更新、Copilot 入口（只指向 AGENTS.md）。
 - AI 入口四件套：`AGENTS.md`（唯一手册）、`CLAUDE.md`（`@AGENTS.md` 指针）、`.agents/skills/`（技能正文）、`.claude/skills/`（短指针），一致性由 `pnpm run lint:ai` 校验。
 

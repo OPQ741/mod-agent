@@ -245,7 +245,7 @@ docs/                   # VitePress 站点：docs/*.md 是正文；audit/ 是档
 - **`infra/`、`Dockerfile`**：现在有 `infra/docker/Dockerfile`（沙箱运行时镜像：node + git + ripgrep + 编译工具链）与 `.github/workflows/docker-image.yml`（tag 触发、构建推 GHCR、推完 smoke test）。镜像不随 CLI 发布：CLI 走 npm，容器里跑的是被调起的项目命令；默认后端仍是受限子进程，Docker 要显式启用并在 `settings.sandbox.image` 指定镜像。
 - **`.agent/skills/`**：实际约定是 `.mod/skills/<name>/SKILL.md`，整个 `.mod/` 被 gitignore 这是有意为之：克隆一个陌生仓库不该让它的技能正文直接成为你的指令集。共享技能走多根：`project` > `~/.mod/skills` > `MOD_AGENT_SKILLS_DIR` > `plugin:<name>`，同名按优先级先到先得，并用正文 sha256 指纹区分"同一份内容"与"被影子覆盖"（后者留告警）。
 
-模块边界约束（由 `eslint.boundaries.mjs` 在 CI 里检查）：
+模块边界约束（由 `scripts/eslint/boundaries.mjs` 在 CI 里检查）：
 
 - `runtime` 不直接 `import fs` / `child_process` / 模型厂商 SDK，一律通过接口注入；
 - `node:fs` 在 `runtime` 里只有两处显式例外：`loop/artifacts.ts` 与 `runtime.ts`，其余 runtime 文件新增读盘会直接报错；

@@ -16,7 +16,7 @@
 .PHONY: help install docs docs-build lint lint-fix format format-check typecheck links check
 
 help:
-	@awk '/^#/ { sub(/^# ?/, ""); print; next } { exit }' Makefile
+	@node -e "const l=require('fs').readFileSync('Makefile','utf8').split(/\r?\n/);for(const s of l){if(!s.startsWith('#'))break;console.log(s.replace(/^# ?/,''))}"
 
 install:
 	pnpm install --frozen-lockfile

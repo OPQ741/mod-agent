@@ -13,8 +13,6 @@ out/
 
 # logs
 *.log
-logs/
-pnpm-debug.log*
 
 # test / coverage：本地生成产物（覆盖率报告、coverage-run.log 等）统一落 artifacts/
 artifacts/
@@ -41,7 +39,7 @@ Desktop.ini
 .research/
 
 # 临时文件
-**/.tmp/
+.tmp/
 
 # VitePress 缓存与构建产物
 docs/.vitepress/cache/
