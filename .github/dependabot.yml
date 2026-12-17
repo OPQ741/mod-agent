@@ -1,4 +1,12 @@
 version: 2
+# 依赖更新策略：
+# - 每周更新一次，保留 10 个并发 PR 上限。
+# - 普通开发依赖的 patch/minor 合并成一个 PR；major 不在 update-types 里，
+#   由 Dependabot 单独开 PR。
+# - GitHub Actions 不配置分组：每个 Action 的更新各自一个 PR。
+# - 关键依赖（影响类型、安全或运行时行为）永不进分组，始终单独开 PR，
+#   并要求经过完整 CI、由维护者人工确认后再合并；不要给它们配置自动合并：
+#   TypeScript、Zod、Vitest（含 @vitest/*）、Vite、MCP SDK、SQLite 相关依赖。
 updates:
   - package-ecosystem: npm
     directory: '/'
@@ -11,15 +19,37 @@ updates:
       prefix: 'build'
       include: scope
     groups:
+      # 安全更新：非关键依赖的 minor/patch 合并成一个 PR，缩短修复窗口；
+      # major 级别的安全更新仍单独开 PR，避免把破坏性升级混进批量修复。
       security-updates:
         applies-to: security-updates
         patterns:
           - '*'
+        update-types:
+          - minor
+          - patch
+        exclude-patterns:
+          - typescript
+          - zod
+          - vitest
+          - '@vitest/*'
+          - vite
+          - '@modelcontextprotocol/sdk'
+          - '*sqlite*'
+      # 普通开发依赖：只合并 minor/patch；major 自动走单独 PR。
       dev-dependencies:
         dependency-type: development
         update-types:
           - minor
           - patch
+        exclude-patterns:
+          - typescript
+          - zod
+          - vitest
+          - '@vitest/*'
+          - vite
+          - '@modelcontextprotocol/sdk'
+          - '*sqlite*'
 
   - package-ecosystem: github-actions
     directory: '/'
@@ -30,3 +60,4 @@ updates:
     commit-message:
       prefix: 'ci'
       include: scope
+    # 不配置 groups：GitHub Actions 的更新逐个单独开 PR。
