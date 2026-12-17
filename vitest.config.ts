@@ -11,6 +11,72 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 }
 
 /**
+ * 按模块的覆盖率门槛（2026-12-17 加入）。
+ *
+ * 全局四项只保证"总账好看"，挡不住某个关键模块出现测试缺口，所以按 src 一级模块再设一道：
+ * - glob key 在 Vitest 5 里是**聚合**语义：同一 glob 匹配到的文件合成一份覆盖率再比阈值
+ *   （不是逐文件比），正好对应"模块级门禁"；单文件门槛见下面的安全关键表。
+ * - 只卡 `lines` 与 `branches`：v8 下 statements 与 lines 高度相关、functions 样本太小，
+ *   多维护两列数字不划算；分支是最容易"有代码但没测到分支"的指标。
+ * - 数值 = 2026-12-16 本机全量 `test:coverage` 实测基线向下留余量：
+ *   `clamp(3 条可执行行折算的百分点, 1pp, 3pp)` —— 至少 1pp；小文件按行数比例放大，
+ *   但封顶 3pp，避免门槛形同虚设。门禁在 ubuntu CI 上跑，首轮合入后按 CI 上传的 lcov 复核。
+ * - 与全局门槛同规则：只升不降，不开 `autoUpdate`。
+ * - glob 必须至少匹配到一个文件：空匹配在 Vitest 里按 100% 通过，等于门槛静默失效；
+ *   `tests/config/coverage-baselines.test.ts` 会守住这一条。
+ */
+const MODULE_THRESHOLDS: Record<string, { lines: number; branches: number }> = {
+  'src/runtime/**/*.ts': { lines: 88.0, branches: 73.7 },
+  'src/model/**/*.ts': { lines: 92.6, branches: 77.8 },
+  'src/tools/**/*.ts': { lines: 89.7, branches: 81.4 },
+  'src/policy/**/*.ts': { lines: 90.7, branches: 77.4 },
+  'src/sandbox/**/*.ts': { lines: 91.0, branches: 83.4 },
+  'src/store/**/*.ts': { lines: 89.0, branches: 71.9 },
+  'src/cli/**/*.ts': { lines: 90.0, branches: 76.7 },
+  'src/context/**/*.ts': { lines: 92.4, branches: 79.0 },
+}
+
+/**
+ * 安全关键模块的逐文件门槛（2026-12-17 加入）。
+ * 全局和模块均值都好看，也可能恰好漏掉这几个文件里的未测分支，所以按职责点名到文件：
+ * - 权限判断：`policy/engine.ts`、`rules.ts`、`classifier.ts`、`command.ts`
+ * - 路径保护：`policy/pathguard.ts`
+ * - 沙箱隔离：`sandbox/docker.ts`、`restricted.ts`、`process-runner.ts`、`executable-resolver.ts`、`select.ts`、`tiered.ts`
+ * - 命令执行：`tools/executor.ts`、`tools/builtin/command.ts`、`tools/hooks.ts`
+ * - 任务恢复：`store/sqlite.ts`、`store/driver.ts`、`runtime/lifecycle.ts`、`runtime/turn.ts`
+ * - 工具取消：`runtime/loop/tools.ts`、`runtime/loop/index.ts`
+ * 数值口径与模块表相同（实测基线减 clamp(3 行, 1pp, 3pp)）。补完对应测试后把数字往上抬。
+ */
+const SECURITY_CRITICAL_THRESHOLDS: Record<string, { lines: number; branches: number }> = {
+  // 权限判断
+  'src/policy/engine.ts': { lines: 91.5, branches: 82.4 },
+  'src/policy/rules.ts': { lines: 85.1, branches: 79.7 },
+  'src/policy/classifier.ts': { lines: 92.0, branches: 80.3 },
+  'src/policy/command.ts': { lines: 96.7, branches: 82.1 },
+  // 路径保护
+  'src/policy/pathguard.ts': { lines: 81.8, branches: 56.0 },
+  // 沙箱隔离
+  'src/sandbox/docker.ts': { lines: 84.8, branches: 78.8 },
+  'src/sandbox/restricted.ts': { lines: 87.9, branches: 78.2 },
+  'src/sandbox/process-runner.ts': { lines: 86.4, branches: 83.4 },
+  'src/sandbox/executable-resolver.ts': { lines: 91.9, branches: 73.0 },
+  'src/sandbox/select.ts': { lines: 94.0, branches: 88.2 },
+  'src/sandbox/tiered.ts': { lines: 93.4, branches: 81.3 },
+  // 命令执行
+  'src/tools/executor.ts': { lines: 85.9, branches: 84.1 },
+  'src/tools/builtin/command.ts': { lines: 91.5, branches: 89.9 },
+  'src/tools/hooks.ts': { lines: 72.6, branches: 60.1 },
+  // 任务恢复
+  'src/store/sqlite.ts': { lines: 87.9, branches: 73.6 },
+  'src/store/driver.ts': { lines: 87.9, branches: 47.0 },
+  'src/runtime/lifecycle.ts': { lines: 84.5, branches: 73.4 },
+  'src/runtime/turn.ts': { lines: 91.4, branches: 76.8 },
+  // 工具取消
+  'src/runtime/loop/tools.ts': { lines: 83.6, branches: 71.0 },
+  'src/runtime/loop/index.ts': { lines: 87.4, branches: 74.3 },
+}
+
+/**
  * 测试全部跑在 node 环境、离线、不联网：
  * 模型侧一律用 `ScriptedProvider` 回放固定决策，命令侧只跑能在任何机器上成功的命令。
  * 这样"测试失败"永远意味着代码有问题，不会是网络或环境抖动。
@@ -65,6 +131,9 @@ export default defineConfig({
         branches: 77.15,
         functions: 89.3,
         lines: 90.55,
+        // 按模块 + 安全关键文件的第二道门禁（见文件顶部两张表）
+        ...MODULE_THRESHOLDS,
+        ...SECURITY_CRITICAL_THRESHOLDS,
       },
     },
   },
