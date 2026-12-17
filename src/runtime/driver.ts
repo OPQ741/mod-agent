@@ -130,6 +130,7 @@ export async function driveTask(
 
     const resolver = options.resolveApproval
     if (!resolver) break
+    const approval = pendingApproval
 
     // 等审批的时间要计入指标，否则报告里分不清耗在模型还是耗在人上。
     const stopTimer = runtime.metrics.startTimer('approval.blocked_ms')
@@ -140,7 +141,7 @@ export async function driveTask(
         resolution = await new Promise<ApprovalResolution | undefined>((resolve, reject) => {
           const onAbort = (): void => resolve(undefined)
           options.signal?.addEventListener('abort', onAbort, { once: true })
-          resolver(pendingApproval!, options.signal)
+          resolver(approval, options.signal)
             .then((value) => resolve(value))
             .catch(reject)
             .finally(() => options.signal?.removeEventListener('abort', onAbort))
