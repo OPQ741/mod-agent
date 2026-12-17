@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> `src/` 共 132 个 TS 文件、29,973 行；`tests/` 71 个测试文件（另有 2 个 fixture）、25,108 行。
+> `src/` 共 132 个 TS 文件、29,989 行；`tests/` 72 个测试文件（另有 2 个 fixture）、25,160 行。
 > <!-- repo-stats:end -->
 >
 > 测试运行快照（不进自动校验，2026-12-12）：`pnpm run test:coverage` 记录 1,167 通过 / 5 跳过 / 0 失败（共 1,172 条），行覆盖 91.04%。§1–§5 是"地图"，随代码更新；§6 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。
@@ -22,7 +22,7 @@
 | 路径     | 文件数 |
 | -------- | ------ |
 | `src/`   | 132    |
-| `tests/` | 74     |
+| `tests/` | 75     |
 
 <!-- repo-stats:end -->
 
@@ -49,7 +49,7 @@
 | `src/plugins/`       | 2       | 208    | `plugins/discovery.ts`（182）         |
 | `src/policy/`        | 5       | 1,665  | `policy/engine.ts`（546）             |
 | `src/runtime/`       | 23      | 5,428  | `runtime/runtime.ts`（954）           |
-| `src/sandbox/`       | 9       | 1,557  | `sandbox/docker.ts`（451）            |
+| `src/sandbox/`       | 9       | 1,573  | `sandbox/docker.ts`（451）            |
 | `src/sdk/`           | 1       | 112    | `sdk/index.ts`（112）                 |
 | `src/shared/`        | 16      | 1,884  | `shared/contracts.ts`（728）          |
 | `src/skills/`        | 1       | 297    | `skills/loader.ts`（297）             |

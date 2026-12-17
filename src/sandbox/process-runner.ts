@@ -78,6 +78,19 @@ export async function runProcess(
 ): Promise<RunProcessResult> {
   const startedAt = Date.now()
 
+  const cancelledBeforeSpawn = (): RunProcessResult => ({
+    exitCode: 128,
+    stdout: '',
+    stderr: '',
+    durationMs: Date.now() - startedAt,
+    timedOut: false,
+    cancelled: true,
+    truncated: false,
+    outputLimitExceeded: false,
+    killed: true,
+  })
+  if (options.signal?.aborted) return cancelledBeforeSpawn()
+
   // 拒绝把敏感环境变量透传进子进程
   for (const key of Object.keys(request.env ?? {})) {
     if (isSensitiveEnvName(key)) {
@@ -100,6 +113,9 @@ export async function runProcess(
     env,
     cwd: request.cwd,
   })
+  // PATH/filesystem resolution is asynchronous; cancellation during it must not spawn a child.
+  if (options.signal?.aborted) return cancelledBeforeSpawn()
+
   const child = spawn(resolved.command, resolved.args, {
     cwd: request.cwd,
     env,
@@ -161,6 +177,8 @@ export async function runProcess(
     killTree(child, 'abort')
   }
   options.signal?.addEventListener('abort', onAbort, { once: true })
+  // Close the spawn/listener race and handle a signal aborted just before listener registration.
+  if (options.signal?.aborted) onAbort()
 
   const exitInfo = await new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
     (resolve) => {
