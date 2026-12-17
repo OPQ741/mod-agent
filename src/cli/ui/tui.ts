@@ -27,6 +27,7 @@ import { EXIT_BLOCKED } from '../../runtime/driver'
 import { isRecord } from '../../shared/guards'
 import { createPalette, detectColorSupport, type Palette } from './color'
 import { renderDiffBlock } from './diff'
+import { formatUsageTokens, validationStatusLabel } from './render'
 import { fit, stripAnsi, wrapPlain, displayWidth } from './text'
 
 interface TuiOptions {
@@ -404,19 +405,56 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           }
           return
         }
-        case 'validation.started':
+        case 'validation.started': {
           updateSpinner('运行验证')
+          const ids = Array.isArray(payload.checks)
+            ? payload.checks.map((check) => stripAnsi(String(check)))
+            : []
           line(
-            `${palette.dim('◷')} 开始验证：${Array.isArray(payload.checks) ? payload.checks.map((check) => stripAnsi(String(check))).join(', ') : '检查项'}`,
+            `${palette.dim('◷')} ${palette.dim('验证')} ${ids.length > 0 ? ids.join(palette.dim(' · ')) : palette.dim('检查项')}`,
           )
           return
+        }
         case 'validation.completed': {
           sawValidation = true
-          const passed = stringValue('status') === 'passed'
-          line(
-            `${passed ? palette.success('✓') : palette.warn('⚠')} 验证：${stringValue('status', '已完成')}`,
-            !passed,
-          )
+          const status = stringValue('status', 'not_run')
+          const checks = numberValue('checks') ?? 0
+          const passed = numberValue('passed') ?? 0
+          const failed = numberValue('failed') ?? 0
+          const blocked = numberValue('blocked') ?? 0
+          const blockedIds = Array.isArray(payload.blockedChecks)
+            ? payload.blockedChecks.map((id) => stripAnsi(String(id)))
+            : []
+          const icon =
+            status === 'passed'
+              ? palette.success('✓')
+              : status === 'failed'
+                ? palette.error('✗')
+                : status === 'partial'
+                  ? palette.warn('⚠')
+                  : palette.dim('◷')
+          const detail = [
+            checks > 0 ? `${checks} 项` : undefined,
+            passed > 0 ? `通过 ${passed}` : undefined,
+            failed > 0 ? `失败 ${failed}` : undefined,
+            blocked > 0 ? `未授权 ${blocked}` : undefined,
+          ]
+            .filter((part): part is string => part !== undefined)
+            .join(palette.dim(' · '))
+          const label =
+            status === 'passed'
+              ? palette.success(`验证${validationStatusLabel('passed')}`)
+              : status === 'failed'
+                ? palette.error(`验证${validationStatusLabel('failed')}`)
+                : status === 'partial'
+                  ? palette.warn(`验证${validationStatusLabel('partial')}`)
+                  : palette.dim(`验证${validationStatusLabel('not_run')}`)
+          line(`${icon} ${label}${detail ? palette.dim(' · ') + detail : ''}`, status !== 'passed')
+          if (blockedIds.length > 0) {
+            line(
+              `  ${palette.dim('未授权：')}${blockedIds.join(', ')}${palette.dim('（在 permissions.allow 中放行后才会执行）')}`,
+            )
+          }
           return
         }
         case 'task.plan_ready':
@@ -566,8 +604,18 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       }
       if (info.outcome?.validation && !sawValidation) {
         const validation = info.outcome.validation
-        const passed = validation.status === 'passed'
-        line(`${passed ? palette.success('✓') : palette.warn('⚠')} 验证：${validation.status}`)
+        const icon =
+          validation.status === 'passed'
+            ? palette.success('✓')
+            : validation.status === 'failed'
+              ? palette.error('✗')
+              : validation.status === 'partial'
+                ? palette.warn('⚠')
+                : palette.dim('◷')
+        line(
+          `${icon} 验证${validationStatusLabel(validation.status)}${palette.dim(` · ${validation.checks.length} 项`)}`,
+          validation.status !== 'passed',
+        )
         for (const check of validation.checks) {
           const ok = check.status === 'passed' || check.status === 'skipped'
           line(
@@ -597,7 +645,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
               ? palette.warn(`⚠ 退出 ${info.exitCode}`)
               : palette.error(`✗ 退出 ${info.exitCode}`)
         line(
-          `${palette.dim('✦')} ${palette.dim('轮次')} ${palette.accent(String(info.usage.rounds))}${sep}${palette.dim('工具调用')} ${palette.accent(String(info.usage.toolCalls))}${sep}${palette.dim('tokens')} ${palette.accent(`${info.usage.inputTokens}/${info.usage.outputTokens}`)}${sep}${palette.dim(`$${info.usage.costUsd.toFixed(4)}`)}${sep}${palette.dim(duration)}${sep}${outcome}`,
+          `${palette.dim('✦')} ${palette.dim('轮次')} ${palette.accent(String(info.usage.rounds))}${sep}${palette.dim('工具调用')} ${palette.accent(String(info.usage.toolCalls))}${sep}${palette.dim('tokens')} ${palette.accent(formatUsageTokens(info.usage.inputTokens, info.usage.outputTokens))}${sep}${palette.dim(`$${info.usage.costUsd.toFixed(4)}`)}${sep}${palette.dim(duration)}${sep}${outcome}`,
         )
       } else if (info.exitCode !== 0) {
         line(palette.error(`✗ 退出码 ${info.exitCode}`), true)
@@ -1130,7 +1178,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             ? `${(info.durationMs / 1000).toFixed(1)}s`
             : `${info.durationMs}ms`
         append(
-          `✦ 轮次 ${info.usage.rounds} · 工具调用 ${info.usage.toolCalls} · tokens ${info.usage.inputTokens}/${info.usage.outputTokens} · $${info.usage.costUsd.toFixed(4)} · ${duration} · ${info.exitCode === 0 ? '完成' : `退出 ${info.exitCode}`}\n`,
+          `✦ 轮次 ${info.usage.rounds} · 工具调用 ${info.usage.toolCalls} · tokens ${formatUsageTokens(info.usage.inputTokens, info.usage.outputTokens)} · $${info.usage.costUsd.toFixed(4)} · ${duration} · ${info.exitCode === 0 ? '完成' : `退出 ${info.exitCode}`}\n`,
           info.exitCode === 0 ? 'normal' : 'warn',
         )
       }

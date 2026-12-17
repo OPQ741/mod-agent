@@ -355,6 +355,17 @@ function openAIToolCallNames(body: unknown): string[] {
 }
 
 export function registerModelCommands(program: Command, context: ModelCommandContext): void {
+  const palette = createPalette(detectColorSupport(context.io))
+  const ok = (text: string): void => {
+    context.io.out(`${palette.success('✓')} ${text}\n`)
+  }
+  const fail = (text: string): void => {
+    context.io.err(`${palette.error('✗')} ${text}\n`)
+  }
+  const missingProfile = (id: string): void => {
+    fail(`找不到模型档案：${palette.accent(id)}`)
+  }
+
   const models = program
     .command('models')
     .description(
@@ -366,7 +377,6 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .description('列出已保存的模型档案')
     .action(async () => {
       try {
-        const palette = createPalette(detectColorSupport(context.io))
         const file = await loadModelProfiles(context.homeDir)
         const entries = Object.entries(file.profiles)
         if (entries.length === 0) {
@@ -383,7 +393,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           )
         }
       } catch (error) {
-        context.io.err(`${error instanceof Error ? error.message : String(error)}\n`)
+        fail(error instanceof Error ? error.message : String(error))
         context.setExitCode(EXIT_ERROR)
       }
     })
@@ -392,7 +402,6 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .command('presets')
     .description('列出内置服务商预设（配合 models add --preset 使用）')
     .action(() => {
-      const palette = createPalette(detectColorSupport(context.io))
       context.io.out(
         `${palette.dim('PRESET        PROVIDER         MODEL                          BASE URL')}\n`,
       )
@@ -520,19 +529,17 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           })
           const file = await loadModelProfiles(context.homeDir)
           if (Object.hasOwn(file.profiles, id) && !options.force) {
-            context.io.err(`档案 ${id} 已存在；更新请加 --force\n`)
+            fail(`档案 ${palette.accent(id)} 已存在；更新请加 --force`)
             context.setExitCode(EXIT_ERROR)
             return
           }
           await saveModelProfiles({ ...file.profiles, [id]: candidate }, context.homeDir)
+          ok(`已保存模型档案 ${palette.accent(id)}（凭证槽位 ${palette.accent(id)}）`)
           context.io.out(
-            `已保存模型档案 ${id}（凭证槽位 ${id}）。` +
-              `使用 mod models set-key ${id} 安全写入独立 API Key。\n`,
+            `  ${palette.dim('写入独立 API Key：')}${palette.accent(`mod models set-key ${id}`)}\n`,
           )
         } catch (error) {
-          context.io.err(
-            `模型档案无效或保存失败：${error instanceof Error ? error.message : String(error)}\n`,
-          )
+          fail(`模型档案无效或保存失败：${error instanceof Error ? error.message : String(error)}`)
           context.setExitCode(EXIT_ERROR)
         }
       },
@@ -546,33 +553,31 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         const file = await loadModelProfiles(context.homeDir)
         const profile = file.profiles[id]
         if (!profile) {
-          context.io.err(`找不到模型档案：${id}\n`)
+          missingProfile(id)
           context.setExitCode(EXIT_ERROR)
           return
         }
         if (!context.io.isTty || !context.io.askSecret) {
-          context.io.err('当前终端不支持隐藏输入；请在交互式终端运行 mod models set-key。\n')
+          fail('当前终端不支持隐藏输入；请在交互式终端运行 mod models set-key。')
           context.setExitCode(EXIT_ERROR)
           return
         }
         const secret = await context.io.askSecret(`? 输入 ${id} 的 API Key（隐藏输入） `)
         context.io.out('\n')
         if (secret === null) {
-          context.io.out('已取消，未修改凭证。\n')
+          context.io.out(palette.dim('已取消，未修改凭证。') + '\n')
           return
         }
         const apiKey = secret.trim()
         if (!apiKey) {
-          context.io.err('Key 不能为空，未修改凭证。\n')
+          fail('Key 不能为空，未修改凭证。')
           context.setExitCode(EXIT_ERROR)
           return
         }
         await saveProfileCredential({ profileId: id, apiKey }, context.homeDir)
-        context.io.out(`✓ 已保存 ${id} 的独立凭证（槽位 ${id}）。\n`)
+        ok(`已保存 ${palette.accent(id)} 的独立凭证（槽位 ${palette.accent(id)}）`)
       } catch (error) {
-        context.io.err(
-          `写入模型凭证失败：${error instanceof Error ? error.message : String(error)}\n`,
-        )
+        fail(`写入模型凭证失败：${error instanceof Error ? error.message : String(error)}`)
         context.setExitCode(EXIT_ERROR)
       }
     })
@@ -631,7 +636,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           const file = await loadModelProfiles(context.homeDir)
           const current = file.profiles[id]
           if (!current) {
-            context.io.err('找不到模型档案：' + id + '\n')
+            missingProfile(id)
             context.setExitCode(EXIT_ERROR)
             return
           }
@@ -710,11 +715,9 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
             ...(nextPricing ? { pricing: nextPricing } : {}),
           })
           await saveModelProfiles({ ...file.profiles, [id]: updated }, context.homeDir)
-          context.io.out('已更新模型档案 ' + id + '\n')
+          ok(`已更新模型档案 ${palette.accent(id)}`)
         } catch (error) {
-          context.io.err(
-            '编辑模型档案失败：' + (error instanceof Error ? error.message : String(error)) + '\n',
-          )
+          fail('编辑模型档案失败：' + (error instanceof Error ? error.message : String(error)))
           context.setExitCode(EXIT_ERROR)
         }
       },
@@ -727,7 +730,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
       try {
         const file = await loadModelProfiles(context.homeDir)
         if (!Object.hasOwn(file.profiles, id)) {
-          context.io.err(`找不到模型档案：${id}\n`)
+          missingProfile(id)
           context.setExitCode(EXIT_ERROR)
           return
         }
@@ -740,9 +743,9 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           },
           context.homeDir,
         )
-        context.io.out(`已删除模型档案 ${id}。不会删除 API Key。\n`)
+        ok(`已删除模型档案 ${palette.accent(id)}。不会删除 API Key。`)
       } catch (error) {
-        context.io.err(`${error instanceof Error ? error.message : String(error)}\n`)
+        fail(error instanceof Error ? error.message : String(error))
         context.setExitCode(EXIT_ERROR)
       }
     })
@@ -755,17 +758,15 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         const file = await loadModelProfiles(context.homeDir)
         const profile = file.profiles[id]
         if (!profile) {
-          context.io.err(`找不到模型档案：${id}\n`)
+          missingProfile(id)
           context.setExitCode(EXIT_ERROR)
           return
         }
         const filePath = await saveUserSettings(activeProfileSettingsPatch(id), context.homeDir)
-        context.io.out(
-          `已启用 ${id}：${profile.provider} / ${profile.model}（activeProfile = ${id}）\n` +
-            `用户配置已更新：${filePath}\n`,
-        )
+        ok(`已启用 ${palette.accent(id)}：${profile.provider} / ${profile.model}`)
+        context.io.out(`  ${palette.dim('用户配置已更新：')}${palette.path(filePath)}\n`)
       } catch (error) {
-        context.io.err(`启用模型失败：${error instanceof Error ? error.message : String(error)}\n`)
+        fail(`启用模型失败：${error instanceof Error ? error.message : String(error)}`)
         context.setExitCode(EXIT_ERROR)
       }
     })
@@ -780,19 +781,24 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
         const file = await loadModelProfiles(context.homeDir)
         const profile = file.profiles[id]
         if (!profile) {
-          context.io.err(`找不到模型档案：${id}\n`)
+          missingProfile(id)
           context.setExitCode(EXIT_ERROR)
           return
         }
         const result = await testProfile(id, profile, context, { probe: Boolean(options.probe) })
+        const statusIcon = result.ok ? palette.success('✓') : palette.error('✗')
         context.io.out(
-          `档案：${id}\n端点：${modelListEndpoint(profile)}\n结果：${result.message}\n`,
+          `${statusIcon} ${palette.dim('档案：')}${palette.accent(id)}\n` +
+            `${palette.dim('端点：')}${palette.path(modelListEndpoint(profile))}\n` +
+            `${palette.dim('结果：')}${result.ok ? palette.success(result.message) : palette.error(result.message)}\n`,
         )
         if (result.models)
-          context.io.out(`模型列表：\n${result.models.map((model) => `  - ${model}`).join('\n')}\n`)
+          context.io.out(
+            `${palette.dim('模型列表：')}\n${result.models.map((model) => `  ${palette.accent('-')} ${model}`).join('\n')}\n`,
+          )
         if (!result.ok) context.setExitCode(EXIT_ERROR)
       } catch (error) {
-        context.io.err(`连接测试失败：${error instanceof Error ? error.message : String(error)}\n`)
+        fail(`连接测试失败：${error instanceof Error ? error.message : String(error)}`)
         context.setExitCode(EXIT_ERROR)
       }
     })

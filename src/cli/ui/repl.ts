@@ -22,6 +22,7 @@ import type { CliSession } from '../session'
 import { profileBaseUrl } from '../../model/profiles'
 import { readVersion } from '../args'
 import { createPalette, detectColorSupport, type Palette } from './color'
+import { formatUsageTokens } from './render'
 import { formatWorkspacePath } from './text'
 
 interface ReplOptions {
@@ -258,7 +259,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         const counters = last.result.metrics.counters
         if (usage) {
           emit(
-            `💰 轮次 ${palette.accent(String(usage.rounds))} · 工具调用 ${palette.accent(String(usage.toolCalls))} · tokens ${palette.accent(`${usage.inputTokens}/${usage.outputTokens}`)} · ${palette.success(`$${usage.costUsd.toFixed(4)}`)}`,
+            `💰 轮次 ${palette.accent(String(usage.rounds))} · 工具调用 ${palette.accent(String(usage.toolCalls))} · tokens ${palette.accent(formatUsageTokens(usage.inputTokens, usage.outputTokens))} · ${palette.success(`$${usage.costUsd.toFixed(4)}`)}`,
           )
         } else {
           emit(palette.dim('💰 (无用量记录)'))

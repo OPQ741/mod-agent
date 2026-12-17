@@ -197,6 +197,32 @@ describe('主循环 · final 分支', () => {
     await runtime.close()
   })
 
+  it('只有自动发现的检查且没有改动文件 → 跳过验证（纯聊天不跑项目脚本）', async () => {
+    const ws = await workspace({
+      'package.json': JSON.stringify({
+        name: 'fixture',
+        scripts: { typecheck: 'tsc', lint: 'eslint .' },
+      }),
+    })
+    const { runtime, taskId } = await boot({ ws, script: [final('hello')] })
+    const { events, outcome } = await collect(runtime.run(taskId))
+
+    expect(outcome.status).toBe('completed')
+    expect(outcome.validation).toBeUndefined()
+    expect(eventTypes(events)).not.toContain('validation.started')
+    expect(eventTypes(events)).not.toContain('validation.completed')
+  })
+
+  it('没有改动文件但调用方显式给出检查 → 仍然执行验证', async () => {
+    const ws = await workspace()
+    const { runtime, taskId } = await boot({ ws, script: [final('done')] })
+    const { events, outcome } = await collect(
+      runtime.run(taskId, { validationChecks: [okCheck(ws.root)] }),
+    )
+    expect(outcome.validation?.status).toBe('passed')
+    expect(eventTypes(events)).toContain('validation.started')
+  })
+
   it('验证通过 → 经 validating 阶段 → completed，事件与报告都带真实退出码', async () => {
     const ws = await workspace()
     const { runtime, taskId } = await boot({ ws, script: [final('done')] })

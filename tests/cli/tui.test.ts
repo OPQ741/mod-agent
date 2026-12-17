@@ -881,4 +881,55 @@ describe('cli/tui · 运行中动画与收尾', () => {
     expect(output).toContain('退出 1')
     expect(output).toContain('1.5s')
   })
+
+  it('验证结果用中文说明并标出未授权检查；tokens 分列输入与输出', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'edit', columns: 120 })
+    tui.event({
+      eventId: 'v1',
+      taskId: 't1',
+      seq: 1,
+      type: 'validation.started',
+      timestamp: new Date().toISOString(),
+      payload: { checks: ['typecheck', 'lint'] },
+    } as never)
+    tui.event({
+      eventId: 'v2',
+      taskId: 't1',
+      seq: 2,
+      type: 'validation.completed',
+      timestamp: new Date().toISOString(),
+      payload: {
+        status: 'partial',
+        checks: 2,
+        passed: 0,
+        failed: 0,
+        blocked: 2,
+        skipped: 0,
+        blockedChecks: ['typecheck', 'lint'],
+      },
+    } as never)
+    tui.final!({
+      exitCode: 0,
+      durationMs: 38200,
+      usage: {
+        rounds: 1,
+        toolCalls: 0,
+        inputTokens: 16297,
+        outputTokens: 141,
+        costUsd: 0.051,
+        startedAt: 0,
+        repairRounds: 0,
+      },
+    })
+    tui.close()
+
+    const output = base.stdoutText()
+    const combined = `${output}${base.stderrText()}`
+    expect(combined).toContain('验证部分完成')
+    expect(combined).not.toContain('验证：partial')
+    expect(combined).toContain('未授权 2')
+    expect(combined).toContain('typecheck, lint')
+    expect(output).toContain('输入 16.3k / 输出 141')
+  })
 })

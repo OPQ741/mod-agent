@@ -372,7 +372,7 @@ describe('cli/repl · /diff /files /cost /status /doctor', () => {
       outcome: completed([]),
     }))
     const { io } = await repl(['do it', '/cost', '/exit'], fakeSession({ runOnce }))
-    expect(io.stdoutText()).toContain('轮次 2 · 工具调用 5 · tokens 900/300 · $0.1234')
+    expect(io.stdoutText()).toContain('轮次 2 · 工具调用 5 · tokens 输入 900 / 输出 300 · $0.1234')
     expect(io.stdoutText()).toContain('policy.decision.deny=2')
     expect(io.stdoutText()).not.toContain('tool.calls=5')
   })

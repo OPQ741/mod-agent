@@ -29,14 +29,21 @@ export async function* validateAndDeliver(
   await rt.flushMessages()
 
   let validation: ValidationReport | undefined
-  if (rt.options.validationChecks && rt.options.validationChecks.length > 0) {
+  const checks = rt.options.validationChecks ?? []
+  // 自动发现的检查只服务于"改完之后验一遍"：纯聊天、只读问答、计划模式这类
+  // 没有改动文件的收尾不跑项目脚本，否则随便说句 hello 也会触发
+  // typecheck/lint/test/build（随后还可能因未授权落成 partial）。
+  // 调用方显式传入的检查（--check / SDK）保留原语义，即使没有改动也照常执行。
+  const hasExplicitChecks = checks.some((check) => check.source !== 'discovered')
+  const shouldValidate = checks.length > 0 && (changedFiles.size > 0 || hasExplicitChecks)
+  if (shouldValidate) {
     // 状态机上验证是独立的 `validating` 阶段
     const toValidating = await rt.moveTo('validating')
     if (toValidating) yield toValidating
     yield await rt.sink.emit('validation.started', {
-      checks: rt.options.validationChecks.map((c) => c.id),
+      checks: checks.map((c) => c.id),
     })
-    validation = await runChecks(rt.options.validationChecks, {
+    validation = await runChecks(checks, {
       // 验证命令要过策略，不能直接走沙箱，否则 bypass-immune deny 的命令也会
       // 被放行，从仓库 `package.json` 发现的命令还能自我授权。判定见
       // `PolicyEngine.evaluateValidation`：bypass-immune 与 deny 规则永远生效；
@@ -82,9 +89,19 @@ export async function* validateAndDeliver(
     if (rt.options.acceptanceCriteria) mapAcceptance(rt.options.acceptanceCriteria, validation)
     // 失败锚点跟着最新一次验证走：修好后自动消失，不会留着旧错误误导下一轮
     rt.s.lastFailure = pickFailureAnchor(validation)
+    const count = (status: string): number =>
+      validation?.checks.filter((check) => check.status === status).length ?? 0
+    const blockedChecks = validation.checks
+      .filter((check) => check.status === 'blocked')
+      .map((check) => check.id)
     yield await rt.sink.emit('validation.completed', {
       status: validation.status,
       checks: validation.checks.length,
+      passed: count('passed'),
+      failed: count('failed'),
+      blocked: count('blocked'),
+      skipped: count('skipped'),
+      ...(blockedChecks.length > 0 ? { blockedChecks } : {}),
     })
 
     // 验证没过进 Repair Loop，不照常交付，否则必过检查挂了也会以退出码 0 交付成功。

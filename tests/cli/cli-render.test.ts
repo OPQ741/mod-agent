@@ -451,7 +451,7 @@ describe('cli/render · renderFinalText', () => {
     expect(text).toContain('修好了 add')
     expect(text).toContain('改动 2 个文件：')
     expect(text).toContain('  - src/math.js')
-    expect(text).toContain('验证：failed')
+    expect(text).toContain('验证：未通过')
     expect(text).toContain('  - typecheck: failed (exit 2)')
     expect(text).toContain('  - lint: passed')
     expect(text).not.toContain('  - lint: passed (exit')
@@ -459,7 +459,7 @@ describe('cli/render · renderFinalText', () => {
     expect(text).toContain('  - repo.write_file: no tty')
     expect(text).toContain('停在审批：command.run（apr_9）')
     expect(text).toContain('用 --resume <task-id>')
-    expect(text).toContain('轮次 2 · 工具调用 3 · tokens 1000/500 · $0.0123 · 1234ms')
+    expect(text).toContain('轮次 2 · 工具调用 3 · tokens 输入 1000 / 输出 500 · $0.0123 · 1234ms')
   })
 
   it('omitSummary：正文已流式输出过，不再复读', () => {

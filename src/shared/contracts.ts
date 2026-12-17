@@ -597,7 +597,17 @@ export interface TaskEventPayloads {
     diff?: string
   }
   'validation.started': { checks: string[] }
-  'validation.completed': { status: ValidationReport['status']; checks: number }
+  'validation.completed': {
+    status: ValidationReport['status']
+    checks: number
+    /** 各状态计数，给终端显示更具体的原因（不是契约必填，旧事件仍可只有 status/checks）。 */
+    passed?: number
+    failed?: number
+    blocked?: number
+    skipped?: number
+    /** 被策略拦住、无法自我授权的检查 id。 */
+    blockedChecks?: string[]
+  }
   'checkpoint.created': { checkpointId: string; version: number }
   'task.warning': TaskWarningPayload
   'task.completed': {

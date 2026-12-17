@@ -14,12 +14,39 @@ import type {
   TaskEventPayload,
   TaskEventType,
   TaskWarningPayload,
+  ValidationReport,
 } from '../../shared/contracts'
 import type { MetricSnapshot } from '../../observability/logger'
 import type { LoopOutcome } from '../../runtime/loop/index'
 import type { PendingApproval } from '../../runtime/driver'
 
 export type OutputFormat = 'text' | 'json' | 'stream-json'
+
+/** Token 数量的人读格式：大数字收成 k，小数字保持原样，避免 16297/141 那样看不出含义。 */
+export function formatTokenCount(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`
+  if (tokens >= 10_000) return `${(tokens / 1_000).toFixed(1)}k`
+  return String(tokens)
+}
+
+/** 输入 / 输出分列标注，避免把累计输入误当成单条消息长度。 */
+export function formatUsageTokens(inputTokens: number, outputTokens: number): string {
+  return `输入 ${formatTokenCount(inputTokens)} / 输出 ${formatTokenCount(outputTokens)}`
+}
+
+/** 验证状态的中文标签；事件与 JSON 仍保留原始枚举。 */
+export function validationStatusLabel(status: ValidationReport['status']): string {
+  switch (status) {
+    case 'passed':
+      return '通过'
+    case 'failed':
+      return '未通过'
+    case 'partial':
+      return '部分完成'
+    case 'not_run':
+      return '未执行'
+  }
+}
 
 export function parseOutputFormat(value: string | undefined): OutputFormat {
   switch (value) {
@@ -232,7 +259,7 @@ export function renderFinalText(input: {
     for (const file of outcome.changedFiles) lines.push(`  - ${file}`)
   }
   if (outcome?.validation) {
-    lines.push(`验证：${outcome.validation.status}`)
+    lines.push(`验证：${validationStatusLabel(outcome.validation.status)}`)
     for (const check of outcome.validation.checks) {
       lines.push(
         `  - ${check.id}: ${check.status}${check.exitCode !== undefined ? ` (exit ${check.exitCode})` : ''}`,
@@ -251,7 +278,7 @@ export function renderFinalText(input: {
   const usage = input.usage
   if (usage) {
     lines.push(
-      `轮次 ${usage.rounds} · 工具调用 ${usage.toolCalls} · tokens ${usage.inputTokens}/${usage.outputTokens} · $${usage.costUsd.toFixed(4)} · ${input.durationMs}ms`,
+      `轮次 ${usage.rounds} · 工具调用 ${usage.toolCalls} · tokens ${formatUsageTokens(usage.inputTokens, usage.outputTokens)} · $${usage.costUsd.toFixed(4)} · ${input.durationMs}ms`,
     )
   }
   return lines.join('\n')
