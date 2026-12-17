@@ -19,6 +19,7 @@
  * - 退出时一定恢复光标与主屏幕（异常路径由 `close()` 兜底）。
  */
 
+import type { EventEmitter } from 'node:events'
 import type { CliIo } from '../io'
 import type { TaskEvent } from '../../shared/contracts'
 import { isRecord } from '../../shared/guards'
@@ -34,6 +35,10 @@ interface TuiOptions {
   rows?: number
   /** 测试里关掉 resize 监听，避免碰到真实 stdout。 */
   attachResize?: boolean
+  /** 可注入 resize 事件源，以便在不依赖真实 TTY 的测试中验证尺寸变化。 */
+  resizeSource?: Pick<EventEmitter, 'on' | 'off'>
+  /** 可注入动态尺寸读取；未提供时跟随 options 或 process.stdout。 */
+  getSize?: () => { columns: number; rows: number }
 }
 
 export interface TuiIo extends CliIo {
@@ -85,6 +90,11 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let status = '就绪'
   let mode = options.mode
   let assistantOpen = false
+  // Scrollback writes deltas directly, so coalesce tiny token chunks into bounded 40ms writes.
+  const assistantFlushIntervalMs = 40
+  const maxAssistantBufferChars = 8_192
+  let assistantBuffer = ''
+  let assistantFlushTimer: ReturnType<typeof setTimeout> | undefined
   /** 颜色只在真实终端开启；测试与重定向输出拿到的是恒等函数。 */
   const palette: Palette = createPalette(detectColorSupport(base))
   /** diff 块的裁剪宽度；与备用屏的 `size()` 同源，但不需要 rows。 */
@@ -161,10 +171,36 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     if (error) base.err(safe)
     else base.out(safe)
   }
+  const flushAssistantBuffer = (): void => {
+    if (assistantFlushTimer) {
+      clearTimeout(assistantFlushTimer)
+      assistantFlushTimer = undefined
+    }
+    if (assistantBuffer.length === 0) return
+    const buffered = assistantBuffer
+    assistantBuffer = ''
+    write(buffered)
+  }
+
+  const queueAssistantDelta = (delta: string): void => {
+    if (closed || delta.length === 0) return
+    assistantBuffer += delta
+    if (assistantBuffer.length >= maxAssistantBufferChars) {
+      flushAssistantBuffer()
+      return
+    }
+    if (!assistantFlushTimer) {
+      assistantFlushTimer = setTimeout(flushAssistantBuffer, assistantFlushIntervalMs)
+      assistantFlushTimer.unref?.()
+    }
+  }
+
   const line = (text: string, error = false): void => {
+    flushAssistantBuffer()
     write(`\n${text}\n`, error)
   }
   const closeAssistant = (): void => {
+    flushAssistantBuffer()
     if (!assistantOpen) return
     write('\n')
     assistantOpen = false
@@ -176,11 +212,17 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   return {
     isTty: base.isTty,
     // 模型正文 / 工具输出是不可信内容：连颜色码一起剥，避免它改写终端配色。
-    out: (text) => write(stripAnsi(text)),
-    err: (text) => write(stripAnsi(text), true),
-    drain: () => base.drain?.() ?? Promise.resolve(),
+    out: (text) => {
+      flushAssistantBuffer()
+      write(stripAnsi(text))
+    },
+    err: (text) => {
+      flushAssistantBuffer()
+      write(stripAnsi(text), true)
+    },
     ask: (question) => base.ask(question),
     event(item) {
+      if (item.type !== 'agent.message_delta') flushAssistantBuffer()
       const payload = isRecord(item.payload) ? item.payload : {}
       const stringValue = (key: string, fallback = ''): string =>
         typeof payload[key] === 'string' ? stripAnsi(payload[key]) : fallback
@@ -195,7 +237,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             line('assistant')
             assistantOpen = true
           }
-          write(delta)
+          queueAssistantDelta(delta)
           return
         }
         case 'tool.started': {
@@ -378,8 +420,11 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     },
     close() {
       if (closed) return
+      flushAssistantBuffer()
       flushAllProgress()
       closeAssistant()
+      if (assistantFlushTimer) clearTimeout(assistantFlushTimer)
+      assistantFlushTimer = undefined
       closed = true
       base.close()
     },
@@ -445,10 +490,13 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let lineOpen = false
   let onResize: (() => void) | undefined
 
-  const size = (): { columns: number; rows: number } => ({
-    columns: Math.max(20, options.columns ?? process.stdout.columns ?? 80),
-    rows: Math.max(10, options.rows ?? process.stdout.rows ?? 24),
-  })
+  const size = (): { columns: number; rows: number } => {
+    const current = options.getSize?.()
+    return {
+      columns: Math.max(20, options.columns ?? current?.columns ?? process.stdout.columns ?? 80),
+      rows: Math.max(10, options.rows ?? current?.rows ?? process.stdout.rows ?? 24),
+    }
+  }
 
   const write = (text: string): void => {
     if (!closed) base.out(text)
@@ -753,11 +801,12 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   write(`${ALT_SCREEN_ON}${HIDE_CURSOR}${CLEAR}`)
   render()
 
-  if (options.attachResize !== false && process.stdout.isTTY) {
+  const resizeSource = options.resizeSource ?? process.stdout
+  if (options.attachResize !== false && (options.resizeSource || process.stdout.isTTY)) {
     onResize = () => {
       renderNow()
     }
-    process.stdout.on('resize', onResize)
+    resizeSource.on('resize', onResize)
   }
 
   return {
@@ -793,7 +842,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       closed = true
       if (timer) clearTimeout(timer)
       timer = undefined
-      if (onResize) process.stdout.off('resize', onResize)
+      if (onResize) resizeSource.off('resize', onResize)
       base.out(`${SHOW_CURSOR}${ALT_SCREEN_OFF}`)
       base.close()
     },
