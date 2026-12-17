@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> `src/` 共 132 个 TS 文件、29,931 行；`tests/` 65 个测试文件（另有 2 个 fixture）、23,481 行。
+> `src/` 共 132 个 TS 文件、29,973 行；`tests/` 71 个测试文件（另有 2 个 fixture）、25,108 行。
 > <!-- repo-stats:end -->
 >
 > 测试运行快照（不进自动校验，2026-12-12）：`pnpm run test:coverage` 记录 1,167 通过 / 5 跳过 / 0 失败（共 1,172 条），行覆盖 91.04%。§1–§5 是"地图"，随代码更新；§6 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。
@@ -22,7 +22,7 @@
 | 路径     | 文件数 |
 | -------- | ------ |
 | `src/`   | 132    |
-| `tests/` | 68     |
+| `tests/` | 74     |
 
 <!-- repo-stats:end -->
 
@@ -54,7 +54,7 @@
 | `src/shared/`        | 16      | 1,884  | `shared/contracts.ts`（728）          |
 | `src/skills/`        | 1       | 297    | `skills/loader.ts`（297）             |
 | `src/store/`         | 4       | 1,541  | `store/sqlite.ts`（1,022）            |
-| `src/tools/`         | 11      | 3,409  | `tools/builtin/repo.ts`（970）        |
+| `src/tools/`         | 11      | 3,451  | `tools/builtin/repo.ts`（1,012）      |
 | `src/validation/`    | 1       | 201    | `validation/runner.ts`（201）         |
 | `src/worktree/`      | 1       | 466    | `worktree/index.ts`（466）            |
 | `src/*.ts`           | 1       | 117    | `index.ts`（117）                     |
@@ -209,6 +209,10 @@ Hook 必须在策略判定之前：钩子能改写入参，先判定后执行会
 最新一次全量 `npm run lint:eslint` 零告警；用临时违规文件验证过三类规则（跨层、`node:child_process`、`node:fs/promises`）都会拦，且同一行只报一次（探针已删）。
 
 **5. ✅ 覆盖率基线已建立（2026-12-10 落地），并已升级为门禁（2026-12-12 落地，P0；同日 P1、P2 连续 ratchet）。** 接 `@vitest/coverage-v8`，新增 `npm run test:coverage`；`coverage.thresholds` 已按实测基线 ratchet 为语句 87.7 / 分支 77.15 / 函数 89.3 / 行 90.55（比最新实测值低约 0.5pp 以吸收平台差异，四项都高于上一轮门槛，回退到补测试之前会直接红）。阈值只允许往上抬，不开 `autoUpdate`（它会改写配置文件、把门槛变化混进业务 diff）。CI 自 2026-12-12 起只在 ubuntu 腿采集并上传 `coverage-lcov`（门槛失败也上传，便于定位），windows 腿保持普通测试（§7 第 10 条）。
+
+**2026-12-17 P0 补了第二道门禁：按模块 + 安全关键文件。** `coverage.thresholds` 增加 8 个一级模块的 glob 条目（`runtime` / `model` / `tools` / `policy` / `sandbox` / `store` / `cli` / `context`，Vitest 5 的 glob 阈值是聚合语义，只卡 lines 与 branches）和 20 个安全关键文件的逐文件条目（权限判断、路径保护、沙箱隔离、命令执行、任务恢复、工具取消六类）。数值 = 2026-12-16 本机实测基线减 `clamp(3 条可执行行折算的百分点, 1pp, 3pp)`，与全局门槛同规则只升不降；两张表都在 `vitest.config.ts` 顶部。`tests/config/coverage-baselines.test.ts` 守住每条 glob 至少命中一个真实文件——空匹配在 Vitest 里按 100% 通过，会让门槛静默失效。首轮合入后按 ubuntu CI 上传的 lcov 复核一遍余量。
+
+**2026-12-17 P1/P2 补强并 ratchet。** 新增/扩展 6 个测试文件共 58 条：`tests/policy/pathguard-hardening.test.ts`（9，符号链接 / junction 逃逸、悬空链接、realpath 失败 fail-closed）、`tests/tools/hooks.test.ts`（+8，PostToolUse 合并 / fail-open、`onError: open/closed`、非 Error 抛出兜底）、`tests/store/sqlite-hardening.test.ts`（8，迁移失败回滚、JSON 列损坏、租约与触发器回滚）、`tests/sandbox/sandbox-hardening.test.ts`（7，受限后端 spawn 失败与敏感 env 拒绝、stderr 总预算、Docker 资源上限 / env 白名单 / Windows 挂载源探测 fail-closed）、`tests/policy/rules-hardening.test.ts`（19，规则解析 / 域名 / 参数 / 通配工具名 / JSON 兜底与 auto 分类器 deny/ask）、`tests/runtime/runtime-facade.test.ts`（7，pause 幂等、resume 收口 `cancelling`、自动发现验证命令、doctor、计划文件完整渲染）。实测模块行覆盖：policy 98.62%、sandbox 95.21%、store 95.17%、tools 92.02%、runtime 90.58%（已达成 P2 的 policy 95 / sandbox 94 / store 93 / runtime 90 目标）；全量四项 89.70% / 79.69% / 91.88% / 92.51%（1,332 通过 / 6 跳过）。`vitest.config.ts` 两张表已按同一公式上调（如 policy 97.6/88.7、sandbox 94.2/89.1、store 94.1/75.4、runtime 89.5/75.4；hooks 97.0/91.7、sqlite 96.2/78.7、lifecycle 97.0/85.2），全局门槛同步抬到 89.0 / 79.0 / 91.2 / 91.9。剩余未覆盖主要是平台专属行：`pathguard.ts` 的 POSIX-only 分支、`process-runner.ts` 的 POSIX 进程组 `killTree`、`docker.ts` 的 POSIX workspace owner 在本机 Windows 不可达（Ubuntu CI 覆盖），反之 `docker.ts` 的 Windows 挂载源探测在本机覆盖、Ubuntu CI 覆盖不到；`pathguard.ts` 的 `symlinkEscape` 分支因 `!insideWorkspace` 先抛而不可达（死代码，待决定是否清理）。
 
 当前基线（2026-12-12 P2 复测，本机 `--testTimeout=120000`）：语句 88.19%、分支 77.65%、函数 89.78%、行 91.04%（1,167 通过 / 5 跳过 / 0 失败，共 1,172 条）。P0 时为 85.89% / 75.06% / 88.97% / 88.87%（999 通过 / 4 跳过）；P1 时为 87.66% / 77.1% / 89.44% / 90.52%（1,138 通过 / 5 跳过）。P1 增量来自 6 个新测试文件共 130 条（`tools-builtin-edges` 46 含 1 条 POSIX 跳过、`mcp-trust` 25、`worktree-execute` 16、`settings` 20、`sandbox-selection` 13、`set-key` 10），另在 `tests/runtime/loop.test.ts` 补 10 条批处理边界：repo / command 的失败与预算分支、MCP 信任存储的损坏/超限/脱敏、worktree 执行体的 0/多匹配与 clean 跳过、分层配置合并与写入失败、沙箱选择的 fail-closed、`set-key` 的拒绝与写盘失败、并行只读组封顶与累计拒绝收口。同一轮还修了 `runtime/loop/index.ts` 的一个真实缺陷：执行器抛异常时会穿出生成器、把任务留在 `executing`；现在统一收口成 `failed` / `cancelled` 终态。P2 继续补低收益区共 27 条：`message-blocks` 3 条（块拼接与空行占位）、`cli/setup.ts` 16 条（首次引导的取消、非法输入、写盘失败与后端不一致）、`tests/model/model.test.ts` 8 条（两个适配器的消息块映射、无 Key、流式无 body）；没有为数字造浅用例，`main()` 这类进程入口仍未硬测。
 

@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> 仓库 320 个受版本控制的文件，`src/` 132 个 TS 文件。
+> 仓库 326 个受版本控制的文件，`src/` 132 个 TS 文件。
 > <!-- repo-stats:end -->
 
 这份文档回答三个问题：仓库里每个位置是什么、谁在消费它、改它要跑什么校验。
@@ -85,7 +85,7 @@ flowchart LR
 | 路径                 | 实际数量                                   |
 | -------------------- | ------------------------------------------ |
 | `src/`               | 132 个 TS 文件                             |
-| `tests/`             | 65 个测试文件（另有 2 个 fixture）         |
+| `tests/`             | 71 个测试文件（另有 2 个 fixture）         |
 | `evals/cases.json`   | 39 个端到端场景                            |
 | `docs/`              | 30 篇正文 · 0 份档案 · 5 个 `public/` 文件 |
 | `scripts/`           | 18 个 `.mjs` 脚本                          |
@@ -126,7 +126,7 @@ flowchart LR
 | `.markdownlint-cli2.jsonc`             | Markdown 规则（中文长行、HTML、锚点等按需放宽）                                           | `pnpm run lint:md`                                  |
 | `commitlint.config.mjs`                | 提交信息规范（Conventional Commits，header 120）                                          | `commit-msg` 钩子、`.github/workflows/pr-title.yml` |
 | `lint-staged.config.mjs`               | 暂存文件跑什么命令                                                                        | `.husky/pre-commit`                                 |
-| `vitest.config.ts`                     | 测试范围、超时、覆盖率阈值（只升不降）                                                    | `pnpm run test:coverage`                            |
+| `vitest.config.ts`                     | 测试范围、超时、覆盖率阈值（全局 + 按模块 / 安全关键文件，只升不降）                      | `pnpm run test:coverage`                            |
 | `Makefile`                             | 跨语言统一入口（`make install/lint/check`），目标与 scripts 一一对应                      | 人工；改 scripts 时同步                             |
 | `.nvmrc`                               | Node 22；CI 用它装 Node                                                                   | `verify-package-contract.mjs`、CI                   |
 | `.gitattributes`                       | 文本统一 LF（Windows 脚本除外）                                                           | 人工                                                |
