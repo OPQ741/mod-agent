@@ -77,15 +77,11 @@ describe('Runtime · SQLite process recovery', () => {
       expect(await recoveredRuntime.store.openToolCalls(taskId)).toEqual([])
 
       const events = await recoveredRuntime.store.readAllEvents(taskId)
-      expect(events).toContainEqual(
-        expect.objectContaining({
-          type: 'task.status_changed',
-          payload: expect.objectContaining({
-            reason: 'recovered_after_process_exit',
-            unknownOutcomes: ['call_interrupted_non_idempotent'],
-          }),
-        }),
-      )
+      const recoveryEvent = events.find((event) => event.type === 'task.status_changed')
+      expect(recoveryEvent?.payload).toMatchObject({
+        reason: 'recovered_after_process_exit',
+        unknownOutcomes: ['call_interrupted_non_idempotent'],
+      })
 
       const { outcome } = await collect(recoveredRuntime.run(taskId))
       expect(outcome.status).toBe('completed')
