@@ -136,14 +136,14 @@ flowchart TD
 
 四条借道已于 2026-12-15 全部消除（T3）：跨层类型各自找到了归宿，边界规则随之收紧，`eslint` 不再需要为它们留白。剩下一个没被纳入 `ALL_LAYERS` 的目录。
 
-| 原借道               | 归宿                                                                     | 现状                                                                                        |
-| -------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| `store → model`      | 消息形状 → `shared/message.ts`                                           | 已消除：store 三个文件改指 shared，`model/types` 只 re-export                               |
-| `tools → model`      | 工具声明 → `shared/tool-spec.ts`                                         | 已消除：`tools/registry` 改指 shared                                                        |
-| `validation → tools` | 失败摘要 → `shared/failure-summary.ts`（依赖 `shared/output-notice.ts`） | 已消除：`validation/runner` 改指 shared                                                     |
-| `model → config`     | 端点校验 → `shared/url.ts`；落盘副作用归 cli                             | 已消除：`profiles.ts` 只留纯映射 `profileToSettingsPatch`，写盘由 cli 调 `saveUserSettings` |
+| 原借道               | 归宿                                                                                | 现状                                                                                      |
+| -------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `store → model`      | 消息形状 → `shared/message.ts`                                                      | 已消除：store 三个文件改指 shared，`model/types` 只 re-export                             |
+| `tools → model`      | 工具声明 → `shared/tool-spec.ts`                                                    | 已消除：`tools/registry` 改指 shared                                                      |
+| `validation → tools` | 失败摘要 → `shared/failure-summary.ts`（依赖 `shared/output-notice.ts`）            | 已消除：`validation/runner` 改指 shared                                                   |
+| `model → config`     | 端点校验 → `shared/url.ts`；档案模型 → `shared/model-profiles.ts`；落盘副作用归 cli | 已消除：`profiles.ts` 只 re-export 纯 schema / 解析辅助，写盘由 cli 调 `saveUserSettings` |
 
-`model → config` 这一条没法靠搬文件消灭：`HttpUrlSchema` 搬走只解决了"读规则"，真正的问题是 `useModelProfile` 在 model 层写 `~/.mod/settings.json`。配置文件路径、合并语义、写失败的报错都是 config 的职责，让它反向依赖 model 是明确的层间错误，搬到 shared 也无法改善。所以拆成两半：model 只把画像翻译成"该改哪几个字段"，cli 负责落盘。
+`model → config` 这一条没法靠搬文件消灭：`HttpUrlSchema` 搬走只解决了"读规则"，真正的问题是配置落盘与投影都在 config 层。配置文件路径、合并语义、写失败的报错是 config 的职责，让它反向依赖 model 是明确的层间错误，搬到 shared 也无法改善。所以拆成两半：model 只保留 shared 里的档案 schema 与纯解析辅助，config 负责读取、投影与落盘。
 
 | 位置                  | 现状                                                            | 消除动作                                                             | 验收                         |
 | --------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------- |

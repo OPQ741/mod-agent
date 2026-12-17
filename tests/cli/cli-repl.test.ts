@@ -53,7 +53,7 @@ interface FakeSessionParts {
   outputStyle?: string
   modelName?: string | undefined
   providerInfo?: ProviderAuth | undefined
-  activeCredentialRef?: string | undefined
+  activeProfile?: string | undefined
 }
 
 function fakeSession(parts: FakeSessionParts = {}): CliSession {
@@ -79,7 +79,7 @@ function fakeSession(parts: FakeSessionParts = {}): CliSession {
     },
     modelName: parts.modelName,
     providerInfo: parts.providerInfo,
-    activeCredentialRef: parts.activeCredentialRef,
+    activeProfile: parts.activeProfile,
   } as unknown as CliSession
 }
 
@@ -219,7 +219,6 @@ describe('cli/repl · /models', () => {
     provider: 'openai-compat',
     model: 'gpt-4o',
     baseUrl: 'https://gw.example.com',
-    credentialRef: undefined,
   }
 
   it('空档案列表给出创建入口', async () => {
@@ -227,12 +226,12 @@ describe('cli/repl · /models', () => {
     expect(io.stdoutText()).toContain('尚无模型档案。使用 mod models add 创建一个。')
   })
 
-  it('列表用 ● 标记当前档案：model/provider/baseUrl/credentialRef 四项全等才算命中', async () => {
+  it('列表用 ● 标记当前档案：activeProfile 指向的 id 才算命中', async () => {
     const session = fakeSession({
       listModelProfiles: async () => [profile, { ...profile, id: 'other', model: 'gpt-4.1' }],
       modelName: 'gpt-4o',
       providerInfo: auth({ id: 'openai-compat', baseUrl: 'https://gw.example.com' }),
-      activeCredentialRef: 'gw',
+      activeProfile: 'gw',
     })
     const { io } = await repl(['/models list', '/exit'], session)
     expect(io.stdoutText()).toContain('  ● gw · openai-compat · gpt-4o')
@@ -240,12 +239,12 @@ describe('cli/repl · /models', () => {
     expect(io.stdoutText()).toContain('切换：/models use <id>')
   })
 
-  it('四项中任意一项不同就不标记为当前（防止换端点后仍显示旧档案是激活的）', async () => {
+  it('activeProfile 未指向该档案时不标记为当前', async () => {
     const session = fakeSession({
       listModelProfiles: async () => [profile],
       modelName: 'gpt-4o',
-      providerInfo: auth({ id: 'openai-compat', baseUrl: 'https://other.example.com' }),
-      activeCredentialRef: 'gw',
+      providerInfo: auth({ id: 'openai-compat', baseUrl: 'https://gw.example.com' }),
+      activeProfile: 'other',
     })
     const { io } = await repl(['/models', '/exit'], session)
     expect(io.stdoutText()).not.toContain('●')

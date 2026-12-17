@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> `src/` 共 132 个 TS 文件、29,970 行；`tests/` 71 个测试文件（另有 2 个 fixture）、25,112 行。
+> `src/` 共 132 个 TS 文件、30,070 行；`tests/` 71 个测试文件（另有 2 个 fixture）、25,181 行。
 > <!-- repo-stats:end -->
 >
 > 测试运行快照（不进自动校验，2026-12-12）：`pnpm run test:coverage` 记录 1,167 通过 / 5 跳过 / 0 失败（共 1,172 条），行覆盖 91.04%。§1–§5 是"地图"，随代码更新；§6 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。
@@ -39,11 +39,11 @@
 
 | 目录                 | TS 文件 | 非空行 | 最大的文件（行）                      |
 | -------------------- | ------- | ------ | ------------------------------------- |
-| `src/cli/`           | 30      | 5,598  | `cli/ui/tui.ts`（749）                |
-| `src/config/`        | 2       | 1,075  | `config/settings.ts`（767）           |
+| `src/cli/`           | 30      | 5,607  | `cli/models-command.ts`（761）        |
+| `src/config/`        | 2       | 1,157  | `config/settings.ts`（849）           |
 | `src/context/`       | 4       | 1,452  | `context/repo-map.ts`（556）          |
 | `src/mcp/`           | 4       | 1,559  | `mcp/client.ts`（1,063）              |
-| `src/model/`         | 14      | 2,612  | `model/providers/anthropic.ts`（549） |
+| `src/model/`         | 14      | 2,618  | `model/providers/anthropic.ts`（549） |
 | `src/observability/` | 1       | 157    | `observability/logger.ts`（157）      |
 | `src/patch/`         | 2       | 593    | `patch/edit.ts`（356）                |
 | `src/plugins/`       | 2       | 208    | `plugins/discovery.ts`（182）         |
@@ -51,7 +51,7 @@
 | `src/runtime/`       | 23      | 5,428  | `runtime/runtime.ts`（954）           |
 | `src/sandbox/`       | 9       | 1,557  | `sandbox/docker.ts`（451）            |
 | `src/sdk/`           | 1       | 112    | `sdk/index.ts`（112）                 |
-| `src/shared/`        | 16      | 1,884  | `shared/contracts.ts`（728）          |
+| `src/shared/`        | 16      | 1,887  | `shared/contracts.ts`（728）          |
 | `src/skills/`        | 1       | 297    | `skills/loader.ts`（297）             |
 | `src/store/`         | 4       | 1,547  | `store/sqlite.ts`（1,028）            |
 | `src/tools/`         | 11      | 3,451  | `tools/builtin/repo.ts`（1,012）      |
@@ -166,12 +166,12 @@ Hook 必须在策略判定之前：钩子能改写入参，先判定后执行会
 
 结论：无环，方向基本正确。`shared` 是叶子层，`runtime` 不碰 `node:child_process`（0 处）、也不直连厂商适配器，provider 差异只在 `model/` 内。唯一越界的是 `node:fs`：`loop/artifacts.ts`（落产物）与 `runtime.ts`（写计划文件、`realpath` 工作区、读 `package.json`）；这两处应走注入的 workspace I/O，目前由边界规则列为显式例外。原有 4 条"借道"已于 2026-12-15 全部消除：
 
-| 原边                                 | 实际引用                                             | 归宿                                                        |
-| ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------- |
-| `store → model`                      | `ModelMessage` / `ModelMessageSchema`（3 个文件）    | `shared/message.ts`，store 改指 shared                      |
-| `tools → model`                      | `ToolSpec`（`registry.ts`）                          | `shared/tool-spec.ts`                                       |
-| `validation → tools/builtin/command` | `extractFailureSummary`                              | `shared/failure-summary.ts`（含 `shared/output-notice.ts`） |
-| `model → config`                     | `profiles.ts` 引 `HttpUrlSchema`、`saveUserSettings` | schema 进 `shared/url.ts`；落盘拆成 cli 侧调用              |
+| 原边                                 | 实际引用                                             | 归宿                                                                    |
+| ------------------------------------ | ---------------------------------------------------- | ----------------------------------------------------------------------- |
+| `store → model`                      | `ModelMessage` / `ModelMessageSchema`（3 个文件）    | `shared/message.ts`，store 改指 shared                                  |
+| `tools → model`                      | `ToolSpec`（`registry.ts`）                          | `shared/tool-spec.ts`                                                   |
+| `validation → tools/builtin/command` | `extractFailureSummary`                              | `shared/failure-summary.ts`（含 `shared/output-notice.ts`）             |
+| `model → config`                     | `profiles.ts` 引 `HttpUrlSchema`、`saveUserSettings` | schema 与解析辅助进 `shared/model-profiles.ts`；读取/投影/落盘归 config |
 
 边界规则已同步收紧：`store` 只许 `shared`，`model` 只许 `shared` / `model`，`tools` 不再许 `model`，`validation` 不再许 `tools`。
 

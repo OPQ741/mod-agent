@@ -64,21 +64,38 @@ Provider / 权限配置分层（Claude Code settings，出处：https://code.cla
 
 ### 1.3 Profile 独立凭证
 
-每个 Model Profile 可以绑定独立的 `credentialRef`，避免 DeepSeek、SiliconFlow、OpenRouter 等多个 OpenAI-compatible 网关共用同一个 `OPENAI_API_KEY` 文件槽位。
+每个 Model Profile 使用**档案 ID**作为凭证槽位，避免 DeepSeek、SiliconFlow、OpenRouter 等多个 OpenAI-compatible 网关共用同一个 `OPENAI_API_KEY` 文件槽位。
 
 ```bash
-# 创建模型连接档案；credential-ref 不传时默认使用 Profile ID
+# 创建模型连接档案（ID 即凭证槽位，不再有独立的 credentialRef）
 mod models add --id deepseek --provider openai-compat \
   --model deepseek-chat --base-url https://api.deepseek.com/v1
 
 # 隐藏输入并保存该 Profile 的独立 Key（不会出现在命令行参数或 shell history）
 mod models set-key deepseek
 
-# 启用 Profile；同时切换 model、provider、baseUrl 和 credentialRef
+# 启用 Profile：只写 activeProfile 指针，不再把连接字段复制到顶层
 mod models use deepseek
 ```
 
-凭证文件仍位于 `~/.mod/credentials`，Profile Key 单独存放在 `profiles` 映射中；`models.json` 和 `settings.json` 只保存凭证引用，不保存 Key。文件目录权限为 `0700`，凭证文件为 `0600`（Windows 按平台权限语义处理）。
+`~/.mod/settings.json` 里 `profiles` 是以档案 ID 为键的对象，`activeProfile` 指向当前启用项；`mod models use` 只改这个指针并清掉顶层重复字段：
+
+```json
+{
+  "activeProfile": "deepseek",
+  "profiles": {
+    "deepseek": {
+      "provider": "openai-compat",
+      "model": "deepseek-chat",
+      "baseUrl": "https://api.deepseek.com/v1"
+    }
+  }
+}
+```
+
+默认值不落盘：`baseUrl` 省略时按协议取官方地址（`https://api.anthropic.com` 或 `https://api.openai.com/v1`）；`authStyle` 由 `provider` 推导；`authRequired`、`allowPrivateNetwork` 只在非默认时写入。
+
+凭证文件是 `~/.mod/credentials.json` 的扁平槽位映射，例如 `{ "deepseek": "sk-...", "anthropic": "sk-ant-..." }`；不保存 provider / baseUrl 等非密配置。目录权限为 `0700`，凭证文件为 `0600`（Windows 按平台权限语义处理）。
 
 ### 1.4 传输层参数化（协议 ≠ 传输）
 
@@ -102,7 +119,7 @@ mod models add --id azure --provider openai-compat --model gpt-4o \
 - **受管头不可覆盖**：`authorization` / `x-api-key` / `api-key` / `content-type` / `anthropic-version` 由适配器写，想换鉴权头请改 `authStyle`，避免两个来源同时写同一个头；
 - **`baseUrl` 仍禁 query**：需要版本参数就写 `extraQuery`，"URL 里混进 token"这类事故在 schema 层就不可能发生。
 
-`profileToSettingsPatch` 会把三个字段一起搬到 `settings.json`，档案里没声明的附加头 / query 用 `null` 显式清空 —— 否则从 Azure 档案切到普通端点时，残留的 `api-version` 会静默跟着新端点发出去。
+`applyProfileToSettings` 会在解析生效配置时把档案投影成顶层连接字段，档案里没声明的附加头 / query / 窗口 / 价格会被清掉 —— 否则从 Azure 档案切到普通端点时，残留的 `api-version` 会静默跟着新端点发出去。
 
 ### 1.5 参数方言与降级（同一份请求体，各家接受度不同）
 
@@ -131,7 +148,7 @@ mod models add --id azure --provider openai-compat --model gpt-4o \
 
 锁住的是这些容易静默漂移的细节：`input_schema`（不是 `inputSchema`）、`tool_use` / `tool_result` 的 `tool_use_id` 配对、`stream` 只是一个布尔开关、两个 `cache_control` 断点的位置与形状。SDK 升级后若协议变了，这条测试先红，不等线上 400；生产构建不会因此多一个依赖。
 
-优先级为：对应 Provider 的环境变量 > 当前 Profile 的 `credentialRef` > 旧版 Provider 级 Key。旧版 `anthropic` / `openai` 槽位继续兼容，因此已有用户无需立即迁移；但多个兼容网关应分别配置 Profile Key。删除 Profile 不会自动删除凭证，以避免误删被其它 Profile 共享的凭证引用。
+凭证优先级为：对应 Provider 的环境变量 > 当前启用 Profile（`activeProfile`）的槽位 > `anthropic` / `openai-compat` Provider 级槽位。删除 Profile 不会自动删除凭证，以避免误删 Key。
 
 ## 2. 模型路由策略
 

@@ -240,7 +240,7 @@ export async function executeConfigValidate(
     const modelProfiles = await loadModelProfiles(input.homeDir)
     const credentials = await loadCredentials(input.homeDir)
     if (credentials.error) throw new Error('凭证文件校验失败：' + credentials.error)
-    io.out('模型档案：通过（' + modelProfiles.profiles.length + ' 个）\n')
+    io.out('模型档案：通过（' + Object.keys(modelProfiles.profiles).length + ' 个）\n')
     io.out('凭证文件：通过\n')
     for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
     if (loaded.warnings.length > 0) {

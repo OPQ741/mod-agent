@@ -17,7 +17,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { registerModelCommands } from '../../src/cli/models-command'
 import { createMemoryIo } from '../../src/cli/io'
 import { loadCredentials } from '../../src/cli/credentials'
-import { loadModelProfiles } from '../../src/config/settings'
+import { loadModelProfiles, loadSettings } from '../../src/config/settings'
+import { profileAuthRequired } from '../../src/model/profiles'
 import { createTempWorkspace, type TempWorkspace } from '../helpers'
 
 const http = vi.hoisted(() => ({ getMcpHttp: vi.fn(), postMcpHttp: vi.fn() }))
@@ -98,9 +99,7 @@ describe('models · list', () => {
   it('有档案时输出制表格式的表头与每行摘要', async () => {
     await addProfile()
     const { io } = await run(['models', 'list'])
-    expect(io.stdoutText()).toContain(
-      'ID                  PROVIDER         MODEL  CREDENTIAL  BASE URL',
-    )
+    expect(io.stdoutText()).toContain('ID                  PROVIDER         MODEL  BASE URL')
     expect(io.stdoutText()).toContain('gw')
     expect(io.stdoutText()).toContain('openai-compat')
     expect(io.stdoutText()).toContain('gpt-4o')
@@ -120,7 +119,7 @@ describe('models · add', () => {
     const { io, exitCodes } = await run(['models', 'add', '--id', 'gw', '--model', 'gpt-4o'])
     expect(io.stderrText()).toContain('必须提供 --provider、--model 和 --base-url')
     expect(exitCodes).toEqual([1])
-    await expect(loadModelProfiles(home.root)).resolves.toEqual({ profiles: [] })
+    await expect(loadModelProfiles(home.root)).resolves.toEqual({ profiles: {} })
   })
 
   it('--auth 只接受 required / optional', async () => {
@@ -135,7 +134,7 @@ describe('models · add', () => {
     expect(exitCodes).toEqual([1])
   })
 
-  it('成功写入档案：凭证槽位默认等于档案 id，baseUrl 透传', async () => {
+  it('成功写入档案：档案 ID 即凭证槽位，baseUrl 仅在非默认时落盘', async () => {
     const { io } = await addProfile([
       '--name',
       '主力网关',
@@ -149,10 +148,8 @@ describe('models · add', () => {
     expect(io.stdoutText()).toContain('已保存模型档案 gw（凭证槽位 gw）')
     expect(io.stdoutText()).toContain('mod models set-key gw')
     const file = await loadModelProfiles(home.root)
-    expect(file.profiles).toHaveLength(1)
-    expect(file.profiles[0]).toMatchObject({
-      id: 'gw',
-      credentialRef: 'gw',
+    expect(Object.keys(file.profiles)).toEqual(['gw'])
+    expect(file.profiles.gw).toMatchObject({
       provider: 'openai-compat',
       model: 'gpt-4o',
       baseUrl: 'https://gw.example.com',
@@ -160,6 +157,8 @@ describe('models · add', () => {
       contextWindowTokens: 128000,
       pricing: { inputUsdPerMTok: 3, outputUsdPerMTok: 15 },
     })
+    expect(file.profiles.gw).not.toHaveProperty('id')
+    expect(file.profiles.gw).not.toHaveProperty('credentialRef')
   })
 
   it('同 id 已存在时默认拒绝；--force 覆盖为一条而不是追加', async () => {
@@ -170,11 +169,11 @@ describe('models · add', () => {
 
     await addProfile(['--force', '--model', 'gpt-4.1'])
     const file = await loadModelProfiles(home.root)
-    expect(file.profiles).toHaveLength(1)
-    expect(file.profiles[0]?.model).toBe('gpt-4.1')
+    expect(Object.keys(file.profiles)).toEqual(['gw'])
+    expect(file.profiles.gw?.model).toBe('gpt-4.1')
   })
 
-  it('anthropic 档案强制 authRequired，不受 --auth optional 影响', async () => {
+  it('anthropic 档案省略默认连接字段，生效力时仍强制要求认证', async () => {
     await run([
       'models',
       'add',
@@ -188,7 +187,12 @@ describe('models · add', () => {
       'https://api.anthropic.com',
     ])
     const file = await loadModelProfiles(home.root)
-    expect(file.profiles[0]?.authRequired).toBe(true)
+    const claude = file.profiles.claude
+    expect(claude).toBeDefined()
+    expect(claude).not.toHaveProperty('authRequired')
+    expect(claude).not.toHaveProperty('baseUrl')
+    expect(claude).not.toHaveProperty('authStyle')
+    expect(profileAuthRequired(claude!)).toBe(true)
   })
 
   it('provider / model / base-url 可来自根命令的全局选项，且方括号别名被归一化', async () => {
@@ -206,7 +210,7 @@ describe('models · add', () => {
     const file = await loadModelProfiles(home.root)
     // `openai` 是根命令的别名，落盘必须是协议名 `openai-compat`；
     // 否则下一次 `models test` 会按错误分支拼端点。
-    expect(file.profiles[0]).toMatchObject({ provider: 'openai-compat', model: 'gpt-4o-mini' })
+    expect(file.profiles.global).toMatchObject({ provider: 'openai-compat', model: 'gpt-4o-mini' })
   })
 
   it('全局 provider 非法时给 --provider 的明确提示，而不是笼统的"档案无效"', async () => {
@@ -217,7 +221,7 @@ describe('models · add', () => {
     // 不能退化成 Zod 的 "Invalid enum value" —— 用户看不懂，也定位不到是哪个参数
     expect(io.stderrText()).not.toContain('Invalid enum')
     expect(exitCodes).toEqual([1])
-    await expect(loadModelProfiles(home.root)).resolves.toEqual({ profiles: [] })
+    await expect(loadModelProfiles(home.root)).resolves.toEqual({ profiles: {} })
   })
 
   it('非法 baseUrl（带 query 或非 http）由 schema 拦下，档案不落盘', async () => {
@@ -235,7 +239,7 @@ describe('models · add', () => {
     ])
     expect(io.stderrText()).toContain('模型档案无效或保存失败')
     expect(exitCodes).toEqual([1])
-    await expect(loadModelProfiles(home.root)).resolves.toEqual({ profiles: [] })
+    await expect(loadModelProfiles(home.root)).resolves.toEqual({ profiles: {} })
   })
 })
 
@@ -252,7 +256,7 @@ describe('models · set-key', () => {
     expect(io.stderrText()).toContain('当前终端不支持隐藏输入')
     expect(exitCodes).toEqual([1])
     const credentials = await loadCredentials(home.root)
-    expect(credentials.values?.keys).toBeUndefined()
+    expect(credentials.values).toBeUndefined()
   })
 
   it('Ctrl-D（null）视为取消，不改凭证', async () => {
@@ -270,7 +274,7 @@ describe('models · set-key', () => {
     expect(io.stderrText()).toContain('Key 不能为空，未修改凭证。')
     expect(exitCodes).toEqual([1])
     const credentials = await loadCredentials(home.root)
-    expect(credentials.values?.keys).toBeUndefined()
+    expect(credentials.values).toBeUndefined()
   })
 
   it('成功写入 profile 专属凭证，且不覆盖另一个槽位', async () => {
@@ -291,11 +295,10 @@ describe('models · set-key', () => {
     await run(['models', 'set-key', 'other'], { isTty: true, answers: ['sk-other-key'] })
 
     const credentials = await loadCredentials(home.root)
-    expect(credentials.values?.keys).toEqual({
+    expect(credentials.values).toEqual({
       gw: 'sk-gw-key',
       other: 'sk-other-key',
     })
-    expect(Object.keys(credentials.values ?? {})).toEqual(['keys'])
   })
 })
 
@@ -312,7 +315,7 @@ describe('models · edit', () => {
     expect(io.stderrText()).toContain('编辑模型档案失败：--auth 只能是 required 或 optional')
     expect(exitCodes).toEqual([1])
     const file = await loadModelProfiles(home.root)
-    expect(file.profiles[0]?.model).toBe('gpt-4o')
+    expect(file.profiles.gw?.model).toBe('gpt-4o')
   })
 
   it('当前档案没有价格时只补一个价格会拒绝（另一半无从推断）', async () => {
@@ -326,31 +329,32 @@ describe('models · edit', () => {
     await addProfile(['--input-price', '3', '--output-price', '15'])
     await run(['models', 'edit', 'gw', '--input-price', '5'])
     const file = await loadModelProfiles(home.root)
-    expect(file.profiles[0]?.pricing).toEqual({ inputUsdPerMTok: 5, outputUsdPerMTok: 15 })
+    expect(file.profiles.gw?.pricing).toEqual({ inputUsdPerMTok: 5, outputUsdPerMTok: 15 })
   })
 
   it('未提供的字段保持不变；--public-only 与 --allow-private-network 互斥生效', async () => {
     await addProfile(['--allow-private-network', '--context-window', '32000'])
     await run(['models', 'edit', 'gw', '--name', '新名字', '--public-only'])
     const file = await loadModelProfiles(home.root)
-    expect(file.profiles[0]).toMatchObject({
-      id: 'gw',
+    expect(file.profiles.gw).toMatchObject({
       model: 'gpt-4o',
       name: '新名字',
-      allowPrivateNetwork: false,
       contextWindowTokens: 32000,
     })
+    expect(file.profiles.gw).not.toHaveProperty('allowPrivateNetwork')
 
     await run(['models', 'edit', 'gw', '--allow-private-network'])
     const reopened = await loadModelProfiles(home.root)
-    expect(reopened.profiles[0]?.allowPrivateNetwork).toBe(true)
+    expect(reopened.profiles.gw?.allowPrivateNetwork).toBe(true)
   })
 
-  it('切到 anthropic 时自动要求认证，即使之前是 optional', async () => {
+  it('切到 anthropic 时自动要求认证（不落盘默认值），即使之前是 optional', async () => {
     await addProfile()
     await run(['models', 'edit', 'gw', '--provider', 'anthropic'])
     const file = await loadModelProfiles(home.root)
-    expect(file.profiles[0]?.authRequired).toBe(true)
+    const gw = file.profiles.gw
+    expect(gw).not.toHaveProperty('authRequired')
+    expect(profileAuthRequired(gw!)).toBe(true)
   })
 
   it('edit 的 provider 也接受全局选项别名（claude → anthropic）', async () => {
@@ -359,9 +363,10 @@ describe('models · edit', () => {
       rootOptions: ['--provider', 'claude'],
     })
     const file = await loadModelProfiles(home.root)
-    expect(file.profiles[0]).toMatchObject({ id: 'gw', provider: 'anthropic', authRequired: true })
+    expect(file.profiles.gw).toMatchObject({ provider: 'anthropic' })
+    expect(file.profiles.gw).not.toHaveProperty('authRequired')
     // 只改 provider 时其余字段保持不变
-    expect(file.profiles[0]?.model).toBe('gpt-4o')
+    expect(file.profiles.gw?.model).toBe('gpt-4o')
   })
 })
 
@@ -376,7 +381,7 @@ describe('models · remove / use', () => {
     const ok = await run(['models', 'remove', 'gw'])
     expect(ok.io.stdoutText()).toContain('已删除模型档案 gw。不会删除 API Key。')
     const credentials = await loadCredentials(home.root)
-    expect(credentials.values?.keys?.gw).toBe('sk-1')
+    expect(credentials.values?.gw).toBe('sk-1')
   })
 
   it('use 把档案写成用户级默认配置（settings.json），并打印落盘路径', async () => {
@@ -386,11 +391,21 @@ describe('models · remove / use', () => {
     expect(io.stdoutText()).toContain('用户配置已更新：')
 
     const settings = await settingsJson()
-    expect(settings).toMatchObject({
+    // 只写指针，不再把档案内容复制到顶层
+    expect(settings).toMatchObject({ activeProfile: 'gw' })
+    expect(settings).not.toHaveProperty('model')
+    expect(settings).not.toHaveProperty('provider')
+    expect(settings).not.toHaveProperty('baseUrl')
+    expect(settings).not.toHaveProperty('credentialRef')
+    expect(settings).not.toHaveProperty('pricing')
+    expect(settings).not.toHaveProperty('limits')
+
+    const loaded = await loadSettings({ cwd: home.root, homeDir: home.root })
+    expect(loaded.settings).toMatchObject({
+      activeProfile: 'gw',
       model: 'gpt-4o',
       provider: 'openai-compat',
       baseUrl: 'https://gw.example.com',
-      credentialRef: 'gw',
       limits: { contextWindowTokens: 64000 },
       pricing: { inputUsdPerMTok: 2, outputUsdPerMTok: 8 },
     })
@@ -540,7 +555,7 @@ describe('models · test 的连通性判定', () => {
     ])
     const { io, exitCodes } = await run(['models', 'test', 'claude'])
     expect(io.stdoutText()).toContain('未找到 ANTHROPIC_API_KEY')
-    expect(io.stdoutText()).toContain('keys.anthropic')
+    expect(io.stdoutText()).toContain('claude / anthropic')
     expect(exitCodes).toEqual([1])
     expect(http.getMcpHttp).not.toHaveBeenCalled()
   })
@@ -613,14 +628,15 @@ describe('models · presets', () => {
     expect(io.stdoutText()).toContain('已保存模型档案 ds')
 
     const file = await loadModelProfiles(home.root)
-    const profile = file.profiles.find((item) => item.id === 'ds')
+    const profile = file.profiles.ds
     expect(profile).toMatchObject({
       provider: 'openai-compat',
       model: 'deepseek-chat',
       baseUrl: 'https://api.deepseek.com/v1',
       authRequired: true,
-      authStyle: 'bearer',
     })
+    // bearer 是 openai-compat 的默认鉴权风格，不落盘
+    expect(profile).not.toHaveProperty('authStyle')
   })
 
   it('显式参数覆盖预设（换模型不换服务商）', async () => {
@@ -635,18 +651,16 @@ describe('models · presets', () => {
       'deepseek-reasoner',
     ])
     const file = await loadModelProfiles(home.root)
-    expect(file.profiles[0]?.model).toBe('deepseek-reasoner')
-    expect(file.profiles[0]?.baseUrl).toBe('https://api.deepseek.com/v1')
+    expect(file.profiles.ds?.model).toBe('deepseek-reasoner')
+    expect(file.profiles.ds?.baseUrl).toBe('https://api.deepseek.com/v1')
   })
 
   it('ollama 预设不带 Key 也允许，且自动放开本机私网访问', async () => {
     await run(['models', 'add', '--id', 'local', '--preset', 'ollama'])
     const file = await loadModelProfiles(home.root)
-    expect(file.profiles[0]).toMatchObject({
-      authRequired: false,
-      authStyle: 'none',
-      allowPrivateNetwork: true,
-    })
+    const local = file.profiles.local
+    expect(local).toMatchObject({ authStyle: 'none', allowPrivateNetwork: true })
+    expect(local).not.toHaveProperty('authRequired')
   })
 
   it('未知预设直接报错并列出可选值，不落盘半个档案', async () => {
@@ -654,7 +668,7 @@ describe('models · presets', () => {
     expect(exitCodes).toEqual([1])
     expect(io.stderrText()).toContain('未知预设：azure')
     expect(io.stderrText()).toContain('deepseek')
-    await expect(loadModelProfiles(home.root)).resolves.toMatchObject({ profiles: [] })
+    await expect(loadModelProfiles(home.root)).resolves.toMatchObject({ profiles: {} })
   })
 
   it('models presets 列出预设与用法提示', async () => {

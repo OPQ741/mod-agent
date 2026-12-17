@@ -56,12 +56,12 @@ describe('SettingsSchema · 端点与凭证字段', () => {
     expect(HttpUrlSchema.safeParse('https://user:pass@example.com').success).toBe(false)
   })
 
-  it('model 会 trim；空字符串与非法 credentialRef 被拒', () => {
+  it('model 会 trim；空字符串与非法 activeProfile 被拒', () => {
     const parsed = mergeSettings([layer('user', { model: '  gpt  ' })])
     expect(parsed.model).toBe('gpt')
 
     expect(() => mergeSettings([layer('user', { model: '   ' })])).toThrow()
-    expect(() => mergeSettings([layer('user', { credentialRef: 'bad/ref' })])).toThrow()
+    expect(() => mergeSettings([layer('user', { activeProfile: 'bad/ref' })])).toThrow()
   })
 })
 

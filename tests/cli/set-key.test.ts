@@ -117,11 +117,11 @@ describe('executeConfigSetKey · 写入成功', () => {
     })
     expect(code).toBe(EXIT_OK)
 
-    const raw = JSON.parse(await fs.readFile(credentialsFilePath(home), 'utf8')) as {
-      keys?: Record<string, string>
-    }
-    expect(raw.keys?.anthropic).toBe('sk-ant-test')
-    expect(Object.keys(raw)).toEqual(['keys'])
+    const raw = JSON.parse(await fs.readFile(credentialsFilePath(home), 'utf8')) as Record<
+      string,
+      string
+    >
+    expect(raw).toEqual({ anthropic: 'sk-ant-test' })
     expect(io.stdoutText()).toContain('✓ API Key 已写入')
     expect(io.stdoutText()).toContain('后端 anthropic')
   })
@@ -132,10 +132,11 @@ describe('executeConfigSetKey · 写入成功', () => {
       cliSettings: '{"provider":"claude"}',
     })
     expect(code).toBe(EXIT_OK)
-    const raw = JSON.parse(await fs.readFile(credentialsFilePath(home), 'utf8')) as {
-      keys?: Record<string, string>
-    }
-    expect(raw.keys?.anthropic).toBe('sk-ant-from-settings')
+    const raw = JSON.parse(await fs.readFile(credentialsFilePath(home), 'utf8')) as Record<
+      string,
+      string
+    >
+    expect(raw.anthropic).toBe('sk-ant-from-settings')
   })
 
   it('settings.provider 与写入槽位不一致时给出告警', async () => {

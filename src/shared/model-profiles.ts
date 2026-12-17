@@ -3,6 +3,7 @@ import { HttpUrlSchema } from './url'
 import { TransportFields, defaultAuthStyle } from './transport'
 
 export const ModelProtocolSchema = z.enum(['anthropic', 'openai-compat'])
+export type ModelProtocol = z.infer<typeof ModelProtocolSchema>
 
 export const MODEL_PROFILE_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/
 
@@ -25,18 +26,25 @@ const PricingSchema = z
   })
   .strict()
 
+/**
+ * 可复用的模型连接档案。
+ *
+ * 档案存放在 `~/.mod/settings.json` 的 `profiles` 对象里，对象键就是档案 ID
+ * （同时也是 `~/.mod/credentials.json` 里的凭证槽位），所以档案本身不再重复
+ * 写 `id` / `credentialRef`。默认值（baseUrl、authRequired、allowPrivateNetwork、
+ * authStyle）可以省略，由 `profileBaseUrl` / 激活逻辑按 provider 推导。
+ */
 export const ModelProfileSchema = z
   .object({
-    id: ModelProfileIdSchema,
     name: z.string().trim().min(1).max(100).optional(),
-    /** Credential slot in ~/.mod/credentials.json; defaults to this profile id when activated. */
-    credentialRef: ModelProfileIdSchema.optional(),
     provider: ModelProtocolSchema,
     model: z.string().trim().min(1).max(200),
-    baseUrl: ModelBaseUrlSchema,
-    authRequired: z.boolean().default(false),
+    /** 省略时使用对应协议的官方默认地址。 */
+    baseUrl: ModelBaseUrlSchema.optional(),
+    /** 省略时 anthropic 视为必需，openai-compat 视为允许匿名。 */
+    authRequired: z.boolean().optional(),
     /** Explicit opt-in for model discovery against loopback/private network endpoints. */
-    allowPrivateNetwork: z.boolean().default(false),
+    allowPrivateNetwork: z.boolean().optional(),
     contextWindowTokens: z.number().int().positive().max(10_000_000).optional(),
     pricing: PricingSchema.optional(),
     /**
@@ -47,30 +55,29 @@ export const ModelProfileSchema = z
   })
   .strict()
 
+export const ModelProfilesSchema = z.record(ModelProfileIdSchema, ModelProfileSchema)
+
 export type ModelProfile = z.infer<typeof ModelProfileSchema>
 export type ModelProfileInput = z.input<typeof ModelProfileSchema>
+export type ModelProfiles = z.infer<typeof ModelProfilesSchema>
 
-/**
- * 把画像翻译成用户 settings 里该改哪几个字段。
- *
- * 只做映射，不落盘。
- */
-export function profileToSettingsPatch(profile: ModelProfile) {
-  return {
-    model: profile.model,
-    provider: profile.provider,
-    baseUrl: profile.baseUrl,
-    authRequired: profile.authRequired,
-    credentialRef: profile.credentialRef ?? profile.id,
-    // 传输层要一起切换并显式归一化：只切 model/baseUrl 会残留旧的鉴权风格
-    // （如 Azure 的 `api-key`）导致 401。`authStyle` 总是写具体值；
-    // 未声明的附加头/query 用 `null` 清空（合并语义里 `null` 删除键，`undefined` 表示未提及）。
-    authStyle: profile.authStyle ?? defaultAuthStyle(profile.provider),
-    extraHeaders: profile.extraHeaders ?? null,
-    extraQuery: profile.extraQuery ?? null,
-    ...(profile.contextWindowTokens
-      ? { limits: { contextWindowTokens: profile.contextWindowTokens } }
-      : {}),
-    ...(profile.pricing ? { pricing: profile.pricing } : {}),
-  }
+/** 各协议的默认端点；档案省略 baseUrl 时使用。 */
+export function defaultBaseUrl(provider: ModelProtocol): string {
+  return provider === 'anthropic' ? 'https://api.anthropic.com' : 'https://api.openai.com/v1'
+}
+
+/** 档案实际使用的端点（省略 baseUrl 时回退到协议默认地址）。 */
+export function profileBaseUrl(profile: Pick<ModelProfile, 'provider' | 'baseUrl'>): string {
+  return profile.baseUrl ?? defaultBaseUrl(profile.provider)
+}
+
+/** 档案实际要求的鉴权策略（anthropic 一律需要 Key，openai-compat 默认允许匿名）。 */
+export function profileAuthRequired(profile: Pick<ModelProfile, 'provider' | 'authRequired'>) {
+  if (profile.provider === 'anthropic') return true
+  return profile.authRequired ?? false
+}
+
+/** 档案实际使用的鉴权风格（省略时按 provider 推导）。 */
+export function profileAuthStyle(profile: Pick<ModelProfile, 'provider' | 'authStyle'>) {
+  return profile.authStyle ?? defaultAuthStyle(profile.provider)
 }

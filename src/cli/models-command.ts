@@ -1,9 +1,21 @@
 import type { Command } from 'commander'
 import { EXIT_ERROR } from '../runtime/driver'
 import { isRecord, stringField } from '../shared/guards'
-import { ModelProfileSchema, profileToSettingsPatch, type ModelProfile } from '../model/profiles'
+import {
+  ModelProfileIdSchema,
+  ModelProfileSchema,
+  defaultBaseUrl,
+  profileAuthRequired,
+  profileBaseUrl,
+  type ModelProfile,
+} from '../model/profiles'
 import { MODEL_PRESETS, findModelPreset, presetIds, type ModelPreset } from '../model/presets'
-import { loadModelProfiles, saveModelProfiles, saveUserSettings } from '../config/settings'
+import {
+  activeProfileSettingsPatch,
+  loadModelProfiles,
+  saveModelProfiles,
+  saveUserSettings,
+} from '../config/settings'
 import { loadCredentials, saveProfileCredential } from './credentials'
 import type { CliIo } from './io'
 import { normalizeProviderId } from './provider'
@@ -12,6 +24,7 @@ import {
   ModelAuthStyleSchema,
   appendQuery,
   buildAuthHeader,
+  defaultAuthStyle,
   resolveTransport,
   type ModelAuthStyle,
   type ResolvedTransport,
@@ -77,18 +90,14 @@ function defaultAuthMode(
   return provider === 'anthropic' ? 'required' : 'optional'
 }
 
-function profileSummary(profile: ModelProfile): string {
-  return [
-    profile.id.padEnd(18),
-    profile.provider.padEnd(15),
-    profile.model,
-    (profile.credentialRef ?? profile.id).padEnd(18),
-    profile.baseUrl,
-  ].join('  ')
+function profileSummary(id: string, profile: ModelProfile): string {
+  return [id.padEnd(18), profile.provider.padEnd(15), profile.model, profileBaseUrl(profile)].join(
+    '  ',
+  )
 }
 
 function modelListEndpoint(profile: ModelProfile): string {
-  const url = new URL(profile.baseUrl)
+  const url = new URL(profileBaseUrl(profile))
   const pathname = url.pathname.replace(/\/+$/, '')
   url.pathname = pathname.endsWith('/v1') ? `${pathname}/models` : `${pathname}/v1/models`
   url.search = ''
@@ -97,21 +106,21 @@ function modelListEndpoint(profile: ModelProfile): string {
 }
 
 async function testProfile(
+  id: string,
   profile: ModelProfile,
   context: ModelCommandContext,
   options?: { probe?: boolean },
 ): Promise<{ ok: boolean; message: string; models?: string[] }> {
   const stored = await loadCredentials(context.homeDir)
   if (stored.error) return { ok: false, message: `凭证文件读取失败：${stored.error}` }
-  const profileKey = stored.values?.keys?.[profile.credentialRef ?? profile.id]
-  const providerKey = stored.values?.keys?.[profile.provider]
+  const profileKey = stored.values?.[id]
+  const providerKey = stored.values?.[profile.provider]
   const key =
     profile.provider === 'anthropic'
       ? (context.env.ANTHROPIC_API_KEY ?? profileKey ?? providerKey)
       : (context.env.OPENAI_API_KEY ?? profileKey ?? providerKey)
-  const authRequired = profile.provider === 'anthropic' || profile.authRequired
+  const authRequired = profileAuthRequired(profile)
   const envName = profile.provider === 'anthropic' ? 'ANTHROPIC_API_KEY' : 'OPENAI_API_KEY'
-  const credentialPath = `keys.${profile.provider}`
   // 先解析传输层：`authStyle: 'none'` 的匿名网关不带 key，缺 Azure `api-version` 属配置问题，不报成鉴权失败。
   let transport
   try {
@@ -132,8 +141,8 @@ async function testProfile(
     return {
       ok: false,
       message:
-        `该 Profile 要求认证，但未找到 ${envName}、Profile 凭证（mod models set-key ${profile.id}）` +
-        `或 ~/.mod/credentials.json 中的 ${credentialPath}`,
+        `该 Profile 要求认证，但未找到 ${envName}、Profile 凭证（mod models set-key ${id}）` +
+        `或 ~/.mod/credentials.json 中的 ${id} / ${profile.provider}`,
     }
   }
   const headers: Record<string, string> = { accept: 'application/json', ...transport.headers }
@@ -171,7 +180,7 @@ async function checkModelList(
       endpoint,
       headers,
       AbortSignal.timeout(10_000),
-      profile.allowPrivateNetwork,
+      profile.allowPrivateNetwork ?? false,
     )
     if (!response.ok) {
       if (response.status === 401 || response.status === 403)
@@ -225,7 +234,7 @@ async function checkModelList(
  * Azure 地址形如 `.../openai/deployments/<部署名>`，直接接 `chat/completions`，补 `/v1` 会 404。
  */
 function inferenceEndpoint(profile: ModelProfile): string {
-  const url = new URL(profile.baseUrl)
+  const url = new URL(profileBaseUrl(profile))
   const pathname = url.pathname.replace(/\/+$/, '')
   url.search = ''
   url.hash = ''
@@ -292,7 +301,7 @@ async function probeToolCall(
       { ...headers, 'content-type': 'application/json' },
       JSON.stringify(body),
       AbortSignal.timeout(30_000),
-      profile.allowPrivateNetwork,
+      profile.allowPrivateNetwork ?? false,
     )
     if (!response.ok) {
       if (response.status === 401 || response.status === 403)
@@ -357,12 +366,13 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .action(async () => {
       try {
         const file = await loadModelProfiles(context.homeDir)
-        if (file.profiles.length === 0) {
+        const entries = Object.entries(file.profiles)
+        if (entries.length === 0) {
           context.io.out('尚无模型档案。使用 mod models add 创建一个。\n')
           return
         }
-        context.io.out('ID                  PROVIDER         MODEL  CREDENTIAL  BASE URL\n')
-        for (const profile of file.profiles) context.io.out(profileSummary(profile) + '\n')
+        context.io.out('ID                  PROVIDER         MODEL  BASE URL\n')
+        for (const [id, profile] of entries) context.io.out(profileSummary(id, profile) + '\n')
       } catch (error) {
         context.io.err(`${error instanceof Error ? error.message : String(error)}\n`)
         context.setExitCode(EXIT_ERROR)
@@ -399,7 +409,6 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .option('--model <model>', '上游模型 ID')
     .option('--base-url <url>', 'API Base URL')
     .option('--name <name>', '显示名称')
-    .option('--credential-ref <id>', '该 Profile 使用的凭证槽位（默认使用 Profile ID）')
     .option('--auth <mode>', '认证策略：required | optional（不写则按 provider 或预设推断）')
     .option(
       '--auth-style <style>',
@@ -431,7 +440,6 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           model?: string
           baseUrl?: string
           name?: string
-          credentialRef?: string
           contextWindow?: string
           inputPrice?: string
           outputPrice?: string
@@ -466,21 +474,22 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
             throw new Error('--input-price 与 --output-price 必须同时提供；未知价格请不要伪填为 0')
           }
           const contextWindowTokens = options.contextWindow ?? preset?.contextWindowTokens
+          const id = ModelProfileIdSchema.parse(options.id)
+          const authStyle =
+            options.authStyle !== undefined
+              ? requireAuthStyle(options.authStyle)
+              : preset?.authStyle
           const candidate = ModelProfileSchema.parse({
-            id: options.id,
-            credentialRef: options.credentialRef ?? options.id,
             provider,
             model,
-            baseUrl,
-            authRequired: authMode === 'required',
-            allowPrivateNetwork: Boolean(
-              options.allowPrivateNetwork ?? preset?.allowPrivateNetwork,
-            ),
-            ...(options.authStyle !== undefined
-              ? { authStyle: requireAuthStyle(options.authStyle) }
-              : preset?.authStyle !== undefined
-                ? { authStyle: preset.authStyle }
-                : {}),
+            ...(baseUrl !== defaultBaseUrl(provider) ? { baseUrl } : {}),
+            ...(authMode === 'required' && provider !== 'anthropic' ? { authRequired: true } : {}),
+            ...((options.allowPrivateNetwork ?? preset?.allowPrivateNetwork)
+              ? { allowPrivateNetwork: true }
+              : {}),
+            ...(authStyle !== undefined && authStyle !== defaultAuthStyle(provider)
+              ? { authStyle }
+              : {}),
             ...(options.header && options.header.length > 0
               ? { extraHeaders: parsePairs(options.header, '--header') }
               : {}),
@@ -499,19 +508,15 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
               : {}),
           })
           const file = await loadModelProfiles(context.homeDir)
-          const existing = file.profiles.findIndex((profile) => profile.id === candidate.id)
-          if (existing >= 0 && !options.force) {
-            context.io.err(`档案 ${candidate.id} 已存在；更新请加 --force\n`)
+          if (Object.hasOwn(file.profiles, id) && !options.force) {
+            context.io.err(`档案 ${id} 已存在；更新请加 --force\n`)
             context.setExitCode(EXIT_ERROR)
             return
           }
-          const next = [...file.profiles]
-          if (existing >= 0) next[existing] = candidate
-          else next.push(candidate)
-          await saveModelProfiles(next, context.homeDir)
+          await saveModelProfiles({ ...file.profiles, [id]: candidate }, context.homeDir)
           context.io.out(
-            `已保存模型档案 ${candidate.id}（凭证槽位 ${candidate.credentialRef ?? candidate.id}）。` +
-              `使用 mod models set-key ${candidate.id} 安全写入独立 API Key。\n`,
+            `已保存模型档案 ${id}（凭证槽位 ${id}）。` +
+              `使用 mod models set-key ${id} 安全写入独立 API Key。\n`,
           )
         } catch (error) {
           context.io.err(
@@ -528,7 +533,7 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .action(async (id: string) => {
       try {
         const file = await loadModelProfiles(context.homeDir)
-        const profile = file.profiles.find((item) => item.id === id)
+        const profile = file.profiles[id]
         if (!profile) {
           context.io.err(`找不到模型档案：${id}\n`)
           context.setExitCode(EXIT_ERROR)
@@ -539,7 +544,6 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           context.setExitCode(EXIT_ERROR)
           return
         }
-        const credentialRef = profile.credentialRef ?? profile.id
         const secret = await context.io.askSecret(`? 输入 ${id} 的 API Key（隐藏输入） `)
         context.io.out('\n')
         if (secret === null) {
@@ -552,8 +556,8 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           context.setExitCode(EXIT_ERROR)
           return
         }
-        await saveProfileCredential({ credentialRef, apiKey }, context.homeDir)
-        context.io.out(`✓ 已保存 ${id} 的独立凭证（槽位 ${credentialRef}）。\n`)
+        await saveProfileCredential({ profileId: id, apiKey }, context.homeDir)
+        context.io.out(`✓ 已保存 ${id} 的独立凭证（槽位 ${id}）。\n`)
       } catch (error) {
         context.io.err(
           `写入模型凭证失败：${error instanceof Error ? error.message : String(error)}\n`,
@@ -569,7 +573,6 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .option('--provider <provider>', 'anthropic | openai-compat')
     .option('--model <model>', '上游模型 ID')
     .option('--base-url <url>', 'API Base URL')
-    .option('--credential-ref <id>', '该 Profile 使用的凭证槽位')
     .option('--auth <mode>', 'required | optional')
     .option('--auth-style <style>', '鉴权头：bearer | x-api-key | api-key | none（不写则保持不变）')
     .option('--header <name=value>', '附加请求头，可重复（整体覆盖原有附加头）', collectPair, [])
@@ -592,7 +595,6 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           provider?: string
           model?: string
           baseUrl?: string
-          credentialRef?: string
           auth?: string
           authStyle?: string
           header?: string[]
@@ -616,14 +618,12 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           const model = options.model ?? globalOptions.model
           const baseUrl = options.baseUrl ?? globalOptions.baseUrl
           const file = await loadModelProfiles(context.homeDir)
-          const index = file.profiles.findIndex((profile) => profile.id === id)
-          if (index < 0) {
+          const current = file.profiles[id]
+          if (!current) {
             context.io.err('找不到模型档案：' + id + '\n')
             context.setExitCode(EXIT_ERROR)
             return
           }
-          const current = file.profiles[index]
-          if (!current) return
           if (
             options.auth !== undefined &&
             options.auth !== 'required' &&
@@ -637,48 +637,68 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
           ) {
             throw new Error('当前档案没有完整价格信息；请同时提供 --input-price 和 --output-price')
           }
-          const updated = ModelProfileSchema.parse({
-            ...current,
-            ...(options.name !== undefined ? { name: options.name } : {}),
-            ...(provider !== undefined ? { provider } : {}),
-            ...(model !== undefined ? { model } : {}),
-            ...(baseUrl !== undefined ? { baseUrl } : {}),
-            ...(options.credentialRef !== undefined
-              ? { credentialRef: options.credentialRef }
-              : {}),
-            authRequired:
-              (provider ?? current.provider) === 'anthropic' ||
-              (options.auth !== undefined ? options.auth === 'required' : current.authRequired),
-            ...(options.allowPrivateNetwork ? { allowPrivateNetwork: true } : {}),
-            ...(options.publicOnly ? { allowPrivateNetwork: false } : {}),
-            ...(options.authStyle !== undefined
-              ? { authStyle: requireAuthStyle(options.authStyle) }
-              : {}),
-            ...(options.header && options.header.length > 0
-              ? { extraHeaders: parsePairs(options.header, '--header') }
-              : {}),
-            ...(options.query && options.query.length > 0
-              ? { extraQuery: parsePairs(options.query, '--query') }
-              : {}),
-            ...(options.contextWindow !== undefined
-              ? { contextWindowTokens: Number(options.contextWindow) }
-              : {}),
-            ...(options.inputPrice !== undefined || options.outputPrice !== undefined
+          const nextProvider = provider ?? current.provider
+          const nextModel = model ?? current.model
+          const nextBaseUrl = baseUrl ?? current.baseUrl
+          const nextAuthRequired =
+            nextProvider === 'anthropic'
+              ? true
+              : options.auth !== undefined
+                ? options.auth === 'required'
+                : (current.authRequired ?? false)
+          const nextAllowPrivate =
+            options.allowPrivateNetwork === true
+              ? true
+              : options.publicOnly === true
+                ? false
+                : (current.allowPrivateNetwork ?? false)
+          const nextAuthStyle =
+            options.authStyle !== undefined
+              ? requireAuthStyle(options.authStyle)
+              : current.authStyle
+          const nextHeaders =
+            options.header && options.header.length > 0
+              ? parsePairs(options.header, '--header')
+              : current.extraHeaders
+          const nextQuery =
+            options.query && options.query.length > 0
+              ? parsePairs(options.query, '--query')
+              : current.extraQuery
+          const nextContextWindow =
+            options.contextWindow !== undefined
+              ? Number(options.contextWindow)
+              : current.contextWindowTokens
+          const nextPricing =
+            options.inputPrice !== undefined || options.outputPrice !== undefined
               ? {
-                  pricing: {
-                    inputUsdPerMTok: Number(
-                      options.inputPrice ?? current.pricing?.inputUsdPerMTok ?? 0,
-                    ),
-                    outputUsdPerMTok: Number(
-                      options.outputPrice ?? current.pricing?.outputUsdPerMTok ?? 0,
-                    ),
-                  },
+                  inputUsdPerMTok: Number(
+                    options.inputPrice ?? current.pricing?.inputUsdPerMTok ?? 0,
+                  ),
+                  outputUsdPerMTok: Number(
+                    options.outputPrice ?? current.pricing?.outputUsdPerMTok ?? 0,
+                  ),
                 }
+              : current.pricing
+          const updated = ModelProfileSchema.parse({
+            ...(current.name !== undefined || options.name !== undefined
+              ? { name: options.name ?? current.name }
               : {}),
+            provider: nextProvider,
+            model: nextModel,
+            ...(nextBaseUrl !== undefined && nextBaseUrl !== defaultBaseUrl(nextProvider)
+              ? { baseUrl: nextBaseUrl }
+              : {}),
+            ...(nextAuthRequired && nextProvider !== 'anthropic' ? { authRequired: true } : {}),
+            ...(nextAllowPrivate ? { allowPrivateNetwork: true } : {}),
+            ...(nextAuthStyle !== undefined && nextAuthStyle !== defaultAuthStyle(nextProvider)
+              ? { authStyle: nextAuthStyle }
+              : {}),
+            ...(nextHeaders ? { extraHeaders: nextHeaders } : {}),
+            ...(nextQuery ? { extraQuery: nextQuery } : {}),
+            ...(nextContextWindow !== undefined ? { contextWindowTokens: nextContextWindow } : {}),
+            ...(nextPricing ? { pricing: nextPricing } : {}),
           })
-          const next = [...file.profiles]
-          next[index] = updated
-          await saveModelProfiles(next, context.homeDir)
+          await saveModelProfiles({ ...file.profiles, [id]: updated }, context.homeDir)
           context.io.out('已更新模型档案 ' + id + '\n')
         } catch (error) {
           context.io.err(
@@ -695,13 +715,20 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .action(async (id: string) => {
       try {
         const file = await loadModelProfiles(context.homeDir)
-        const next = file.profiles.filter((profile) => profile.id !== id)
-        if (next.length === file.profiles.length) {
+        if (!Object.hasOwn(file.profiles, id)) {
           context.io.err(`找不到模型档案：${id}\n`)
           context.setExitCode(EXIT_ERROR)
           return
         }
-        await saveModelProfiles(next, context.homeDir)
+        const next = { ...file.profiles }
+        delete next[id]
+        await saveUserSettings(
+          {
+            profiles: next,
+            ...(file.activeProfile === id ? { activeProfile: null } : {}),
+          },
+          context.homeDir,
+        )
         context.io.out(`已删除模型档案 ${id}。不会删除 API Key。\n`)
       } catch (error) {
         context.io.err(`${error instanceof Error ? error.message : String(error)}\n`)
@@ -715,15 +742,16 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .action(async (id: string) => {
       try {
         const file = await loadModelProfiles(context.homeDir)
-        const profile = file.profiles.find((item) => item.id === id)
+        const profile = file.profiles[id]
         if (!profile) {
           context.io.err(`找不到模型档案：${id}\n`)
           context.setExitCode(EXIT_ERROR)
           return
         }
-        const filePath = await saveUserSettings(profileToSettingsPatch(profile), context.homeDir)
+        const filePath = await saveUserSettings(activeProfileSettingsPatch(id), context.homeDir)
         context.io.out(
-          `已启用 ${id}：${profile.provider} / ${profile.model}\n用户配置已更新：${filePath}\n`,
+          `已启用 ${id}：${profile.provider} / ${profile.model}（activeProfile = ${id}）\n` +
+            `用户配置已更新：${filePath}\n`,
         )
       } catch (error) {
         context.io.err(`启用模型失败：${error instanceof Error ? error.message : String(error)}\n`)
@@ -739,13 +767,13 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .action(async (id: string, options: { probe?: boolean }) => {
       try {
         const file = await loadModelProfiles(context.homeDir)
-        const profile = file.profiles.find((item) => item.id === id)
+        const profile = file.profiles[id]
         if (!profile) {
           context.io.err(`找不到模型档案：${id}\n`)
           context.setExitCode(EXIT_ERROR)
           return
         }
-        const result = await testProfile(profile, context, { probe: Boolean(options.probe) })
+        const result = await testProfile(id, profile, context, { probe: Boolean(options.probe) })
         context.io.out(
           `档案：${id}\n端点：${modelListEndpoint(profile)}\n结果：${result.message}\n`,
         )

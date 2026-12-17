@@ -40,7 +40,7 @@ describe('本地凭证文件', () => {
     expect(file).toBe(credentialsFilePath(home))
     const loaded = await loadCredentials(home)
     expect(loaded.error).toBeUndefined()
-    expect(loaded.values?.keys?.anthropic).toBe('sk-ant-test-key')
+    expect(loaded.values?.anthropic).toBe('sk-ant-test-key')
 
     if (process.platform !== 'win32') {
       const stat = await fs.stat(file)
@@ -54,14 +54,11 @@ describe('本地凭证文件', () => {
     await saveCredentials({ provider: 'openai-compat', apiKey: 'oai-key' }, home)
 
     const loaded = await loadCredentials(home)
-    expect(loaded.values?.keys?.anthropic).toBe('ant-key')
-    expect(loaded.values?.keys?.['openai-compat']).toBe('oai-key')
+    expect(loaded.values?.anthropic).toBe('ant-key')
+    expect(loaded.values?.['openai-compat']).toBe('oai-key')
 
     const raw = await readJson(credentialsFilePath(home))
-    expect(Object.keys(raw)).toEqual(['keys'])
-    const keys = raw.keys as Record<string, unknown>
-    expect(keys.anthropic).toBe('ant-key')
-    expect(keys['openai-compat']).toBe('oai-key')
+    expect(raw).toEqual({ anthropic: 'ant-key', 'openai-compat': 'oai-key' })
     expect(JSON.stringify(raw)).not.toContain('baseUrl')
   })
 
@@ -79,13 +76,13 @@ describe('本地凭证文件', () => {
   it('按 Profile 独立保存凭证，且不覆盖其它 Profile 或 Provider Key', async () => {
     const home = await tempHome()
     await saveCredentials({ provider: 'openai-compat', apiKey: 'provider-openai-key' }, home)
-    await saveProfileCredential({ credentialRef: 'deepseek', apiKey: 'deepseek-key' }, home)
-    await saveProfileCredential({ credentialRef: 'siliconflow', apiKey: 'siliconflow-key' }, home)
+    await saveProfileCredential({ profileId: 'deepseek', apiKey: 'deepseek-key' }, home)
+    await saveProfileCredential({ profileId: 'siliconflow', apiKey: 'siliconflow-key' }, home)
 
     const loaded = await loadCredentials(home)
-    expect(loaded.values?.keys?.['openai-compat']).toBe('provider-openai-key')
-    expect(loaded.values?.keys?.deepseek).toBe('deepseek-key')
-    expect(loaded.values?.keys?.siliconflow).toBe('siliconflow-key')
+    expect(loaded.values?.['openai-compat']).toBe('provider-openai-key')
+    expect(loaded.values?.deepseek).toBe('deepseek-key')
+    expect(loaded.values?.siliconflow).toBe('siliconflow-key')
 
     const deepseek = await resolveProvider({
       settings: {
@@ -93,7 +90,10 @@ describe('本地凭证文件', () => {
         provider: 'openai-compat',
         model: 'deepseek-chat',
         authRequired: true,
-        credentialRef: 'deepseek',
+        activeProfile: 'deepseek',
+        profiles: {
+          deepseek: { provider: 'openai-compat', model: 'deepseek-chat' },
+        },
       },
       env: {},
       homeDir: home,
@@ -104,7 +104,10 @@ describe('本地凭证文件', () => {
         provider: 'openai-compat',
         model: 'Qwen',
         authRequired: true,
-        credentialRef: 'siliconflow',
+        activeProfile: 'siliconflow',
+        profiles: {
+          siliconflow: { provider: 'openai-compat', model: 'Qwen' },
+        },
       },
       env: {},
       homeDir: home,
@@ -120,9 +123,9 @@ describe('本地凭证文件', () => {
     const home = await tempHome()
     await saveCredentials({ provider: 'openai-compat', apiKey: 'keep-me' }, home)
     await expect(
-      saveProfileCredential({ credentialRef: '../escape', apiKey: 'bad' }, home),
-    ).rejects.toThrow(/credentialRef/)
-    expect((await loadCredentials(home)).values?.keys?.['openai-compat']).toBe('keep-me')
+      saveProfileCredential({ profileId: '../escape', apiKey: 'bad' }, home),
+    ).rejects.toThrow(/槽位/)
+    expect((await loadCredentials(home)).values?.['openai-compat']).toBe('keep-me')
   })
 
   it('Provider 级凭证更新遇到损坏文件时拒绝覆盖，避免丢失其它 Profile Key', async () => {

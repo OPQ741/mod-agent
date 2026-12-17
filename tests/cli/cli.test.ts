@@ -599,8 +599,7 @@ describe('CLI · doctor 与 config', () => {
     const raw = await fs.readFile(file, 'utf8')
     const parsed = JSON.parse(raw) as { keys?: Record<string, unknown> }
     // 凭证文件只放 Key：provider 的唯一归属是 settings.json
-    expect(Object.keys(parsed)).toEqual(['keys'])
-    expect(parsed.keys?.anthropic).toBe('sk-ant-first-run')
+    expect(parsed).toEqual({ anthropic: 'sk-ant-first-run' })
 
     const settings = JSON.parse(
       await fs.readFile(path.join(homeDir, '.mod', 'settings.json'), 'utf8'),
@@ -637,9 +636,9 @@ describe('CLI · doctor 与 config', () => {
     expect(result.stdout).not.toContain('sk-openai-first-run')
 
     const raw = await fs.readFile(path.join(homeDir, '.mod', 'credentials.json'), 'utf8')
-    const parsed = JSON.parse(raw) as { keys?: Record<string, unknown> }
-    expect(Object.keys(parsed)).toEqual(['keys'])
-    expect(parsed.keys?.['openai-compat']).toBe('sk-openai-first-run')
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    expect(Object.keys(parsed)).toEqual(['openai-compat'])
+    expect(parsed['openai-compat']).toBe('sk-openai-first-run')
     expect(raw).not.toContain('baseUrl')
 
     const settings = JSON.parse(
@@ -802,9 +801,9 @@ describe('CLI · 自定义模型与端点', () => {
 
     const parsed = JSON.parse(
       await fs.readFile(path.join(homeDir, '.mod', 'credentials.json'), 'utf8'),
-    ) as { keys?: Record<string, unknown> }
-    expect(Object.keys(parsed)).toEqual(['keys'])
-    expect(parsed.keys?.anthropic).toBe('sk-ant-set-key')
+    ) as Record<string, unknown>
+    expect(Object.keys(parsed)).toEqual(['anthropic'])
+    expect(parsed.anthropic).toBe('sk-ant-set-key')
   })
 
   it('config set-key --provider：写进指定槽位，并与 settings.provider 不一致时告警', async () => {
@@ -828,8 +827,8 @@ describe('CLI · 自定义模型与端点', () => {
     expect(result.stderr).toContain('settings.provider 是 openai-compat')
     const parsed = JSON.parse(
       await fs.readFile(path.join(homeDir, '.mod', 'credentials.json'), 'utf8'),
-    ) as { keys?: Record<string, unknown> }
-    expect(parsed.keys?.anthropic).toBe('sk-ant-other-slot')
+    ) as Record<string, unknown>
+    expect(parsed.anthropic).toBe('sk-ant-other-slot')
   })
 
   it('config set-key 非交互：拒绝写入并指向环境变量', async () => {
@@ -886,15 +885,13 @@ describe('CLI · 自定义模型与端点', () => {
   it('交互式 /models：列出并在当前会话切换到独立凭证的跨 Provider Profile', async () => {
     const { cwd, homeDir } = await setup()
     const profile = ModelProfileSchema.parse({
-      id: 'deepseek',
-      credentialRef: 'deepseek',
       provider: 'openai-compat',
       model: 'deepseek-chat',
       baseUrl: 'https://api.deepseek.com/v1',
       authRequired: true,
     })
-    await saveModelProfiles([profile], homeDir)
-    await saveProfileCredential({ credentialRef: 'deepseek', apiKey: 'deepseek-test-key' }, homeDir)
+    await saveModelProfiles({ deepseek: profile }, homeDir)
+    await saveProfileCredential({ profileId: 'deepseek', apiKey: 'deepseek-test-key' }, homeDir)
 
     const result = await run(['--model', 'claude-sonnet-4'], {
       cwd,
@@ -911,8 +908,10 @@ describe('CLI · 自定义模型与端点', () => {
     expect(result.stdout).toContain('Model Profile 凭证')
     const saved = JSON.parse(
       await fs.readFile(path.join(homeDir, '.mod', 'settings.json'), 'utf8'),
-    ) as { credentialRef?: string }
-    expect(saved.credentialRef).toBe('deepseek')
+    ) as Record<string, unknown>
+    expect(saved.activeProfile).toBe('deepseek')
+    expect(saved).not.toHaveProperty('model')
+    expect(saved).not.toHaveProperty('credentialRef')
   })
 
   it('交互式 /model：查看当前模型，跨后端切换被拒并给出重启命令', async () => {
@@ -1101,8 +1100,9 @@ describe('CLI · models Profile 管理', () => {
     const settings = JSON.parse(
       await fs.readFile(path.join(homeDir, '.mod', 'settings.json'), 'utf8'),
     ) as Record<string, unknown>
-    expect(settings.model).toBe('deepseek-chat')
-    expect(settings.provider).toBe('openai-compat')
+    expect(settings.activeProfile).toBe('deepseek')
+    expect(settings).not.toHaveProperty('model')
+    expect(settings).not.toHaveProperty('provider')
 
     const remove = await run(['models', 'remove', 'deepseek'], { cwd, homeDir })
     expect(remove.code).toBe(EXIT_OK)
@@ -1110,7 +1110,7 @@ describe('CLI · models Profile 管理', () => {
     expect(after.stdout).toContain('尚无模型档案')
   })
 
-  it('models set-key 隐藏写入 Profile 独立凭证，并在启用时绑定对应槽位', async () => {
+  it('models set-key 隐藏写入 Profile 独立凭证，槽位即档案 ID', async () => {
     const { cwd, homeDir } = await setup()
     const add = await run(
       [
@@ -1124,8 +1124,6 @@ describe('CLI · models Profile 管理', () => {
         'deepseek-chat',
         '--base-url',
         'https://api.deepseek.com/v1',
-        '--credential-ref',
-        'deepseek-prod',
       ],
       { cwd, homeDir },
     )
@@ -1144,15 +1142,15 @@ describe('CLI · models Profile 管理', () => {
 
     const credentials = JSON.parse(
       await fs.readFile(path.join(homeDir, '.mod', 'credentials.json'), 'utf8'),
-    ) as { keys?: Record<string, unknown> }
-    expect(credentials.keys?.['deepseek-prod']).toBe('sk-profile-secret')
+    ) as Record<string, unknown>
+    expect(credentials.deepseek).toBe('sk-profile-secret')
 
     const use = await run(['models', 'use', 'deepseek'], { cwd, homeDir })
     expect(use.code).toBe(EXIT_OK)
     const settings = JSON.parse(
       await fs.readFile(path.join(homeDir, '.mod', 'settings.json'), 'utf8'),
     ) as Record<string, unknown>
-    expect(settings.credentialRef).toBe('deepseek-prod')
+    expect(settings.activeProfile).toBe('deepseek')
   })
 
   it('models edit 更新已有档案且保留未指定字段', async () => {

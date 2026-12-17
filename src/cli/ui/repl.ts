@@ -19,6 +19,7 @@ import { AppError } from '../../shared/errors'
 import type { CliIo } from '../io'
 import type { TuiIo } from './tui'
 import type { CliSession } from '../session'
+import { profileBaseUrl } from '../../model/profiles'
 
 interface ReplOptions {
   session: CliSession
@@ -146,13 +147,9 @@ export async function runRepl(options: ReplOptions): Promise<number> {
             }
             io.out('模型档案：\n')
             for (const profile of profiles) {
-              const active =
-                profile.model === session.modelName &&
-                profile.provider === session.providerInfo?.id &&
-                profile.baseUrl === session.providerInfo?.baseUrl &&
-                (profile.credentialRef ?? profile.id) === session.activeCredentialRef
+              const active = profile.id === session.activeProfile
               io.out(
-                `  ${active ? '●' : ' '} ${profile.id} · ${profile.provider} · ${profile.model} · ${profile.baseUrl}\n`,
+                `  ${active ? '●' : ' '} ${profile.id} · ${profile.provider} · ${profile.model} · ${profileBaseUrl(profile)}\n`,
               )
             }
             io.out('切换：/models use <id>\n')

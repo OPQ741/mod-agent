@@ -110,8 +110,8 @@ export async function resolveProvider(
   const id = inferProviderId(settings, env, notes)
   if (id === 'anthropic') {
     const envKey = env[CREDENTIAL_ENV.anthropicKey]
-    const profileKey = settings.credentialRef ? saved?.keys?.[settings.credentialRef] : undefined
-    const fileKey = saved?.keys?.anthropic
+    const profileKey = settings.activeProfile ? saved?.[settings.activeProfile] : undefined
+    const fileKey = saved?.anthropic
     const apiKey = envKey ?? profileKey ?? fileKey
     const settingsBaseUrl = settings.baseUrl
     const envBaseUrl = env[CREDENTIAL_ENV.anthropicBaseUrl]
@@ -166,8 +166,8 @@ export async function resolveProvider(
   }
 
   const envKey = env[CREDENTIAL_ENV.openaiKey]
-  const profileKey = settings.credentialRef ? saved?.keys?.[settings.credentialRef] : undefined
-  const fileKey = saved?.keys?.['openai-compat']
+  const profileKey = settings.activeProfile ? saved?.[settings.activeProfile] : undefined
+  const fileKey = saved?.['openai-compat']
   const apiKey = envKey ?? profileKey ?? fileKey
   const settingsBaseUrl = settings.baseUrl
   const envBaseUrl = env[CREDENTIAL_ENV.openaiBaseUrl]
@@ -192,7 +192,7 @@ export async function resolveProvider(
   if (!apiKey) {
     notes.push(
       authNeeded
-        ? `缺少模型凭证：该端点要求设置 ${CREDENTIAL_ENV.openaiKey} 或 ~/.mod/credentials.json`
+        ? `缺少模型凭证：该端点要求设置 ${CREDENTIAL_ENV.openaiKey} 或写入 ${displayCredentialsPath()}`
         : `未设置 ${CREDENTIAL_ENV.openaiKey}（当前兼容端点配置为允许匿名）`,
     )
   }
@@ -308,6 +308,8 @@ export function formatMissingModel(auth?: ProviderAuth, settingsPath?: string): 
     `未指定模型（后端 ${auth?.id ?? 'unknown'} · 端点 ${endpoint}）`,
     `请修改配置文件 ${file}，加入：`,
     '  "model": "<模型 id>"',
+    '使用档案时改为：',
+    '  "activeProfile": "<档案 id>"（先用 mod models add 创建）',
     '其他方式：',
     '  mod --model <模型 id>   （仅本次运行）',
     '  /model <模型 id>        （会话内切换）',

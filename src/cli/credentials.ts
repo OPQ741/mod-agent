@@ -1,9 +1,9 @@
 /**
  * 本地模型凭证文件 `~/.mod/credentials.json`。
  *
- * 只存 API Key，按凭证槽位（credentialRef）组织：
- * - 首次引导 / `mod config set-key` 写入 provider 槽位（`anthropic` / `openai-compat`）；
- * - `mod models set-key <id>` 写入档案槽位（默认用档案 ID，可用 `credentialRef` 指定）。
+ * 只存 API Key，文件本身就是扁平的槽位 → Key 映射：
+ * - `anthropic` / `openai-compat`：首次引导与 `mod config set-key` 写入；
+ * - 模型档案 ID（`profiles` 的对象键）：`mod models set-key <id>` 写入。
  *
  * 非密配置（provider / baseUrl / model / 档案 / 工作区信任）统一放在 `~/.mod/settings.json`。
  * 文件不上命令行、不进仓库、不进日志。环境变量优先于本文件。
@@ -22,18 +22,17 @@ const CredentialSlotSchema = z
   .trim()
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/)
 
-const StoredCredentialsSchema = z
-  .object({
-    keys: z.record(CredentialSlotSchema, z.string().trim().min(1).max(4_096)),
-  })
-  .strict()
+export const StoredCredentialsSchema = z.record(
+  CredentialSlotSchema,
+  z.string().trim().min(1).max(4_096),
+)
 
-type StoredCredentials = z.infer<typeof StoredCredentialsSchema>
+export type StoredCredentials = z.infer<typeof StoredCredentialsSchema>
 
 interface LoadedCredentials {
   /** 文件路径（不包含内容）。 */
   path: string
-  /** 解析成功时的值；文件不存在或损坏时为 undefined。 */
+  /** 解析成功时的槽位 → Key 映射；文件不存在或损坏时为 undefined。 */
   values?: StoredCredentials
   /** 文件存在但读不了 / 解析失败时的可读原因；不包含文件内容。 */
   error?: string
@@ -65,22 +64,24 @@ export async function loadCredentials(homeDir: string = os.homedir()): Promise<L
   }
 
   try {
-    const parsed = StoredCredentialsSchema.safeParse(JSON.parse(raw))
+    const json: unknown = JSON.parse(raw)
+    const parsed = StoredCredentialsSchema.safeParse(json)
     if (!parsed.success)
-      return { path: file, error: '格式不合法（需要 keys: { "<槽位>": "<API Key>" }）' }
+      return { path: file, error: '格式不合法（需要 { "<槽位>": "<API Key>" }）' }
     return { path: file, values: parsed.data }
   } catch {
     return { path: file, error: '不是合法的 JSON' }
   }
 }
 
-interface SaveCredentialsInput {
+export interface SaveCredentialsInput {
   provider: StoredProviderId
   apiKey: string
 }
 
-interface SaveProfileCredentialInput {
-  credentialRef: string
+export interface SaveProfileCredentialInput {
+  /** 模型档案 ID，同时也是凭证槽位名。 */
+  profileId: string
   apiKey: string
 }
 
@@ -89,15 +90,15 @@ export async function saveProfileCredential(
   input: SaveProfileCredentialInput,
   homeDir: string = os.homedir(),
 ): Promise<string> {
-  const credentialRef = input.credentialRef.trim()
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(credentialRef)) {
-    throw new Error('credentialRef 必须是 1-64 位字母、数字、点、下划线或连字符')
+  const profileId = input.profileId.trim()
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(profileId)) {
+    throw new Error('凭证槽位必须是 1-64 位字母、数字、点、下划线或连字符')
   }
   const apiKey = input.apiKey.trim()
   if (apiKey.length === 0 || apiKey.length > 4_096) {
     throw new Error('API Key 不能为空且不能超过 4096 个字符')
   }
-  return saveKey(credentialRef, apiKey, homeDir)
+  return saveKey(profileId, apiKey, homeDir)
 }
 
 /** 写入 provider 槽位（`anthropic` / `openai-compat`），保留其它 Key。 */
@@ -117,8 +118,8 @@ async function saveKey(slot: string, apiKey: string, homeDir: string): Promise<s
   if (existing.error) {
     throw new Error(`凭证文件无法安全更新：${existing.error}`)
   }
-  const keys = { ...(existing.values?.keys ?? {}), [slot]: apiKey }
-  return writeCredentials({ keys }, homeDir)
+  const next = { ...(existing.values ?? {}), [slot]: apiKey }
+  return writeCredentials(next, homeDir)
 }
 
 /** 原子写：先写同目录临时文件，再 rename 覆盖，避免进程中断留下半截 JSON。 */

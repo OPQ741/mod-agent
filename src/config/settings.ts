@@ -17,9 +17,14 @@ import { z } from 'zod'
 import { OutputStyleSchema } from '../shared/contracts'
 import { errnoCode, isRecord } from '../shared/guards'
 import {
-  ModelProfileSchema,
+  ModelProfileIdSchema,
+  ModelProfilesSchema,
+  profileAuthRequired,
+  profileAuthStyle,
+  profileBaseUrl,
   type ModelProfile,
   type ModelProfileInput,
+  type ModelProfiles,
 } from '../shared/model-profiles'
 import { HttpUrlSchema } from '../shared/url'
 import { TransportFields } from '../shared/transport'
@@ -114,12 +119,8 @@ export const SettingsSchema = z.object({
   baseUrl: HttpUrlSchema.optional(),
   /** Hosted OpenAI-compatible endpoints may require auth; local Ollama/vLLM can opt out. */
   authRequired: z.boolean().optional(),
-  /** Name of the profile-scoped credential selected by `mod models use`. */
-  credentialRef: z
-    .string()
-    .trim()
-    .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/)
-    .optional(),
+  /** 当前启用的模型档案 ID；生效时覆盖上面的连接字段，切换只需改这一个值。 */
+  activeProfile: ModelProfileIdSchema.optional(),
   /**
    * 传输层：鉴权风格、附加头、附加 query（来自 `mod models use` 或手写）。
    * 与 `profiles.ts` 共用 shared/transport.ts 的定义。
@@ -295,8 +296,11 @@ export const SettingsSchema = z.object({
     .default(['node_modules', '.git', 'dist', 'build', 'coverage', '.next', '.nuxt', 'out']),
   /** 环境变量白名单补充项。 */
   envAllowlist: z.array(z.string()).default([]),
-  /** 可复用的模型连接档案（用户级；API Key 存 `~/.mod/credentials.json`）。 */
-  profiles: z.array(ModelProfileSchema).default([]),
+  /**
+   * 可复用的模型连接档案（用户级；对象键即档案 ID 与凭证槽位，
+   * API Key 存 `~/.mod/credentials.json`）。
+   */
+  profiles: ModelProfilesSchema.default({}),
   /** 工作区信任与 MCP 启动指纹（仅用户级 settings.json 生效）。 */
   trust: TrustSchema.optional(),
 })
@@ -619,7 +623,88 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     } else warnings.push(`Skipped ${file}: ${parsed.error}`)
   }
 
-  return { settings: mergeSettings(layers), layers, warnings }
+  const merged = mergeSettings(layers)
+  const active = resolveActiveProfileSettings(merged)
+  if (active.missingProfile) {
+    const available = Object.keys(merged.profiles)
+    warnings.push(
+      `${displaySettingsPath()} 的 activeProfile "${active.missingProfile}" 不在 profiles 中` +
+        (available.length > 0 ? `（可选：${available.join(', ')}）` : '（当前没有任何档案）') +
+        '；请运行 mod models use <id> 或修改该字段。',
+    )
+  }
+  return { settings: active.settings, layers, warnings }
+}
+
+/**
+ * 把某个档案的字段套到 settings 上（返回新对象，不落盘）。
+ *
+ * 连接字段全部以档案为准：档案未声明的附加头 / query / 窗口 / 价格会被清掉，
+ * 避免从 Azure 档案切到普通端点时残留 `api-version`。
+ */
+export function applyProfileToSettings(base: Settings, profile: ModelProfile): Settings {
+  const next: Settings = {
+    ...base,
+    provider: profile.provider,
+    model: profile.model,
+    baseUrl: profileBaseUrl(profile),
+    authRequired: profileAuthRequired(profile),
+    authStyle: profileAuthStyle(profile),
+    limits: { ...base.limits },
+  }
+  if (profile.extraHeaders) next.extraHeaders = profile.extraHeaders
+  else delete next.extraHeaders
+  if (profile.extraQuery) next.extraQuery = profile.extraQuery
+  else delete next.extraQuery
+  if (profile.pricing) next.pricing = profile.pricing
+  else delete next.pricing
+  if (profile.contextWindowTokens !== undefined) {
+    next.limits.contextWindowTokens = profile.contextWindowTokens
+  } else {
+    delete next.limits.contextWindowTokens
+  }
+  return next
+}
+
+/** 按 `activeProfile` 计算生效配置；指针指向不存在的档案时保持原样并报告缺失。 */
+export function resolveActiveProfileSettings(settings: Settings): {
+  settings: Settings
+  missingProfile?: string
+} {
+  if (!settings.activeProfile) return { settings }
+  const profile = settings.profiles[settings.activeProfile]
+  if (!profile) return { settings, missingProfile: settings.activeProfile }
+  return { settings: applyProfileToSettings(settings, profile) }
+}
+
+/**
+ * 写入用户级 settings.json 的模型档案对象（对象键为档案 ID），保留其它配置。
+ */
+export async function saveModelProfiles(
+  profiles: Record<string, ModelProfileInput>,
+  homeDir: string = os.homedir(),
+): Promise<string> {
+  const checked = ModelProfilesSchema.parse(profiles)
+  return saveUserSettings({ profiles: checked }, homeDir)
+}
+
+/**
+ * `mod models use` / `/models use` 的落盘补丁：
+ * 只记录指针，并清掉顶层重复的连接字段，保证 settings.json 里只有一份配置。
+ */
+export function activeProfileSettingsPatch(id: string) {
+  return {
+    activeProfile: id,
+    model: null,
+    provider: null,
+    baseUrl: null,
+    authRequired: null,
+    authStyle: null,
+    extraHeaders: null,
+    extraQuery: null,
+    pricing: null,
+    limits: { contextWindowTokens: null },
+  }
 }
 
 /** 用户级配置的固定路径，凭证不写在这里。 */
@@ -633,18 +718,19 @@ export function displaySettingsPath(): string {
 }
 
 /**
- * 读取用户 settings.json 里的模型档案（`profiles` 字段）。
- * 文件不存在视为还没有档案；JSON 损坏或 schema 不合法时明确报错，不静默退回空列表。
+ * 读取用户 settings.json 里的模型档案（`profiles` 对象）与当前启用的档案指针。
+ * 文件不存在视为还没有档案；JSON 损坏或 schema 不合法时明确报错，不静默退回空对象。
  */
-export async function loadModelProfiles(
-  homeDir: string = os.homedir(),
-): Promise<{ profiles: ModelProfile[] }> {
+export async function loadModelProfiles(homeDir: string = os.homedir()): Promise<{
+  profiles: ModelProfiles
+  activeProfile?: string
+}> {
   const file = userSettingsPath(homeDir)
   let raw: string
   try {
     raw = await readFile(file, 'utf8')
   } catch (error) {
-    if (errnoCode(error) === 'ENOENT') return { profiles: [] }
+    if (errnoCode(error) === 'ENOENT') return { profiles: {} }
     throw new Error(
       `无法读取模型配置 ${file}: ${error instanceof Error ? error.message : String(error)}`,
       { cause: error },
@@ -657,46 +743,33 @@ export async function loadModelProfiles(
     throw new Error(`模型配置 ${file} 不是合法 JSON；请备份后修复`)
   }
   if (!isRecord(json)) throw new Error(`模型配置 ${file} 必须是 JSON 对象`)
-  const parsed = z.array(ModelProfileSchema).safeParse(json.profiles ?? [])
+  const parsed = ModelProfilesSchema.safeParse(json.profiles ?? {})
   if (!parsed.success) {
     const detail = parsed.error.issues
       .map((issue) => `${issue.path.join('.') || '(root)'}: ${issue.message}`)
       .join('; ')
     throw new Error(`模型配置 ${file} 校验失败：${detail}`)
   }
-  const seen = new Set<string>()
-  for (const profile of parsed.data) {
-    if (seen.has(profile.id))
-      throw new Error(`模型配置 ${file} 校验失败：重复的 profile id：${profile.id}`)
-    seen.add(profile.id)
+  const active = typeof json.activeProfile === 'string' ? json.activeProfile : undefined
+  return {
+    profiles: parsed.data,
+    ...(active !== undefined ? { activeProfile: active } : {}),
   }
-  return { profiles: parsed.data }
-}
-
-/** 写入用户 settings.json 的 `profiles` 字段，保留文件里的其它配置。 */
-export async function saveModelProfiles(
-  profiles: readonly ModelProfileInput[],
-  homeDir: string = os.homedir(),
-): Promise<string> {
-  const checked = z.array(ModelProfileSchema).parse(profiles)
-  const seen = new Set<string>()
-  for (const profile of checked) {
-    if (seen.has(profile.id)) throw new Error(`模型配置校验失败：重复的 profile id：${profile.id}`)
-    seen.add(profile.id)
-  }
-  return saveUserSettings({ profiles: checked }, homeDir)
 }
 
 /**
- * 写入用的补丁类型。
+ * 写入用的补丁类型（支持嵌套对象局部更新）。
  *
- * 值为 `null` 表示从文件里删掉这个键。例如从 Azure 档案切到普通 OpenAI 端点时，
- * 需要清掉残留的 `extraQuery.api-version` 与 `api-key` 鉴权风格。
- * 合并语义里 `undefined` 表示"没提到"，所以删除单独用 `null`。
+ * 值为 `null` 表示从文件里删掉这个键。合并语义里 `undefined` 表示"没提到"，
+ * 所以删除单独用 `null`。
  */
-type SettingsPatch = {
-  [K in keyof SettingsInput]?: SettingsInput[K] | null
-}
+type NullablePatch<T> = T extends readonly unknown[]
+  ? T | null
+  : T extends Record<string, unknown>
+    ? { [K in keyof T]?: NullablePatch<T[K]> | null }
+    : T | null
+
+type SettingsPatch = NullablePatch<SettingsInput>
 
 /**
  * 写入用户级 settings（首次引导用，不对外提供编辑入口）。
@@ -756,6 +829,7 @@ export function applyScalarSettingsPatch(base: Settings, patch: SettingsInput): 
 function deepMergeObjects(
   base: Record<string, unknown>,
   patch: Record<string, unknown>,
+  topLevel = true,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...base }
   for (const [key, value] of Object.entries(patch)) {
@@ -766,7 +840,19 @@ function deepMergeObjects(
       continue
     }
     const current = out[key]
-    out[key] = isRecord(current) && isRecord(value) ? deepMergeObjects(current, value) : value
+    // profiles 是整份映射：删除某个档案 / 去掉档案里的字段必须整体替换，
+    // 否则递归合并会把旧条目或旧字段又留下来。
+    if (topLevel && key === 'profiles') {
+      out[key] = value
+      continue
+    }
+    if (isRecord(value)) {
+      const mergedChild = deepMergeObjects(isRecord(current) ? current : {}, value, false)
+      if (Object.keys(mergedChild).length > 0) out[key] = mergedChild
+      else delete out[key]
+    } else {
+      out[key] = value
+    }
   }
   return out
 }

@@ -260,12 +260,12 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 
 字段归属只有一处，别再两个文件都写：
 
-| 配置项                                       | 唯一归属                                                  | 说明                                                      |
-| -------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------- |
-| `apiKey`                                     | 环境变量 或 `~/.mod/credentials`                          | 写进 settings 会被忽略并告警；环境变量优先                |
-| `provider` / `baseUrl` / `model`             | settings 各层（用户 / 团队 / 项目 / `--settings` / 托管） | 命令行 `--provider` `--base-url` `--model` 只覆盖本次进程 |
-| `authStyle` / `extraHeaders` / `extraQuery`  | settings 各层，或由 `mod models use` 写入                 | 切档案时会整体重写：档案没声明的附加头/query 会被清掉     |
-| 其余（`mode`、`permissions`、`mcpServers`…） | settings 各层                                             | 合并规则见 [security.md §4.1](./security.md)              |
+| 配置项                                       | 唯一归属                                                     | 说明                                                                      |
+| -------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| `apiKey`                                     | 环境变量 或 `~/.mod/credentials.json`                        | 扁平槽位映射（如 `deepseek`）；写进 settings 会被忽略并告警；环境变量优先 |
+| `provider` / `baseUrl` / `model`             | settings 各层；启用档案时来自 `activeProfile` 指向的 Profile | 命令行 `--provider` `--base-url` `--model` 只覆盖本次进程                 |
+| `authStyle` / `extraHeaders` / `extraQuery`  | 档案字段或 settings 各层                                     | 切档案时由生效档案整体决定：未声明的附加头/query 会被清掉                 |
+| 其余（`mode`、`permissions`、`mcpServers`…） | settings 各层                                                | 合并规则见 [security.md §4.1](./security.md)                              |
 
 `baseUrl` 只接受 http(s)，写 `ftp://` 这类协议会让整个配置文件被跳过（原因写进警告），不会只生效一半；`https://user:pass@host` 这种内嵌凭证的写法同样被拒。
 
@@ -400,20 +400,22 @@ mod models use deepseek
 ```
 
 `--auth required` 用于 DeepSeek、Moonshot 等需要 Key 的托管兼容端点；
-本地 Ollama / vLLM 通常使用默认的 `optional`。由于 `models test` 会主动访问档案中的地址，访问 loopback/私网还必须显式加 `--allow-private-network`；修改档案可用 `mod models edit ollama --allow-private-network`，撤销许可用 `--public-only`。该选项只用于你明确控制的本地模型端点。每个档案默认使用自己的 ID 作为凭证槽位，也可以通过 `--credential-ref <id>` 共享一个明确命名的凭证槽位。使用 `mod models set-key <id>` 隐藏输入该档案的 Key；它不会把 Key 放进进程参数或 shell history。旧的 Provider 级凭证仍兼容：
+本地 Ollama / vLLM 通常使用默认的 `optional`。由于 `models test` 会主动访问档案中的地址，访问 loopback/私网还必须显式加 `--allow-private-network`；修改档案可用 `mod models edit ollama --allow-private-network`，撤销许可用 `--public-only`。该选项只用于你明确控制的本地模型端点。档案 ID 同时就是凭证槽位，不再单独配置 `credentialRef`。使用 `mod models set-key <id>` 隐藏输入该档案的 Key；它不会把 Key 放进进程参数或 shell history。Provider 级槽位仍可用于未启用档案时的顶层直连配置：
 
 ```bash
 # 给当前模型档案写独立 Key（推荐）
 mod models set-key deepseek
 
-# 仅在需要兼容旧版 Provider 级 Key 时使用
+# 未使用档案时，按 provider 写入 anthropic / openai-compat 槽位
 mod config set-key --provider openai-compat
 ```
 
-模型档案保存在 `~/.mod/models.json`，只包含模型 ID、协议、Base URL、
-认证策略、传输参数（`authStyle` / `extraHeaders` / `extraQuery`）、凭证引用及可选上下文/价格信息，不保存 API Key。独立 Key 只保存在
-`~/.mod/credentials` 的 `profiles` 映射中；环境变量仍优先于 Profile Key，
-Profile Key 优先于旧版 Provider 级 Key。使用 `mod models edit <id>` 修改档案，
+模型档案保存在 `~/.mod/settings.json` 的 `profiles` 对象中（对象键就是档案 ID），只包含模型 ID、协议、Base URL、
+认证策略、传输参数（`authStyle` / `extraHeaders` / `extraQuery`）及可选上下文/价格信息，不保存 API Key；
+`baseUrl`、`authStyle`、`authRequired: false`、`allowPrivateNetwork: false` 这类默认值不落盘。
+`mod models use <id>` 只写 `activeProfile` 指针并清掉顶层重复的连接字段，生效配置由 `applyProfileToSettings` 在读取时投影。
+独立 Key 只保存在 `~/.mod/credentials.json` 的扁平映射中（如 `{ "deepseek": "sk-..." }`）；
+环境变量优先于 Profile Key，Profile Key 优先于 Provider 级槽位。使用 `mod models edit <id>` 修改档案，
 `mod models remove <id>` 删除档案；删除档案不会自动删除凭证。
 `mod models test <id>`（别名 `discover`）只探测标准 `/models` 接口，
 不会产生推理费用。部分服务商不支持模型列表接口，404/405 不代表

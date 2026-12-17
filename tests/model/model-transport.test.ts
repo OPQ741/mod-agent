@@ -21,14 +21,13 @@ import {
 import { ModelProfileSchema } from '../../src/model/profiles'
 import { AnthropicProvider } from '../../src/model/providers/anthropic'
 import { OpenAICompatProvider } from '../../src/model/providers/openai-compat'
-import { loadModelProfiles, saveUserSettings } from '../../src/config/settings'
+import { loadModelProfiles, loadSettings, saveUserSettings } from '../../src/config/settings'
 import { registerModelCommands } from '../../src/cli/models-command'
 import { createMemoryIo } from '../../src/cli/io'
 import { createTempWorkspace, type TempWorkspace } from '../helpers'
 import type { ModelRequest } from '../../src/model/types'
 
 const baseProfile = {
-  id: 'azure',
   provider: 'openai-compat',
   model: 'gpt-4o',
   baseUrl: 'https://res.openai.azure.com/openai/deployments/prod',
@@ -264,7 +263,7 @@ describe('models 命令的传输参数', () => {
     expect(io.stdoutText()).toContain('已保存模型档案 azure')
 
     const file = await loadModelProfiles(home.root)
-    expect(file.profiles[0]).toMatchObject({
+    expect(file.profiles.azure).toMatchObject({
       authStyle: 'api-key',
       extraHeaders: { 'x-tenant-id': '${TENANT_ID}' },
       extraQuery: { 'api-version': '2024-10-21' },
@@ -337,12 +336,19 @@ describe('models 命令的传输参数', () => {
     const use = await run(['models', 'use', 'plain'])
     expect(use.exitCodes).toEqual([])
 
-    const settings = JSON.parse(
+    const raw = JSON.parse(
       await fs.readFile(path.join(home.root, '.mod', 'settings.json'), 'utf8'),
     ) as Record<string, unknown>
-    expect(settings.authStyle).toBe('bearer')
-    // 残留的 Azure 版本参数必须消失，否则新端点会带着它发请求
-    expect('extraQuery' in settings).toBe(false)
-    expect('extraHeaders' in settings).toBe(false)
+    // 只落盘 activeProfile 指针，不再把上一档案的连接/传输字段复制到顶层
+    expect(raw.activeProfile).toBe('plain')
+    expect('authStyle' in raw).toBe(false)
+    expect('extraQuery' in raw).toBe(false)
+    expect('extraHeaders' in raw).toBe(false)
+    expect('provider' in raw).toBe(false)
+
+    const loaded = await loadSettings({ cwd: home.root, homeDir: home.root })
+    expect(loaded.settings.authStyle).toBe('bearer')
+    expect(loaded.settings.extraQuery).toBeUndefined()
+    expect(loaded.settings.extraHeaders).toBeUndefined()
   })
 })
