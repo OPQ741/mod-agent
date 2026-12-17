@@ -139,13 +139,17 @@ export async function driveTask(
       if (options.signal?.aborted) break
       if (options.signal) {
         resolution = await new Promise<ApprovalResolution | undefined>((resolve, reject) => {
-          const onAbort = (): void => resolve(undefined)
-          options.signal?.addEventListener('abort', onAbort, { once: true })
-          resolver(approval, options.signal)
+          const signal = options.signal
+          const onAbort = (): void => {
+            signal?.removeEventListener('abort', onAbort)
+            resolve(undefined)
+          }
+          signal.addEventListener('abort', onAbort, { once: true })
+          resolver(approval, signal)
             .then((value) => resolve(value))
             .catch(reject)
-            .finally(() => options.signal?.removeEventListener('abort', onAbort))
-          if (options.signal?.aborted) onAbort()
+            .finally(() => signal.removeEventListener('abort', onAbort))
+          if (signal.aborted) onAbort()
         })
       } else {
         resolution = await resolver(pendingApproval)
