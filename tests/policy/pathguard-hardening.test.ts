@@ -3,7 +3,7 @@
  *
  * 已有的 policy.test.ts 里符号链接场景在无特权 Windows 上会直接 return（假绿跳过），
  * 这里改用跨平台的目录链接（Windows junction / POSIX dir symlink）与 fail-closed 错误注入：
- * - 目录链接指向区外：写路径 symlinkEscape 拒绝
+ * - 目录链接指向区外：写路径解析到区外后按“越界”拒绝（不经独立 symlinkEscape 分支）
  * - 悬空链接指向区外：不能顺着链接在区外落地文件
  * - respectGitignore / bypass-immune：写入同样拦截
  * - realpath 的 EACCES、找不到存在的祖先、cwd 非 ENOENT 错误：一律 fail-closed
@@ -38,7 +38,8 @@ describe('policy/pathguard 补强：逃逸与 fail-closed', () => {
       const guard = new PathGuard({ workspaceRoot: ws.root })
       const resolved = await guard.resolve(ws.abs('escape/new.txt'))
       expect(resolved.insideWorkspace).toBe(false)
-      expect(resolved.symlinkEscape).toBe(true)
+      // realpath 落到区外：判定依据是解析结果而不是字面路径
+      expect(resolved.real).not.toContain(ws.root)
 
       await expect(guard.assertWritable(ws.abs('escape/new.txt'))).rejects.toThrow(
         /outside the workspace/,
@@ -61,7 +62,7 @@ describe('policy/pathguard 补强：逃逸与 fail-closed', () => {
 
       const guard = new PathGuard({ workspaceRoot: ws.root })
       await expect(guard.assertWritable(ws.abs('dangling'))).rejects.toThrow(
-        /outside the workspace|symlink that escapes/,
+        /outside the workspace/,
       )
       // 拦截必须发生在落盘之前：区外的目标仍然不存在
       expect(await outside.exists('not-yet-created')).toBe(false)

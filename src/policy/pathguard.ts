@@ -27,8 +27,6 @@ interface ResolvedPath {
   real: string
   /** 是否落在工作区内。 */
   insideWorkspace: boolean
-  /** 是否为符号链接且解析后逃出工作区。 */
-  symlinkEscape: boolean
 }
 
 /**
@@ -100,8 +98,7 @@ export class PathGuard {
     const lexical = path.resolve(this.workspaceRoot, target)
     const real = await this.realPathOf(lexical)
     const insideWorkspace = this.isInsideRoot(real)
-    const symlinkEscape = !insideWorkspace && real !== lexical
-    return { real, insideWorkspace, symlinkEscape }
+    return { real, insideWorkspace }
   }
 
   /** 解析真实路径：存在直接解析，缺失走祖先 + dangling 链接，其余错误 fail-closed。 */
@@ -249,12 +246,6 @@ export class PathGuard {
         `Path is excluded by respectGitignore: ${resolved.real}`,
       )
     }
-    if (resolved.symlinkEscape) {
-      throw new AppError(
-        'PATH_POLICY_VIOLATION',
-        `Refusing to write through a symlink that escapes the workspace: ${resolved.real}`,
-      )
-    }
     if (isCodeLikePath(resolved.real)) {
       return {
         path: resolved.real,
@@ -268,7 +259,7 @@ export class PathGuard {
   /**
    * 命令 cwd 校验（code-editing.md §3.3 规则 ②：cwd 不得落回主检出）。
    *
-   * 走 realpath，与 `assertWritable` 拦 symlinkEscape 保持一致。
+   * 走 realpath，与 `assertWritable` 的 realpath 判定保持一致。
    * 用同步 realpath：每条命令只调一次，不值得改成异步签名。
    */
   assertCwd(cwd: string): string {

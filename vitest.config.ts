@@ -21,7 +21,7 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
  * - 数值 = 最近一次本机全量 `test:coverage` 实测基线向下留余量：
  *   `clamp(3 条可执行行折算的百分点, 1pp, 3pp)` —— 至少 1pp；小文件按行数比例放大，
  *   但封顶 3pp，避免门槛形同虚设。2026-12-17 P1/P2 补测后已按新实测值上调一轮
- *   （policy 98.62/89.77、sandbox 95.21/90.19、store 95.17/76.43、runtime 90.58/76.40）。
+ *   （policy 98.79/89.89、sandbox 95.21/90.19、store 95.20/76.43、runtime 90.58/76.40）。
  *   门禁在 ubuntu CI 上跑，首轮合入后按 CI 上传的 lcov 复核。
  * - 与全局门槛同规则：只升不降，不开 `autoUpdate`。
  * - glob 必须至少匹配到一个文件：空匹配在 Vitest 里按 100% 通过，等于门槛静默失效；
@@ -31,9 +31,9 @@ const MODULE_THRESHOLDS: Record<string, { lines: number; branches: number }> = {
   'src/runtime/**/*.ts': { lines: 89.5, branches: 75.4 },
   'src/model/**/*.ts': { lines: 92.6, branches: 77.8 },
   'src/tools/**/*.ts': { lines: 91.0, branches: 83.2 },
-  'src/policy/**/*.ts': { lines: 97.6, branches: 88.7 },
+  'src/policy/**/*.ts': { lines: 97.7, branches: 88.8 },
   'src/sandbox/**/*.ts': { lines: 94.2, branches: 89.1 },
-  'src/store/**/*.ts': { lines: 94.1, branches: 75.4 },
+  'src/store/**/*.ts': { lines: 94.2, branches: 75.4 },
   'src/cli/**/*.ts': { lines: 90.0, branches: 76.9 },
   'src/context/**/*.ts': { lines: 92.4, branches: 79.0 },
 }
@@ -56,7 +56,7 @@ const SECURITY_CRITICAL_THRESHOLDS: Record<string, { lines: number; branches: nu
   'src/policy/classifier.ts': { lines: 92.0, branches: 80.3 },
   'src/policy/command.ts': { lines: 96.7, branches: 82.1 },
   // 路径保护
-  'src/policy/pathguard.ts': { lines: 95.4, branches: 82.8 },
+  'src/policy/pathguard.ts': { lines: 96.2, branches: 83.1 },
   // 沙箱隔离
   'src/sandbox/docker.ts': { lines: 92.1, branches: 92.9 },
   'src/sandbox/restricted.ts': { lines: 97.0, branches: 90.7 },
@@ -69,7 +69,7 @@ const SECURITY_CRITICAL_THRESHOLDS: Record<string, { lines: number; branches: nu
   'src/tools/builtin/command.ts': { lines: 91.5, branches: 89.9 },
   'src/tools/hooks.ts': { lines: 97.0, branches: 91.7 },
   // 任务恢复
-  'src/store/sqlite.ts': { lines: 96.2, branches: 78.7 },
+  'src/store/sqlite.ts': { lines: 96.3, branches: 78.7 },
   'src/store/driver.ts': { lines: 87.9, branches: 47.0 },
   'src/runtime/lifecycle.ts': { lines: 97.0, branches: 85.2 },
   'src/runtime/turn.ts': { lines: 91.4, branches: 76.8 },

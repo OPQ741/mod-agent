@@ -154,7 +154,10 @@ describe('policy/rules: matchPath 四种锚点', () => {
     expect(typeof matchPath(slash, path.join(ctx.cwd, 'src', 'a.ts'), 'deny', ctx)).toBe('boolean')
 
     const absPattern = path.resolve('abs-target')
-    const absRule = rule({ kind: 'exact', matcher: `//${absPattern}` })
+    // POSIX 绝对路径本身以 `/` 开头，`//` 锚点后面不能再带一个前导 `/`：
+    // `//` + `/home/...` 展开后是 `//home/...`，而目标路径是 `/home/...`，对不上。
+    const absRemainder = process.platform === 'win32' ? absPattern : absPattern.slice(1)
+    const absRule = rule({ kind: 'exact', matcher: `//${absRemainder}` })
     const absResult = matchPath(absRule, absPattern, 'allow', ctx)
     if (process.platform === 'win32') {
       // Windows 绝对路径带盘符，`//C:\...` 的裸写法不等价；只需确认该分支被走到且不抛错

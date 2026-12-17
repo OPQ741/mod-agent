@@ -267,7 +267,13 @@ export class SqliteStore implements Store {
     try {
       return { store: new SqliteStore(opened.db) }
     } catch (err) {
-      // 构造期会跑迁移，错误里带上库路径
+      // 构造期会跑迁移，错误里带上库路径；失败时先关掉句柄，
+      // 否则 Windows 上文件被占用，调用方的清理/重试会一直等到超时。
+      try {
+        opened.db.close()
+      } catch {
+        /* 关闭失败不覆盖原始迁移错误 */
+      }
       return { reason: `无法打开 ${file}（${messageOf(err)}）` }
     }
   }
