@@ -16,7 +16,7 @@ function event(taskId: string, seq: number, payload: Record<string, unknown> = {
     timestamp: new Date().toISOString(),
     payload: { message: `event ${seq}`, ...payload },
     parentCallId: null,
-  } as TaskEvent
+  }
 }
 
 async function createTask(store: MemoryStore | SqliteStore, id: string): Promise<void> {
@@ -105,28 +105,31 @@ describe('store event batch atomicity', () => {
     }
   })
 
-  it('preserves SQLITE_FULL instead of masking it with a failed ROLLBACK', async () => {
-    const ws = await createTempWorkspace('mod-sqlite-full-')
+  it('preserves the original error when SQLite already rolled back the transaction', async () => {
+    const ws = await createTempWorkspace('mod-sqlite-rollback-fault-')
     const file = path.join(ws.root, 'state.sqlite')
     const store = (await SqliteStore.open(file)).store
     const raw = await import('node:sqlite')
     const db = new raw.DatabaseSync(file)
     try {
       expect(store).toBeDefined()
-      await createTask(store!, 'task_disk_full')
-      const pageCount = Number(db.prepare('PRAGMA page_count').get().page_count)
-      const limited = Number(
-        db.prepare(`PRAGMA max_page_count = ${pageCount}`).get().max_page_count,
-      )
-      expect(limited).toBe(pageCount)
+      await createTask(store!, 'task_rollback_fault')
+      db.exec(`
+        CREATE TRIGGER reject_second_event
+        BEFORE INSERT ON task_events
+        WHEN NEW.seq = 2
+        BEGIN
+          SELECT RAISE(ROLLBACK, 'injected transaction rollback');
+        END;
+      `)
 
       await expect(
-        store!.appendEvents('task_disk_full', [
-          event('task_disk_full', 1),
-          event('task_disk_full', 2, { oversized: 'x'.repeat(512 * 1024) }),
+        store!.appendEvents('task_rollback_fault', [
+          event('task_rollback_fault', 1),
+          event('task_rollback_fault', 2),
         ]),
-      ).rejects.toThrow(/SQLITE_FULL|database or disk is full/i)
-      expect(await store!.readAllEvents('task_disk_full')).toEqual([])
+      ).rejects.toThrow(/injected transaction rollback/u)
+      expect(await store!.readAllEvents('task_rollback_fault')).toEqual([])
     } finally {
       db.close()
       await store?.close()
