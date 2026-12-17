@@ -162,12 +162,19 @@ export class ToolExecutor {
 
     // ④ Pre-Tool Hook，必须在策略判定之前：否则策略审的是原参数，
     // 执行的却是钩子改写后的入参。改写后的入参要重新校验与判定。
-    if (this.hooks.preToolUse) {
+    const preToolUse = this.hooks.preToolUse?.bind(this.hooks)
+    if (preToolUse) {
       try {
+        const cancellationMessage = `PreToolUse hook for "${toolName}" was cancelled`
         const hookResult = await awaitWithAbort(
-          Promise.resolve().then(() => this.hooks.preToolUse!({ toolName, args: asRecord(input) })),
+          Promise.resolve().then(() => {
+            if (ctx.signal.aborted) {
+              throw new AppError('TOOL_CANCELLED', cancellationMessage)
+            }
+            return preToolUse({ toolName, args: asRecord(input) })
+          }),
           ctx.signal,
-          `PreToolUse hook for "${toolName}" was cancelled`,
+          cancellationMessage,
         )
         if (hookResult?.block) {
           return {
