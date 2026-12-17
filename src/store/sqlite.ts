@@ -196,6 +196,14 @@ const MIGRATIONS: readonly Migration[] = [
         CREATE INDEX IF NOT EXISTS idx_task_leases_expiry ON task_leases (expires_at);
       `),
   },
+  {
+    version: 4,
+    name: 'recent-task-list-index',
+    apply: (db) =>
+      db.exec(
+        'CREATE INDEX IF NOT EXISTS idx_coding_tasks_recent ON coding_tasks (updated_at DESC, created_at DESC, id DESC)',
+      ),
+  },
 ]
 
 /** 幂等补列。仅限迁移内部使用，标识符直接拼接，参数必须是本文件的字面量。 */
@@ -427,9 +435,14 @@ export class SqliteStore implements Store {
     return changesOf(result)
   }
 
-  async listTasks(): Promise<TaskState[]> {
+  async listTasks(limit?: number): Promise<TaskState[]> {
     this.assertOpen()
-    const rows = this.db.prepare(`SELECT id FROM coding_tasks ORDER BY created_at`).all() as Array<{
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
+      throw new Error('Task limit must be a positive safe integer')
+    }
+    const query = `SELECT id FROM coding_tasks ORDER BY updated_at DESC, created_at DESC, id DESC${limit === undefined ? '' : ' LIMIT ?'}`
+    const statement = this.db.prepare(query)
+    const rows = (limit === undefined ? statement.all() : statement.all(limit)) as Array<{
       id: string
     }>
     const out: TaskState[] = []
@@ -545,6 +558,17 @@ export class SqliteStore implements Store {
       .prepare(`SELECT * FROM task_events WHERE task_id = ? AND seq > ? ORDER BY seq`)
       .all(taskId, seq) as EventRow[]
     return rows.map(toEvent)
+  }
+
+  async readRecentEvents(taskId: string, limit: number): Promise<TaskEvent[]> {
+    this.assertOpen()
+    if (!Number.isSafeInteger(limit) || limit < 1) {
+      throw new Error('Event limit must be a positive safe integer')
+    }
+    const rows = this.db
+      .prepare('SELECT * FROM task_events WHERE task_id = ? ORDER BY seq DESC LIMIT ?')
+      .all(taskId, limit) as EventRow[]
+    return rows.reverse().map(toEvent)
   }
 
   async readAllEvents(taskId: string): Promise<TaskEvent[]> {
@@ -717,6 +741,25 @@ export class SqliteStore implements Store {
     const row = this.db.prepare(`SELECT * FROM approvals WHERE id = ?`).get(id) as
       ApprovalRow | undefined
     return row ? toApproval(row) : undefined
+  }
+
+  async listApprovals(
+    status?: ApprovalRecord['status'],
+    limit?: number,
+  ): Promise<ApprovalRecord[]> {
+    this.assertOpen()
+    if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) {
+      throw new Error('Approval limit must be a positive safe integer')
+    }
+    const where = status === undefined ? '' : ' WHERE status = ?'
+    const limitClause = limit === undefined ? '' : ' LIMIT ?'
+    const params: Array<ApprovalRecord['status'] | number> = []
+    if (status !== undefined) params.push(status)
+    if (limit !== undefined) params.push(limit)
+    const rows = this.db
+      .prepare(`SELECT * FROM approvals${where} ORDER BY requested_at DESC, id DESC${limitClause}`)
+      .all(...params) as ApprovalRow[]
+    return rows.map(toApproval)
   }
 
   async findPendingApproval(

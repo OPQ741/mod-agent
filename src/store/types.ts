@@ -136,7 +136,8 @@ export interface Store {
   getTask(taskId: string): Promise<TaskState | undefined>
   /** 乐观锁更新：版本不匹配抛错，本次转换作废。 */
   updateTask(taskId: string, patch: Partial<TaskState>, expectedVersion: number): Promise<TaskState>
-  listTasks(): Promise<TaskState[]>
+  /** Recent-first task listing; optional limit is applied before materializing task rows. */
+  listTasks(limit?: number): Promise<TaskState[]>
 
   /* 任务租约（跨 Runtime / 跨进程单飞锁） */
   acquireTaskLease(taskId: string, ownerId: string, ttlMs: number, now?: Date): Promise<boolean>
@@ -146,6 +147,8 @@ export interface Store {
   /* 事件（只追加） */
   appendEvents(taskId: string, events: readonly TaskEvent[]): Promise<AppendResult>
   readEventsSince(taskId: string, seq: number): Promise<TaskEvent[]>
+  /** Read the latest events without materializing the full task history; results remain chronological. */
+  readRecentEvents(taskId: string, limit: number): Promise<TaskEvent[]>
   readAllEvents(taskId: string): Promise<TaskEvent[]>
   /** 同一事务内更新状态并追加事件。`patch` 携带须与状态一起落地的字段（如 `usage`）。 */
   transition(
@@ -168,6 +171,8 @@ export interface Store {
   /* 审批 */
   createApproval(approval: ApprovalRecord): Promise<void>
   getApproval(id: string): Promise<ApprovalRecord | undefined>
+  /** List approvals in request order; optional limit is applied by the store before returning rows. */
+  listApprovals(status?: ApprovalRecord['status'], limit?: number): Promise<ApprovalRecord[]>
   findPendingApproval(taskId: string, parameterHash: string): Promise<ApprovalRecord | undefined>
   decideApproval(
     id: string,
