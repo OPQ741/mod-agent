@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { createMemoryIo } from '../../src/cli/io'
 import { runRepl } from '../../src/cli/ui/repl'
 import { createScrollbackTuiIo, createTuiIo } from '../../src/cli/ui/tui'
+import { stripAnsi } from '../../src/cli/ui/text'
 import type { CliSession } from '../../src/cli/session'
 import { AppError } from '../../src/shared/errors'
 
@@ -54,13 +55,79 @@ describe('cli/tui', () => {
     tui.close()
 
     const output = base.stdoutText()
-    expect(output).toContain('mod-agent')
     expect(output).toContain('我先检查项目结构。')
     expect(output).toContain('glob')
     expect(output).toContain('完成')
     expect(output).toContain('src/index.ts')
     expect(output).not.toContain('\x1b[?1049h')
     expect(output).not.toContain('\x1b[?1049l')
+  })
+
+  it('滚动历史界面启动横幅只打印两行且无多余空行', async () => {
+    const home = process.env.HOME ?? process.env.USERPROFILE
+    expect(home, '需要用户目录环境变量才能验证 ~ 缩写').toBeTruthy()
+    const workspace = `${home}/projects/my-app`
+    const base = createMemoryIo({ isTty: true, answers: ['/exit'] })
+    const tui = createScrollbackTuiIo(base, { workspace, mode: 'plan' })
+    const session = {
+      runtime: { workspaceRoot: workspace },
+      modelName: 'claude-sonnet-4-5',
+      providerInfo: { id: 'anthropic', credentialsPresent: true, authRequired: true, notes: [] },
+    } as unknown as CliSession
+
+    const code = await runRepl({ session, io: tui, mode: 'plan', tui })
+    tui.close()
+
+    expect(code).toBe(0)
+    const output = base.stdoutText()
+    expect(output).toBe(
+      '✦ mod-agent · ~/projects/my-app · claude-sonnet-4-5 · plan\n› 会话已就绪。输入任务开始，/help 查看命令。\n',
+    )
+    expect(output.match(/mod-agent/g)).toHaveLength(1)
+  })
+
+  it('会话打开前标记的未配置状态进入横幅，不单独占一行', async () => {
+    const base = createMemoryIo({ isTty: true, answers: ['/exit'] })
+    const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'plan' })
+    tui.setStatus('未配置模型')
+    const session = {
+      runtime: { workspaceRoot: '/w' },
+      modelName: 'claude-sonnet-4-5',
+      providerInfo: { id: 'anthropic', credentialsPresent: false, authRequired: true, notes: [] },
+    } as unknown as CliSession
+
+    await runRepl({ session, io: tui, mode: 'plan', tui })
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toBe(
+      '✦ mod-agent · /w · claude-sonnet-4-5 · plan\n› 未配置模型。输入任务开始，/help 查看命令。\n',
+    )
+    expect(output).not.toMatch(/^状态：/m)
+  })
+
+  it('终端支持颜色时启动横幅带图标与 SGR 配色', () => {
+    const previousForce = process.env.FORCE_COLOR
+    const previousNoColor = process.env.NO_COLOR
+    delete process.env.NO_COLOR
+    process.env.FORCE_COLOR = '1'
+    try {
+      const base = createMemoryIo({ isTty: true })
+      const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'plan' })
+      tui.splash?.({ workspace: '/w', model: 'claude-sonnet-4-5', mode: 'plan', status: '就绪' })
+      tui.close()
+      const output = base.stdoutText()
+      expect(output).toContain('\x1b[')
+      expect(output).toContain('✦')
+      expect(stripAnsi(output)).toBe(
+        '✦ mod-agent · /w · claude-sonnet-4-5 · plan\n› 会话已就绪。输入任务开始，/help 查看命令。\n',
+      )
+    } finally {
+      if (previousForce === undefined) delete process.env.FORCE_COLOR
+      else process.env.FORCE_COLOR = previousForce
+      if (previousNoColor === undefined) delete process.env.NO_COLOR
+      else process.env.NO_COLOR = previousNoColor
+    }
   })
 
   it('并发任务的工具启动不会结束另一个任务的 assistant 流', async () => {

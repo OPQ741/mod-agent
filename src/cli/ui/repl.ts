@@ -20,6 +20,7 @@ import type { CliIo } from '../io'
 import type { TuiIo } from './tui'
 import type { CliSession } from '../session'
 import { profileBaseUrl } from '../../model/profiles'
+import { formatWorkspacePath } from './text'
 
 interface ReplOptions {
   session: CliSession
@@ -263,11 +264,27 @@ export async function runRepl(options: ReplOptions): Promise<number> {
     }
   }
 
-  io.out(`mod-agent · 工作区 ${session.runtime.workspaceRoot} · 模式 ${mode}\n`)
-  io.out('输入需求即开始，/help 看命令，Ctrl-D 退出。\n')
+  // 启动横幅只在普通滚动历史 / 行式输出里打印；全屏 TUI 自带标题栏。
+  // 状态以 TUI 当前值为准（可能在会话打开前已被标成"未配置模型"）。
+  if (tui?.screen !== 'fullscreen') {
+    const auth = session.providerInfo
+    const status =
+      tui?.getStatus?.() ?? (auth?.authRequired && !auth.credentialsPresent ? '未配置模型' : '就绪')
+    const model = session.modelName ?? '默认模型'
+    const workspace = formatWorkspacePath(session.runtime.workspaceRoot)
+    if (tui?.splash) {
+      tui.splash({ workspace, model, mode, status })
+    } else {
+      io.out(`✦ mod-agent · ${workspace} · ${model} · ${mode}\n`)
+      const hint = status === '就绪' ? '会话已就绪' : status
+      io.out(`› ${hint}。输入任务开始，/help 查看命令。\n`)
+    }
+  }
 
+  let asked = false
   for (;;) {
-    const line = await io.ask('\n> ')
+    const line = await io.ask(asked ? '\n> ' : '> ')
+    asked = true
     if (line === null) return EXIT_OK
     const trimmed = line.trim()
     if (trimmed.length === 0) continue

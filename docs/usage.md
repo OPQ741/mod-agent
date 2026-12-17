@@ -33,9 +33,8 @@ mod
 ```
 
 ```text
-mod-agent v0.0.0-dev  ·  工作区 D:\repos\shopfront  ·  模式 plan
-输入需求即开始，/help 看命令，Ctrl-D 退出。
-
+✦ mod-agent · D:\repos\shopfront · claude-sonnet-4-5 · plan
+› 会话已就绪。输入任务开始，/help 查看命令。
 > _
 ```
 

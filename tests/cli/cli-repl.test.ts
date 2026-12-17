@@ -105,11 +105,14 @@ async function repl(
 }
 
 describe('cli/repl · 循环与空输入', () => {
-  it('先打印工作区与模式；输入结束（null）返回成功退出码', async () => {
+  it('先打印两行精简启动横幅；输入结束（null）返回成功退出码', async () => {
     const { code, io } = await repl([], fakeSession())
     expect(code).toBe(0)
-    expect(io.stdoutText()).toContain('mod-agent · 工作区 /repo · 模式 edit')
-    expect(io.stdoutText()).toContain('输入需求即开始')
+    const out = io.stdoutText()
+    expect(out).toBe(
+      '✦ mod-agent · /repo · 默认模型 · edit\n› 会话已就绪。输入任务开始，/help 查看命令。\n',
+    )
+    expect(out).not.toContain('输入需求即开始')
   })
 
   it('空行与纯空白行被跳过，不会当成空需求发给模型', async () => {

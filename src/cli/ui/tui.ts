@@ -36,10 +36,23 @@ interface TuiOptions {
   attachResize?: boolean
 }
 
+export interface TuiSplashInfo {
+  workspace: string
+  model: string
+  mode: string
+  status: string
+}
+
 export interface TuiIo extends CliIo {
   event(event: TaskEvent): void
   setStatus(text: string): void
   setMode(mode: string): void
+  /** 当前状态文案；REPL 启动横幅直接复用它，避免维护第二份状态。 */
+  getStatus?(): string
+  /** 打印两行启动横幅（带图标与颜色）；不提供则退回纯文本两行。 */
+  splash?(info: TuiSplashInfo): void
+  /** `fullscreen` 自带标题栏，REPL 不再往正文里塞启动横幅。 */
+  readonly screen?: 'scrollback' | 'fullscreen'
 }
 
 interface LogLine {
@@ -84,6 +97,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let closed = false
   let status = '就绪'
   let mode = options.mode
+  /** 是否已经有过第一帧输出：之前的 setStatus 只更新状态，不单独打印一行。 */
+  let announced = false
   let assistantOpen = false
   /** 颜色只在真实终端开启；测试与重定向输出拿到的是恒等函数。 */
   const palette: Palette = createPalette(detectColorSupport(base))
@@ -156,6 +171,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 
   const write = (text: string, error = false): void => {
     if (closed || text.length === 0) return
+    announced = true
     // 保留 SGR：本层自己上的颜色要能活着出去；其余控制序列一律剥掉。
     const safe = sanitizeTerminalText(text, { keepSgr: true })
     if (error) base.err(safe)
@@ -170,11 +186,21 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     assistantOpen = false
   }
 
-  line(`mod-agent · ${options.workspace} · ${mode} · ${status}`)
-  line('输入需求开始任务；/help 查看命令，Ctrl-C 中断，Ctrl-D 退出。')
-
+  // 启动横幅由 REPL 统一打印（那里才是唯一知道模型名的地方）。
   return {
     isTty: base.isTty,
+    getStatus: () => status,
+    screen: 'scrollback',
+    splash(info) {
+      const ready = info.status === '就绪'
+      const sep = palette.dim(' · ')
+      // `write` 保留本层 SGR：splash 是唯一允许带颜色的输出入口，模型正文仍走 stripAnsi 的 out。
+      write(
+        `${ready ? palette.success('✦') : palette.warn('✦')} ${palette.accent('mod-agent')}${sep}${palette.path(info.workspace)}${sep}${info.model}${sep}${info.mode}\n`,
+      )
+      const hint = ready ? '会话已就绪' : info.status
+      write(`${palette.dim('›')} ${palette.dim(`${hint}。输入任务开始，/help 查看命令。`)}\n`)
+    },
     // 模型正文 / 工具输出是不可信内容：连颜色码一起剥，避免它改写终端配色。
     out: (text) => write(stripAnsi(text)),
     err: (text) => write(stripAnsi(text), true),
@@ -368,12 +394,12 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     setStatus(next) {
       if (status === next) return
       status = next
-      line(`状态：${status}`)
+      if (announced) line(`状态：${status}`)
     },
     setMode(next) {
       if (mode === next) return
       mode = next
-      line(`模式：${mode}`)
+      // 模式切换的确认由 REPL 打印一次（「模式已切换为 …」），这里不再重复一行。
     },
     close() {
       if (closed) return
@@ -394,19 +420,24 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
  */
 function sanitizeTerminalText(text: string, options: { keepSgr?: boolean } = {}): string {
   const keepSgr = options.keepSgr === true
+  /**
+   * 一遍扫描完成：OSC / DCS / CSI / 两字节 ESC / 控制字符按顺序匹配。
+   * SGR（`ESC [ 数字... m`）也在 CSI 这一支里，只有 keepSgr 时才放行 ——
+   * 以前先保留 SGR 再跑一遍两字节 ESC 与控制字符清洗，会把刚留下的 SGR 又剥掉，
+   * 导致终端里看不到任何颜色。
+   */
   /* eslint-disable no-control-regex */
-  return text
-    .replace(/\x1b\][\s\S]*?(?:\x07|\x1b\\)/g, '')
-    .replace(/\u009d[\s\S]*?(?:\x07|\u009c)/g, '')
-    .replace(/\x1b[P^_X][\s\S]*?\x1b\\/g, '')
-    .replace(/[\u0090\u0098\u009e\u009f][\s\S]*?\u009c/g, '')
-    .replace(/(?:\x1b\[|\u009b)[0-?]*[ -/]*[@-~]/g, (sequence) =>
-      keepSgr && /^[\x1b\u009b]\[[0-9;]*m$/.test(sequence) ? sequence : '',
-    )
-    .replace(/\x1b[@-_]/g, '')
-    .replace(/\t/g, ' ')
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g, '')
+  const controlPattern =
+    /\x1b\][\s\S]*?(?:\x07|\x1b\\)|\u009d[\s\S]*?(?:\x07|\u009c)|\x1b[P^_X][\s\S]*?\x1b\\|[\u0090\u0098\u009e\u009f][\s\S]*?\u009c|(?:\x1b\[|\u009b)[0-?]*[ -/]*[@-~]|\x1b[@-_]|[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/g
+  const sgrPattern = /^(?:\x1b\[|\u009b)[0-9;]*m$/
   /* eslint-enable no-control-regex */
+  return text.replace(/\t/g, ' ').replace(controlPattern, (sequence) => {
+    if (keepSgr && sgrPattern.test(sequence)) {
+      // 8-bit CSI 统一成 7-bit，后续终端兼容性更好
+      return sequence.replace(/^\u009b/, '\x1b[')
+    }
+    return ''
+  })
 }
 
 export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
@@ -423,6 +454,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       },
       setStatus: () => {},
       setMode: () => {},
+      getStatus: () => '就绪',
+      screen: 'fullscreen',
       close: () => base.close(),
     }
   }
@@ -785,6 +818,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       mode = next
       schedule()
     },
+    getStatus: () => status,
+    screen: 'fullscreen',
     close(): void {
       if (closed) return
       closed = true

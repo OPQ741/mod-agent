@@ -90,6 +90,29 @@ export function wrapPlain(text: string, width: number): string[] {
 }
 
 /**
+ * 把工作区路径缩写成终端里好读的形式：位于用户目录下时用 `~` 开头。
+ * 其他位置原样返回，不做无意义的截断（截断会让人认不出当前在哪个仓库）。
+ */
+export function formatWorkspacePath(
+  workspaceRoot: string,
+  homeDir: string | undefined = process.env.HOME ?? process.env.USERPROFILE,
+): string {
+  if (!homeDir) return workspaceRoot
+  const trim = (value: string): string => value.replace(/[\\/]+$/, '')
+  const home = trim(homeDir)
+  const workspace = trim(workspaceRoot)
+  if (home.length === 0) return workspaceRoot
+  if (workspace === home) return '~'
+  const caseInsensitive = process.platform === 'win32' || home.includes('\\')
+  const comparableHome = caseInsensitive ? home.toLowerCase() : home
+  const comparableWorkspace = caseInsensitive ? workspace.toLowerCase() : workspace
+  if (!comparableWorkspace.startsWith(comparableHome)) return workspaceRoot
+  const separator = workspace[home.length]
+  if (separator !== '\\' && separator !== '/') return workspaceRoot
+  return `~${workspace.slice(home.length).replace(/\\/g, '/')}`
+}
+
+/**
  * 截断到列宽并补省略号，返回纯文本（原有颜色会被剥掉）。
  * 调用方应先裁剪再上色，省略号和宽度才算得准。
  */
