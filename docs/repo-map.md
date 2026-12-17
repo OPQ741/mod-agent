@@ -1,6 +1,11 @@
 # Repo Map · 仓库地图
 
-> 基线：2026-12-14，`master`，包管理器 pnpm（唯一），Node 22。仓库 293 个受版本控制的文件，`src/` 113 个 TS 文件。
+> 基线：2026-12-14，`master`，包管理器 pnpm（唯一），Node 22。下面的计数与清单由 `pnpm run repo:sync` 扫描生成，请勿手改；架构说明为人工维护。
+>
+> <!-- repo-stats:begin name="counts" -->
+>
+> 仓库 320 个受版本控制的文件，`src/` 132 个 TS 文件。
+> <!-- repo-stats:end -->
 
 这份文档回答三个问题：仓库里每个位置是什么、谁在消费它、改它要跑什么校验。
 
@@ -73,16 +78,31 @@ flowchart LR
 
 ## 2. 根目录速查
 
+各路径的实际数量由脚本生成（请勿手改），下表只写角色与消费方。
+
+<!-- repo-stats:begin name="root-sizes" -->
+
+| 路径                 | 实际数量                                   |
+| -------------------- | ------------------------------------------ |
+| `src/`               | 132 个 TS 文件                             |
+| `tests/`             | 65 个测试文件（另有 2 个 fixture）         |
+| `evals/cases.json`   | 39 个端到端场景                            |
+| `docs/`              | 30 篇正文 · 0 份档案 · 5 个 `public/` 文件 |
+| `scripts/`           | 18 个 `.mjs` 脚本                          |
+| `.github/workflows/` | 12 个 workflow                             |
+
+<!-- repo-stats:end -->
+
 | 路径              | 角色                                                                                              | 谁消费                                              |
 | ----------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `src/`            | 运行时实现（113 个 TS 文件，见 [codebase-map](./codebase-map.md)）                                | `scripts/build.mjs`、`tests/`、`evals/`             |
-| `tests/`          | 65 个测试文件（按模块分包，Vitest，离线）                                                         | `pnpm test`、`pnpm run test:coverage`               |
-| `evals/`          | `cases.json`（39 个端到端场景）、`run.mjs`、`mock-llm/`（Mock 模型 E2E）、`math/`、检索基线数据集 | `pnpm run eval`、`pnpm run eval:mock`、CI eval job  |
-| `docs/`           | VitePress 文档站（29 页）+ `audit/`（13 份档案，不进构建）+ `public/`                             | `pnpm run docs`、`pnpm run docs:build`、deploy-docs |
-| `scripts/`        | 构建 / 校验（`verify/`）/ 压测（`bench/`）/ ESLint 边界规则（`eslint/`）脚本（§4）                | `package.json` scripts、`.husky`、CI                |
+| `src/`            | 运行时实现（数量见上方生成块，结构见 [codebase-map](./codebase-map.md)）                          | `scripts/build.mjs`、`tests/`、`evals/`             |
+| `tests/`          | 测试文件（按模块分包，Vitest，离线）                                                              | `pnpm test`、`pnpm run test:coverage`               |
+| `evals/`          | `cases.json`（端到端场景）、`run.mjs`、`mock-llm/`（Mock 模型 E2E）、检索基线数据集               | `pnpm run eval`、`pnpm run eval:mock`、CI eval job  |
+| `docs/`           | VitePress 文档站 + `audit/`（不进构建）+ `public/`                                                | `pnpm run docs`、`pnpm run docs:build`、deploy-docs |
+| `scripts/`        | 构建 / 校验（`verify/`）/ 压测（`bench/`）/ ESLint 边界规则（`eslint/`）/ 仓库地图（`repo/`）脚本 | `package.json` scripts、`.husky`、CI                |
 | `infra/docker/`   | 沙箱镜像 `Dockerfile`（只服务 `sandbox.backend: docker`）                                         | `docker-image.yml`、`pnpm run doctor` 提示          |
-| `.github/`        | 12 个 workflow + 复合 action + 模板 + release-please 配置 + CODEOWNERS（§5）                      | GitHub Actions、issue / PR 表单                     |
-| `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）                                           | 本地 `git commit`                                   |
+| `.github/`        | workflow + 复合 action + 模板 + release-please 配置 + CODEOWNERS（§5）                            | GitHub Actions、issue / PR 表单                     |
+| `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）、`pre-push`（统计同步）                   | 本地 `git commit` / `git push`                      |
 | `.devcontainer/`  | Codespaces / 容器开发环境（Node 22 + pnpm 12）                                                    | README 的 Codespaces 徽章                           |
 | `.vscode/`        | 团队共享的 `settings.json` / `extensions.json`                                                    | 编辑器                                              |
 | `.mod/`           | 运行时产物（交付报告等）；只有 `.mod/settings.json` 入库                                          | CLI 运行时                                          |
@@ -121,64 +141,106 @@ flowchart LR
 
 ## 4. `scripts/` 清单
 
-| 脚本                                      | 入口                                                           | 失败意味着                                                                           |
-| ----------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `build.mjs`                               | `pnpm run build` / `build:watch` / `build:types` / `build:all` | 打包或类型展平坏了；末尾另有 5 条自检                                                |
-| `check-bundle-size.mjs`                   | CI `build` job                                                 | 产物 gzip 体积超预算（先查 external 与新增依赖）                                     |
-| `verify/verify-doc-links.mjs`             | `pnpm run lint:links`、pre-commit 的 `*.md`                    | 文档页内 / 跨页锚点失效（按 VitePress slug 规则）                                    |
-| `verify/verify-ai-config.mjs`             | `pnpm run lint:ai`                                             | AI 入口被复制正文、`.claude/skills` 与 `.agents/skills` 不一致、入口文件里的命令失效 |
-| `verify/verify-tsconfig-guard.mjs`        | `pnpm run lint:tsconfig`                                       | 严格档位被改小，或有源文件没进编译列表                                               |
-| `verify/verify-type-escapes.mjs`          | `pnpm run lint:types`                                          | 出现 `@ts-ignore` / `@ts-nocheck` / `src/` 里的 `any` 逃逸                           |
-| `verify/verify-package-contract.mjs`      | `pnpm run lint:package`                                        | 入口字段、engines、lint 汇总或 pnpm 契约不一致                                       |
-| `verify/verify-package-manager.mjs`       | `preinstall`（任何包管理器装依赖时先跑）                       | 不是 pnpm，或仓库里出现第二份锁文件                                                  |
-| `bench/bench-tui.mjs` / `bench-agent.mjs` | `pnpm run bench:tui` / `bench:agent`、tui-benchmark            | 事件分发或端到端链路性能回退                                                         |
-| `bench/bench-search.mjs`                  | `pnpm run bench:search`                                        | 检索排序 / 召回偏离基线（数据集在 `evals/`）                                         |
-| `eslint/boundaries.mjs`                   | 被 `eslint.config.mjs` 通过 `...boundaryConfigs()` 展开        | 分层依赖方向越界（谁不能 import 谁）                                                 |
+| 脚本                                                       | 入口                                                                                | 失败意味着                                                                                           |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `build.mjs`                                                | `pnpm run build` / `build:watch` / `build:types` / `build:all`                      | 打包或类型展平坏了；末尾另有 5 条自检                                                                |
+| `check-bundle-size.mjs`                                    | CI `build` job                                                                      | 产物 gzip 体积超预算（先查 external 与新增依赖）                                                     |
+| `verify/verify-doc-links.mjs`                              | `pnpm run lint:links`、pre-commit 的 `*.md`                                         | 文档页内 / 跨页锚点失效（按 VitePress slug 规则）                                                    |
+| `verify/verify-ai-config.mjs`                              | `pnpm run lint:ai`                                                                  | AI 入口被复制正文、`.claude/skills` 与 `.agents/skills` 不一致、入口文件里的命令失效                 |
+| `verify/verify-tsconfig-guard.mjs`                         | `pnpm run lint:tsconfig`                                                            | 严格档位被改小，或有源文件没进编译列表                                                               |
+| `verify/verify-type-escapes.mjs`                           | `pnpm run lint:types`                                                               | 出现 `@ts-ignore` / `@ts-nocheck` / `src/` 里的 `any` 逃逸                                           |
+| `verify/verify-package-contract.mjs`                       | `pnpm run lint:package`                                                             | 入口字段、engines、lint 汇总或 pnpm 契约不一致                                                       |
+| `verify/verify-package-manager.mjs`                        | `preinstall`（任何包管理器装依赖时先跑）                                            | 不是 pnpm，或仓库里出现第二份锁文件                                                                  |
+| `bench/bench-tui.mjs` / `bench-agent.mjs`                  | `pnpm run bench:tui` / `bench:agent`、tui-benchmark                                 | 事件分发或端到端链路性能回退                                                                         |
+| `bench/bench-search.mjs`                                   | `pnpm run bench:search`                                                             | 检索排序 / 召回偏离基线（数据集在 `evals/`）                                                         |
+| `eslint/boundaries.mjs`                                    | 被 `eslint.config.mjs` 通过 `...boundaryConfigs()` 展开                             | 分层依赖方向越界（谁不能 import 谁）                                                                 |
+| `repo/scan-repository.mjs`                                 | 被 `generate-*` / `verify-repo-docs` / `pre-push-sync` 导入；直接运行打印 JSON 摘要 | 读不到仓库文件或 git 不可用                                                                          |
+| `repo/markdown-blocks.mjs`                                 | 被 `generate-*` / `verify-repo-docs` 导入（标记块读写与 Prettier 格式化）           | 标记块缺少结束标记、重名，或与脚本维护的块集合不一致                                                 |
+| `repo/generate-repo-map.mjs` / `generate-codebase-map.mjs` | `pnpm run repo:sync`（`pre-push` 自动调用）                                         | 文档缺少 `repo-stats` 标记块或出现未知块                                                             |
+| `repo/verify-repo-docs.mjs`                                | `pnpm run lint:repo`、CI lint job                                                   | 生成块与仓库实际不一致，或当前态段落里的仓库路径不存在                                               |
+| `repo/pre-push-sync.mjs`                                   | `.husky/pre-push` 调用                                                              | 统计落后时同步并 amend 当前提交（随后中止本次 push）；不适合改历史时只保留工作区并中止，提示手动提交 |
 
-约定：新增校验脚本必须挂进 `package.json` 的 `lint` 汇总，否则 `verify/verify-package-contract.mjs` 会拦——"有脚本没人跑"等于没有。
+`scripts/repo/` 下各脚本的非空行清单由生成块维护：
+
+<!-- repo-stats:begin name="scripts-inventory" -->
+
+| 脚本                                         | 非空行 |
+| -------------------------------------------- | ------ |
+| `scripts/bench/bench-agent.mjs`              | 155    |
+| `scripts/bench/bench-search.mjs`             | 250    |
+| `scripts/bench/bench-tui.mjs`                | 94     |
+| `scripts/build.mjs`                          | 288    |
+| `scripts/check-bundle-size.mjs`              | 67     |
+| `scripts/eslint/boundaries.mjs`              | 175    |
+| `scripts/repo/generate-codebase-map.mjs`     | 87     |
+| `scripts/repo/generate-repo-map.mjs`         | 75     |
+| `scripts/repo/markdown-blocks.mjs`           | 106    |
+| `scripts/repo/pre-push-sync.mjs`             | 92     |
+| `scripts/repo/scan-repository.mjs`           | 249    |
+| `scripts/repo/verify-repo-docs.mjs`          | 184    |
+| `scripts/verify/verify-ai-config.mjs`        | 224    |
+| `scripts/verify/verify-doc-links.mjs`        | 200    |
+| `scripts/verify/verify-package-contract.mjs` | 129    |
+| `scripts/verify/verify-package-manager.mjs`  | 73     |
+| `scripts/verify/verify-tsconfig-guard.mjs`   | 117    |
+| `scripts/verify/verify-type-escapes.mjs`     | 85     |
+
+<!-- repo-stats:end -->
+
+约定：新增校验脚本必须挂进 `package.json` 的 `lint` 汇总，否则 `verify/verify-package-contract.mjs` 会拦——"有脚本没人跑"等于没有。仓库统计数字（文件数、行数、依赖边、清单）一律由 `pnpm run repo:sync` 写入 [repo-map.md](./repo-map.md) 与 [codebase-map.md](./codebase-map.md) 的 `repo-stats` 生成块，不要手改；`pnpm run lint:repo` 在 CI 拦截漂移。
 
 ## 5. `.github/`
 
-12 个 workflow，按"拦住什么"分类：
+workflow 按"拦住什么"分类（实际清单由脚本生成）：
 
-| Workflow                | 触发                       | 作用                                                                                                                                           |
-| ----------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ci.yml`                | push / PR → `master`       | 五个 job：lint（含 `pnpm audit --prod`）、test（Linux+Windows）、docker-sandbox、build（冒烟 + 体积预算）、eval、docs-build（含站点 artifact） |
-| `pr-title.yml`          | PR 标题变化                | 标题的 type 白名单；squash 合并后它就是 commit subject，release-please 靠它算版本                                                              |
-| `deploy-docs.yml`       | push `master` / 手动       | 构建并发布 VitePress 到 GitHub Pages                                                                                                           |
-| `codeql.yml`            | push / PR / 每周           | JS/TS 静态安全分析（`security-extended`）                                                                                                      |
-| `dependency-review.yml` | PR                         | 拦截含已知 CVE 的新依赖、非白名单许可证（失败时在 PR 里留言）                                                                                  |
-| `dependency-audit.yml`  | PR / 每周 / 手动           | 全量审计报告（含 devDependencies），非 PR 时强制 high 以上失败                                                                                 |
-| `secret-scan.yml`       | push / PR                  | gitleaks 扫历史与 diff                                                                                                                         |
-| `scorecard.yml`         | 每周 / 主干 / 分支保护变化 | OpenSSF Scorecard，结果进 code scanning                                                                                                        |
-| `release-please.yml`    | push `master`              | 累积 Conventional Commits 生成 release PR 与 CHANGELOG                                                                                         |
-| `stale.yml`             | 每日                       | 60/45 天无活动标 stale，再 14 天关闭                                                                                                           |
-| `docker-image.yml`      | tag `v*` / 手动            | 构建并推沙箱镜像到 GHCR（amd64 + arm64），推完做冒烟                                                                                           |
-| `tui-benchmark.yml`     | 相关路径的 PR / 每周       | TUI 与端到端 Agent 性能基准，结果存 artifact                                                                                                   |
+<!-- repo-stats:begin name="workflows-inventory" -->
+
+共 12 个 workflow：`ci.yml`、`codeql.yml`、`dependency-audit.yml`、`dependency-review.yml`、`deploy-docs.yml`、`docker-image.yml`、`pr-title.yml`、`release-please.yml`、`scorecard.yml`、`secret-scan.yml`、`stale.yml`、`tui-benchmark.yml`。
+<!-- repo-stats:end -->
+
+| Workflow                | 触发                                | 作用                                                                                                                            |
+| ----------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`                | push → `master`；PR（不限目标分支） | 七个 job：lint、typecheck、test（Linux+Windows）、docker-sandbox、build（冒烟 + 体积预算）、eval、docs-build（含站点 artifact） |
+| `pr-title.yml`          | PR 标题变化                         | 标题的 type 白名单；squash 合并后它就是 commit subject，release-please 靠它算版本                                               |
+| `deploy-docs.yml`       | push `master` / 手动                | 构建并发布 VitePress 到 GitHub Pages                                                                                            |
+| `codeql.yml`            | push / PR / 每周                    | JS/TS 静态安全分析（`security-extended`）                                                                                       |
+| `dependency-review.yml` | PR                                  | 拦截含已知 CVE 的新依赖、非白名单许可证（失败时在 PR 里留言）                                                                   |
+| `dependency-audit.yml`  | PR（不限目标分支）/ 每周 / 手动     | 全量审计报告（含 devDependencies）；`pnpm audit --prod --audit-level high` 在 PR 与非 PR 一律强制                               |
+| `secret-scan.yml`       | push / PR                           | gitleaks 扫历史与 diff                                                                                                          |
+| `scorecard.yml`         | 每周 / 主干 / 分支保护变化          | OpenSSF Scorecard，结果进 code scanning                                                                                         |
+| `release-please.yml`    | push `master`                       | 累积 Conventional Commits 生成 release PR 与 CHANGELOG                                                                          |
+| `stale.yml`             | 每日                                | 60/45 天无活动标 stale，再 14 天关闭                                                                                            |
+| `docker-image.yml`      | tag `v*` / 手动                     | 构建并推沙箱镜像到 GHCR（amd64 + arm64），推完做冒烟                                                                            |
+| `tui-benchmark.yml`     | 相关路径的 PR / 每周                | TUI 与端到端 Agent 性能基准，结果存 artifact                                                                                    |
 
 配套：
 
 - `.github/actions/setup/action.yml` —— 复合 action：装 pnpm（版本取自 `packageManager`）→ 装 Node（`.nvmrc`）→ 恢复 pnpm store 缓存 → `pnpm install --frozen-lockfile`。所有需要依赖的 job 都调它，避免六份安装步骤各自漂移。
 - `codeql/codeql-config.yml` —— CodeQL 的路径与查询配置。
 - `ISSUE_TEMPLATE/*.yml`、`pull_request_template.md` —— 表单化收集复现信息与自检清单。
-- `release-please-config.json`、`.release-please-manifest.json`（均在本目录）—— release-please 的版本规则与当前版本锚点，`release-please.yml` 显式传入这两个路径。
-- `CODEOWNERS`、`dependabot.yml`、`copilot-instructions.md` —— review 指派、依赖更新、Copilot 入口（只指向 AGENTS.md）。
+- `.github/release-please-config.json`、`.github/.release-please-manifest.json` —— release-please 的版本规则与当前版本锚点，`release-please.yml` 显式传入这两个路径。
+- `.github/CODEOWNERS`、`.github/dependabot.yml`、`.github/copilot-instructions.md` —— review 指派、依赖更新、Copilot 入口（只指向 AGENTS.md）。
 - AI 入口四件套：`AGENTS.md`（唯一手册）、`CLAUDE.md`（`@AGENTS.md` 指针）、`.agents/skills/`（技能正文）、`.claude/skills/`（短指针），一致性由 `pnpm run lint:ai` 校验。
 
 ## 6. `docs/` 文档集
 
-30 篇正文 + `audit/` 13 份带日期的档案 + `public/`（logo、favicon、`llms.txt`、社交预览图）。
+文档集与配套计数由脚本生成（`public/` 放 logo、favicon、`llms.txt` 与社交预览图）：
+
+<!-- repo-stats:begin name="docs-inventory" -->
+
+`docs/*.md` 正文 30 篇 · `docs/audit/*.md` 档案 0 份 · `docs/public/` 文件 5 个。
+<!-- repo-stats:end -->
 
 `docs/` 里有两层东西，边界由 `config.mts` 的 `srcExclude: ['audit/**']` 强制执行：
 
-| 层   | 范围                       | 是否进站点 | 维护方式                                                |
-| ---- | -------------------------- | ---------- | ------------------------------------------------------- |
-| 正文 | `docs/*.md`（30 篇）       | 是         | 随代码同步改；进 sidebar、`index.md` 导航表、`llms.txt` |
-| 档案 | `docs/audit/*.md`（13 份） | 否         | 写定即冻结，不回改；正文引用用 GitHub 绝对链接          |
+| 层   | 范围              | 是否进站点 | 维护方式                                                |
+| ---- | ----------------- | ---------- | ------------------------------------------------------- |
+| 正文 | `docs/*.md`       | 是         | 随代码同步改；进 sidebar、`index.md` 导航表、`llms.txt` |
+| 档案 | `docs/audit/*.md` | 否         | 写定即冻结，不回改；正文引用用 GitHub 绝对链接          |
 
 三处必须同步，少一处就会出现"文档站点了没有"：
 
-1. `docs/.vitepress/config.mts` 的 `sidebar`（编号 `01`–`30` 连续两位数）；
+1. `docs/.vitepress/config.mts` 的 `sidebar`（编号从 `01` 起连续两位数）；
 2. `docs/index.md` 的「文档导航」表；
 3. `docs/public/llms.txt` 的页面清单与命令段。
 
@@ -211,6 +273,7 @@ flowchart LR
 
 ## 9. 维护这份地图
 
+- **统计数字**（文件数、行数、依赖边、脚本 / workflow / 文档清单）→ 不要手改：改完 `src/` / `tests/` / `docs/` / `scripts/` 后跑 `pnpm run repo:sync`；`pre-push` 钩子会自动同步生成块并把它 amend 进当前提交，CI 的 `pnpm run lint:repo` 兜底。带基线日期的历史快照段落（[codebase-map.md](./codebase-map.md) §6 之后）不受校验；
 - **新增 / 删除顶层目录或根配置文件** → 改 §2 §3；
 - **新增脚本** → 改 §4，并挂进 `lint` 汇总（会被 `lint:package` 拦）；
 - **新增 workflow** → 改 §5，并考虑是否需要 `permissions` 最小化与 `timeout-minutes`；

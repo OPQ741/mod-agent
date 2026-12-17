@@ -1,0 +1,5 @@
+# 推送前自动同步仓库统计（docs/repo-map.md、docs/codebase-map.md 的 repo-stats 生成块）
+# 逻辑见 scripts/repo/pre-push-sync.mjs：
+# - 磁盘上的统计落后于仓库时，会 amend 进当前提交并中止本次 push，提示重新 push
+# - 只推 tag / 不是当前分支 HEAD / 有 merge 进行中时不改历史，只保留工作区并提示手动提交
+node scripts/repo/pre-push-sync.mjs

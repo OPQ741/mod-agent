@@ -77,6 +77,8 @@ pnpm run docs:build  # 构建静态产物到 docs/.vitepress/dist
 | `pnpm run lint:eslint`  | 仅检查 JS/TS（ESLint flat config）                    |
 | `pnpm run lint:md`      | 仅检查 Markdown（markdownlint）                       |
 | `pnpm run lint:links`   | 按 VitePress 锚点规则校验文档页内/跨页链接            |
+| `pnpm run lint:repo`    | 校验仓库地图的统计块与仓库实际一致、路径存在          |
+| `pnpm run repo:sync`    | 重新扫描仓库并更新两份仓库地图里的统计块              |
 | `pnpm run format`       | 用 Prettier 格式化全仓库                              |
 | `pnpm run format:check` | 仅检查格式，不修改文件                                |
 | `pnpm run lint:fix`     | 自动修复 ESLint / markdownlint / Prettier 问题        |
@@ -90,6 +92,7 @@ pnpm run docs:build  # 构建静态产物到 docs/.vitepress/dist
   - `*.{json,jsonc,yml,yaml,css,scss,html,xml}` → `prettier --write`
   - SVG 不在格式化范围内：Prettier 没有 SVG parser，显式传路径会报 `No parser could be inferred`
 - **commit-msg**：commitlint 校验提交信息是否符合 [Conventional Commits](https://www.conventionalcommits.org/)。
+- **pre-push**：推送前运行 `scripts/repo/pre-push-sync.mjs`，把仓库统计同步进 `docs/repo-map.md` / `docs/codebase-map.md` 的生成块；有变化时 amend 进当前提交并中止本次 push，提示重新推送（只推 tag、非当前分支 HEAD、有 merge 进行中或文档本来就有未提交改动时，不改历史，只保留工作区并提示手动提交）。
 
 不要用 `--no-verify` 绕过检查。确有紧急情况需要跳过时，在 PR 描述中说明原因和补充验证方式。
 

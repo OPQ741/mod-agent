@@ -79,6 +79,7 @@ const REQUIRED_LINT_SCRIPTS = [
   'lint:tsconfig',
   'lint:types',
   'lint:package',
+  'lint:repo',
   'format:check',
 ]
 const scripts = pkg.scripts ?? {}
