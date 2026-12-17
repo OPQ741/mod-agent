@@ -18,26 +18,28 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
  *   （不是逐文件比），正好对应"模块级门禁"；单文件门槛见下面的安全关键表。
  * - 只卡 `lines` 与 `branches`：v8 下 statements 与 lines 高度相关、functions 样本太小，
  *   多维护两列数字不划算；分支是最容易"有代码但没测到分支"的指标。
- * - 数值 = 2026-12-16 本机全量 `test:coverage` 实测基线向下留余量：
+ * - 数值 = 最近一次本机全量 `test:coverage` 实测基线向下留余量：
  *   `clamp(3 条可执行行折算的百分点, 1pp, 3pp)` —— 至少 1pp；小文件按行数比例放大，
- *   但封顶 3pp，避免门槛形同虚设。门禁在 ubuntu CI 上跑，首轮合入后按 CI 上传的 lcov 复核。
+ *   但封顶 3pp，避免门槛形同虚设。2026-12-17 P1/P2 补测后已按新实测值上调一轮
+ *   （policy 98.62/89.77、sandbox 95.21/90.19、store 95.17/76.43、runtime 90.58/76.40）。
+ *   门禁在 ubuntu CI 上跑，首轮合入后按 CI 上传的 lcov 复核。
  * - 与全局门槛同规则：只升不降，不开 `autoUpdate`。
  * - glob 必须至少匹配到一个文件：空匹配在 Vitest 里按 100% 通过，等于门槛静默失效；
  *   `tests/config/coverage-baselines.test.ts` 会守住这一条。
  */
 const MODULE_THRESHOLDS: Record<string, { lines: number; branches: number }> = {
-  'src/runtime/**/*.ts': { lines: 88.0, branches: 73.7 },
+  'src/runtime/**/*.ts': { lines: 89.5, branches: 75.4 },
   'src/model/**/*.ts': { lines: 92.6, branches: 77.8 },
-  'src/tools/**/*.ts': { lines: 89.7, branches: 81.4 },
-  'src/policy/**/*.ts': { lines: 90.7, branches: 77.4 },
-  'src/sandbox/**/*.ts': { lines: 91.0, branches: 83.4 },
-  'src/store/**/*.ts': { lines: 89.0, branches: 71.9 },
-  'src/cli/**/*.ts': { lines: 90.0, branches: 76.7 },
+  'src/tools/**/*.ts': { lines: 91.0, branches: 83.2 },
+  'src/policy/**/*.ts': { lines: 97.6, branches: 88.7 },
+  'src/sandbox/**/*.ts': { lines: 94.2, branches: 89.1 },
+  'src/store/**/*.ts': { lines: 94.1, branches: 75.4 },
+  'src/cli/**/*.ts': { lines: 90.0, branches: 76.9 },
   'src/context/**/*.ts': { lines: 92.4, branches: 79.0 },
 }
 
 /**
- * 安全关键模块的逐文件门槛（2026-12-17 加入）。
+ * 安全关键模块的逐文件门槛（2026-12-17 加入，同日 P1/P2 补测后上调）。
  * 全局和模块均值都好看，也可能恰好漏掉这几个文件里的未测分支，所以按职责点名到文件：
  * - 权限判断：`policy/engine.ts`、`rules.ts`、`classifier.ts`、`command.ts`
  * - 路径保护：`policy/pathguard.ts`
@@ -49,27 +51,27 @@ const MODULE_THRESHOLDS: Record<string, { lines: number; branches: number }> = {
  */
 const SECURITY_CRITICAL_THRESHOLDS: Record<string, { lines: number; branches: number }> = {
   // 权限判断
-  'src/policy/engine.ts': { lines: 91.5, branches: 82.4 },
-  'src/policy/rules.ts': { lines: 85.1, branches: 79.7 },
+  'src/policy/engine.ts': { lines: 97.5, branches: 90.6 },
+  'src/policy/rules.ts': { lines: 96.2, branches: 94.1 },
   'src/policy/classifier.ts': { lines: 92.0, branches: 80.3 },
   'src/policy/command.ts': { lines: 96.7, branches: 82.1 },
   // 路径保护
-  'src/policy/pathguard.ts': { lines: 81.8, branches: 56.0 },
+  'src/policy/pathguard.ts': { lines: 95.4, branches: 82.8 },
   // 沙箱隔离
-  'src/sandbox/docker.ts': { lines: 84.8, branches: 78.8 },
-  'src/sandbox/restricted.ts': { lines: 87.9, branches: 78.2 },
-  'src/sandbox/process-runner.ts': { lines: 86.4, branches: 83.4 },
+  'src/sandbox/docker.ts': { lines: 92.1, branches: 92.9 },
+  'src/sandbox/restricted.ts': { lines: 97.0, branches: 90.7 },
+  'src/sandbox/process-runner.ts': { lines: 89.9, branches: 88.8 },
   'src/sandbox/executable-resolver.ts': { lines: 91.9, branches: 73.0 },
   'src/sandbox/select.ts': { lines: 94.0, branches: 88.2 },
   'src/sandbox/tiered.ts': { lines: 93.4, branches: 81.3 },
   // 命令执行
-  'src/tools/executor.ts': { lines: 85.9, branches: 84.1 },
+  'src/tools/executor.ts': { lines: 86.5, branches: 84.1 },
   'src/tools/builtin/command.ts': { lines: 91.5, branches: 89.9 },
-  'src/tools/hooks.ts': { lines: 72.6, branches: 60.1 },
+  'src/tools/hooks.ts': { lines: 97.0, branches: 91.7 },
   // 任务恢复
-  'src/store/sqlite.ts': { lines: 87.9, branches: 73.6 },
+  'src/store/sqlite.ts': { lines: 96.2, branches: 78.7 },
   'src/store/driver.ts': { lines: 87.9, branches: 47.0 },
-  'src/runtime/lifecycle.ts': { lines: 84.5, branches: 73.4 },
+  'src/runtime/lifecycle.ts': { lines: 97.0, branches: 85.2 },
   'src/runtime/turn.ts': { lines: 91.4, branches: 76.8 },
   // 工具取消
   'src/runtime/loop/tools.ts': { lines: 83.6, branches: 71.0 },
@@ -127,10 +129,11 @@ export default defineConfig({
       // 纯 re-export 的门面文件没有可执行逻辑，计入分母只会让数字好看
       exclude: ['src/index.ts'],
       thresholds: {
-        statements: 87.7,
-        branches: 77.15,
-        functions: 89.3,
-        lines: 90.55,
+        // 2026-12-17 P1/P2 后实测：语句 89.70% / 分支 79.69% / 函数 91.88% / 行 92.51%
+        statements: 89.0,
+        branches: 79.0,
+        functions: 91.2,
+        lines: 91.9,
         // 按模块 + 安全关键文件的第二道门禁（见文件顶部两张表）
         ...MODULE_THRESHOLDS,
         ...SECURITY_CRITICAL_THRESHOLDS,

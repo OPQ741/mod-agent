@@ -293,3 +293,248 @@ describe('runtime: hooks 真的接进了执行链', () => {
     }
   })
 })
+
+describe('tools/hooks: PostToolUse 与失败语义覆盖', () => {
+  it('后置钩子可替换输出并追加上下文，结果按注册顺序合并', async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const registry = new ToolRegistry()
+      registry.register(echoTool())
+      const executor = makeExecutor(
+        [
+          {
+            name: 'rewrite-output',
+            kind: 'audit',
+            postToolUse: () => ({ replaceOutput: 'REPLACED' }),
+          },
+          {
+            name: 'append-context',
+            kind: 'observer',
+            postToolUse: () => ({ additionalContext: 'CTX-from-hook' }),
+          },
+        ],
+        registry,
+      )
+
+      const result = await runTool(executor, ws)
+      expect(result.status).toBe('succeeded')
+      const rendered = String(result.output)
+      expect(rendered).toContain('REPLACED')
+      expect(rendered).toContain('CTX-from-hook')
+      expect(rendered).not.toContain('echo:hi')
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('后置钩子只追加上下文时保留原输出', async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const registry = new ToolRegistry()
+      registry.register(echoTool())
+      const executor = makeExecutor(
+        [
+          {
+            name: 'context-only',
+            kind: 'observer',
+            postToolUse: () => ({ additionalContext: 'extra-note' }),
+          },
+        ],
+        registry,
+      )
+
+      const result = await runTool(executor, ws)
+      expect(result.status).toBe('succeeded')
+      expect(String(result.output)).toContain('echo:hi')
+      expect(String(result.output)).toContain('extra-note')
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('后置钩子什么都没返回时输出保持原样', async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const registry = new ToolRegistry()
+      registry.register(echoTool())
+      const executor = makeExecutor(
+        [
+          {
+            name: 'noop-post',
+            kind: 'observer',
+            postToolUse: () => {},
+          },
+        ],
+        registry,
+      )
+
+      const result = await runTool(executor, ws)
+      expect(result.status).toBe('succeeded')
+      expect(String(result.output)).toContain('echo:hi')
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('后置钩子抛错是 fail-open：工具结果不退化成失败', async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const executed = vi.fn()
+      const registry = new ToolRegistry()
+      registry.register(echoTool(executed))
+      const executor = makeExecutor(
+        [
+          {
+            name: 'broken-audit',
+            kind: 'audit',
+            postToolUse: () => {
+              throw new Error('audit sink down')
+            },
+          },
+        ],
+        registry,
+      )
+
+      const result = await runTool(executor, ws)
+      expect(executed).toHaveBeenCalledTimes(1)
+      expect(result.status).toBe('succeeded')
+      expect(String(result.output)).toContain('echo:hi')
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('后置钩子只作用于 matches 命中的工具', async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const postCalled = vi.fn()
+      const registry = new ToolRegistry()
+      registry.register(echoTool())
+      const executor = makeExecutor(
+        [
+          {
+            name: 'other-only',
+            kind: 'observer',
+            matches: (toolName) => toolName === 'other.tool',
+            postToolUse: () => {
+              postCalled()
+              return { additionalContext: 'should-not-appear' }
+            },
+          },
+        ],
+        registry,
+      )
+
+      const result = await runTool(executor, ws)
+      expect(postCalled).not.toHaveBeenCalled()
+      expect(String(result.output)).not.toContain('should-not-appear')
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('onError 可以覆盖类型的默认失败语义：observer 选 closed 会被阻断，security 选 open 会放行', async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const closedRegistry = new ToolRegistry()
+      const closedRun = vi.fn()
+      closedRegistry.register(echoTool(closedRun))
+      const closedExecutor = makeExecutor(
+        [
+          {
+            name: 'observer-but-closed',
+            kind: 'observer',
+            onError: 'closed',
+            preToolUse: () => {
+              throw new Error('cannot observe')
+            },
+          },
+        ],
+        closedRegistry,
+      )
+      const closed = await runTool(closedExecutor, ws)
+      expect(closedRun).not.toHaveBeenCalled()
+      expect(closed.error?.code).toBe('TOOL_PERMISSION_DENIED')
+      expect(closed.error?.message).toContain('observer-but-closed')
+
+      const openRegistry = new ToolRegistry()
+      const openRun = vi.fn()
+      openRegistry.register(echoTool(openRun))
+      const openExecutor = makeExecutor(
+        [
+          {
+            name: 'security-but-open',
+            kind: 'security',
+            onError: 'open',
+            preToolUse: () => {
+              throw new Error('guard unavailable')
+            },
+          },
+        ],
+        openRegistry,
+      )
+      const open = await runTool(openExecutor, ws)
+      expect(openRun).toHaveBeenCalledTimes(1)
+      expect(open.status).toBe('succeeded')
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('matches 匹配器自己抛错时按命中处理（安全钩子不能被"匹配器坏了"跳过）', async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const executed = vi.fn()
+      const registry = new ToolRegistry()
+      registry.register(echoTool(executed))
+      const executor = makeExecutor(
+        [
+          {
+            name: 'broken-matcher',
+            kind: 'security',
+            matches: () => {
+              // 抛非 Error 值，顺带覆盖 messageOf 的 String(err) 兜底
+              // eslint-disable-next-line @typescript-eslint/only-throw-error -- 故意抛非 Error 值验证兜底分支
+              throw 'matcher exploded'
+            },
+            preToolUse: () => ({ block: true, reason: 'still blocks' }),
+          },
+        ],
+        registry,
+      )
+
+      const result = await runTool(executor, ws)
+      expect(executed).not.toHaveBeenCalled()
+      expect(result.error?.code).toBe('TOOL_PERMISSION_DENIED')
+      expect(result.error?.message).toContain('broken-matcher: still blocks')
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('preToolUse 拦截不给 reason 时使用默认原因', async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const executed = vi.fn()
+      const registry = new ToolRegistry()
+      registry.register(echoTool(executed))
+      const executor = makeExecutor(
+        [
+          {
+            name: 'silent-block',
+            kind: 'security',
+            preToolUse: () => ({ block: true }),
+          },
+        ],
+        registry,
+      )
+
+      const result = await runTool(executor, ws)
+      expect(executed).not.toHaveBeenCalled()
+      expect(result.error?.code).toBe('TOOL_PERMISSION_DENIED')
+      expect(result.error?.message).toContain('silent-block: blocked by hook')
+    } finally {
+      await ws.cleanup()
+    }
+  })
+})
