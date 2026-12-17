@@ -137,11 +137,11 @@ export async function driveTask(
     let resolution: ApprovalResolution | undefined
     try {
       if (options.signal?.aborted) break
-      if (options.signal) {
+      const signal = options.signal
+      if (signal) {
         resolution = await new Promise<ApprovalResolution | undefined>((resolve, reject) => {
-          const signal = options.signal
           const onAbort = (): void => {
-            signal?.removeEventListener('abort', onAbort)
+            signal.removeEventListener('abort', onAbort)
             resolve(undefined)
           }
           signal.addEventListener('abort', onAbort, { once: true })
