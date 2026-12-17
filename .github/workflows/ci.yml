@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: [master]
+  # 不按目标分支过滤：stacked PR（base 为其他功能分支）也需要完整 CI。
   pull_request:
-    branches: [master]
 
 # 最小权限：普通 CI 只需要读仓库。确实要写东西的 workflow（Pages、GHCR、release）
 # 在各自的文件里单独声明，不要靠仓库默认权限（默认可能是 write-all）。
@@ -28,13 +28,37 @@ jobs:
       - name: Setup Node.js and pnpm
         uses: ./.github/actions/setup
 
-      - name: Audit production dependencies
-        # pnpm 的审计读的是 pnpm-lock.yaml；--prod 只审运行时依赖，
-        # devDependencies 里的构建工具不进用户环境，另由 dependency-audit.yml 出全量报告。
-        run: pnpm audit --prod --audit-level high
-
       - name: ESLint
         run: pnpm run lint:eslint
+
+      - name: Package contract
+        # 入口字段、engines、lint 汇总，以及"唯一包管理器是 pnpm"这组契约。
+        run: pnpm run lint:package
+
+      - name: Markdown, docs links & AI entry
+        run: |
+          pnpm run lint:md
+          pnpm run lint:links
+          pnpm run lint:ai
+
+      - name: Repo docs match actual repository
+        # docs/repo-map.md 与 docs/codebase-map.md 的统计块由 scripts/repo/ 生成；
+        # 代码或目录变了却没同步生成块，这里会直接失败并指出漂移的块名。
+        run: pnpm run lint:repo
+
+      - name: Prettier check
+        run: pnpm run format:check
+
+  typecheck:
+    name: Typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js and pnpm
+        uses: ./.github/actions/setup
 
       - name: Typecheck
         run: pnpm run typecheck
@@ -47,18 +71,6 @@ jobs:
           pnpm run lint:tsconfig
           pnpm run lint:types
 
-      - name: Package contract
-        # 入口字段、engines、lint 汇总，以及"唯一包管理器是 pnpm"这组契约。
-        run: pnpm run lint:package
-
-      - name: Markdown, docs links & AI entry
-        run: |
-          pnpm run lint:md
-          pnpm run lint:links
-          pnpm run lint:ai
-
-      - name: Prettier check
-        run: pnpm run format:check
   # 测试与构建必须是独立 job：lint 只证明"能读"，这里才证明"能跑"。
   # 之前 ci.yml 只有 lint 与 docs-build，`pnpm test` 从未被任何 workflow 或
   # Git 钩子调用过 —— 417 条用例是仓库最大的资产，却没有一道门禁。

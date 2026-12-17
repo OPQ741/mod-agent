@@ -2,7 +2,6 @@ name: Dependency Audit
 
 on:
   pull_request:
-    branches: [master]
   schedule:
     - cron: '23 2 * * 1'
   workflow_dispatch:
@@ -51,9 +50,10 @@ jobs:
           if (printed === 0) console.log("No advisories with a module mapping in the report.")
           NODE
 
-      - name: Enforce high/critical findings outside pull requests
-        if: github.event_name != 'pull_request'
-        run: pnpm audit --audit-level high
+      # 供应链安全门禁归这一处：PR 与非 PR 一律强制。--prod 只拦运行时依赖，
+      # devDependencies 的告警仍在上面报告里留档，不阻断。
+      - name: Enforce high/critical production findings
+        run: pnpm audit --prod --audit-level high
 
       - name: Preserve audit report
         if: always()
