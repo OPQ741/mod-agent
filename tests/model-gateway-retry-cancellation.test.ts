@@ -27,7 +27,8 @@ function abortableSleep() {
     sleep: async (_ms: number, signal?: AbortSignal): Promise<void> => {
       notifyStarted()
       await new Promise<void>((_resolve, reject) => {
-        const abort = () => reject(signal?.reason ?? new Error('aborted'))
+        const abort = () =>
+          reject(signal?.reason instanceof Error ? signal.reason : new Error('aborted'))
         if (signal?.aborted) abort()
         else signal?.addEventListener('abort', abort, { once: true })
       })
