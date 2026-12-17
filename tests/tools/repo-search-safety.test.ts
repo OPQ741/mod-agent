@@ -29,7 +29,9 @@ describe('repo.search_text 安全边界', () => {
         ),
       ).rejects.toThrow(/time limit/i)
 
-      expect(Date.now() - startedAt).toBeLessThan(5_000)
+      // 上界 = Worker 启动预算（5s）+ 单文件匹配预算（1.5s）+ 余量：
+      // 线程启动延迟不再算进正则匹配预算，所以这里不再用 5s 卡总耗时。
+      expect(Date.now() - startedAt).toBeLessThan(10_000)
       // Worker 被终止后，主线程仍能安排并完成后续事件循环任务。
       await expect(new Promise<void>((resolve) => setImmediate(resolve))).resolves.toBeUndefined()
     } finally {

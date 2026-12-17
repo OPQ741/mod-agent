@@ -290,7 +290,17 @@ const MAX_SEARCH_FILES = 500
 const MAX_SEARCH_DIRECTORIES = 2_000
 const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024
 const MAX_SEARCH_TOTAL_BYTES = 8 * 1024 * 1024
+/**
+ * Worker 心跳间隔上限：等于"单次同步匹配（一个文件）最多占用的时间"。
+ * Worker 每开始处理一个文件就回一次心跳，主线程据此重置看门狗；
+ * 只有超过它都没有心跳，才认定是病态正则把线程卡住了。
+ */
 const SEARCH_WORKER_TIMEOUT_MS = 1_500
+/**
+ * Worker 启动预算（线程创建 + workerData 拷贝），不计入匹配预算。
+ * 慢机器或满载 CI 上线程启动可能超过匹配预算，那属于调度延迟，不是病态正则。
+ */
+const SEARCH_WORKER_STARTUP_TIMEOUT_MS = 5_000
 
 const SearchTextInputSchema = z.object({
   pattern: z.string().min(1).max(MAX_SEARCH_PATTERN_LENGTH),
@@ -345,6 +355,19 @@ function toSearchResponse(message: unknown): SearchWorkerResponse | undefined {
   return { hits, capped }
 }
 
+type SearchWorkerMessage =
+  { type: 'ready' | 'progress' } | ({ type: 'done' } & SearchWorkerResponse)
+
+/** 心跳（ready / progress）只看类型；done 再走一遍 `toSearchResponse` 的结构校验。 */
+function toSearchWorkerMessage(message: unknown): SearchWorkerMessage | undefined {
+  if (!isRecord(message)) return undefined
+  const type = message['type']
+  if (type === 'ready' || type === 'progress') return { type }
+  if (type !== 'done') return undefined
+  const response = toSearchResponse(message)
+  return response ? { type, ...response } : undefined
+}
+
 /**
  * RegExp 执行放到独立 Worker：Promise timeout 无法中断主线程里的同步正则匹配。
  * Pattern 通过 workerData 传递，不拼进 Worker 源码，避免代码注入。
@@ -353,9 +376,12 @@ const SEARCH_WORKER_SOURCE = String.raw`
 const { parentPort, workerData } = require("node:worker_threads");
 try {
   const regex = new RegExp(workerData.pattern, workerData.flags);
+  parentPort.postMessage({ type: "ready" });
   const hits = [];
   let capped = false;
   for (const file of workerData.files) {
+    // 每个文件开工前回一次心跳：主线程据此把看门狗重置为"单个文件的匹配预算"。
+    parentPort.postMessage({ type: "progress" });
     const lines = file.content.split("\n");
     const matchedLines = [];
     let count = 0;
@@ -376,9 +402,9 @@ try {
       }
     }
   }
-  parentPort.postMessage({ hits, capped });
+  parentPort.postMessage({ type: "done", hits, capped });
 } catch (error) {
-  parentPort.postMessage({ hits: [], capped: false, error: error instanceof Error ? error.message : String(error) });
+  parentPort.postMessage({ type: "done", hits: [], capped: false, error: error instanceof Error ? error.message : String(error) });
 }
 parentPort.close();
 `
@@ -393,16 +419,29 @@ function searchInWorker(
       workerData: { ...options, files },
     })
     let settled = false
-    const timer = setTimeout(() => {
-      finish(() =>
-        reject(
-          new AppError(
-            'TOOL_FAILED',
-            `Regular expression search exceeded the ${SEARCH_WORKER_TIMEOUT_MS}ms CPU time limit and was stopped. Use a simpler pattern or a narrower search scope.`,
+    let ready = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    /**
+     * 看门狗分两段：先给 Worker 启动一段独立预算，收到 ready 之后才切到
+     * 匹配预算，并且每收到一次 progress 心跳就重置——计时对象是"单次同步匹配"，
+     * 不把线程启动与调度延迟算到正则头上。
+     */
+    function arm(ms: number): void {
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        finish(() =>
+          reject(
+            new AppError(
+              'TOOL_FAILED',
+              ready
+                ? `Regular expression search exceeded the ${SEARCH_WORKER_TIMEOUT_MS}ms CPU time limit and was stopped. Use a simpler pattern or a narrower search scope.`
+                : `Search worker did not start within ${SEARCH_WORKER_STARTUP_TIMEOUT_MS}ms and was stopped.`,
+            ),
           ),
-        ),
-      )
-    }, SEARCH_WORKER_TIMEOUT_MS)
+        )
+      }, ms)
+    }
 
     function finish(action: () => void): void {
       if (settled) return
@@ -412,21 +451,28 @@ function searchInWorker(
       void worker.terminate()
     }
 
-    worker.once('message', (message: unknown) => {
-      const response = toSearchResponse(message)
-      if (!response) {
+    arm(SEARCH_WORKER_STARTUP_TIMEOUT_MS)
+
+    worker.on('message', (message: unknown) => {
+      const parsed = toSearchWorkerMessage(message)
+      if (!parsed) {
         finish(() =>
           reject(new AppError('TOOL_FAILED', 'Search worker returned an invalid result')),
         )
         return
       }
-      if (response.error) {
+      if (parsed.type !== 'done') {
+        ready = true
+        arm(SEARCH_WORKER_TIMEOUT_MS)
+        return
+      }
+      if (parsed.error) {
         finish(() =>
-          reject(new AppError('INVALID_INPUT', `Invalid search pattern: ${response.error}`)),
+          reject(new AppError('INVALID_INPUT', `Invalid search pattern: ${parsed.error}`)),
         )
         return
       }
-      finish(() => resolve(response))
+      finish(() => resolve({ hits: parsed.hits, capped: parsed.capped }))
     })
     worker.once('error', (error) => {
       finish(() => reject(new AppError('TOOL_FAILED', `Search worker failed: ${error.message}`)))
