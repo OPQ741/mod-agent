@@ -78,6 +78,26 @@ const ALT_SCREEN_OFF = '\x1b[?1049l'
 const HIDE_CURSOR = '\x1b[?25l'
 const SHOW_CURSOR = '\x1b[?25h'
 
+/** 取路径最后一段作为终端标题里的目录名（兼容 Windows 反斜杠）。 */
+function directoryName(path: string): string {
+  const parts = path.split(/[\\/]+/).filter((part) => part.length > 0)
+  return parts[parts.length - 1] ?? path
+}
+
+/** 终端窗口 / 标签页标题：带图标，运行中或异常时追加状态。 */
+function terminalTitle(mode: string, directory: string, status: string): string {
+  const statusSuffix = status === '就绪' ? '' : ` · ${status}`
+  return `✦ mod-agent · ${mode} · ${directory}${statusSuffix}`
+}
+
+/** 设置终端标题（OSC 0），内容先去掉控制字符，避免工作区路径注入控制序列。 */
+function writeTerminalTitle(base: CliIo, title: string): void {
+  if (!base.isTty) return
+  /* eslint-disable-next-line no-control-regex */
+  const safe = stripAnsi(title).replace(/[\u0000-\u001f\u007f-\u009f]/g, '')
+  base.out(`\x1b]0;${safe}\x07`)
+}
+
 /** 强制退出前兜底：只对真实终端输出，避免污染 headless 的 stdout。 */
 export function restoreTerminal(): void {
   if (!process.stdout.isTTY) return
@@ -99,6 +119,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let mode = options.mode
   /** 是否已经有过第一帧输出：之前的 setStatus 只更新状态，不单独打印一行。 */
   let announced = false
+  /** splash 之后才有值；用于状态 / 模式变化时同步刷新终端标题。 */
+  let titleDirectory: string | undefined
   let assistantOpen = false
   /** 颜色只在真实终端开启；测试与重定向输出拿到的是恒等函数。 */
   const palette: Palette = createPalette(detectColorSupport(base))
@@ -193,13 +215,17 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     screen: 'scrollback',
     splash(info) {
       const ready = info.status === '就绪'
+      titleDirectory = directoryName(info.workspace)
+      writeTerminalTitle(base, terminalTitle(mode, titleDirectory, status))
       const sep = palette.dim(' · ')
       // `write` 保留本层 SGR：splash 是唯一允许带颜色的输出入口，模型正文仍走 stripAnsi 的 out。
       write(
-        `${ready ? palette.success('✦') : palette.warn('✦')} ${palette.accent('mod-agent')}${sep}${palette.path(info.workspace)}${sep}${info.model}${sep}${info.mode}\n`,
+        `🤖 ${palette.brand('mod-agent')}${sep}${palette.accent(info.model)}${sep}${palette.warn(info.mode)}\n`,
       )
-      const hint = ready ? '会话已就绪' : info.status
-      write(`${palette.dim('›')} ${palette.dim(`${hint}。输入任务开始，/help 查看命令。`)}\n`)
+      const statusText = ready ? palette.success('✓ 就绪') : palette.warn(`⚠ ${info.status}`)
+      write(
+        `📁 ${palette.path(info.workspace)}${sep}${statusText}${sep}${palette.dim('输入任务开始，/help 查看命令')}\n`,
+      )
     },
     // 模型正文 / 工具输出是不可信内容：连颜色码一起剥，避免它改写终端配色。
     out: (text) => write(stripAnsi(text)),
@@ -394,11 +420,17 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     setStatus(next) {
       if (status === next) return
       status = next
+      if (titleDirectory !== undefined) {
+        writeTerminalTitle(base, terminalTitle(mode, titleDirectory, status))
+      }
       if (announced) line(`状态：${status}`)
     },
     setMode(next) {
       if (mode === next) return
       mode = next
+      if (titleDirectory !== undefined) {
+        writeTerminalTitle(base, terminalTitle(mode, titleDirectory, status))
+      }
       // 模式切换的确认由 REPL 打印一次（「模式已切换为 …」），这里不再重复一行。
     },
     close() {
@@ -781,7 +813,9 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     write(`\x1b[H${screen}\x1b[J`)
   }
 
+  const workspaceDirectory = directoryName(options.workspace)
   write(`${ALT_SCREEN_ON}${HIDE_CURSOR}${CLEAR}`)
+  writeTerminalTitle(base, terminalTitle(mode, workspaceDirectory, status))
   render()
 
   if (options.attachResize !== false && process.stdout.isTTY) {
@@ -811,11 +845,13 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     setStatus(text) {
       if (status === text) return
       status = text
+      writeTerminalTitle(base, terminalTitle(mode, workspaceDirectory, status))
       schedule()
     },
     setMode(next) {
       if (mode === next) return
       mode = next
+      writeTerminalTitle(base, terminalTitle(mode, workspaceDirectory, status))
       schedule()
     },
     getStatus: () => status,

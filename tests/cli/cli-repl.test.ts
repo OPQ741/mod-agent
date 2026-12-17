@@ -110,7 +110,7 @@ describe('cli/repl · 循环与空输入', () => {
     expect(code).toBe(0)
     const out = io.stdoutText()
     expect(out).toBe(
-      '✦ mod-agent · /repo · 默认模型 · edit\n› 会话已就绪。输入任务开始，/help 查看命令。\n',
+      '🤖 mod-agent · 默认模型 · edit\n📁 /repo · ✓ 就绪 · 输入任务开始，/help 查看命令\n',
     )
     expect(out).not.toContain('输入需求即开始')
   })

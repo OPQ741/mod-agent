@@ -32,6 +32,8 @@ export interface Palette {
   diffHunk(text: string): string
   /** 反显，用于标题栏。 */
   badge(text: string): string
+  /** 品牌标识：加粗暖色，用于启动横幅。 */
+  brand(text: string): string
 }
 
 /**
@@ -61,5 +63,6 @@ export function createPalette(enabled: boolean): Palette {
     diffRemove: (text) => chalk.red(text),
     diffHunk: (text) => chalk.cyan(text),
     badge: (text) => chalk.inverse(text),
+    brand: (text) => chalk.bold.hex('#E07A5F')(text),
   }
 }

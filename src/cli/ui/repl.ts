@@ -275,9 +275,9 @@ export async function runRepl(options: ReplOptions): Promise<number> {
     if (tui?.splash) {
       tui.splash({ workspace, model, mode, status })
     } else {
-      io.out(`✦ mod-agent · ${workspace} · ${model} · ${mode}\n`)
-      const hint = status === '就绪' ? '会话已就绪' : status
-      io.out(`› ${hint}。输入任务开始，/help 查看命令。\n`)
+      io.out(`🤖 mod-agent · ${model} · ${mode}\n`)
+      const statusText = status === '就绪' ? '✓ 就绪' : `⚠ ${status}`
+      io.out(`📁 ${workspace} · ${statusText} · 输入任务开始，/help 查看命令\n`)
     }
   }
 

@@ -33,8 +33,8 @@ mod
 ```
 
 ```text
-✦ mod-agent · D:\repos\shopfront · claude-sonnet-4-5 · plan
-› 会话已就绪。输入任务开始，/help 查看命令。
+🤖 mod-agent · claude-sonnet-4-5 · plan
+📁 D:\repos\shopfront · ✓ 就绪 · 输入任务开始，/help 查看命令
 > _
 ```
 

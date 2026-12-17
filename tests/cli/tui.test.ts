@@ -81,9 +81,11 @@ describe('cli/tui', () => {
     expect(code).toBe(0)
     const output = base.stdoutText()
     expect(output).toBe(
-      '✦ mod-agent · ~/projects/my-app · claude-sonnet-4-5 · plan\n› 会话已就绪。输入任务开始，/help 查看命令。\n',
+      '\x1b]0;✦ mod-agent · plan · my-app\x07' +
+        '🤖 mod-agent · claude-sonnet-4-5 · plan\n' +
+        '📁 ~/projects/my-app · ✓ 就绪 · 输入任务开始，/help 查看命令\n',
     )
-    expect(output.match(/mod-agent/g)).toHaveLength(1)
+    expect(output.match(/mod-agent/g)).toHaveLength(2)
   })
 
   it('会话打开前标记的未配置状态进入横幅，不单独占一行', async () => {
@@ -101,7 +103,9 @@ describe('cli/tui', () => {
 
     const output = base.stdoutText()
     expect(output).toBe(
-      '✦ mod-agent · /w · claude-sonnet-4-5 · plan\n› 未配置模型。输入任务开始，/help 查看命令。\n',
+      '\x1b]0;✦ mod-agent · plan · w · 未配置模型\x07' +
+        '🤖 mod-agent · claude-sonnet-4-5 · plan\n' +
+        '📁 /w · ⚠ 未配置模型 · 输入任务开始，/help 查看命令\n',
     )
     expect(output).not.toMatch(/^状态：/m)
   })
@@ -118,10 +122,13 @@ describe('cli/tui', () => {
       tui.close()
       const output = base.stdoutText()
       expect(output).toContain('\x1b[')
-      expect(output).toContain('✦')
+      expect(output).toContain('✦ mod-agent · plan · w')
       expect(stripAnsi(output)).toBe(
-        '✦ mod-agent · /w · claude-sonnet-4-5 · plan\n› 会话已就绪。输入任务开始，/help 查看命令。\n',
+        '🤖 mod-agent · claude-sonnet-4-5 · plan\n📁 /w · ✓ 就绪 · 输入任务开始，/help 查看命令\n',
       )
+      // 状态变化同步刷新终端标题
+      tui.setStatus('运行中')
+      expect(base.stdoutText()).toContain('\x1b]0;✦ mod-agent · plan · w · 运行中\x07')
     } finally {
       if (previousForce === undefined) delete process.env.FORCE_COLOR
       else process.env.FORCE_COLOR = previousForce
