@@ -58,8 +58,10 @@ describe('store event batch atomicity', () => {
         1, 2,
       ])
 
-      expect((await store.appendEvents('task_memory_batch', [event('task_memory_batch', 3)])).seq)
-        .toBe(3)
+      const appended = await store.appendEvents('task_memory_batch', [
+        event('task_memory_batch', 3),
+      ])
+      expect(appended.seq).toBe(3)
     } finally {
       await store.close()
     }
@@ -92,12 +94,11 @@ describe('store event batch atomicity', () => {
       expect(await store!.readAllEvents('task_sqlite_batch')).toEqual([])
 
       db.exec('DROP TRIGGER reject_second_event')
-      expect(
-        (await store!.appendEvents('task_sqlite_batch', [
-          event('task_sqlite_batch', 1),
-          event('task_sqlite_batch', 2),
-        ])).seq,
-      ).toBe(2)
+      const appended = await store!.appendEvents('task_sqlite_batch', [
+        event('task_sqlite_batch', 1),
+        event('task_sqlite_batch', 2),
+      ])
+      expect(appended.seq).toBe(2)
     } finally {
       db.close()
       await store?.close()
