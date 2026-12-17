@@ -943,6 +943,110 @@ describe('CLI · 自定义模型与端点', () => {
     expect(result.stdout).toContain('后端 anthropic')
   })
 
+  it('交互式 /tasks 列出已持久化任务并校验数量范围', async () => {
+    const { cwd, homeDir } = await setup()
+    const script = await writeScript(homeDir, [{ type: 'final', summary: 'task created' }])
+    const created = await run(['--print', 'create task', '--script', script], { cwd, homeDir })
+    expect(created.code).toBe(EXIT_OK)
+
+    const result = await run(['--model', 'claude-sonnet-4'], {
+      cwd,
+      homeDir,
+      isTty: true,
+      answers: ['0', '/tasks', '/tasks 1', '/tasks 51', '/exit'],
+    })
+
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain('最近 1 个任务')
+    expect(result.stdout).toContain('completed')
+    expect(result.stdout).toContain('create task')
+    expect(result.stderr).toContain('用法：/tasks [数量]')
+  })
+
+  it('交互式 /task 显示持久化任务详情但不回显原始请求', async () => {
+    const { cwd, homeDir } = await setup()
+    const script = await writeScript(homeDir, [{ type: 'final', summary: 'task created' }])
+    const created = await run(
+      [
+        '--print',
+        'A'.repeat(120) + ' PRIVATE_REQUEST_BODY_MARKER',
+        '--script',
+        script,
+        '--output-format',
+        'json',
+      ],
+      { cwd, homeDir },
+    )
+    expect(created.code).toBe(EXIT_OK)
+    const taskId = (JSON.parse(created.stdout) as { task_id: string }).task_id
+
+    const result = await run(['--model', 'claude-sonnet-4'], {
+      cwd,
+      homeDir,
+      isTty: true,
+      answers: ['0', '/task ' + taskId, '/task missing-task', '/exit'],
+    })
+
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain('任务 ' + taskId)
+    expect(result.stdout).toContain('状态：completed')
+    expect(result.stdout).toContain('用量：')
+    expect(result.stdout).toContain('预算：')
+    expect(result.stdout).toContain('最近事件')
+    expect(result.stdout).toContain('task.completed')
+    expect(result.stdout).not.toContain('PRIVATE_REQUEST_BODY_MARKER')
+    expect(result.stderr).toContain('找不到任务：missing-task')
+  })
+
+  it('交互式 /approvals 显示空队列并校验数量范围', async () => {
+    const { cwd, homeDir } = await setup()
+    const result = await run(['--model', 'claude-sonnet-4'], {
+      cwd,
+      homeDir,
+      isTty: true,
+      answers: ['0', '/approvals', '/approvals 51', '/exit'],
+    })
+
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain('(当前没有待处理审批)')
+    expect(result.stderr).toContain('用法：/approvals [数量]')
+  })
+
+  it('交互式 /permissions 显示有效权限档位、规则数量与沙箱约束', async () => {
+    const { cwd, homeDir } = await setup()
+    const settings = {
+      permissionMode: 'acceptEdits',
+      permissions: {
+        allow: ['repo.read_file'],
+        ask: ['command.run'],
+        deny: ['repo.write_file'],
+      },
+      sandbox: {
+        enabled: false,
+        requireIsolation: false,
+        requireRootless: false,
+        failIfUnavailable: true,
+        networkMode: 'limited',
+      },
+    }
+    const result = await run(
+      ['--settings', JSON.stringify(settings), '--model', 'claude-sonnet-4'],
+      {
+        cwd,
+        homeDir,
+        isTty: true,
+        answers: ['0', '/permissions', '/exit'],
+      },
+    )
+
+    expect(result.code).toBe(EXIT_OK)
+    expect(result.stdout).toContain('权限档位：acceptEdits')
+    expect(result.stdout).toContain('allow 1 · ask 1 · deny 1')
+    expect(result.stdout).toContain('沙箱：disabled · 网络 limited')
+    expect(result.stdout).toContain('强制隔离：否 · rootless：否')
+    expect(result.stdout).toContain('不可用时失败：是')
+  })
+
   it('缺模型：不创建任务，说明会退化成 default 并给出三种指定方式', async () => {
     const { cwd, homeDir } = await setup()
     const result = await run(['--print', 'hi'], {
