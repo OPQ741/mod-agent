@@ -40,20 +40,13 @@ export function buildToolContext(
   /** 文件改动的前后内容（要 diff 的才传）；不传时上下文里没有 trackChange。 */
   onChange?: (change: FileChangeDetail) => void,
 ): ToolExecutionContext {
-  const controller = new AbortController()
-  if (options.signal) {
-    if (options.signal.aborted) controller.abort(options.signal.reason)
-    else
-      options.signal.addEventListener('abort', () => controller.abort(options.signal?.reason), {
-        once: true,
-      })
-  }
+  const signal = options.signal ?? new AbortController().signal
   return {
     callId,
     taskId: options.taskId,
     workspaceRoot,
     cwd: workspaceRoot,
-    signal: controller.signal,
+    signal,
     timeoutMs: deps.settings.limits.commandTimeoutMs,
     budgetTokens: deps.settings.limits.readMaxOutputTokens,
     runCommand: deps.runCommand,
