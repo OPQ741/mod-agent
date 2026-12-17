@@ -8,6 +8,7 @@
  * - 正在输入时不能把用户敲的字冲掉：ask 前先把 footer 画好。
  */
 
+import { EventEmitter } from 'node:events'
 import { describe, expect, it } from 'vitest'
 import { createMemoryIo } from '../../src/cli/io'
 import { runRepl } from '../../src/cli/ui/repl'
@@ -61,6 +62,59 @@ describe('cli/tui', () => {
     expect(output).toContain('src/index.ts')
     expect(output).not.toContain('\x1b[?1049h')
     expect(output).not.toContain('\x1b[?1049l')
+  })
+
+  it('滚动历史界面按 40ms 合并流式 delta，并在工具事件前保持输出顺序', async () => {
+    const base = createMemoryIo({ isTty: true })
+    const originalOut = base.out.bind(base)
+    const writes: string[] = []
+    base.out = (text) => {
+      writes.push(text)
+      originalOut(text)
+    }
+    const tui = createScrollbackTuiIo(base, { workspace: '.', mode: 'edit' })
+
+    tui.event({
+      eventId: 'delta-start',
+      taskId: 'task-batch',
+      type: 'agent.message_delta',
+      timestamp: '2026-12-01T00:00:00.000Z',
+      payload: { turn: 1, text: 'start' },
+    } as never)
+    writes.length = 0
+
+    for (let index = 0; index < 100; index += 1) {
+      tui.event({
+        eventId: `delta-${index}`,
+        taskId: 'task-batch',
+        type: 'agent.message_delta',
+        timestamp: '2026-12-01T00:00:00.000Z',
+        payload: { turn: 1, text: 'x' },
+      } as never)
+    }
+
+    expect(writes).toHaveLength(0)
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(writes).toHaveLength(1)
+    expect(writes[0]).toBe('start' + 'x'.repeat(100))
+
+    tui.event({
+      eventId: 'delta-tail',
+      taskId: 'task-batch',
+      type: 'agent.message_delta',
+      timestamp: '2026-12-01T00:00:00.000Z',
+      payload: { turn: 1, text: 'tail' },
+    } as never)
+    tui.event({
+      eventId: 'tool-started',
+      taskId: 'task-batch',
+      type: 'tool.started',
+      timestamp: '2026-12-01T00:00:00.001Z',
+      payload: { callId: 'call-1', tool: 'repo.read_file' },
+    } as never)
+    tui.close()
+
+    expect(base.stdoutText()).toContain('start' + 'x'.repeat(100) + 'tail\n\n▶ repo.read_file')
   })
 
   it('并发任务的工具启动不会结束另一个任务的 assistant 流', async () => {
@@ -175,6 +229,33 @@ describe('cli/tui', () => {
     expect(output).toContain('src/pages/users/index.tsx')
     expect(output).toContain('npm test')
     expect(output).toContain('该计划需要审批')
+  })
+
+  it('终端 resize 会使用新尺寸重绘，并在 close 时移除监听器', () => {
+    const base = createMemoryIo({ isTty: true })
+    const resizeSource = new EventEmitter()
+    let columns = 40
+    let rows = 12
+    const tui = createTuiIo(base, {
+      workspace: '.',
+      mode: 'edit',
+      resizeSource,
+      getSize: () => ({ columns, rows }),
+    })
+
+    expect(base.stdoutText()).toContain('─'.repeat(40))
+    expect(resizeSource.listenerCount('resize')).toBe(1)
+
+    columns = 60
+    rows = 18
+    resizeSource.emit('resize')
+
+    const resizedOutput = base.stdoutText()
+    expect(resizedOutput.lastIndexOf('─'.repeat(60))).toBeGreaterThan(
+      resizedOutput.indexOf('─'.repeat(40)),
+    )
+    tui.close()
+    expect(resizeSource.listenerCount('resize')).toBe(0)
   })
 
   it('并发任务使用相同 tool call id 时不会串联进度缓冲区', () => {
