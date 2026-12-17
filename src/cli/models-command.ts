@@ -18,6 +18,7 @@ import {
 } from '../config/settings'
 import { loadCredentials, saveProfileCredential } from './credentials'
 import type { CliIo } from './io'
+import { createPalette, detectColorSupport } from './ui/color'
 import { normalizeProviderId } from './provider'
 import { getMcpHttp, postMcpHttp } from '../mcp/http-security'
 import {
@@ -365,14 +366,22 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .description('列出已保存的模型档案')
     .action(async () => {
       try {
+        const palette = createPalette(detectColorSupport(context.io))
         const file = await loadModelProfiles(context.homeDir)
         const entries = Object.entries(file.profiles)
         if (entries.length === 0) {
-          context.io.out('尚无模型档案。使用 mod models add 创建一个。\n')
+          context.io.out(
+            `${palette.dim('尚无模型档案。')}${palette.accent('使用 mod models add 创建一个。')}\n`,
+          )
           return
         }
-        context.io.out('ID                  PROVIDER         MODEL  BASE URL\n')
-        for (const [id, profile] of entries) context.io.out(profileSummary(id, profile) + '\n')
+        context.io.out(`${palette.dim('ID                  PROVIDER         MODEL  BASE URL')}\n`)
+        for (const [id, profile] of entries) {
+          const summary = profileSummary(id, profile)
+          context.io.out(
+            `${palette.accent(summary.slice(0, 18))}${palette.dim(summary.slice(18))}\n`,
+          )
+        }
       } catch (error) {
         context.io.err(`${error instanceof Error ? error.message : String(error)}\n`)
         context.setExitCode(EXIT_ERROR)
@@ -383,20 +392,22 @@ export function registerModelCommands(program: Command, context: ModelCommandCon
     .command('presets')
     .description('列出内置服务商预设（配合 models add --preset 使用）')
     .action(() => {
-      context.io.out('PRESET        PROVIDER         MODEL                          BASE URL\n')
+      const palette = createPalette(detectColorSupport(context.io))
+      context.io.out(
+        `${palette.dim('PRESET        PROVIDER         MODEL                          BASE URL')}\n`,
+      )
       for (const preset of MODEL_PRESETS) {
         context.io.out(
-          [
-            preset.id.padEnd(14),
-            preset.provider.padEnd(17),
-            preset.model.padEnd(31),
-            preset.baseUrl,
-          ].join('') + '\n',
+          palette.accent(preset.id.padEnd(14)) +
+            palette.dim(preset.provider.padEnd(17)) +
+            palette.accent(preset.model.padEnd(31)) +
+            palette.path(preset.baseUrl) +
+            '\n',
         )
-        context.io.out(`              说明  ${preset.note}\n`)
+        context.io.out(`              ${palette.dim(`说明  ${preset.note}`)}\n`)
       }
       context.io.out(
-        '\n用法：mod models add --id <档案ID> --preset <PRESET>　再 mod models set-key <档案ID>\n',
+        `\n${palette.dim('用法：')}${palette.accent('mod models add --id <档案ID> --preset <PRESET>')} ${palette.dim('再')} ${palette.accent('mod models set-key <档案ID>')}\n`,
       )
     })
 

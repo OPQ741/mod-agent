@@ -32,20 +32,22 @@ export async function executeWorkspaceTrust(input: {
   yes: boolean
 }): Promise<number> {
   const { io } = input
+  const palette = createPalette(detectColorSupport(io))
   const store = new TrustStore(input.homeDir)
 
   try {
     const canonical = await fs.realpath(path.resolve(input.cwd))
+    const shown = palette.path(canonical)
     if (input.action === 'trust' && !input.yes) {
       if (!io.isTty) {
-        io.err('非交互环境下请显式运行 mod trust --yes。\n')
+        io.err(`${palette.warn('⚠')} 非交互环境请显式运行 ${palette.accent('mod trust --yes')}。\n`)
         return EXIT_BLOCKED
       }
       const answer = await io.ask(
-        '信任工作区 ' + canonical + '？将加载其中的团队/项目设置；MCP Server 仍需单独确认。[y/N] ',
+        `信任工作区 ${canonical}？将加载其中的团队/项目设置；MCP Server 仍需单独确认。[y/N] `,
       )
       if (answer === null || !/^(y|yes)$/i.test(answer.trim())) {
-        io.err('未修改工作区信任状态。\n')
+        io.err(palette.dim('未修改工作区信任状态。\n'))
         return EXIT_BLOCKED
       }
     }
@@ -55,18 +57,18 @@ export async function executeWorkspaceTrust(input: {
       if (!alreadyTrusted) await store.trustWorkspace(canonical)
       io.out(
         alreadyTrusted
-          ? '工作区已处于信任状态：' + canonical + '\n'
-          : '已信任工作区：' + canonical + '\n',
+          ? `${palette.dim('工作区已处于信任状态')} ${shown}\n`
+          : `${palette.success('✓ 已信任工作区')} ${shown}\n`,
       )
       return EXIT_OK
     }
 
     await store.revokeWorkspace(canonical)
-    io.out('已撤销工作区信任，并清除该工作区的 MCP Server 信任记录：' + canonical + '\n')
+    io.out(`${palette.accent('已撤销工作区信任')}，清除该工作区的 MCP Server 信任记录：${shown}\n`)
     return EXIT_OK
   } catch (error) {
     io.err(
-      '[工作区信任] 操作失败：' + (error instanceof Error ? error.message : String(error)) + '\n',
+      `${palette.error('✗ 工作区信任操作失败')}：${error instanceof Error ? error.message : String(error)}\n`,
     )
     return EXIT_ERROR
   }
@@ -228,12 +230,17 @@ export async function executeConfig(input: CommandInput & { asJson: boolean }): 
       )}\n`,
     )
   } else {
-    input.io.out('生效分层（优先级从高到低）：\n')
-    for (const layer of loaded.layers) input.io.out(`  ${layer.name.padEnd(8)} ${layer.source}\n`)
-    if (loaded.layers.length === 0) input.io.out('  （没有找到任何配置层，全部使用默认值）\n')
-    input.io.out('\n生效值：\n')
+    const palette = createPalette(detectColorSupport(input.io))
+    input.io.out(`${palette.accent('生效分层')} ${palette.dim('（优先级从高到低）')}\n`)
+    for (const layer of loaded.layers) {
+      input.io.out(`  ${palette.accent(layer.name.padEnd(8))} ${palette.dim(layer.source)}\n`)
+    }
+    if (loaded.layers.length === 0) {
+      input.io.out(palette.dim('  （没有找到任何配置层，全部使用默认值）\n'))
+    }
+    input.io.out(`\n${palette.accent('生效值')}\n`)
     input.io.out(`${JSON.stringify(settings, null, 2)}\n`)
-    for (const warning of loaded.warnings) input.io.err(`[配置] ${warning}\n`)
+    for (const warning of loaded.warnings) input.io.err(`${palette.warn('▲')} ${warning}\n`)
   }
   return EXIT_OK
 }
@@ -243,31 +250,48 @@ export async function executeConfigValidate(
   input: Pick<CommandInput, 'io' | 'cwd' | 'cliSettings' | 'homeDir' | 'trustWorkspace'>,
 ): Promise<number> {
   const { io } = input
+  const palette = createPalette(detectColorSupport(io))
   const { loaded } = await loadTrustedSettings(io, input)
   try {
     const modelProfiles = await loadModelProfiles(input.homeDir)
     const credentials = await loadCredentials(input.homeDir)
     if (credentials.error) throw new Error('凭证文件校验失败：' + credentials.error)
-    io.out('模型档案：通过（' + Object.keys(modelProfiles.profiles).length + ' 个）\n')
-    io.out('凭证文件：通过\n')
-    for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
+    io.out(
+      `${palette.success('✓')} 模型档案：通过 ${palette.dim(`（${Object.keys(modelProfiles.profiles).length} 个）`)}\n`,
+    )
+    io.out(`${palette.success('✓')} 凭证文件：通过\n`)
+    for (const warning of loaded.warnings) io.err(`${palette.warn('▲')} ${warning}\n`)
     if (loaded.warnings.length > 0) {
-      io.err(`配置校验未通过：发现 ${loaded.warnings.length} 条警告或未验证配置层。\n`)
-      io.out('请修复配置问题；项目配置若因工作区未信任被跳过，请先信任工作区再重试。\n')
+      io.err(
+        `${palette.error('✗')} 配置校验未通过：发现 ${loaded.warnings.length} 条警告或未验证配置层。\n`,
+      )
+      io.out(
+        palette.dim('请修复配置问题；项目配置若因工作区未信任被跳过，请先信任工作区再重试。\n'),
+      )
       return EXIT_ERROR
     }
-    io.out(`配置校验通过：已加载 ${loaded.layers.length} 个配置层。\n`)
+    io.out(
+      `${palette.success('✓ 配置校验通过')} ${palette.dim(`已加载 ${loaded.layers.length} 个配置层。`)}\n`,
+    )
     return EXIT_OK
   } catch (error) {
-    io.err(`配置校验失败：${error instanceof Error ? error.message : String(error)}\n`)
+    io.err(
+      `${palette.error('✗ 配置校验失败')}：${error instanceof Error ? error.message : String(error)}\n`,
+    )
     return EXIT_ERROR
   }
 }
 
 /** `mod config path`：只打印固定路径，不读文件。 */
 export function executeConfigPath(io: CliIo): number {
-  io.out('settings     ~/.mod/settings.json（模型、档案、工作区信任等）\n')
-  io.out('credentials   ~/.mod/credentials.json（仅 API Key）\n')
-  io.out('state        ~/.mod/state.sqlite\n')
+  const palette = createPalette(detectColorSupport(io))
+  const row = (label: string, value: string, note?: string): void => {
+    io.out(
+      `${palette.dim(label.padEnd(12))} ${palette.path(value)}${note ? ` ${palette.dim(note)}` : ''}\n`,
+    )
+  }
+  row('settings', '~/.mod/settings.json', '（模型、档案、工作区信任等）')
+  row('credentials', '~/.mod/credentials.json', '（仅 API Key）')
+  row('state', '~/.mod/state.sqlite')
   return EXIT_OK
 }

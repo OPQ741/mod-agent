@@ -27,6 +27,7 @@ import { AppError } from '../shared/errors'
 import { isRecord, stringField } from '../shared/guards'
 import { formatDoctorReport, styleDoctorReport } from './doctor'
 import type { Palette } from './ui/color'
+import type { TuiIo } from './ui/tui'
 import type { ModelProfile } from '../model/profiles'
 import {
   activeProfileSettingsPatch,
@@ -366,6 +367,18 @@ export class CliSession {
         ...(result.pendingApproval ? { pendingApproval: result.pendingApproval } : {}),
       })
       this.io.out(`${JSON.stringify(payload)}\n`)
+      return
+    }
+    // 交互 TUI 已通过事件流打印了失败/完成信息；收尾交给 TUI 排版，避免再重复一遍错误原因。
+    const tuiSink = this.io as Partial<TuiIo>
+    if (this.io.event && typeof tuiSink.final === 'function') {
+      tuiSink.final({
+        exitCode: result.exitCode,
+        durationMs: result.durationMs,
+        ...(result.usage ? { usage: result.usage } : {}),
+        ...(result.outcome ? { outcome: result.outcome } : {}),
+        ...(result.pendingApproval ? { pendingApproval: result.pendingApproval } : {}),
+      })
       return
     }
     // 流式正文没以换行结尾时先补一个，避免摘要与正文粘成一行

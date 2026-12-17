@@ -1,4 +1,5 @@
 import type { CliIo } from './io'
+import { createPalette, detectColorSupport } from './ui/color'
 import {
   findRepoRoot,
   listWorktrees,
@@ -85,6 +86,7 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
     input.io.err('worktree review 需要交互式终端；非交互环境请用 worktree diff --json。\n')
     return 1
   }
+  const palette = createPalette(detectColorSupport(input.io))
 
   try {
     const repoRoot = await findRepoRoot(input.cwd)
@@ -92,9 +94,11 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
     const matches = findTarget(await listWorktrees(repoRoot), input.cwd, target)
     if (matches.length !== 1) {
       input.io.err(
-        matches.length === 0
-          ? `没有找到匹配 "${safeTerminalText(target)}" 的托管检出。\n`
-          : `"${safeTerminalText(target)}" 匹配到多个检出，请使用完整分支名或目录。\n`,
+        palette.error('✗') +
+          ' ' +
+          (matches.length === 0
+            ? `没有找到匹配 "${safeTerminalText(target)}" 的托管检出。\n`
+            : `"${safeTerminalText(target)}" 匹配到多个检出，请使用完整分支名或目录。\n`),
       )
       return 1
     }
@@ -106,14 +110,15 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
       file.hunks.map((hunk) => ({ path: file.path, patchHash: hunk.patchHash })),
     )
     if (queue.length === 0) {
-      input.io.out('当前 worktree 没有可审查的文本 Hunk。\n')
+      input.io.out(palette.dim('当前 worktree 没有可审查的文本 Hunk。\n'))
       return 0
     }
 
-    const branchLabel = safeTerminalText(info.branch)
+    const branchLabel = palette.accent(safeTerminalText(info.branch))
     input.io.out(
-      `审查 ${branchLabel}：${initial.files.length} 个文件，${initial.hunkCount} 个 Hunk` +
-        `（+${initial.additions}/-${initial.deletions}）。\n`,
+      `${palette.accent('审查')} ${branchLabel}：${palette.accent(String(initial.files.length))} 个文件，` +
+        `${palette.accent(String(initial.hunkCount))} 个 Hunk` +
+        `（${palette.diffAdd(`+${initial.additions}`)}/${palette.diffRemove(`-${initial.deletions}`)}）。\n`,
     )
     let accepted = 0
     let rejected = 0
@@ -126,13 +131,16 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
       const hunk = file?.hunks.find((candidate) => candidate.patchHash === item.patchHash)
       if (!file || !hunk) {
         stale += 1
-        input.io.out(`↻ 已变化，跳过旧快照：${safeTerminalText(item.path)}\n`)
+        input.io.out(
+          `${palette.warn('↻ 已变化，跳过旧快照：')}${palette.path(safeTerminalText(item.path))}\n`,
+        )
         continue
       }
 
       input.io.out(
-        `\n[${safeTerminalText(item.path)}] Hunk ${hunk.index + 1}/${file.hunks.length}` +
-          ` · +${hunk.additions}/-${hunk.deletions}\n`,
+        `\n${palette.path(`[${safeTerminalText(item.path)}]`)} ${palette.dim('Hunk')} ` +
+          `${palette.accent(String(hunk.index + 1))}/${palette.accent(String(file.hunks.length))}` +
+          ` · ${palette.diffAdd(`+${hunk.additions}`)}/${palette.diffRemove(`-${hunk.deletions}`)}\n`,
       )
       const visibleLines = hunk.lines.slice(0, 40)
       for (const line of visibleLines) {
@@ -144,11 +152,13 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
 
       let decision: string | null
       while (true) {
-        decision = await input.io.ask('[a] 接受保留  [r] 拒绝撤销  [s] 跳过  [q] 退出审查 > ')
+        decision = await input.io.ask(
+          `${palette.success('[a]')} 接受保留  ${palette.error('[r]')} 拒绝撤销  ${palette.warn('[s]')} 跳过  ${palette.dim('[q]')} 退出审查 > `,
+        )
         if (decision === null || decision.trim().toLowerCase() === 'q') break
         const normalized = decision.trim().toLowerCase()
         if (['a', 'accept', 'r', 'reject', 's', 'skip'].includes(normalized)) break
-        input.io.err('请输入 a、r、s 或 q。\n')
+        input.io.err(`${palette.error('✗')} 请输入 a、r、s 或 q。\n`)
       }
 
       if (decision === null || decision.trim().toLowerCase() === 'q') break
@@ -168,11 +178,11 @@ export async function runWorktreeReview(input: WorktreeReviewInput): Promise<num
         expectedPatch: hunk.patch,
       })
       rejected += 1
-      input.io.out(`✓ 已拒绝该 Hunk；其它改动保持不变。\n`)
+      input.io.out(`${palette.success('✓')} 已拒绝该 Hunk；其它改动保持不变。\n`)
     }
 
     input.io.out(
-      `\n审查结束：保留 ${accepted}，拒绝 ${rejected}，跳过 ${skipped}，快照变化 ${stale}。\n`,
+      `\n${palette.accent('审查结束')}：${palette.success(`保留 ${accepted}`)}，${palette.warn(`拒绝 ${rejected}`)}，${palette.dim(`跳过 ${skipped}`)}，${palette.dim(`快照变化 ${stale}`)}。\n`,
     )
     return 0
   } catch (error) {

@@ -828,3 +828,57 @@ describe('cli/tui · diff 展示', () => {
     expect(base.stdoutText()).not.toContain('\x1b[31m')
   })
 })
+
+describe('cli/tui · 运行中动画与收尾', () => {
+  it('运行中显示加载行，任务失败只打印一次原因，收尾统计不重复错误', async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, {
+      workspace: '/w',
+      mode: 'edit',
+      columns: 80,
+      animate: true,
+      spinnerDelayMs: 5,
+    })
+    tui.splash!({
+      workspace: '/w',
+      model: 'test-model',
+      mode: 'edit',
+      status: '就绪',
+      version: '0.0.0',
+    })
+    tui.setStatus('运行中')
+    await new Promise((resolve) => setTimeout(resolve, 40))
+    tui.event({
+      eventId: 'f1',
+      taskId: 't1',
+      type: 'task.failed',
+      timestamp: new Date().toISOString(),
+      payload: { code: 'MODEL_AUTH_FAILED', message: 'auth failed' },
+    } as never)
+    tui.final!({
+      exitCode: 1,
+      durationMs: 1500,
+      usage: {
+        rounds: 1,
+        toolCalls: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        costUsd: 0,
+        startedAt: 0,
+        repairRounds: 0,
+      },
+    })
+    tui.setStatus('就绪')
+    tui.close()
+
+    const output = base.stdoutText()
+    const combined = `${output}${base.stderrText()}`
+    expect(output).toContain('等待模型响应')
+    expect(output).toContain('状态：运行中')
+    expect(combined).toContain('✗ 任务失败')
+    expect(combined.match(/auth failed/g)).toHaveLength(1)
+    expect(output).toContain('轮次')
+    expect(output).toContain('退出 1')
+    expect(output).toContain('1.5s')
+  })
+})

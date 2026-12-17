@@ -20,7 +20,10 @@
  */
 
 import type { CliIo } from '../io'
-import type { TaskEvent } from '../../shared/contracts'
+import type { BudgetUsage, TaskEvent } from '../../shared/contracts'
+import type { LoopOutcome } from '../../runtime/loop/index'
+import type { PendingApproval } from '../../runtime/driver'
+import { EXIT_BLOCKED } from '../../runtime/driver'
 import { isRecord } from '../../shared/guards'
 import { createPalette, detectColorSupport, type Palette } from './color'
 import { renderDiffBlock } from './diff'
@@ -34,6 +37,18 @@ interface TuiOptions {
   rows?: number
   /** 测试里关掉 resize 监听，避免碰到真实 stdout。 */
   attachResize?: boolean
+  /** 运行中动画；默认只有真实 TTY 开启，避免污染测试与重定向输出。 */
+  animate?: boolean
+  /** 动画延迟出现，避免极短任务闪一下。 */
+  spinnerDelayMs?: number
+}
+
+export interface TuiFinalInfo {
+  exitCode: number
+  durationMs: number
+  usage?: BudgetUsage
+  outcome?: LoopOutcome
+  pendingApproval?: PendingApproval
 }
 
 export interface TuiSplashInfo {
@@ -58,6 +73,8 @@ export interface TuiIo extends CliIo {
   richErr?(text: string): void
   /** `fullscreen` 自带标题栏，REPL 不再往正文里塞启动横幅。 */
   readonly screen?: 'scrollback' | 'fullscreen'
+  /** 任务收尾摘要：TUI 自己排版与着色，避免和事件流重复打印错误原因。 */
+  final?(info: TuiFinalInfo): void
 }
 
 interface LogLine {
@@ -121,6 +138,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   /** splash 之后才有值；用于状态 / 模式变化时同步刷新终端标题。 */
   let titleReady = false
   let assistantOpen = false
+  let sawFileChange = false
+  let sawValidation = false
   /** 颜色只在真实终端开启；测试与重定向输出拿到的是恒等函数。 */
   const palette: Palette = createPalette(detectColorSupport(base))
   /** diff 块的裁剪宽度；与备用屏的 `size()` 同源，但不需要 rows。 */
@@ -190,8 +209,66 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     for (const callId of [...progressByCall.keys()]) flushProgress(callId)
   }
 
+  // 运行中的临时状态行：只在真实 TTY / 显式开启时绘制，用回车覆盖同一行。
+  const spinnerFrames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
+  const animate = options.animate ?? (base.isTty && process.stdout.isTTY === true)
+  const spinnerDelayMs = options.spinnerDelayMs ?? 180
+  let spinnerTimer: NodeJS.Timeout | undefined
+  let spinnerDelayTimer: NodeJS.Timeout | undefined
+  let spinnerActive = false
+  let spinnerVisible = false
+  let spinnerFrameIndex = 0
+  let spinnerLabel = '等待模型响应'
+  let spinnerStartedAt = 0
+
+  const eraseSpinner = (): void => {
+    if (!spinnerVisible) return
+    spinnerVisible = false
+    base.out('\r\x1b[2K')
+  }
+  const drawSpinner = (): void => {
+    if (!spinnerActive || closed || !animate) return
+    const elapsed = (Date.now() - spinnerStartedAt) / 1000
+    const frame = spinnerFrames[spinnerFrameIndex % spinnerFrames.length] ?? '⠋'
+    const label = `${spinnerLabel}… ${elapsed.toFixed(1)}s`
+    base.out(`\r\x1b[2K${palette.accent(frame)} ${palette.dim(label)}`)
+    spinnerVisible = true
+  }
+  const stopSpinner = (): void => {
+    spinnerActive = false
+    if (spinnerDelayTimer) clearTimeout(spinnerDelayTimer)
+    spinnerDelayTimer = undefined
+    if (spinnerTimer) clearInterval(spinnerTimer)
+    spinnerTimer = undefined
+    eraseSpinner()
+  }
+  const startSpinner = (label?: string): void => {
+    if (label !== undefined) spinnerLabel = label
+    if (!animate || closed) return
+    if (spinnerActive) return
+    spinnerActive = true
+    spinnerStartedAt = Date.now()
+    spinnerFrameIndex = 0
+    spinnerDelayTimer = setTimeout(() => {
+      spinnerDelayTimer = undefined
+      if (!spinnerActive || closed) return
+      drawSpinner()
+      spinnerTimer = setInterval(() => {
+        spinnerFrameIndex += 1
+        drawSpinner()
+      }, 90)
+      spinnerTimer.unref?.()
+    }, spinnerDelayMs)
+    spinnerDelayTimer.unref?.()
+  }
+  const updateSpinner = (label: string): void => {
+    spinnerLabel = label
+    if (spinnerActive && spinnerVisible) drawSpinner()
+  }
+
   const write = (text: string, error = false): void => {
     if (closed || text.length === 0) return
+    eraseSpinner()
     announced = true
     // 保留 SGR：本层自己上的颜色要能活着出去；其余控制序列一律剥掉。
     const safe = sanitizeTerminalText(text, { keepSgr: true })
@@ -231,7 +308,15 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     err: (text) => write(stripAnsi(text), true),
     rich: (text) => write(text),
     richErr: (text) => write(text, true),
-    ask: (question) => base.ask(question),
+    ask: async (question) => {
+      const wasSpinning = spinnerActive
+      if (wasSpinning) stopSpinner()
+      try {
+        return await base.ask(question)
+      } finally {
+        if (wasSpinning && status === '运行中') startSpinner()
+      }
+    },
     event(item) {
       const payload = isRecord(item.payload) ? item.payload : {}
       const stringValue = (key: string, fallback = ''): string =>
@@ -243,20 +328,26 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         case 'agent.message_delta': {
           const delta = stringValue('text')
           if (delta.length === 0) return
+          // 正文开始流式输出时收起加载行，避免盖住半行文本。
+          stopSpinner()
           if (!assistantOpen) {
-            line('assistant')
+            line(palette.accent('assistant'))
             assistantOpen = true
           }
           write(delta)
+          return
+        }
+        case 'task.status_changed': {
+          if (stringValue('to') === 'running') startSpinner('等待模型响应')
           return
         }
         case 'tool.started': {
           closeAssistant()
           const callId = `${item.taskId}:${stringValue('callId', item.eventId)}`
           progressByCall.delete(callId)
-          line(
-            `${palette.accent('▶')} ${palette.accent(stringValue('tool', 'tool'))} · ${palette.dim('执行中')}`,
-          )
+          const tool = stringValue('tool', 'tool')
+          line(`${palette.accent('▶')} ${palette.accent(tool)} · ${palette.dim('执行中')}`)
+          startSpinner(`执行 ${tool}`)
           return
         }
         case 'tool.progress': {
@@ -270,13 +361,16 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           flushProgress(callId)
           const duration = numberValue('durationMs')
           const failed = stringValue('status') !== 'succeeded'
+          const tool = stringValue('tool', 'tool')
           line(
-            `${failed ? palette.error('✗') : palette.success('✓')} ${palette.accent(stringValue('tool', 'tool'))} · ${failed ? palette.error('失败') : '完成'}${duration === undefined ? '' : palette.dim(` · ${duration}ms`)}${stringValue('errorCode') ? palette.dim(` · ${stringValue('errorCode')}`) : ''}`,
+            `${failed ? palette.error('✗') : palette.success('✓')} ${palette.accent(tool)} · ${failed ? palette.error('失败') : palette.success('完成')}${duration === undefined ? '' : palette.dim(` · ${duration}ms`)}${stringValue('errorCode') ? palette.dim(` · ${stringValue('errorCode')}`) : ''}`,
             failed,
           )
+          startSpinner('等待模型响应')
           return
         }
         case 'approval.required':
+          stopSpinner()
           closeAssistant()
           line(
             `${palette.warn('⚠')} 需要确认：${palette.accent(stringValue('tool', 'tool'))} · ${stringValue('reason', '请检查操作后决定')}`,
@@ -288,9 +382,11 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           line(
             `${allowed ? palette.success('✓') : palette.error('✗')} 审批：${palette.accent(stringValue('tool', 'tool'))} · ${stringValue('decision', '已处理')}`,
           )
+          startSpinner('继续执行')
           return
         }
         case 'file.changed': {
+          sawFileChange = true
           const path = stringValue('path', '文件已修改')
           const additions = numberValue('additions')
           const deletions = numberValue('deletions')
@@ -309,11 +405,13 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           return
         }
         case 'validation.started':
+          updateSpinner('运行验证')
           line(
             `${palette.dim('◷')} 开始验证：${Array.isArray(payload.checks) ? payload.checks.map((check) => stripAnsi(String(check))).join(', ') : '检查项'}`,
           )
           return
         case 'validation.completed': {
+          sawValidation = true
           const passed = stringValue('status') === 'passed'
           line(
             `${passed ? palette.success('✓') : palette.warn('⚠')} 验证：${stringValue('status', '已完成')}`,
@@ -387,12 +485,16 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           if (plan?.requiresApproval === true) line(`  ${palette.warn('⚠')} 该计划需要审批`)
           return
         }
-        case 'retry.api':
+        case 'retry.api': {
+          const attempt = numberValue('attempt') ?? '?'
+          const maxRetries = numberValue('maxRetries') ?? '?'
           line(
-            `${palette.warn('↻')} API 重试：第 ${numberValue('attempt') ?? '?'}/${numberValue('maxRetries') ?? '?'} 次，等待 ${numberValue('retryDelayMs') ?? '?'}ms`,
+            `${palette.warn('↻')} API 重试：第 ${attempt}/${maxRetries} 次，等待 ${numberValue('retryDelayMs') ?? '?'}ms`,
             true,
           )
+          startSpinner(`请求失败，等待重试（${attempt}/${maxRetries}）`)
           return
+        }
         case 'task.warning':
           line(
             `${palette.warn('⚠')} ${stringValue('message', stringValue('reason', '任务警告'))}`,
@@ -400,19 +502,22 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           )
           return
         case 'task.failed':
+          stopSpinner()
           closeAssistant()
           line(
-            `${palette.error('✗')} 任务失败：${stringValue('message', stringValue('code', '未知错误'))}`,
+            `${palette.error('✗ 任务失败')} ${palette.error(stringValue('message', stringValue('code', '未知错误')))}`,
             true,
           )
           return
         case 'task.cancelled':
+          stopSpinner()
           closeAssistant()
-          line(`■ 任务已取消：${stringValue('reason', '用户中断')}`)
+          line(palette.warn(`■ 任务已取消：${stringValue('reason', '用户中断')}`))
           return
         case 'task.completed':
+          stopSpinner()
           closeAssistant()
-          line(`${palette.success('✓')} 任务执行完成`)
+          line(palette.success('✓ 任务执行完成'))
           return
         default:
           return
@@ -424,7 +529,22 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       if (titleReady) {
         writeTerminalTitle(base, terminalTitle(mode, status))
       }
-      if (announced) line(`状态：${status}`)
+      if (announced) {
+        const tone =
+          next === '运行中'
+            ? palette.accent(next)
+            : next === '就绪'
+              ? palette.success(next)
+              : palette.warn(next)
+        line(`${palette.dim('状态：')}${tone}`)
+      }
+      if (next === '运行中') {
+        sawFileChange = false
+        sawValidation = false
+        startSpinner('等待模型响应')
+      } else {
+        stopSpinner()
+      }
     },
     setMode(next) {
       if (mode === next) return
@@ -434,8 +554,58 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       }
       // 模式切换的确认由 REPL 打印一次（「模式已切换为 …」），这里不再重复一行。
     },
+    final(info) {
+      stopSpinner()
+      if (info.outcome?.changedFiles.length && !sawFileChange) {
+        line(
+          `${palette.accent('✎')} 改动 ${palette.accent(String(info.outcome.changedFiles.length))} 个文件：`,
+        )
+        for (const file of info.outcome.changedFiles) {
+          line(`  ${palette.path(file)}`)
+        }
+      }
+      if (info.outcome?.validation && !sawValidation) {
+        const validation = info.outcome.validation
+        const passed = validation.status === 'passed'
+        line(`${passed ? palette.success('✓') : palette.warn('⚠')} 验证：${validation.status}`)
+        for (const check of validation.checks) {
+          const ok = check.status === 'passed' || check.status === 'skipped'
+          line(
+            `  ${ok ? palette.success('✓') : palette.error('✗')} ${check.id}: ${check.status}${check.exitCode !== undefined ? palette.dim(` (exit ${check.exitCode})`) : ''}`,
+          )
+        }
+      }
+      if (info.pendingApproval) {
+        line(
+          `${palette.warn('⏸')} 停在审批：${palette.accent(info.pendingApproval.tool)} ${palette.dim(`（${info.pendingApproval.approvalId}）`)}`,
+          true,
+        )
+      }
+      if (info.exitCode === EXIT_BLOCKED) {
+        line(palette.warn('⚠ 任务被中断或卡在审批上；改完配置可用 /resume 继续。'), true)
+      }
+      if (info.usage) {
+        const sep = palette.dim(' · ')
+        const duration =
+          info.durationMs >= 1000
+            ? `${(info.durationMs / 1000).toFixed(1)}s`
+            : `${info.durationMs}ms`
+        const outcome =
+          info.exitCode === 0
+            ? palette.success('✓')
+            : info.exitCode === EXIT_BLOCKED
+              ? palette.warn(`⚠ 退出 ${info.exitCode}`)
+              : palette.error(`✗ 退出 ${info.exitCode}`)
+        line(
+          `${palette.dim('✦')} ${palette.dim('轮次')} ${palette.accent(String(info.usage.rounds))}${sep}${palette.dim('工具调用')} ${palette.accent(String(info.usage.toolCalls))}${sep}${palette.dim('tokens')} ${palette.accent(`${info.usage.inputTokens}/${info.usage.outputTokens}`)}${sep}${palette.dim(`$${info.usage.costUsd.toFixed(4)}`)}${sep}${palette.dim(duration)}${sep}${outcome}`,
+        )
+      } else if (info.exitCode !== 0) {
+        line(palette.error(`✗ 退出码 ${info.exitCode}`), true)
+      }
+    },
     close() {
       if (closed) return
+      stopSpinner()
       flushAllProgress()
       closeAssistant()
       closed = true
@@ -508,6 +678,49 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   // 避免每个 delta 都变成一条 LogLine，造成视觉碎片和 O(delta × log) 重排。
   let lineOpen = false
   let onResize: (() => void) | undefined
+  const spinnerFrames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
+  const animate = options.animate ?? (base.isTty && process.stdout.isTTY === true)
+  const spinnerDelayMs = options.spinnerDelayMs ?? 180
+  let spinnerTimer: NodeJS.Timeout | undefined
+  let spinnerDelayTimer: NodeJS.Timeout | undefined
+  let spinnerActive = false
+  let spinnerFrameIndex = 0
+  let spinnerLabel = '等待模型响应'
+  let spinnerStartedAt = 0
+
+  const stopSpinner = (): void => {
+    spinnerActive = false
+    if (spinnerDelayTimer) clearTimeout(spinnerDelayTimer)
+    spinnerDelayTimer = undefined
+    if (spinnerTimer) clearInterval(spinnerTimer)
+    spinnerTimer = undefined
+  }
+  const startSpinner = (label?: string): void => {
+    if (label !== undefined) spinnerLabel = label
+    if (!animate || closed) return
+    if (spinnerActive) {
+      schedule()
+      return
+    }
+    spinnerActive = true
+    spinnerStartedAt = Date.now()
+    spinnerFrameIndex = 0
+    spinnerDelayTimer = setTimeout(() => {
+      spinnerDelayTimer = undefined
+      if (!spinnerActive || closed) return
+      schedule()
+      spinnerTimer = setInterval(() => {
+        spinnerFrameIndex += 1
+        schedule()
+      }, 90)
+      spinnerTimer.unref?.()
+    }, spinnerDelayMs)
+    spinnerDelayTimer.unref?.()
+  }
+  const updateSpinner = (label: string): void => {
+    spinnerLabel = label
+    if (spinnerActive) schedule()
+  }
 
   const size = (): { columns: number; rows: number } => ({
     columns: Math.max(20, options.columns ?? process.stdout.columns ?? 80),
@@ -624,6 +837,42 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 
     const payload = isRecord(item.payload) ? item.payload : {}
     const taskPrefix = item.taskId
+
+    switch (item.type) {
+      case 'agent.message_delta':
+        stopSpinner()
+        break
+      case 'task.status_changed':
+        if (payload.to === 'running') startSpinner('等待模型响应')
+        break
+      case 'tool.started':
+        startSpinner(`执行 ${typeof payload.tool === 'string' ? payload.tool : 'tool'}`)
+        break
+      case 'tool.completed':
+        startSpinner('等待模型响应')
+        break
+      case 'approval.required':
+        stopSpinner()
+        break
+      case 'approval.decided':
+        startSpinner('继续执行')
+        break
+      case 'validation.started':
+        updateSpinner('运行验证')
+        break
+      case 'retry.api':
+        startSpinner(
+          `请求失败，等待重试（${typeof payload.attempt === 'number' ? payload.attempt : '?'}/${typeof payload.maxRetries === 'number' ? payload.maxRetries : '?'}）`,
+        )
+        break
+      case 'task.completed':
+      case 'task.failed':
+      case 'task.cancelled':
+        stopSpinner()
+        break
+      default:
+        break
+    }
 
     if (item.type === 'agent.message_delta') {
       const turn = typeof payload.turn === 'number' ? payload.turn : 0
@@ -780,7 +1029,11 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     if (closed || (reading && !force)) return
     const { columns, rows } = size()
     const bodyRows = rows - 4
-    const header = fit(` mod-agent  ${options.workspace} · ${mode} · ${status} `, columns)
+    const spinnerFrame = spinnerFrames[spinnerFrameIndex % spinnerFrames.length] ?? '⠋'
+    const headerStatus = spinnerActive
+      ? `${spinnerFrame} ${status} · ${spinnerLabel} · ${((Date.now() - spinnerStartedAt) / 1000).toFixed(1)}s`
+      : status
+    const header = fit(` mod-agent  ${options.workspace} · ${mode} · ${headerStatus} `, columns)
     const divider = '─'.repeat(columns)
     // 只从尾部收集视口需要的行，渲染成本与可见行数成正比。
     const visible: Array<{ text: string; tone: LogLine['tone'] }> = []
@@ -848,6 +1101,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       if (status === text) return
       status = text
       writeTerminalTitle(base, terminalTitle(mode, status))
+      if (status === '运行中') startSpinner('等待模型响应')
+      else stopSpinner()
       schedule()
     },
     setMode(next) {
@@ -858,9 +1113,33 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     },
     getStatus: () => status,
     screen: 'fullscreen',
+    final(info) {
+      stopSpinner()
+      if (info.pendingApproval) {
+        append(
+          `停在审批：${info.pendingApproval.tool}（${info.pendingApproval.approvalId}）\n`,
+          'warn',
+        )
+      }
+      if (info.exitCode === EXIT_BLOCKED) {
+        append('任务被中断或卡在审批上；改完配置可用 /resume 继续。\n', 'warn')
+      }
+      if (info.usage) {
+        const duration =
+          info.durationMs >= 1000
+            ? `${(info.durationMs / 1000).toFixed(1)}s`
+            : `${info.durationMs}ms`
+        append(
+          `✦ 轮次 ${info.usage.rounds} · 工具调用 ${info.usage.toolCalls} · tokens ${info.usage.inputTokens}/${info.usage.outputTokens} · $${info.usage.costUsd.toFixed(4)} · ${duration} · ${info.exitCode === 0 ? '完成' : `退出 ${info.exitCode}`}\n`,
+          info.exitCode === 0 ? 'normal' : 'warn',
+        )
+      }
+      schedule()
+    },
     close(): void {
       if (closed) return
       closed = true
+      stopSpinner()
       if (timer) clearTimeout(timer)
       timer = undefined
       if (onResize) process.stdout.off('resize', onResize)

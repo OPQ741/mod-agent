@@ -101,7 +101,7 @@ export function createMcpStartupApprover(
 
     io.err(`\n${palette.warn('⚠')} ${tag} ${palette.accent('将启动外部 MCP server')}：\n`)
     const row = (label: string, value: string): void => {
-      io.err(`  ${palette.dim(label)} ${value}\n`)
+      io.err(`  ${palette.dim(label)}${value}\n`)
     }
     row('名称：', palette.accent(request.serverName))
     row('传输：', request.transport)

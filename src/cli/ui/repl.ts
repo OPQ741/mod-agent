@@ -97,15 +97,17 @@ export async function runRepl(options: ReplOptions): Promise<number> {
   const reportNotReady = (err: unknown): boolean => {
     if (!(err instanceof AppError)) return false
     if (err.code === 'MODEL_AUTH_FAILED') {
-      io.err(`${err.message}\n`)
+      emitErr(`${palette.error('✗')} ${err.message}`)
       if (err.details?.reason !== 'missing_credentials') {
-        io.err('运行 /doctor 查看后端与凭证状态；401/403 通常是 Key 无效或无权限。\n')
+        emitErr(
+          `${palette.warn('⚠')} 运行 ${palette.accent('/doctor')} 查看后端与凭证状态；401/403 通常是 Key 无效或无权限。`,
+        )
       }
       tui?.setStatus('未配置模型')
       return true
     }
     if (err.details?.reason === 'missing_model') {
-      io.err(`${err.message}\n`)
+      emitErr(`${palette.error('✗')} ${err.message}`)
       tui?.setStatus('未指定模型')
       return true
     }
@@ -389,10 +391,12 @@ export async function runRepl(options: ReplOptions): Promise<number> {
     }
     last = { taskId: result.taskId, result }
     tui?.setStatus(result.exitCode === EXIT_BLOCKED ? '待审批' : '就绪')
-    if (result.exitCode === EXIT_BLOCKED) {
-      io.err('任务被中断或卡在审批上；改完配置可用 /resume 继续。\n')
-    } else if (result.exitCode !== EXIT_OK) {
-      io.err(`任务未成功完成（退出码 ${result.exitCode}）。\n`)
+    if (typeof tui?.final !== 'function') {
+      if (result.exitCode === EXIT_BLOCKED) {
+        io.err('任务被中断或卡在审批上；改完配置可用 /resume 继续。\n')
+      } else if (result.exitCode !== EXIT_OK) {
+        io.err(`任务未成功完成（退出码 ${result.exitCode}）。\n`)
+      }
     }
   }
 }

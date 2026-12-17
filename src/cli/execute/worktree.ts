@@ -8,6 +8,7 @@ import path from 'node:path'
 
 import { EXIT_ERROR, EXIT_OK } from '../../runtime/driver'
 import type { CliIo } from '../io'
+import { createPalette, detectColorSupport } from '../ui/color'
 import {
   findRepoRoot,
   listWorktrees,
@@ -30,6 +31,7 @@ export async function executeWorktreeList(input: {
     input.io.err(`${err instanceof Error ? err.message : String(err)}\n`)
     return EXIT_ERROR
   }
+  const palette = createPalette(detectColorSupport(input.io))
 
   try {
     const items = await listWorktrees(repoRoot)
@@ -42,17 +44,18 @@ export async function executeWorktreeList(input: {
       return EXIT_OK
     }
     if (enriched.length === 0) {
-      input.io.out('（没有由 mod-agent 创建的 worktree）\n')
+      input.io.out(palette.dim('（没有由 mod-agent 创建的 worktree）\n'))
       return EXIT_OK
     }
     for (const item of enriched) {
-      input.io.out(`${item.path}\n`)
+      input.io.out(`${palette.path(item.path)}\n`)
       const state: string[] = []
       if (item.status.dirty) state.push(`${item.status.changedFiles} 个未提交改动`)
       if (item.status.unmergedCommits > 0) state.push(`${item.status.unmergedCommits} 个未合并提交`)
+      const stateText = state.length > 0 ? palette.warn(state.join(' / ')) : palette.success('干净')
       input.io.out(
-        `  分支 ${item.branch} · HEAD ${item.baseCommit.slice(0, 12)}` +
-          ` · ${state.length > 0 ? state.join(' / ') : '干净'}\n`,
+        `  ${palette.dim('分支')} ${palette.accent(item.branch)} ${palette.dim('· HEAD')} ${palette.dim(item.baseCommit.slice(0, 12))}` +
+          ` ${palette.dim('·')} ${stateText}\n`,
       )
     }
     return EXIT_OK
