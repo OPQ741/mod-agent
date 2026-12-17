@@ -36,7 +36,10 @@ export interface ApprovalResolution {
   by?: string
 }
 
-export type ApprovalResolver = (request: PendingApproval) => Promise<ApprovalResolution>
+export type ApprovalResolver = (
+  request: PendingApproval,
+  signal?: AbortSignal,
+) => Promise<ApprovalResolution>
 
 export interface DriveOptions {
   signal?: AbortSignal
@@ -130,12 +133,27 @@ export async function driveTask(
 
     // 等审批的时间要计入指标，否则报告里分不清耗在模型还是耗在人上。
     const stopTimer = runtime.metrics.startTimer('approval.blocked_ms')
-    let resolution: ApprovalResolution
+    let resolution: ApprovalResolution | undefined
     try {
-      resolution = await resolver(pendingApproval)
+      if (options.signal?.aborted) break
+      if (options.signal) {
+        resolution = await new Promise<ApprovalResolution | undefined>((resolve, reject) => {
+          const onAbort = (): void => resolve(undefined)
+          options.signal?.addEventListener('abort', onAbort, { once: true })
+          resolver(pendingApproval!, options.signal)
+            .then((value) => resolve(value))
+            .catch(reject)
+            .finally(() => options.signal?.removeEventListener('abort', onAbort))
+          if (options.signal?.aborted) onAbort()
+        })
+      } else {
+        resolution = await resolver(pendingApproval)
+      }
     } finally {
       stopTimer()
     }
+    // Cancellation wins a race with a late approval: never persist a late "allow".
+    if (!resolution || options.signal?.aborted) break
     const by = resolution.by ?? 'user'
     if (resolution.decision !== 'allowed') {
       await runtime.decideApproval(pendingApproval.approvalId, 'denied', by)
