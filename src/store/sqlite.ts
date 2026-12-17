@@ -522,13 +522,13 @@ export class SqliteStore implements Store {
       )
       for (const event of events) {
         insertEvent.run(
-            taskId,
-            event.seq,
-            event.type,
-            JSON.stringify(event.payload ?? {}),
-            event.parentCallId ?? null,
-            event.timestamp,
-          )
+          taskId,
+          event.seq,
+          event.type,
+          JSON.stringify(event.payload ?? {}),
+          event.parentCallId ?? null,
+          event.timestamp,
+        )
         maxSeq = Math.max(maxSeq, event.seq)
       }
       this.db.exec('COMMIT')
