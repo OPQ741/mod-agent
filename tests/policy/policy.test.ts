@@ -77,12 +77,12 @@ describe('policy/command: 复合命令拆分', () => {
   })
 
   it('转义的操作符和引号不参与命令拆分，末尾反斜杠保留', () => {
-    expect(splitCommandLine(String.raw`echo \\&\\& true && npm test`)).toEqual([
-      String.raw`echo \\&\\& true`,
+    expect(splitCommandLine(String.raw`echo \&\& true && npm test`)).toEqual([
+      String.raw`echo \&\& true`,
       'npm test',
     ])
-    expect(splitCommandLine(String.raw`echo "a\\" && b" && npm test`)).toEqual([
-      String.raw`echo "a\\" && b"`,
+    expect(splitCommandLine(String.raw`echo "a\" && b" && npm test`)).toEqual([
+      String.raw`echo "a\" && b"`,
       'npm test',
     ])
     expect(splitCommandLine('echo trailing\\')).toEqual(['echo trailing\\'])
