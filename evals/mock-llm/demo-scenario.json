@@ -1,0 +1,14 @@
+{
+  "turns": [
+    { "tool": "repo.read_file", "input": { "path": "{{root}}/src/math.js" } },
+    {
+      "tool": "repo.edit_file",
+      "input": {
+        "path": "{{root}}/src/math.js",
+        "oldString": "return a - b",
+        "newString": "return a + b"
+      }
+    },
+    { "text": "已修复 src/math.js：add 函数原实现为 a - b，已改为 a + b。" }
+  ]
+}

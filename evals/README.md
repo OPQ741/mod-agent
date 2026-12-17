@@ -17,10 +17,43 @@ pnpm run eval
 `pnpm run eval` 走 `--script` 离线回放，不经过 HTTP 与 Provider 协议适配层。`mock-llm/` 用一个本地 HTTP 服务模拟大模型接口，覆盖这段链路：
 
 ```bash
-pnpm run eval:mock    # 构建后跑 7 个场景；同样离线、不需要真实 API Key
+pnpm run eval:mock    # 构建后跑 19 个场景；同样离线、不需要真实 API Key
 ```
 
-- `server.mjs`：Mock 大模型服务，同时兼容 OpenAI（`/v1/chat/completions`）与 Anthropic（`/v1/messages`），支持 SSE 流式、非流式、工具调用分片、鉴权校验（错误 Key 返回 401）与 429 限流注入。按请求里已有的 assistant 轮次推进固定剧本：`repo.read_file` → `repo.edit_file` → 最终文本。可独立启动手动调试：`node evals/mock-llm/server.mjs --port 8787 --workspace <dir> --key <virtual-key>`。
-- `run.mjs`：runner。逐场景真实执行 `node dist/cli/main.js`，虚拟 Key 只通过环境变量注入（与仓库安全约定一致，不走命令行参数），每个场景独立临时工作区与 HOME；断言退出码、stdout JSON、工作区文件以及 mock 收到的请求体/请求头。stdout 输出 JSON 摘要，stderr 输出人读结果，失败退出码 1。
+- `server.mjs`：Mock 大模型服务，同时兼容 OpenAI（`/v1/chat/completions`）与 Anthropic（`/v1/messages`），支持 SSE 流式、非流式、工具调用分片、鉴权校验（错误 Key 返回 401）与 429 限流注入。默认剧本按请求里已有的 assistant 轮次推进：`repo.read_file` → `repo.edit_file` → 最终文本；也可以用 `scenario`（独立运行为 `--scenario <file>`）传入自定义 turn 数组，逐轮返回 `{"tool":"...","input":{...}}` / `{"text":"..."}` / `{"type":"error","status":429,...}`，`{{root}}` 会替换成工作区绝对路径。
+- `run.mjs`：runner。逐场景真实执行 `node dist/cli/main.js`，虚拟 Key 只通过环境变量或临时 HOME 的 `~/.mod/credentials.json` 注入，每个场景独立临时工作区与 HOME；断言退出码、stdout JSON、工作区文件以及 mock 收到的请求体/请求头。前 7 个场景用命令行参数覆盖模型配置，第 8–19 个场景只写临时 `~/.mod/settings.json`（`activeProfile` + `profiles`）与 `~/.mod/credentials.json`，验证配置驱动的模型档案、权限规则 `allow` / `deny` / `ask`、计划模式、命令审批、路径逃逸与 bypass-immune 路径。stdout 输出 JSON 摘要，stderr 输出人读结果，失败退出码 1。
+- `demo-scenario.json`：独立运行时的剧本示例（`read_file` → `edit_file` → 最终文本）。
 
-新增场景时在 `run.mjs` 的 `scenarios` 数组里追加一项，断言用户可观察结果（退出码、文件、模型实际收到的内容），不要断言内部实现细节。
+### 配置到本机 `~/.mod/settings.json` 手动使用
+
+把本地 mock 服务登记成模型档案（不改 `activeProfile`，需要时用 `mod models use mock` 切换）：
+
+```json
+{
+  "profiles": {
+    "mock": {
+      "provider": "openai-compat",
+      "model": "mock-gpt",
+      "baseUrl": "http://127.0.0.1:8787/v1",
+      "authRequired": true,
+      "allowPrivateNetwork": true
+    },
+    "mock-anthropic": {
+      "provider": "anthropic",
+      "model": "mock-claude",
+      "baseUrl": "http://127.0.0.1:8787",
+      "authRequired": true,
+      "allowPrivateNetwork": true
+    }
+  }
+}
+```
+
+在 `~/.mod/credentials.json` 里给两个档案各写一个虚拟 Key（槽位名即档案 ID，值与 `--key` 一致，默认 `sk-mock-mod-agent-0000`），然后启动服务并指定工作区：
+
+```bash
+node evals/mock-llm/server.mjs --port 8787 --workspace <被操作的工作区> --scenario evals/mock-llm/demo-scenario.json
+mod models use mock      # 或 mock-anthropic
+```
+
+新增场景时在 `run.mjs` 的 `scenarios` 数组里追加一项（`turns` + `settings` + `credentials` + `check`），断言用户可观察结果（退出码、文件、模型实际收到的内容），不要断言内部实现细节。

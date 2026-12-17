@@ -170,6 +170,9 @@ async function runCase(testCase, deps) {
           )
         }
       }
+      if (expect.validationSkipped === true && parsed.validation !== undefined) {
+        failures.push(`期望没有改动时跳过自动验证，实际得到 ${parsed.validation?.status}`)
+      }
     }
 
     for (const [rel, content] of Object.entries(expect.files ?? {})) {

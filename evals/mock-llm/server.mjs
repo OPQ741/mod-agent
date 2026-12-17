@@ -7,17 +7,25 @@
  * - Anthropic：  POST /v1/messages（SSE 流式 + 非流式）
  * - GET /v1/models（供 `mod models` 之类的探测用）
  *
- * 固定剧本（按请求里已有的 assistant 轮次推进）：
+ * 固定剧本（未传 `scenario` 时，按请求里已有的 assistant 轮次推进）：
  *   第 0 轮 → tool_call: repo.read_file 读取 <workspace>/src/math.js
  *   第 1 轮 → tool_call: repo.edit_file 把 "return a - b" 改成 "return a + b"
  *   第 2 轮 → 最终文本（根据磁盘上文件是否真的被修复来决定措辞）
+ *
+ * 自定义剧本：`startMockServer({ scenario })` / 命令行 `--scenario <file>` 传入 turn 数组，
+ * 按请求里 assistant 轮次逐个返回，超出后重复最后一个 turn。每个 turn 支持三种形状：
+ *   { "tool": "repo.read_file", "input": { ... }, "id": "call_1" }   // 或 { type: 'tool_call', name, input }
+ *   { "text": "最终回答" }                                            // 或 { type: 'text', text }
+ *   { "type": "error", "status": 429, "message": "rate limited" }     // 注入 HTTP 错误
+ * 这样同一个 mock 服务可以驱动任意工具调用、权限拒绝、路径逃逸等 e2e 场景。
  *
  * 鉴权：OpenAI 校验 `Authorization: Bearer <apiKey>`，Anthropic 校验 `x-api-key: <apiKey>`；
  * 不匹配返回 401，用于验证 CLI 的鉴权失败路径。`failNext(n)` 让接下来 n 个推理请求返回 429，
  * 用于验证网关退避重试。
  *
- * 独立运行（手动调试 CLI 时用）：
- *   node evals/mock-llm/server.mjs --port 8787 --workspace <dir> --key sk-mock-demo
+ * 独立运行（手动调试 CLI 时用，配合 ~/.mod/settings.json 里的 mock 档案）：
+ *   node evals/mock-llm/server.mjs --port 8787 --workspace <dir> --key sk-mock-mod-agent-0000
+ *   node evals/mock-llm/server.mjs --port 8787 --scenario evals/mock-llm/demo-scenario.json
  */
 import http from 'node:http'
 import fs from 'node:fs'
@@ -27,10 +35,62 @@ import { fileURLToPath } from 'node:url'
 
 const DEFAULT_KEY = 'sk-mock-mod-agent-0000'
 
+/** 把 turn 简写归一化成内部形状；形状非法时启动即报错，不等到请求进来才 500。 */
+function normalizeTurn(turn, index) {
+  if (turn === null || typeof turn !== 'object' || Array.isArray(turn)) {
+    throw new Error(`mock scenario[${index}] must be an object`)
+  }
+  const type =
+    typeof turn.type === 'string'
+      ? turn.type
+      : typeof turn.text === 'string'
+        ? 'text'
+        : typeof turn.tool === 'string' || typeof turn.name === 'string'
+          ? 'tool_call'
+          : undefined
+
+  if (type === 'text') {
+    const text = turn.text ?? turn.content
+    if (typeof text !== 'string') throw new Error(`mock scenario[${index}] text turn needs "text"`)
+    return { kind: 'text', text }
+  }
+  if (type === 'tool_call') {
+    const name = turn.tool ?? turn.name
+    if (typeof name !== 'string' || name.length === 0) {
+      throw new Error(`mock scenario[${index}] tool_call turn needs "tool" or "name"`)
+    }
+    const input = turn.input ?? turn.arguments ?? {}
+    if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+      throw new Error(`mock scenario[${index}] tool_call "input" must be an object`)
+    }
+    return {
+      kind: 'tool_call',
+      call: {
+        ...(typeof turn.id === 'string' && turn.id.length > 0 ? { id: turn.id } : {}),
+        name,
+        input,
+      },
+    }
+  }
+  if (type === 'error') {
+    const status = Number.isInteger(turn.status) ? turn.status : 500
+    return {
+      kind: 'error',
+      status,
+      message: typeof turn.message === 'string' ? turn.message : 'mock injected error',
+      errorType: typeof turn.errorType === 'string' ? turn.errorType : 'server_error',
+    }
+  }
+  throw new Error(`mock scenario[${index}] has unsupported shape: ${JSON.stringify(turn)}`)
+}
+
 export function startMockServer(options = {}) {
   const apiKey = options.apiKey ?? DEFAULT_KEY
   const workspace = options.workspace ?? process.cwd()
   const logFile = options.logFile ?? null
+  const scenario = Array.isArray(options.scenario)
+    ? options.scenario.map((turn, index) => normalizeTurn(turn, index))
+    : null
   const targetFile = path.join(workspace, 'src', 'math.js')
 
   /** @type {Array<Record<string, unknown>>} */
@@ -57,6 +117,23 @@ export function startMockServer(options = {}) {
   function planTurn(body) {
     const messages = Array.isArray(body.messages) ? body.messages : []
     const assistantTurns = messages.filter((m) => m?.role === 'assistant').length
+
+    // 显式传入剧本：按 assistant 轮次取对应 turn，超出后重复最后一个（方便测预算/循环）。
+    if (scenario && scenario.length > 0) {
+      const turn = scenario[Math.min(assistantTurns, scenario.length - 1)]
+      if (turn.kind === 'tool_call') {
+        return {
+          kind: 'tool_call',
+          call: {
+            id: turn.call.id ?? `call_mock_${assistantTurns + 1}`,
+            name: turn.call.name,
+            input: turn.call.input,
+          },
+        }
+      }
+      return turn
+    }
+
     const fixed = readTarget().includes('return a + b')
 
     if (assistantTurns === 0) {
@@ -442,6 +519,10 @@ export function startMockServer(options = {}) {
       const model = typeof body.model === 'string' ? body.model : 'mock-model'
       const stream = body.stream === true
       const turn = planTurn(body)
+      if (turn.kind === 'error') {
+        sendJson(res, turn.status, { error: { message: turn.message, type: turn.errorType } })
+        return
+      }
       const rawBody = JSON.stringify(body)
       const id = `${isAnthropic ? 'msg' : 'chatcmpl'}_mock_${seq}`
 
@@ -484,6 +565,18 @@ export function startMockServer(options = {}) {
 
 /* --------------------------- 独立运行入口 --------------------------- */
 
+/** 独立运行的剧本文件里可以写 `{{root}}`，启动时替换成 `--workspace` 的绝对路径。 */
+function replaceRootPlaceholder(value, workspace) {
+  if (typeof value === 'string') return value.split('{{root}}').join(workspace)
+  if (Array.isArray(value)) return value.map((item) => replaceRootPlaceholder(item, workspace))
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, replaceRootPlaceholder(item, workspace)]),
+    )
+  }
+  return value
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
   const args = process.argv.slice(2)
@@ -495,12 +588,25 @@ if (isMain) {
   const workspace = getArg('--workspace', process.cwd())
   const apiKey = getArg('--key', process.env.MOCK_API_KEY ?? DEFAULT_KEY)
   const logFile = getArg('--log', null)
+  const scenarioFile = getArg('--scenario', null)
+  let scenario
+  if (scenarioFile) {
+    const parsed = JSON.parse(fs.readFileSync(scenarioFile, 'utf8'))
+    const turns = Array.isArray(parsed) ? parsed : parsed?.turns
+    if (!Array.isArray(turns) || turns.length === 0) {
+      throw new Error(`${scenarioFile} 必须是 turn 数组，或 { "turns": [...] }`)
+    }
+    scenario = replaceRootPlaceholder(turns, workspace)
+  }
 
-  const mock = startMockServer({ apiKey, workspace, logFile })
+  const mock = startMockServer({ apiKey, workspace, logFile, scenario })
   const { url } = await mock.listen(port)
   process.stdout.write(`mock-llm listening on ${url}\n`)
   process.stdout.write(`  OpenAI-compatible base URL: ${url}/v1\n`)
   process.stdout.write(`  Anthropic base URL:         ${url}\n`)
   process.stdout.write(`  API key:                    ${apiKey}\n`)
   process.stdout.write(`  workspace:                  ${workspace}\n`)
+  process.stdout.write(
+    `  scenario:                   ${scenarioFile ?? '(默认 read → edit → final)'}\n`,
+  )
 }

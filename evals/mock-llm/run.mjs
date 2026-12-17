@@ -5,7 +5,10 @@
  * 与 `evals/run.mjs` 的区别：
  * - `pnpm run eval` 走 `--script`（ScriptedProvider），跳过 HTTP 与协议适配层；
  * - 本脚本走真实 HTTP + SSE，覆盖 `openai-compat` / `anthropic` 两个 provider 的请求拼装、
- *   流式分片解析、工具调用回灌、鉴权失败与 429 重试，不联网、不用真实 API Key。
+ *   流式分片解析、工具调用回灌、鉴权失败与 429 重试，不联网、不用真实 API Key；
+ * - 从 8 号场景起改为"配置在 settings.json 的 mock 档案"驱动（activeProfile + profiles +
+ *   credentials.json），不再用 --provider / --base-url / --model 命令行参数，
+ *   顺带验证 ~/.mod 配置文件加载、权限规则（allow / deny / ask）、计划模式、路径守卫与命令审批。
  *
  * 每个场景独立临时工作区（src/math.js 带 bug）与独立 HOME，不读取也不写真实 ~/.mod。
  * 用法：pnpm run eval:mock（或 dist 已构建时 node evals/mock-llm/run.mjs）
@@ -43,14 +46,22 @@ const PACKAGE_JSON = JSON.stringify(
 
 const runRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mod-mock-eval-'))
 
-function makeWorkspace(name) {
-  const workspace = path.join(runRoot, name, 'workspace')
+function makeWorkspace(name, extraFiles = {}) {
+  const caseDir = path.join(runRoot, name)
+  const workspace = path.join(caseDir, 'workspace')
   fs.mkdirSync(path.join(workspace, 'src'), { recursive: true })
   fs.mkdirSync(path.join(workspace, 'test'), { recursive: true })
   fs.writeFileSync(path.join(workspace, 'src', 'math.js'), BUGGY_MATH, 'utf8')
   fs.writeFileSync(path.join(workspace, 'test', 'math.test.js'), TEST_FILE, 'utf8')
   fs.writeFileSync(path.join(workspace, 'package.json'), PACKAGE_JSON, 'utf8')
-  const home = path.join(runRoot, name, 'home')
+  // 工作区外的文件：给路径逃逸用例验证 PathGuard 用
+  fs.writeFileSync(path.join(caseDir, 'outside-secret.txt'), 'TOP_SECRET_OUTSIDE\n', 'utf8')
+  for (const [rel, content] of Object.entries(extraFiles)) {
+    const target = path.join(workspace, rel)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, content, 'utf8')
+  }
+  const home = path.join(caseDir, 'home')
   fs.mkdirSync(home, { recursive: true })
   return { workspace, home }
 }
@@ -83,6 +94,7 @@ function runCli(args, { cwd, env }) {
 function baseEnv(home, extra = {}) {
   const env = { ...process.env }
   delete env.MOD_AGENT_PROVIDER
+  delete env.MOD_AGENT_MANAGED_SETTINGS
   delete env.OPENAI_BASE_URL
   delete env.ANTHROPIC_BASE_URL
   delete env.OPENAI_API_KEY
@@ -104,7 +116,25 @@ function expect(failures, condition, message) {
   if (!condition) failures.push(message)
 }
 
-/** 组装一次 headless CLI 调用的通用参数；各场景只覆盖差异项。 */
+/** 递归替换 turn 模板里的 `{{root}}`。 */
+function replaceTemplates(value, replacements) {
+  if (typeof value === 'string') {
+    let out = value
+    for (const [key, replacement] of Object.entries(replacements)) {
+      out = out.split(`{{${key}}}`).join(replacement)
+    }
+    return out
+  }
+  if (Array.isArray(value)) return value.map((item) => replaceTemplates(item, replacements))
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, replaceTemplates(item, replacements)]),
+    )
+  }
+  return value
+}
+
+/** 组装一次 headless CLI 调用的通用参数（命令行覆盖方式）；各场景只覆盖差异项。 */
 function cliArgs({
   workspace,
   baseUrl,
@@ -136,6 +166,78 @@ function cliArgs({
     '--no-tui',
   ]
 }
+
+/**
+ * 只依赖 ~/.mod/settings.json 的调用参数：不给 --provider / --base-url / --model / --permission-mode，
+ * 全部由 user settings 层与 activeProfile 决定。
+ */
+function settingsArgs(ctx, { prompt = '修复 src/math.js 中的 add 函数并说明修改' } = {}) {
+  return ['-C', ctx.workspace, '-p', prompt, '--bare', '--output-format', 'json', '--no-tui']
+}
+
+/** 生成用户级 settings.json：activeProfile 指向本地 mock 档案（OpenAI 兼容协议）。 */
+function mockProfileSettings(baseUrl, extra = {}) {
+  return {
+    activeProfile: 'mock',
+    profiles: {
+      mock: {
+        provider: 'openai-compat',
+        model: 'mock-gpt',
+        baseUrl: `${baseUrl}/v1`,
+        authRequired: true,
+        allowPrivateNetwork: true,
+      },
+    },
+    mode: 'edit',
+    permissionMode: 'acceptEdits',
+    ...extra,
+  }
+}
+
+/** 生成用户级 settings.json：activeProfile 指向本地 mock 档案（Anthropic 协议）。 */
+function mockAnthropicSettings(baseUrl, extra = {}) {
+  return {
+    activeProfile: 'mock-anthropic',
+    profiles: {
+      'mock-anthropic': {
+        provider: 'anthropic',
+        model: 'mock-claude',
+        baseUrl,
+        authRequired: true,
+        allowPrivateNetwork: true,
+      },
+    },
+    mode: 'edit',
+    permissionMode: 'acceptEdits',
+    ...extra,
+  }
+}
+
+const READ_EDIT_FINAL_TURNS = [
+  { tool: 'repo.read_file', input: { path: '{{root}}/src/math.js' } },
+  {
+    tool: 'repo.edit_file',
+    input: {
+      path: '{{root}}/src/math.js',
+      oldString: 'return a - b',
+      newString: 'return a + b',
+    },
+  },
+  { text: '已修复 src/math.js：add 函数原实现为 a - b，已改为 a + b。' },
+]
+
+const DENIED_EDIT_TURNS = [
+  { tool: 'repo.read_file', input: { path: '{{root}}/src/math.js' } },
+  {
+    tool: 'repo.edit_file',
+    input: {
+      path: '{{root}}/src/math.js',
+      oldString: 'return a - b',
+      newString: 'return a + b',
+    },
+  },
+  { text: '修改被权限策略拒绝，文件保持原样。' },
+]
 
 /* ------------------------------- 场景 ------------------------------- */
 
@@ -408,31 +510,478 @@ const scenarios = [
       expect(failures, ctx.mathJs.includes('return a + b'), `math.js 未被修复：${ctx.mathJs}`)
     },
   },
+  {
+    name: '8-settings-profile-openai',
+    // 不带任何模型/端点命令行参数，全部来自临时 HOME 的 ~/.mod/settings.json + credentials.json
+    turns: READ_EDIT_FINAL_TURNS,
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.json?.subtype === 'success',
+        `subtype 应为 success，实际 ${ctx.json?.subtype}`,
+      )
+      expect(failures, ctx.mathJs.includes('return a + b'), `math.js 未被修复：${ctx.mathJs}`)
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('已修复'),
+        `result 应包含「已修复」：${ctx.json?.result}`,
+      )
+      const reqs = ctx.requests
+      expect(failures, reqs.length === 3, `mock 应收到 3 次请求，实际 ${reqs.length}`)
+      expect(
+        failures,
+        reqs.every((r) => r.path === '/v1/chat/completions' && r.authOk === true),
+        '应走 /v1/chat/completions 且凭证取自 credentials.json 的 mock 槽位',
+      )
+      expect(
+        failures,
+        reqs.every((r) => r.body.model === 'mock-gpt'),
+        `请求体 model 应来自 settings.json 档案：${reqs[0]?.body.model}`,
+      )
+    },
+  },
+  {
+    name: '9-settings-profile-anthropic',
+    turns: READ_EDIT_FINAL_TURNS,
+    settings: (ctx) => mockAnthropicSettings(ctx.baseUrl),
+    credentials: () => ({ 'mock-anthropic': API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.json?.subtype === 'success',
+        `subtype 应为 success，实际 ${ctx.json?.subtype}`,
+      )
+      expect(failures, ctx.mathJs.includes('return a + b'), `math.js 未被修复：${ctx.mathJs}`)
+      const reqs = ctx.requests
+      expect(failures, reqs.length === 3, `mock 应收到 3 次请求，实际 ${reqs.length}`)
+      expect(
+        failures,
+        reqs.every((r) => r.path === '/v1/messages' && r.authOk === true),
+        '应走 /v1/messages 且 x-api-key 来自 credentials.json 的 mock-anthropic 槽位',
+      )
+      expect(
+        failures,
+        reqs.every((r) => r.body.model === 'mock-claude'),
+        `请求体 model 应来自 settings.json 档案：${reqs[0]?.body.model}`,
+      )
+    },
+  },
+  {
+    name: '10-settings-allow-rule-headless',
+    // default 档在无 TTY 下默认拒绝，但 permissions.allow 显式放行了 repo.edit_file
+    turns: READ_EDIT_FINAL_TURNS,
+    settings: (ctx) =>
+      mockProfileSettings(ctx.baseUrl, {
+        permissionMode: 'default',
+        permissions: { allow: ['repo.edit_file'], ask: [], deny: [] },
+      }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.json?.subtype === 'success',
+        `subtype 应为 success：${ctx.json?.subtype}`,
+      )
+      expect(failures, ctx.mathJs.includes('return a + b'), `math.js 应被 allow 规则放行的编辑修复`)
+      expect(
+        failures,
+        !Array.isArray(ctx.json?.permission_denials) || ctx.json.permission_denials.length === 0,
+        `不应有权限拒绝：${JSON.stringify(ctx.json?.permission_denials)}`,
+      )
+      expect(
+        failures,
+        ctx.requests.length === 3,
+        `mock 应收到 3 次请求，实际 ${ctx.requests.length}`,
+      )
+    },
+  },
+  {
+    name: '11-settings-deny-rule-beats-accept-edits',
+    // deny 永远优先：即使 permissionMode=acceptEdits 也拒绝编辑
+    turns: DENIED_EDIT_TURNS,
+    settings: (ctx) =>
+      mockProfileSettings(ctx.baseUrl, {
+        permissionMode: 'acceptEdits',
+        permissions: { allow: [], ask: [], deny: ['repo.edit_file'] },
+      }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(failures, ctx.code === 0, `退出码应为 0（任务完成），实际 ${ctx.code}`)
+      expect(failures, ctx.mathJs.includes('return a - b'), `deny 规则应阻止编辑：${ctx.mathJs}`)
+      expect(
+        failures,
+        Array.isArray(ctx.json?.permission_denials) &&
+          ctx.json.permission_denials.some((d) => d.toolName === 'repo.edit_file'),
+        `permission_denials 应记录 repo.edit_file：${JSON.stringify(ctx.json?.permission_denials)}`,
+      )
+      expect(
+        failures,
+        ctx.requests[2]?.lastToolResultText?.includes('TOOL_PERMISSION_DENIED') ?? false,
+        `模型应收到 TOOL_PERMISSION_DENIED：${JSON.stringify(ctx.requests[2]?.lastToolResultText)}`,
+      )
+    },
+  },
+  {
+    name: '12-settings-ask-rule-headless-denied',
+    // ask 规则在 headless（无审批人）下不能自动放行：审批被拒，任务停在 approval_required
+    turns: DENIED_EDIT_TURNS,
+    settings: (ctx) =>
+      mockProfileSettings(ctx.baseUrl, {
+        permissionMode: 'acceptEdits',
+        permissions: { allow: [], ask: ['repo.edit_file'], deny: [] },
+      }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(failures, ctx.code === 2, `退出码应为 2（审批被拒），实际 ${ctx.code}`)
+      expect(
+        failures,
+        ctx.json?.subtype === 'approval_required',
+        `subtype 应为 approval_required，实际 ${ctx.json?.subtype}`,
+      )
+      expect(
+        failures,
+        ctx.mathJs.includes('return a - b'),
+        `ask 规则不应自动放行编辑：${ctx.mathJs}`,
+      )
+      expect(
+        failures,
+        ctx.json?.pending_approval?.tool === 'repo.edit_file',
+        `pending_approval.tool 应为 repo.edit_file：${JSON.stringify(ctx.json?.pending_approval)}`,
+      )
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('Explicit ask rule'),
+        `result 应说明 ask 规则命中：${ctx.json?.result}`,
+      )
+      expect(
+        failures,
+        ctx.requests.length === 2,
+        `编辑在审批阶段被拦下，不应有第 3 次请求：${ctx.requests.length}`,
+      )
+    },
+  },
+  {
+    name: '13-settings-plan-mode-readonly',
+    // mode=plan 时写工具直接从工具表过滤掉，即使 permissionMode=bypassPermissions
+    turns: DENIED_EDIT_TURNS,
+    settings: (ctx) =>
+      mockProfileSettings(ctx.baseUrl, { mode: 'plan', permissionMode: 'bypassPermissions' }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(failures, ctx.code === 0, `退出码应为 0（任务完成），实际 ${ctx.code}`)
+      expect(failures, ctx.mathJs.includes('return a - b'), `plan 模式应保持只读：${ctx.mathJs}`)
+      const toolResult = String(ctx.requests[2]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        toolResult.includes('not available in the current task mode'),
+        `模型应收到写工具不可用的说明：${toolResult}`,
+      )
+      expect(
+        failures,
+        Array.isArray(ctx.json?.permission_denials) &&
+          ctx.json.permission_denials.some((d) => d.toolName === 'repo.edit_file'),
+        `permission_denials 应记录被模式过滤的 repo.edit_file：${JSON.stringify(ctx.json?.permission_denials)}`,
+      )
+    },
+  },
+  {
+    name: '14-command-run-allow-rule',
+    // default 档 + 精确 allow 规则放行 command.run，命令真实执行并写出 out.txt
+    files: {
+      'scripts/touch.mjs': `import { writeFileSync } from "node:fs"\nwriteFileSync("out.txt", "ok\\n")\n`,
+    },
+    turns: [
+      {
+        tool: 'command.run',
+        input: {
+          executable: 'node',
+          args: ['scripts/touch.mjs'],
+          cwd: '{{root}}',
+          reason: 'e2e allowed command',
+        },
+      },
+      { text: '命令已执行，out.txt 已生成。' },
+    ],
+    settings: (ctx) =>
+      mockProfileSettings(ctx.baseUrl, {
+        permissionMode: 'default',
+        permissions: { allow: ['command.run(node scripts/touch.mjs)'], ask: [], deny: [] },
+      }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.json?.subtype === 'success',
+        `subtype 应为 success：${ctx.json?.subtype}`,
+      )
+      expect(
+        failures,
+        ctx.read('out.txt') === 'ok\n',
+        `out.txt 应为 ok\\n：${JSON.stringify(ctx.read('out.txt'))}`,
+      )
+      expect(
+        failures,
+        ctx.requests.length === 2,
+        `mock 应收到 2 次请求，实际 ${ctx.requests.length}`,
+      )
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('命令已执行'),
+        `result 应为最终文本：${ctx.json?.result}`,
+      )
+    },
+  },
+  {
+    name: '15-command-run-denied-headless',
+    // 没有 allow 规则：acceptEdits 下 command 风险需要确认，headless 无审批人 → 拒绝且命令未执行
+    files: {
+      'scripts/touch.mjs': `import { writeFileSync } from "node:fs"\nwriteFileSync("out.txt", "ok\\n")\n`,
+    },
+    turns: [
+      {
+        tool: 'command.run',
+        input: {
+          executable: 'node',
+          args: ['scripts/touch.mjs'],
+          cwd: '{{root}}',
+          reason: 'e2e denied command',
+        },
+      },
+      { text: '命令被权限策略拒绝。' },
+    ],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl, { permissionMode: 'acceptEdits' }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(failures, ctx.code === 2, `退出码应为 2（审批被拒），实际 ${ctx.code}`)
+      expect(
+        failures,
+        ctx.json?.subtype === 'approval_required',
+        `subtype 应为 approval_required，实际 ${ctx.json?.subtype}`,
+      )
+      expect(failures, ctx.read('out.txt') === undefined, '命令不应被执行（out.txt 不应存在）')
+      expect(
+        failures,
+        ctx.json?.pending_approval?.tool === 'command.run',
+        `pending_approval.tool 应为 command.run：${JSON.stringify(ctx.json?.pending_approval)}`,
+      )
+      expect(
+        failures,
+        ctx.requests.length === 1,
+        `命令未被放行，不应有第 2 次请求：${ctx.requests.length}`,
+      )
+      expect(
+        failures,
+        ctx.stderr.includes('非交互环境：拒绝 command.run'),
+        `stderr 应说明非交互环境拒绝：${ctx.stderr.slice(-300)}`,
+      )
+    },
+  },
+  {
+    name: '16-path-escape-blocked',
+    // 即使 bypassPermissions，读工作区外的文件也要被 PathGuard 拦下且不泄露内容
+    turns: [
+      { tool: 'repo.read_file', input: { path: '{{root}}/../outside-secret.txt' } },
+      { text: '路径在工作区外，读取被拒绝。' },
+    ],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl, { permissionMode: 'bypassPermissions' }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      const toolResult = String(ctx.requests[1]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        toolResult.includes('PATH_POLICY_VIOLATION'),
+        `模型应收到 PATH_POLICY_VIOLATION：${toolResult}`,
+      )
+      expect(failures, !toolResult.includes('TOP_SECRET_OUTSIDE'), '工作区外文件内容不应泄露给模型')
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('路径在工作区外'),
+        `result 应为最终文本：${ctx.json?.result}`,
+      )
+    },
+  },
+  {
+    name: '17-bypass-immune-env-denied',
+    // .env 属于 bypass-immune 路径：bypassPermissions 也不能读
+    files: { '.env': 'API_KEY=topsecret\n' },
+    turns: [
+      { tool: 'repo.read_file', input: { path: '{{root}}/.env' } },
+      { text: '凭据文件被禁止读取。' },
+    ],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl, { permissionMode: 'bypassPermissions' }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(failures, ctx.code === 0, `退出码应为 0（任务完成），实际 ${ctx.code}`)
+      const toolResult = String(ctx.requests[1]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        toolResult.includes('TOOL_PERMISSION_DENIED') || toolResult.includes('bypass-immune'),
+        `模型应收到权限拒绝：${toolResult}`,
+      )
+      expect(failures, !toolResult.includes('topsecret'), '.env 内容不应泄露给模型')
+      expect(
+        failures,
+        Array.isArray(ctx.json?.permission_denials) &&
+          ctx.json.permission_denials.some((d) => d.toolName === 'repo.read_file'),
+        `permission_denials 应记录 repo.read_file：${JSON.stringify(ctx.json?.permission_denials)}`,
+      )
+    },
+  },
+  {
+    name: '18-unknown-tool-call',
+    // 模型调用不存在的工具：执行器回 TOOL_NOT_FOUND 给模型，任务继续到最终回答
+    turns: [{ tool: 'repo.no_such_tool', input: {} }, { text: '工具不存在，已结束。' }],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(failures, ctx.code === 0, `退出码应为 0，实际 ${ctx.code}`)
+      expect(
+        failures,
+        ctx.requests.length === 2,
+        `mock 应收到 2 次请求，实际 ${ctx.requests.length}`,
+      )
+      expect(
+        failures,
+        ctx.requests[1]?.lastToolResultText?.includes('TOOL_NOT_FOUND') ?? false,
+        `模型应收到 TOOL_NOT_FOUND：${JSON.stringify(ctx.requests[1]?.lastToolResultText)}`,
+      )
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('工具不存在'),
+        `result 应为最终文本：${ctx.json?.result}`,
+      )
+    },
+  },
+  {
+    name: '19-openai-injected-400-error',
+    // 剧本注入 HTTP 400：CLI 不重试、直接失败并带上 mock 的错误信息
+    turns: [
+      {
+        type: 'error',
+        status: 400,
+        message: 'bad request from mock',
+        errorType: 'invalid_request_error',
+      },
+    ],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(failures, ctx.code === 1, `退出码应为 1，实际 ${ctx.code}`)
+      expect(failures, ctx.json?.is_error === true, 'json 输出应标记 is_error')
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('HTTP 400'),
+        `result 应包含 HTTP 400：${ctx.json?.result}`,
+      )
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('bad request from mock'),
+        `result 应包含 mock 的错误信息：${ctx.json?.result}`,
+      )
+      expect(failures, ctx.requests.length === 1, `400 不应重试，实际请求数 ${ctx.requests.length}`)
+    },
+  },
 ]
 
 /* ------------------------------- 执行 ------------------------------- */
 
 async function runScenario(def) {
-  const { workspace, home } = makeWorkspace(def.name)
+  const { workspace, home } = makeWorkspace(def.name, def.files ?? {})
+  const turns = def.turns
+    ? replaceTemplates(typeof def.turns === 'function' ? def.turns({ workspace }) : def.turns, {
+        root: workspace,
+      })
+    : undefined
   const scenarioMock = startMockServer({
     apiKey: API_KEY,
     workspace,
     logFile: path.join(runRoot, def.name, 'mock-requests.jsonl'),
+    ...(turns ? { scenario: turns } : {}),
   })
   const { url: scenarioUrl } = await scenarioMock.listen(0)
   if (def.before) def.before(scenarioMock)
 
-  const args = def.args({ workspace, baseUrl: scenarioUrl })
-  const env = baseEnv(home, def.env ? def.env() : {})
+  const meta = { workspace, home, baseUrl: scenarioUrl }
+  const settings = typeof def.settings === 'function' ? def.settings(meta) : def.settings
+  if (settings) {
+    const dir = path.join(home, '.mod')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(
+      path.join(dir, 'settings.json'),
+      `${JSON.stringify(settings, null, 2)}\n`,
+      'utf8',
+    )
+  }
+  const credentials =
+    typeof def.credentials === 'function' ? def.credentials(meta) : def.credentials
+  if (credentials) {
+    const dir = path.join(home, '.mod')
+    fs.mkdirSync(dir, { recursive: true })
+    fs.writeFileSync(
+      path.join(dir, 'credentials.json'),
+      `${JSON.stringify(credentials, null, 2)}\n`,
+      'utf8',
+    )
+  }
+
+  const args = def.args(meta)
+  const env = baseEnv(home, def.env ? def.env(meta) : {})
   const started = Date.now()
   const run = await runCli(args, { cwd: workspace, env })
   const durationMs = Date.now() - started
 
+  const readWorkspaceFile = (rel) => {
+    try {
+      return fs.readFileSync(path.join(workspace, rel), 'utf8')
+    } catch {
+      return undefined
+    }
+  }
   const ctx = {
     ...run,
-    workspace,
+    ...meta,
     requests: scenarioMock.requests,
-    mathJs: fs.readFileSync(path.join(workspace, 'src', 'math.js'), 'utf8'),
+    mathJs: readWorkspaceFile('src/math.js') ?? '',
+    read: readWorkspaceFile,
     json: tryParseJson(run.stdout),
   }
   await scenarioMock.close()

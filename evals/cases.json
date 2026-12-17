@@ -166,8 +166,8 @@
       }
     },
     {
-      "name": "validation-passes-first-try",
-      "prompt": "Finish after a successful validation.",
+      "name": "validation-skipped-without-changes",
+      "prompt": "Finish without changing files; auto-discovered validation should not run.",
       "permissionMode": "bypassPermissions",
       "bare": false,
       "files": {
@@ -177,12 +177,12 @@
       "steps": [
         {
           "type": "final",
-          "summary": "validated"
+          "summary": "no changes"
         }
       ],
       "expect": {
         "exit": 0,
-        "validationStatus": "passed"
+        "validationSkipped": true
       }
     },
     {
