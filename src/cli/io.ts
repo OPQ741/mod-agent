@@ -23,11 +23,13 @@ export interface CliIo {
   err(text: string): void
   /** 可选结构化事件通道；全屏 TUI 用它维护消息 / 工具调用生命周期。 */
   event?(event: TaskEvent): void
+  /** Wait for stdout/stderr backpressure to clear; the driver awaits this before the next event. */
+  drain?(): Promise<void>
   /**
    * 问一行。返回 null 表示输入已结束（Ctrl-D / 非交互 / 已关闭），
    * 与用户直接回车（空输入）要区分：前者退出循环。
    */
-  ask(question: string): Promise<string | null>
+  ask(question: string, signal?: AbortSignal): Promise<string | null>
   /**
    * 问一行但不回显，用于粘贴 API Key 这类不能留在终端历史或截图里的输入。
    * 非 TTY 返回 null，调用方应给出非交互错误提示。
@@ -39,6 +41,9 @@ export interface CliIo {
 interface ProcessIoOptions {
   stdout?: (text: string) => void
   stderr?: (text: string) => void
+  /** 可注入真实 Writable 以显式等待 drain；默认使用 process.stdout/stderr。 */
+  stdoutStream?: Writable
+  stderrStream?: Writable
   input?: NodeJS.ReadableStream
   isTty?: boolean
   /** 是否让 readline 自己回显输入；默认跟随 stdout 是否真的终端。 */
@@ -46,8 +51,20 @@ interface ProcessIoOptions {
 }
 
 export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
-  const writeOut = options.stdout ?? ((text: string) => process.stdout.write(text))
-  const writeErr = options.stderr ?? ((text: string) => process.stderr.write(text))
+  const stdoutStream = options.stdoutStream ?? (!options.stdout ? process.stdout : undefined)
+  const stderrStream = options.stderrStream ?? (!options.stderr ? process.stderr : undefined)
+  let stdoutBlocked = false
+  let stderrBlocked = false
+  const writeOut =
+    options.stdout ??
+    ((text: string) => {
+      if (stdoutStream && !stdoutStream.write(text)) stdoutBlocked = true
+    })
+  const writeErr =
+    options.stderr ??
+    ((text: string) => {
+      if (stderrStream && !stderrStream.write(text)) stderrBlocked = true
+    })
   const input = options.input ?? process.stdin
   const isTty = options.isTty ?? hasTty(input)
   const terminal = options.terminal ?? hasTty(process.stdout)
@@ -81,9 +98,21 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
     isTty,
     out: (text) => writeOut(text),
     err: (text) => writeErr(text),
-    async ask(question: string): Promise<string | null> {
+    async drain(): Promise<void> {
+      const pending: Promise<void>[] = []
+      if (stdoutBlocked && stdoutStream) {
+        stdoutBlocked = false
+        pending.push(waitForDrain(stdoutStream))
+      }
+      if (stderrBlocked && stderrStream) {
+        stderrBlocked = false
+        pending.push(waitForDrain(stderrStream))
+      }
+      await Promise.all(pending)
+    },
+    async ask(question: string, signal?: AbortSignal): Promise<string | null> {
       // 非交互或 stdin 已关闭（Ctrl-D）：返回 null，由调用方据此退出
-      if (!isTty || closed) return null
+      if (!isTty || closed || signal?.aborted) return null
       const iface = ensureRl()
       return new Promise<string | null>((resolve) => {
         let settled = false
@@ -91,10 +120,22 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
           if (settled) return
           settled = true
           iface.off('close', onClose)
+          signal?.removeEventListener('abort', onAbort)
           resolve(value)
         }
         const onClose = (): void => finish(null)
+        const onAbort = (): void => {
+          // 取消当前问题，但允许 REPL 在任务取消后继续接收下一条命令。
+          reopeningForSecret.add(iface)
+          finish(null)
+          iface.close()
+        }
         iface.on('close', onClose)
+        signal?.addEventListener('abort', onAbort, { once: true })
+        if (signal?.aborted) {
+          onAbort()
+          return
+        }
         iface.question(question, (answer) => finish(answer))
       })
     },
@@ -137,6 +178,37 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
       rl = undefined
     },
   }
+}
+
+/** Wait for a Writable's backpressure to clear without leaking listeners. */
+function waitForDrain(stream: Writable): Promise<void> {
+  if (stream.destroyed || stream.writableEnded) {
+    return Promise.reject(new Error('Output stream closed while waiting for drain'))
+  }
+  // drain may have fired between write(false) and the later drain() call.
+  if (!stream.writableNeedDrain) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const cleanup = (): void => {
+      stream.off('drain', onDrain)
+      stream.off('error', onError)
+      stream.off('close', onClose)
+    }
+    const onDrain = (): void => {
+      cleanup()
+      resolve()
+    }
+    const onError = (error: Error): void => {
+      cleanup()
+      reject(error)
+    }
+    const onClose = (): void => {
+      cleanup()
+      reject(new Error('Output stream closed before drain'))
+    }
+    stream.once('drain', onDrain)
+    stream.once('error', onError)
+    stream.once('close', onClose)
+  })
 }
 
 /** 测试与 `--print` 场景用的假 I/O：收集输出、不读输入。 */
