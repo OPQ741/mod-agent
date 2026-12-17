@@ -16,6 +16,7 @@ import {
   RestrictedSubprocessBackend,
   resolveContainerEnvNames,
 } from '../../src/sandbox/index'
+import { resolveDaemonMountSource } from '../../src/sandbox/docker'
 import { OutputBudget, runProcess, type RunProcessResult } from '../../src/sandbox/process-runner'
 import { PathGuard } from '../../src/policy/pathguard'
 import { normalizeCommandRequest } from '../../src/shared/contracts'
@@ -155,6 +156,81 @@ describe('sandbox/hardening: Docker 后端', () => {
       if (previous === undefined) delete process.env.DOCKER_BUILDKIT
       else process.env.DOCKER_BUILDKIT = previous
     }
+  })
+
+  it('resolveContainerEnvNames 拒绝非法名、宿主路径和敏感变量，同时保留继承白名单', () => {
+    const previous = {
+      allowed: process.env.MOD_TEST_CONTAINER_ALLOWED,
+      token: process.env.GITHUB_TOKEN,
+      ci: process.env.CI,
+    }
+    process.env.MOD_TEST_CONTAINER_ALLOWED = '1'
+    process.env.GITHUB_TOKEN = 'test-token'
+    process.env.CI = '1'
+    try {
+      const names = resolveContainerEnvNames([
+        'bad-name',
+        'PATH',
+        'DOCKER_HOST',
+        'COMPOSE_FILE',
+        'GITHUB_TOKEN',
+        'MOD_TEST_CONTAINER_ALLOWED',
+      ])
+      expect(names).toContain('CI')
+      expect(names).toContain('MOD_TEST_CONTAINER_ALLOWED')
+      expect(names).not.toContain('BAD-NAME')
+      expect(names).not.toContain('PATH')
+      expect(names).not.toContain('DOCKER_HOST')
+      expect(names).not.toContain('COMPOSE_FILE')
+      expect(names).not.toContain('GITHUB_TOKEN')
+      expect(resolveContainerEnvNames()).toContain('CI')
+    } finally {
+      if (previous.allowed === undefined) delete process.env.MOD_TEST_CONTAINER_ALLOWED
+      else process.env.MOD_TEST_CONTAINER_ALLOWED = previous.allowed
+      if (previous.token === undefined) delete process.env.GITHUB_TOKEN
+      else process.env.GITHUB_TOKEN = previous.token
+      if (previous.ci === undefined) delete process.env.CI
+      else process.env.CI = previous.ci
+    }
+  })
+
+  it('resolveMountSource 在模拟 Windows 下映射 WSL 路径并 fail-closed', async () => {
+    const original = Object.getOwnPropertyDescriptor(process, 'platform')
+    if (!original) throw new Error('process.platform descriptor missing')
+    Object.defineProperty(process, 'platform', { ...original, value: 'win32' })
+    try {
+      const backend = new DockerBackend({
+        workspaceRoot: 'C:\\work\\repo',
+        maxOutputChars: 4096,
+        maxTotalOutputBytes: 4096,
+        runProcess: async () => fakeDockerResult({ stdout: 'Ubuntu\\n' }),
+      })
+      await expect(backend.resolveMountSource()).resolves.toBe('/mnt/c/work/repo')
+
+      const failing = new DockerBackend({
+        workspaceRoot: 'C:\\work\\repo',
+        maxOutputChars: 4096,
+        maxTotalOutputBytes: 4096,
+        runProcess: async () => fakeDockerResult({ spawnError: 'ENOENT', exitCode: 1 }),
+      })
+      await expect(failing.resolveMountSource()).rejects.toMatchObject({
+        code: 'SANDBOX_UNAVAILABLE',
+      })
+    } finally {
+      Object.defineProperty(process, 'platform', original)
+    }
+  })
+
+  it('resolveDaemonMountSource 对 Docker Desktop、WSL 和不可映射路径作出确定性判断', () => {
+    expect(resolveDaemonMountSource('C:\\work\\repo', 'Docker Desktop', 'win32')).toBe(
+      'C:\\work\\repo',
+    )
+    expect(resolveDaemonMountSource('D:\\work\\repo', 'Ubuntu', 'win32')).toBe(
+      '/mnt/d/work/repo',
+    )
+    expect(() => resolveDaemonMountSource('/tmp/work', 'Ubuntu', 'win32')).toThrow(
+      /Cannot map Windows workspace path/u,
+    )
   })
 
   it('resolveMountSource：Windows 下向守护进程问 OS，失败时 fail-closed', async () => {
