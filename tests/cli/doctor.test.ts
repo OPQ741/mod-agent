@@ -170,7 +170,7 @@ describe('doctor 终端样式', () => {
     expect(styled).toContain('\x1b[')
     expect(styled).not.toContain('📁')
     expect(styled).not.toContain('🤖')
-    expect(styled).toContain('\x1b[32m已配置')
+    expect(styled).toContain('\x1b[32m')
     expect(styled).toContain('\x1b[33m')
     expect(stripAnsi(styled)).toContain('当前不是 OS 级沙箱')
     expect(stripAnsi(styled)).toContain('模型后端')

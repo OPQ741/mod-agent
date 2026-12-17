@@ -170,8 +170,9 @@ describe('cli/tui', () => {
       expect(stripAnsi(output)).toContain(
         '当前模型 claude-sonnet-4-5 · 后端 anthropic · 端点 https://api.anthropic.com',
       )
-      expect(output).toContain('\x1b[31m✗')
-      expect(stripAnsi(output)).toContain('未知命令：/nope（/help 看全部）')
+      const errOutput = base.stderrText()
+      expect(errOutput).toContain('\x1b[31m✗')
+      expect(stripAnsi(errOutput)).toContain('未知命令：/nope（/help 看全部）')
     } finally {
       if (previousForce === undefined) delete process.env.FORCE_COLOR
       else process.env.FORCE_COLOR = previousForce

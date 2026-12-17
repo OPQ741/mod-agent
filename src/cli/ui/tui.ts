@@ -54,6 +54,8 @@ export interface TuiIo extends CliIo {
   splash?(info: TuiSplashInfo): void
   /** 由本层生成的已知安全彩色文本（保留 SGR）；模型输出仍走剥离颜色的 out。 */
   rich?(text: string): void
+  /** 同 `rich`，写错误通道（斜杠命令的红色 ✗ 提示）。 */
+  richErr?(text: string): void
   /** `fullscreen` 自带标题栏，REPL 不再往正文里塞启动横幅。 */
   readonly screen?: 'scrollback' | 'fullscreen'
 }
@@ -81,16 +83,10 @@ const ALT_SCREEN_OFF = '\x1b[?1049l'
 const HIDE_CURSOR = '\x1b[?25l'
 const SHOW_CURSOR = '\x1b[?25h'
 
-/** 取路径最后一段作为终端标题里的目录名（兼容 Windows 反斜杠）。 */
-function directoryName(path: string): string {
-  const parts = path.split(/[\\/]+/).filter((part) => part.length > 0)
-  return parts[parts.length - 1] ?? path
-}
-
-/** 终端窗口 / 标签页标题：带图标，运行中或异常时追加状态。 */
-function terminalTitle(mode: string, directory: string, status: string): string {
+/** 终端窗口 / 标签页标题：短小不截断，用彩色 emoji 当品牌图标；异常时追加状态。 */
+function terminalTitle(mode: string, status: string): string {
   const statusSuffix = status === '就绪' ? '' : ` · ${status}`
-  return `✦ mod-agent · ${mode} · ${directory}${statusSuffix}`
+  return `✳️ mod-agent · ${mode}${statusSuffix}`
 }
 
 /** 设置终端标题（OSC 0），内容先去掉控制字符，避免工作区路径注入控制序列。 */
@@ -123,7 +119,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   /** 是否已经有过第一帧输出：之前的 setStatus 只更新状态，不单独打印一行。 */
   let announced = false
   /** splash 之后才有值；用于状态 / 模式变化时同步刷新终端标题。 */
-  let titleDirectory: string | undefined
+  let titleReady = false
   let assistantOpen = false
   /** 颜色只在真实终端开启；测试与重定向输出拿到的是恒等函数。 */
   const palette: Palette = createPalette(detectColorSupport(base))
@@ -218,8 +214,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     screen: 'scrollback',
     splash(info) {
       const ready = info.status === '就绪'
-      titleDirectory = directoryName(info.workspace)
-      writeTerminalTitle(base, terminalTitle(mode, titleDirectory, status))
+      writeTerminalTitle(base, terminalTitle(mode, status))
+      titleReady = true
       const sep = palette.dim(' · ')
       // `write` 保留本层 SGR：splash 是唯一允许带颜色的输出入口，模型正文仍走 stripAnsi 的 out。
       write(
@@ -234,6 +230,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     out: (text) => write(stripAnsi(text)),
     err: (text) => write(stripAnsi(text), true),
     rich: (text) => write(text),
+    richErr: (text) => write(text, true),
     ask: (question) => base.ask(question),
     event(item) {
       const payload = isRecord(item.payload) ? item.payload : {}
@@ -424,16 +421,16 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     setStatus(next) {
       if (status === next) return
       status = next
-      if (titleDirectory !== undefined) {
-        writeTerminalTitle(base, terminalTitle(mode, titleDirectory, status))
+      if (titleReady) {
+        writeTerminalTitle(base, terminalTitle(mode, status))
       }
       if (announced) line(`状态：${status}`)
     },
     setMode(next) {
       if (mode === next) return
       mode = next
-      if (titleDirectory !== undefined) {
-        writeTerminalTitle(base, terminalTitle(mode, titleDirectory, status))
+      if (titleReady) {
+        writeTerminalTitle(base, terminalTitle(mode, status))
       }
       // 模式切换的确认由 REPL 打印一次（「模式已切换为 …」），这里不再重复一行。
     },
@@ -817,9 +814,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     write(`\x1b[H${screen}\x1b[J`)
   }
 
-  const workspaceDirectory = directoryName(options.workspace)
   write(`${ALT_SCREEN_ON}${HIDE_CURSOR}${CLEAR}`)
-  writeTerminalTitle(base, terminalTitle(mode, workspaceDirectory, status))
+  writeTerminalTitle(base, terminalTitle(mode, status))
   render()
 
   if (options.attachResize !== false && process.stdout.isTTY) {
@@ -834,6 +830,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     out: (text) => append(text, 'normal'),
     err: (text) => append(text, 'warn'),
     rich: (text) => append(text, 'normal'),
+    richErr: (text) => append(text, 'warn'),
     event,
     async ask(question: string): Promise<string | null> {
       const prompt = question.replace(/\s+/g, ' ').trim() || '>'
@@ -850,13 +847,13 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     setStatus(text) {
       if (status === text) return
       status = text
-      writeTerminalTitle(base, terminalTitle(mode, workspaceDirectory, status))
+      writeTerminalTitle(base, terminalTitle(mode, status))
       schedule()
     },
     setMode(next) {
       if (mode === next) return
       mode = next
-      writeTerminalTitle(base, terminalTitle(mode, workspaceDirectory, status))
+      writeTerminalTitle(base, terminalTitle(mode, status))
       schedule()
     },
     getStatus: () => status,

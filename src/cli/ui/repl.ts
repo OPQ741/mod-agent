@@ -78,6 +78,12 @@ export async function runRepl(options: ReplOptions): Promise<number> {
     if (tui?.rich) tui.rich(payload)
     else io.out(payload)
   }
+  /** 写错误提示：保留本层上的红色 ✗ 等 SGR，不被 TUI 的错误通道剥掉。 */
+  const emitErr = (text: string): void => {
+    const payload = text.endsWith('\n') ? text : `${text}\n`
+    if (tui?.richErr) tui.richErr(payload)
+    else io.err(payload)
+  }
   const prompter = createInteractivePrompter(io)
   let mode: TaskMode = options.mode
   let last: { taskId: string; result: DriveResult } | undefined
@@ -120,7 +126,9 @@ export async function runRepl(options: ReplOptions): Promise<number> {
       case 'mode': {
         const parsed = TaskModeSchema.safeParse(argument)
         if (!parsed.success) {
-          io.err(`✗ 用法：/mode ${['ask', 'plan', 'edit', 'autopilot'].join(' | ')}\n`)
+          emitErr(
+            `${palette.error('✗')} ${palette.warn('用法：')}${palette.accent(`/mode ${['ask', 'plan', 'edit', 'autopilot'].join(' | ')}`)}`,
+          )
           return 'continue'
         }
         mode = parsed.data
@@ -149,14 +157,14 @@ export async function runRepl(options: ReplOptions): Promise<number> {
               `${switched.baseUrl ? ` · 端点 ${palette.path(switched.baseUrl)}` : ''}`,
           )
           if (switched.authRequired && !switched.credentialsPresent) {
-            io.err(`⚠ 当前后端缺少凭证，运行 /doctor 查看。\n`)
+            emitErr(palette.warn('⚠ 当前后端缺少凭证，运行 /doctor 查看。'))
             tui?.setStatus('未配置模型')
           } else {
             tui?.setStatus('就绪')
           }
         } catch (err) {
           if (err instanceof AppError && err.code === 'INVALID_INPUT') {
-            io.err(`✗ ${err.message}\n`)
+            emitErr(`${palette.error('✗')} ${err.message}`)
             return 'continue'
           }
           throw err
@@ -189,7 +197,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
                 `${switched.baseUrl ? ` · ${palette.path(switched.baseUrl)}` : ''}`,
             )
             if (switched.authRequired && !switched.credentialsPresent) {
-              io.err('⚠ 当前档案缺少凭证，运行 mod models set-key <id>。\n')
+              emitErr(palette.warn('⚠ 当前档案缺少凭证，运行 mod models set-key <id>。'))
               tui?.setStatus('未配置模型')
             } else {
               tui?.setStatus('就绪')
@@ -197,10 +205,10 @@ export async function runRepl(options: ReplOptions): Promise<number> {
             return 'continue'
           }
         } catch (err) {
-          io.err(`✗ ${err instanceof Error ? err.message : String(err)}\n`)
+          emitErr(`${palette.error('✗')} ${err instanceof Error ? err.message : String(err)}`)
           return 'continue'
         }
-        io.err('✗ 用法：/models [list | use <id>]\n')
+        emitErr(`${palette.error('✗')} ${palette.warn('用法：/models [list | use <id>]')}`)
         return 'continue'
       }
       case 'output-style': {
@@ -211,7 +219,9 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         }
         const parsed = OutputStyleSchema.safeParse(argument.toLowerCase())
         if (!parsed.success) {
-          io.err(`✗ 用法：/output-style ${OUTPUT_STYLES.map(formatOutputStyle).join(' | ')}\n`)
+          emitErr(
+            `${palette.error('✗')} ${palette.warn('用法：')}${palette.accent(`/output-style ${OUTPUT_STYLES.map(formatOutputStyle).join(' | ')}`)}`,
+          )
           return 'continue'
         }
         session.setOutputStyle(parsed.data)
@@ -282,7 +292,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
       }
       case 'resume': {
         if (!argument) {
-          io.err('✗ 用法：/resume <任务 id>\n')
+          emitErr(`${palette.error('✗')} ${palette.warn('用法：/resume <任务 id>')}`)
           return 'continue'
         }
         tui?.setStatus('运行中')
@@ -301,7 +311,9 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         return 'continue'
       }
       default:
-        io.err(`✗ 未知命令：/${command}（/help 看全部）\n`)
+        emitErr(
+          `${palette.error('✗')} 未知命令：${palette.accent(`/${command}`)}（${palette.dim('/help 看全部')}）`,
+        )
         return 'continue'
     }
   }
