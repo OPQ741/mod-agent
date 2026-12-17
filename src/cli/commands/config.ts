@@ -5,10 +5,9 @@
 
 import type { Command } from 'commander'
 
-import { resolveCwd, type GlobalOptions } from '../args'
 import { executeConfig, executeConfigPath, executeConfigValidate } from '../execute/diagnostics'
 import { executeConfigSetKey } from '../set-key'
-import type { CommandDeps } from './deps'
+import { commandInput, type CommandDeps } from './deps'
 
 export function registerConfigCommands(program: Command, deps: CommandDeps): void {
   const config = program.command('config').description('查看生效配置与分层来源')
@@ -18,19 +17,9 @@ export function registerConfigCommands(program: Command, deps: CommandDeps): voi
     .description('打印合并后的生效配置')
     .option('--json', '输出 JSON')
     .action(async (options: { json?: boolean }) => {
-      const global = program.opts<GlobalOptions>()
-      const settings = program.opts<{ settings?: string }>().settings
       deps.setExitCode(
         await executeConfig({
-          io: deps.io,
-          env: deps.env,
-          cwd: resolveCwd(options, program, deps.cwd),
-          ...(settings !== undefined ? { cliSettings: settings } : {}),
-          ...(global.model !== undefined ? { model: global.model } : {}),
-          ...(global.provider !== undefined ? { provider: global.provider } : {}),
-          ...(global.baseUrl !== undefined ? { baseUrl: global.baseUrl } : {}),
-          ...(deps.homeDir !== undefined ? { homeDir: deps.homeDir } : {}),
-          trustWorkspace: Boolean(global.trustWorkspace),
+          ...commandInput(program, deps, options),
           asJson: Boolean(options.json),
         }),
       )
@@ -51,35 +40,15 @@ export function registerConfigCommands(program: Command, deps: CommandDeps): voi
       '写入哪个后端的槽位：anthropic | openai-compat（默认取当前生效后端）',
     )
     .action(async (options: { provider?: string }) => {
-      const global = program.opts<GlobalOptions>()
       // --provider 同时是全局参数，commander 通常把它归到 program 上，
       // 子命令收不到，所以两处都取，写在 config 前后都可用
-      const provider = options.provider ?? global.provider
-      deps.setExitCode(
-        await executeConfigSetKey({
-          io: deps.io,
-          env: deps.env,
-          cwd: resolveCwd(options, program, deps.cwd),
-          ...(provider ? { provider } : {}),
-          ...(deps.homeDir !== undefined ? { homeDir: deps.homeDir } : {}),
-          trustWorkspace: Boolean(global.trustWorkspace),
-        }),
-      )
+      deps.setExitCode(await executeConfigSetKey(commandInput(program, deps, options)))
     })
 
   config
     .command('validate')
     .description('校验当前可见配置层并报告字段错误')
     .action(async () => {
-      const global = program.opts<GlobalOptions>()
-      deps.setExitCode(
-        await executeConfigValidate({
-          io: deps.io,
-          cwd: resolveCwd({}, program, deps.cwd),
-          ...(global.settings !== undefined ? { cliSettings: global.settings } : {}),
-          ...(deps.homeDir !== undefined ? { homeDir: deps.homeDir } : {}),
-          trustWorkspace: Boolean(global.trustWorkspace),
-        }),
-      )
+      deps.setExitCode(await executeConfigValidate(commandInput(program, deps)))
     })
 }

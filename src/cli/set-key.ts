@@ -10,38 +10,19 @@
  * - 不联网校验 Key，无效 Key 留给第一次真实请求暴露 401/403。
  */
 
-import path from 'node:path'
-
-import { loadSettings } from '../config/settings'
 import { EXIT_ERROR, EXIT_OK } from '../runtime/driver'
-import { resolveWorkspaceTrust } from './approval'
+import type { CommandInput } from './context'
 import { displayCredentialsPath, saveCredentials, type StoredProviderId } from './credentials'
-import type { CliIo } from './io'
 import { normalizeProviderId, resolveProvider } from './provider'
+import { loadTrustedSettings } from './trusted-settings'
 
-interface SetKeyInput {
-  io: CliIo
-  env: NodeJS.ProcessEnv
-  cwd: string
-  cliSettings?: string
-  provider?: string
-  homeDir?: string
-  trustWorkspace?: boolean
-}
-
-export async function executeConfigSetKey(input: SetKeyInput): Promise<number> {
-  const workspaceRoot = path.resolve(input.cwd)
-  const workspaceTrusted = await resolveWorkspaceTrust(input.io, {
-    workspaceRoot,
-    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
-    explicitTrust: input.trustWorkspace === true,
-  })
-  const loaded = await loadSettings({
-    cwd: workspaceRoot,
-    workspaceTrusted,
-    ...(input.cliSettings ? { cliSettings: input.cliSettings } : {}),
-    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
-  })
+export async function executeConfigSetKey(
+  input: Pick<
+    CommandInput,
+    'io' | 'env' | 'cwd' | 'cliSettings' | 'provider' | 'homeDir' | 'trustWorkspace'
+  >,
+): Promise<number> {
+  const { loaded } = await loadTrustedSettings(input.io, input)
 
   let explicit: StoredProviderId | undefined
   if (input.provider) {

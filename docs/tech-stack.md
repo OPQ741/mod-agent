@@ -113,7 +113,7 @@
 
 外部推荐"SQLite FTS5 做本地索引"。结论：能做的不是问题，值不值得做才是——所以先跑基线再决定。本机 Node 22.23.2 的 `node:sqlite` 确实支持 `CREATE VIRTUAL TABLE … USING fts5`，技术上零新依赖。
 
-T3.0 基线（2026-12-14 实测，rg 15.2.0）：`evals/index-baseline.json` 20 条查询 + 1 条负控（期望 `src/` 零命中，防止检索器虚报）；多词 AND 取交集，排序按"命中行数"。`pnpm run bench:search` 可复跑，逐条明细落在 `evals/index-baseline-result.json`。
+T3.0 基线（2026-12-14 实测，rg 15.2.0）：`evals/index-baseline.json` 20 条查询 + 1 条负控（期望 `src/` 零命中，防止检索器虚报）；多词 AND 取交集，排序按"命中行数"。`pnpm run bench:search` 可复跑，逐条明细写到 `evals/index-baseline-result.json`（本地生成、不入库）。
 
 | 排序方式                                | @3  | @5  | @10  | MRR  |
 | --------------------------------------- | --- | --- | ---- | ---- |

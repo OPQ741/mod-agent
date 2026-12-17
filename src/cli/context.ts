@@ -17,3 +17,19 @@ export interface CliContext {
   /** 测试注入；默认取 `process.stdout.isTTY`，首次配置要求输出可交互。 */
   isOutputTty?: boolean
 }
+
+/**
+ * `doctor` / `config` / `set-key` 等命令执行体共用的入参：
+ * I/O、工作区、配置层与命令行全局覆盖项。字段声明成 `?: T`，实际没给值的键不放入。
+ */
+export interface CommandInput {
+  io: CliIo
+  env: NodeJS.ProcessEnv
+  cwd: string
+  cliSettings?: string
+  model?: string
+  provider?: string
+  baseUrl?: string
+  homeDir?: string
+  trustWorkspace?: boolean
+}

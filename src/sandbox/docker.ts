@@ -182,32 +182,30 @@ export class DockerBackend implements SandboxBackend {
     this.mountSource = options.mountSource ?? options.workspaceRoot
   }
 
-  async isAvailable(): Promise<boolean> {
-    const probe = await this.runner(
+  /** 探测 docker CLI / 守护进程：统一 cwd、超时、断网档位与输出上限。 */
+  private probeDocker(args: string[], reason: string) {
+    return this.runner(
       normalizeCommandRequest({
         executable: 'docker',
-        args: ['info'],
+        args,
         cwd: this.options.workspaceRoot,
         timeoutMs: 10_000,
         networkProfile: 'none',
-        reason: 'probe docker availability',
+        reason,
       }),
       { maxOutputChars: 4096, maxTotalOutputBytes: 4096 },
     )
+  }
+
+  async isAvailable(): Promise<boolean> {
+    const probe = await this.probeDocker(['info'], 'probe docker availability')
     return !probe.spawnError && probe.exitCode === 0
   }
 
   async isRootless(): Promise<boolean> {
-    const probe = await this.runner(
-      normalizeCommandRequest({
-        executable: 'docker',
-        args: ['info', '--format', '{{json .SecurityOptions}}'],
-        cwd: this.options.workspaceRoot,
-        timeoutMs: 10_000,
-        networkProfile: 'none',
-        reason: 'probe rootless docker mode',
-      }),
-      { maxOutputChars: 4096, maxTotalOutputBytes: 4096 },
+    const probe = await this.probeDocker(
+      ['info', '--format', '{{json .SecurityOptions}}'],
+      'probe rootless docker mode',
     )
     return !probe.spawnError && probe.exitCode === 0 && isRootlessDockerInfo(probe.stdout)
   }
@@ -219,16 +217,9 @@ export class DockerBackend implements SandboxBackend {
    */
   async resolveMountSource(): Promise<string | undefined> {
     if (process.platform !== 'win32') return undefined
-    const probe = await this.runner(
-      normalizeCommandRequest({
-        executable: 'docker',
-        args: ['info', '--format', '{{.OperatingSystem}}'],
-        cwd: this.options.workspaceRoot,
-        timeoutMs: 10_000,
-        networkProfile: 'none',
-        reason: 'probe docker daemon os for mount mapping',
-      }),
-      { maxOutputChars: 4096, maxTotalOutputBytes: 4096 },
+    const probe = await this.probeDocker(
+      ['info', '--format', '{{.OperatingSystem}}'],
+      'probe docker daemon os for mount mapping',
     )
     const daemonOs = probe.spawnError || probe.exitCode !== 0 ? '' : probe.stdout.trim()
     if (daemonOs === '') {

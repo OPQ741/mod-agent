@@ -4,9 +4,8 @@
 
 import type { Command } from 'commander'
 
-import { resolveCwd, type GlobalOptions } from '../args'
 import { executeDoctor } from '../execute/diagnostics'
-import type { CommandDeps } from './deps'
+import { commandInput, type CommandDeps } from './deps'
 
 export function registerDoctorCommand(program: Command, deps: CommandDeps): void {
   program
@@ -14,21 +13,9 @@ export function registerDoctorCommand(program: Command, deps: CommandDeps): void
     .description('只读诊断：配置、存储、沙箱、工具、凭证')
     .option('--json', '输出 JSON')
     .action(async (options: { json?: boolean }) => {
-      const global = program.opts<GlobalOptions>()
-      // `--settings` 与 `-C` 一样会被子命令吞掉，要回 program 上取
-      const settings = program.opts<{ settings?: string }>().settings
       deps.setExitCode(
         await executeDoctor({
-          io: deps.io,
-          env: deps.env,
-          cwd: resolveCwd(options, program, deps.cwd),
-          // 选项包声明成 `?: T`，只放入实际给了值的键
-          ...(settings !== undefined ? { cliSettings: settings } : {}),
-          ...(global.model !== undefined ? { model: global.model } : {}),
-          ...(global.provider !== undefined ? { provider: global.provider } : {}),
-          ...(global.baseUrl !== undefined ? { baseUrl: global.baseUrl } : {}),
-          ...(deps.homeDir !== undefined ? { homeDir: deps.homeDir } : {}),
-          trustWorkspace: Boolean(global.trustWorkspace),
+          ...commandInput(program, deps, options),
           asJson: Boolean(options.json),
         }),
       )

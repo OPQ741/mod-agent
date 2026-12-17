@@ -16,7 +16,7 @@
 .PHONY: help install docs docs-build lint lint-fix format format-check typecheck links check
 
 help:
-	@sed -n '2,20p' Makefile
+	@awk '/^#/ { sub(/^# ?/, ""); print; next } { exit }' Makefile
 
 install:
 	pnpm install --frozen-lockfile

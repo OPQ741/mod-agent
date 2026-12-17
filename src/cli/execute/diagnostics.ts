@@ -8,19 +8,20 @@
 import path from 'node:path'
 import { promises as fs } from 'node:fs'
 
-import { loadModelProfiles, loadSettings, userSettingsPath } from '../../config/settings'
+import { loadModelProfiles, userSettingsPath } from '../../config/settings'
 import { EXIT_BLOCKED, EXIT_ERROR, EXIT_OK } from '../../runtime/driver'
+import type { CommandInput } from '../context'
 import type { CliIo } from '../io'
 import { formatDoctorReport, formatSandboxUnavailableReport } from '../doctor'
 import { CliSession } from '../session'
 import { applyWorkspaceSandboxPolicy } from '../../sandbox/index'
 import { AppError } from '../../shared/errors'
-import { resolveWorkspaceTrust } from '../approval'
 import { resolveProvider } from '../provider'
 import { resolveContextWindowTokens, resolveModelProfile } from '../../model/catalog'
 import { loadCredentials } from '../credentials'
 import { TrustStore } from '../../config/trust-store'
 import { applyModelOverrides, defaultStateFile } from '../args'
+import { loadTrustedSettings } from '../trusted-settings'
 
 export async function executeWorkspaceTrust(input: {
   io: CliIo
@@ -70,31 +71,9 @@ export async function executeWorkspaceTrust(input: {
   }
 }
 
-export async function executeDoctor(input: {
-  io: CliIo
-  env: NodeJS.ProcessEnv
-  cwd: string
-  cliSettings?: string
-  model?: string
-  provider?: string
-  baseUrl?: string
-  homeDir?: string
-  trustWorkspace?: boolean
-  asJson: boolean
-}): Promise<number> {
+export async function executeDoctor(input: CommandInput & { asJson: boolean }): Promise<number> {
   const { io, env } = input
-  const workspaceRoot = path.resolve(input.cwd)
-  const workspaceTrusted = await resolveWorkspaceTrust(io, {
-    workspaceRoot,
-    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
-    explicitTrust: input.trustWorkspace === true,
-  })
-  const loaded = await loadSettings({
-    cwd: workspaceRoot,
-    workspaceTrusted,
-    ...(input.cliSettings ? { cliSettings: input.cliSettings } : {}),
-    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
-  })
+  const { workspaceRoot, workspaceTrusted, loaded } = await loadTrustedSettings(io, input)
   // 全局的 --model / --provider / --base-url 在 doctor 上同样生效，便于确认参数是否被读到
   const overrides = applyModelOverrides(loaded.settings, {
     ...(input.model ? { model: input.model } : {}),
@@ -212,30 +191,8 @@ export async function executeDoctor(input: {
   }
 }
 
-export async function executeConfig(input: {
-  io: CliIo
-  env: NodeJS.ProcessEnv
-  cwd: string
-  cliSettings?: string
-  model?: string
-  provider?: string
-  baseUrl?: string
-  homeDir?: string
-  trustWorkspace?: boolean
-  asJson: boolean
-}): Promise<number> {
-  const workspaceRoot = path.resolve(input.cwd)
-  const workspaceTrusted = await resolveWorkspaceTrust(input.io, {
-    workspaceRoot,
-    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
-    explicitTrust: input.trustWorkspace === true,
-  })
-  const loaded = await loadSettings({
-    cwd: workspaceRoot,
-    workspaceTrusted,
-    ...(input.cliSettings ? { cliSettings: input.cliSettings } : {}),
-    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
-  })
+export async function executeConfig(input: CommandInput & { asJson: boolean }): Promise<number> {
+  const { loaded } = await loadTrustedSettings(input.io, input)
   // 全局覆盖项也体现在 config show 中
   const overrides = applyModelOverrides(loaded.settings, {
     ...(input.model ? { model: input.model } : {}),
@@ -274,27 +231,12 @@ export async function executeConfig(input: {
 }
 
 /** `mod config validate` */
-export async function executeConfigValidate(input: {
-  io: CliIo
-  cwd: string
-  cliSettings?: string
-  homeDir?: string
-  trustWorkspace?: boolean
-}): Promise<number> {
+export async function executeConfigValidate(
+  input: Pick<CommandInput, 'io' | 'cwd' | 'cliSettings' | 'homeDir' | 'trustWorkspace'>,
+): Promise<number> {
   const { io } = input
-  const workspaceRoot = path.resolve(input.cwd)
-  const trusted = await resolveWorkspaceTrust(io, {
-    workspaceRoot,
-    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
-    explicitTrust: input.trustWorkspace === true,
-  })
+  const { loaded } = await loadTrustedSettings(io, input)
   try {
-    const loaded = await loadSettings({
-      cwd: workspaceRoot,
-      workspaceTrusted: trusted,
-      ...(input.cliSettings ? { cliSettings: input.cliSettings } : {}),
-      ...(input.homeDir ? { homeDir: input.homeDir } : {}),
-    })
     const modelProfiles = await loadModelProfiles(input.homeDir)
     const credentials = await loadCredentials(input.homeDir)
     if (credentials.error) throw new Error('凭证文件校验失败：' + credentials.error)

@@ -19,6 +19,9 @@ pnpm-debug.log*
 # test / coverage：本地生成产物（覆盖率报告、coverage-run.log 等）统一落 artifacts/
 artifacts/
 
+# bench:search 的本地输出（每次运行重写，不入库）
+evals/index-baseline-result.json
+
 # editor / IDE
 # 团队共享的 .vscode 配置（settings.json / extensions.json）纳入版本管理，
 # 个人 workspace 与状态文件不入库。

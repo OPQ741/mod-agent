@@ -8,7 +8,7 @@
 import path from 'node:path'
 import { promises as fs } from 'node:fs'
 
-import { applyScalarSettingsPatch, loadSettings, userSettingsPath } from '../../config/settings'
+import { applyScalarSettingsPatch, userSettingsPath } from '../../config/settings'
 import {
   OUTPUT_STYLES,
   OutputStyleSchema,
@@ -23,7 +23,8 @@ import { parseOutputFormat } from '../ui/render'
 import { CliSession } from '../session'
 import { applyWorkspaceSandboxPolicy } from '../../sandbox/index'
 import { runRepl } from '../ui/repl'
-import { createInteractivePrompter, resolveWorkspaceTrust } from '../approval'
+import { createInteractivePrompter } from '../approval'
+import { loadTrustedSettings } from '../trusted-settings'
 import { createScrollbackTuiIo, createTuiIo, type TuiIo } from '../ui/tui'
 import { runFirstRunSetup } from '../setup'
 import { SqliteStore } from '../../store/sqlite'
@@ -63,17 +64,11 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
     io.err('[启动] ' + stage + ': ' + (now - startupStageAt) + 'ms\n')
     startupStageAt = now
   }
-  const workspaceTrusted = await resolveWorkspaceTrust(io, {
-    workspaceRoot: baseWorkspaceRoot,
-    ...(input.homeDir ? { homeDir: input.homeDir } : {}),
-    explicitTrust: options.trustWorkspace === true,
-  })
-
-  const loaded = await loadSettings({
+  const { workspaceTrusted, loaded } = await loadTrustedSettings(io, {
     cwd: baseWorkspaceRoot,
-    workspaceTrusted,
     ...(options.settings ? { cliSettings: options.settings } : {}),
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
+    trustWorkspace: options.trustWorkspace === true,
   })
   for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
   logStartupStage('信任检查与配置加载')
