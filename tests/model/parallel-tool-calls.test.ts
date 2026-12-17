@@ -80,7 +80,7 @@ describe('provider conformance · parallel tool calls', () => {
     const provider = new OpenAICompatProvider({
       baseUrl: 'https://example.test/v1',
       apiKey: 'test-key',
-      fetchImpl: (async () =>
+      fetchImpl: async () =>
         sseResponse([
           openAIEvent({
             id: 'chatcmpl-parallel',
@@ -132,7 +132,7 @@ describe('provider conformance · parallel tool calls', () => {
             usage: { prompt_tokens: 10, completion_tokens: 8, total_tokens: 18 },
           }),
           'data: [DONE]\n\n',
-        ])),
+        ]),
     })
 
     const chunks: ModelStreamChunk[] = []
@@ -150,7 +150,7 @@ describe('provider conformance · parallel tool calls', () => {
   it('Anthropic streaming preserves parallel content-block indexes and matches non-stream parsing', async () => {
     const provider = new AnthropicProvider({
       apiKey: 'test-key',
-      fetchImpl: (async () =>
+      fetchImpl: async () =>
         sseResponse([
           anthropicEvent('message_start', {
             type: 'message_start',
@@ -194,7 +194,7 @@ describe('provider conformance · parallel tool calls', () => {
             usage: { output_tokens: 8 },
           }),
           anthropicEvent('message_stop', { type: 'message_stop' }),
-        ])),
+        ]),
     })
 
     const chunks: ModelStreamChunk[] = []
