@@ -307,43 +307,17 @@ export type SettingsInput = z.input<typeof SettingsSchema>
  * 默认值
  * ------------------------------------------------------------------ */
 
+/**
+ * 默认值从 schema 派生，避免两处手写漂移；只有 schema 里声明为 `.optional()`
+ * 又需要运行期默认值的四个顶层字段在这里单独补上。
+ */
 export const DEFAULT_SETTINGS: Settings = {
+  ...SettingsSchema.parse({}),
   mode: 'plan',
-  outputStyle: 'default',
   permissionMode: 'default',
   // 默认关闭，由用户显式开启
   worktree: false,
   respectGitignore: true,
-  mcpServers: {},
-  mcpPresets: [],
-  permissions: { allow: [], ask: [], deny: [] },
-  budget: {},
-  limits: {
-    commandTimeoutMs: 120_000,
-    commandMaxTimeoutMs: 600_000,
-    commandMaxOutputChars: 30_000,
-    commandMaxTotalOutputBytes: 5 * 1024 ** 3,
-    readMaxOutputTokens: 25_000,
-    readMaxBytes: 256 * 1024,
-    searchMaxResults: 100,
-    modelTimeoutMs: 300_000,
-    modelMaxRetries: 2,
-    compactionThreshold: 0.8,
-  },
-  search: { priorityDirs: [] },
-  sandbox: {
-    enabled: false,
-    requireIsolation: false,
-    requireRootless: false,
-    requireIsolationForUntrustedWorkspace: false,
-    failIfUnavailable: true,
-    allowedDomains: [],
-    deniedDomains: [],
-    networkMode: 'limited',
-  },
-  excludeDirs: ['node_modules', '.git', 'dist', 'build', 'coverage', '.next', '.nuxt', 'out'],
-  envAllowlist: [],
-  profiles: [],
 }
 
 /** 需要跨层取并集的数组键（点分路径）。 */

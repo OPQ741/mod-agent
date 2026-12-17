@@ -36,7 +36,6 @@ pnpm run build
 | `pnpm run lint:eslint`  | ESLint 检查 JS/TS（flat config）                  |
 | `pnpm run lint:md`      | markdownlint 检查所有 Markdown                    |
 | `pnpm run lint:links`   | 按 VitePress 锚点规则校验 `docs/` 页内 / 跨页链接 |
-| `pnpm run lint:agents`  | 校验 `AGENTS.md` 里引用的 `pnpm run` 命令真实存在 |
 | `pnpm run format:check` | Prettier 检查格式                                 |
 
 自动修复：`pnpm run lint:fix`。

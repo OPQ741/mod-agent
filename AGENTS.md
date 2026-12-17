@@ -30,7 +30,6 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - `pnpm run lint:eslint` — 仅检查 JS/TS（含**类型感知**规则：`no-floating-promises`、`no-misused-promises`、`switch-exhaustiveness-check` 等）。
 - `pnpm run lint:md` — 仅检查 Markdown。
 - `pnpm run lint:links` — 按 VitePress 锚点规则校验 `docs/` 内文档的页内 / 跨页链接。
-- `pnpm run lint:agents` — 校验本文件里引用的 `pnpm run` 命令真实存在（`scripts/verify/verify-agents-md-commands.mjs`）。
 - `pnpm run lint:ai` — 校验 AI 入口没有漂移：`CLAUDE.md` 只是指针、`.claude/skills` 与 `.agents/skills` 一一对应、入口文件里的命令真实存在（`scripts/verify/verify-ai-config.mjs`）。
 - `pnpm run lint:tsconfig` — 守卫 `tsconfig.json` 的严格档位与 include 覆盖面（`scripts/verify/verify-tsconfig-guard.mjs`）。
 - `pnpm run lint:types` — 扫描 `@ts-ignore` / `@ts-nocheck` / 裸 `@ts-expect-error` / `any` 逃逸（`scripts/verify/verify-type-escapes.mjs`）。
@@ -65,7 +64,6 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 | 新增一份评审 / ADR（`docs/audit/`）                            | 直接放进 `docs/audit/`，文件名带日期；**不进** sidebar / `index.md` 导航表 / `llms.txt`（它是档案，不是正文）                                                                                                                                                                                             | `pnpm run docs:build`（确认没被构建）、`pnpm run lint`                                                       |
 | 改侧栏编号 / 顺序                                              | `docs/.vitepress/config.mts`；侧栏 `text` 前缀使用连续两位数 `01`–`29`，不用 `03-1` 之类的连字符子编号                                                                                                                                                                                                    | `pnpm run lint:links` → `pnpm run lint`                                                                      |
 | 改 VitePress 站点配置（主题、导航、构建）                      | `docs/.vitepress/config.mts`；主题/静态资源在 `docs/public/`                                                                                                                                                                                                                                              | `pnpm run docs:build`                                                                                        |
-| 修本文件里引用的命令是否还存在                                 | `scripts/verify/verify-agents-md-commands.mjs`；改 `package.json` scripts 或本文件后必跑                                                                                                                                                                                                                  | `pnpm run lint:agents`                                                                                       |
 | 改 AI 入口 / 技能（CLAUDE.md、`.agents/skills`、Copilot 指令） | `AGENTS.md`（唯一手册）、`CLAUDE.md`（只放 `@AGENTS.md` 指针）、`.agents/skills/<name>/SKILL.md`（技能正文）                                                                                                                                                                                              | `pnpm run lint:ai`                                                                                           |
 | 修 ESLint / Prettier / commitlint / markdownlint 规则          | 分别对应 `eslint.config.mjs`、`.prettierrc.json`、`commitlint.config.mjs`、`.markdownlint-cli2.jsonc`                                                                                                                                                                                                     | `pnpm run lint`                                                                                              |
 | 改 tsconfig 严格档位 / include                                 | `tsconfig.json`；档位是契约，必须同步 `scripts/verify/verify-tsconfig-guard.mjs` 的期望值                                                                                                                                                                                                                 | `pnpm run lint:tsconfig` → `pnpm run typecheck`                                                              |
@@ -135,7 +133,7 @@ AI 编码代理（Claude Code、Codex、Copilot、Cursor、Windsurf）产出的�
 - **核心模块改动必须附评测证据**：动 `src/runtime/`、`src/policy/`、`src/sandbox/`、`src/tools/` 时，除了 `pnpm run typecheck` 与 `pnpm run test`，还要跑 `pnpm run eval` 并在交付说明里贴出摘要（通过数 / 失败数）。这是唯一覆盖「整条循环 + 审批 + 工作区产物」的回归网，缺它不算验证过。
 - **跨层改动先查契约表**：改动会碰到两层以上（给工具加风险标签、给事件加载荷、给某层加新依赖）时，先读 `docs/architecture-layers.md` 确认落点、失败语义与事件归属。边界结论以该文与 `eslint.boundaries.mjs` 为准；两者不一致时改文档并同步规则表，不要反过来迁就 lint。
 
-改完 AI 入口、技能或 Copilot 指令后跑 `pnpm run lint:ai`；新增/改名任何 `pnpm run` 脚本时，所有入口文件（本文件、`CLAUDE.md`、技能正文、PR 模板）一起同步，`lint:agents` 与 `lint:ai` 各管一半。
+改完 AI 入口、技能或 Copilot 指令后跑 `pnpm run lint:ai`；新增/改名任何 `pnpm run` 脚本时，所有入口文件（本文件、`CLAUDE.md`、技能正文、PR 模板）一起同步，入口里的命令引用是否失效由 `lint:ai` 统一校验。
 
 ## 8. 代码阶段的硬约束
 

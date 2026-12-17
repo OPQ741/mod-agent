@@ -115,7 +115,7 @@ flowchart LR
 | `.editorconfig`                        | 编辑器缩进 / 换行基线                                                                     | 编辑器                                              |
 | `release-please-config.json`           | 版本号与 CHANGELOG 的生成规则                                                             | `release-please.yml`                                |
 | `.release-please-manifest.json`        | 当前版本锚点                                                                              | 同上                                                |
-| `AGENTS.md`                            | 给 AI 编码代理的操作手册（任务→入口对照、硬性边界）                                       | `pnpm run lint:agents`                              |
+| `AGENTS.md`                            | 给 AI 编码代理的操作手册（任务→入口对照、硬性边界）                                       | `pnpm run lint:ai`                                  |
 | `.agents/`                             | 团队技能正文 `skills/<name>/SKILL.md`（Claude Code / Codex / mod-agent 共用，随仓库分发） | `pnpm run lint:ai`                                  |
 | `.claude/`                             | Claude Code 入口：`skills/` 下只有指向 `.agents/skills` 的短指针                          | `pnpm run lint:ai`                                  |
 | `CLAUDE.md`                            | Claude Code 入口，只放 `@AGENTS.md` 引用与工具专属提示                                    | `pnpm run lint:ai`                                  |
@@ -129,7 +129,6 @@ flowchart LR
 | `build.mjs`                               | `pnpm run build` / `build:watch` / `build:types` / `build:all` | 打包或类型展平坏了；末尾另有 5 条自检                                                |
 | `check-bundle-size.mjs`                   | CI `build` job                                                 | 产物 gzip 体积超预算（先查 external 与新增依赖）                                     |
 | `verify/verify-doc-links.mjs`             | `pnpm run lint:links`、pre-commit 的 `*.md`                    | 文档页内 / 跨页锚点失效（按 VitePress slug 规则）                                    |
-| `verify/verify-agents-md-commands.mjs`    | `pnpm run lint:agents`                                         | AGENTS.md 引用了不存在的 `pnpm run xxx`                                              |
 | `verify/verify-ai-config.mjs`             | `pnpm run lint:ai`                                             | AI 入口被复制正文、`.claude/skills` 与 `.agents/skills` 不一致、入口文件里的命令失效 |
 | `verify/verify-tsconfig-guard.mjs`        | `pnpm run lint:tsconfig`                                       | 严格档位被改小，或有源文件没进编译列表                                               |
 | `verify/verify-type-escapes.mjs`          | `pnpm run lint:types`                                          | 出现 `@ts-ignore` / `@ts-nocheck` / `src/` 里的 `any` 逃逸                           |
@@ -209,7 +208,7 @@ flowchart LR
 | 根配置（tsconfig / eslint / scripts）    | 对应 `lint:*` 子命令                                   | `lint`                                                                                                              |
 | `.github/workflows/*`                    | 无法本地验（无 actionlint）；推送后看 Actions          | 自身；见 [评审](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md) |
 | `package.json` 脚本 / 依赖               | `pnpm run lint:package` → `pnpm install` 更新锁文件    | `lint`、`dependency-review`、`dependency-audit`                                                                     |
-| 命令面（README / AGENTS / CONTRIBUTING） | `pnpm run lint:agents`、`pnpm run lint:md`             | `lint`                                                                                                              |
+| 命令面（README / AGENTS / CONTRIBUTING） | `pnpm run lint:ai`、`pnpm run lint:md`                 | `lint`                                                                                                              |
 
 ## 9. 维护这份地图
 
@@ -217,6 +216,6 @@ flowchart LR
 - **新增脚本** → 改 §4，并挂进 `lint` 汇总（会被 `lint:package` 拦）；
 - **新增 workflow** → 改 §5，并考虑是否需要 `permissions` 最小化与 `timeout-minutes`；
 - **新增文档页** → 改 §6 的三处同步点；
-- **命令面变化**（换包管理器、改脚本名）→ 本文件 §2–§8、README、AGENTS.md、CONTRIBUTING.md、`docs/public/llms.txt` 一起改，`pnpm run lint:agents` 会替你抓漏。
+- **命令面变化**（换包管理器、改脚本名）→ 本文件 §2–§8、README、AGENTS.md、CONTRIBUTING.md、`docs/public/llms.txt` 一起改，入口文件里的命令引用由 `pnpm run lint:ai` 校验。
 
 GitHub 侧的加固取舍、已知缺口与"为什么现在不做"，单独记在 [GITHUB_ENGINEERING_REVIEW_2026-12-14.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md)。

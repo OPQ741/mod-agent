@@ -14,14 +14,10 @@ out/
 # logs
 *.log
 logs/
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
 pnpm-debug.log*
 
 # test / coverage：本地生成产物（覆盖率报告、coverage-run.log 等）统一落 artifacts/
 artifacts/
-.nyc_output/
 
 # editor / IDE
 # 团队共享的 .vscode 配置（settings.json / extensions.json）纳入版本管理，
@@ -50,7 +46,6 @@ docs/.vitepress/dist/
 
 # TypeScript 增量构建信息
 *.tsbuildinfo
-
 
 # mod-agent 运行时产物（会话产物、交付报告落在这里）
 .mod/*

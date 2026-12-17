@@ -77,7 +77,6 @@ pnpm run docs:build  # 构建静态产物到 docs/.vitepress/dist
 | `pnpm run lint:eslint`  | 仅检查 JS/TS（ESLint flat config）                    |
 | `pnpm run lint:md`      | 仅检查 Markdown（markdownlint）                       |
 | `pnpm run lint:links`   | 按 VitePress 锚点规则校验文档页内/跨页链接            |
-| `pnpm run lint:agents`  | 校验 `AGENTS.md` 里引用的 `pnpm run` 命令真实存在     |
 | `pnpm run format`       | 用 Prettier 格式化全仓库                              |
 | `pnpm run format:check` | 仅检查格式，不修改文件                                |
 | `pnpm run lint:fix`     | 自动修复 ESLint / markdownlint / Prettier 问题        |

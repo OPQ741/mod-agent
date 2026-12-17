@@ -51,11 +51,10 @@ jobs:
         # 入口字段、engines、lint 汇总，以及"唯一包管理器是 pnpm"这组契约。
         run: pnpm run lint:package
 
-      - name: Markdown, docs links, AGENTS.md commands & AI entry
+      - name: Markdown, docs links & AI entry
         run: |
           pnpm run lint:md
           pnpm run lint:links
-          pnpm run lint:agents
           pnpm run lint:ai
 
       - name: Prettier check

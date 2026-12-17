@@ -8,8 +8,6 @@
     "MD024": { "siblings_only": true },
     // VitePress 允许行内 HTML（<details>、<br>、<kbd> 等）
     "MD033": false,
-    // 允许 HTML 前后缺少空行（VitePress 容器/组件场景）
-    "MD022": { "lines_above": 1, "lines_below": 1 },
     // 文档首行必须是一级标题
     "MD041": true,
     // 代码块语言标注：允许空语言（VitePress 中纯文本示例）

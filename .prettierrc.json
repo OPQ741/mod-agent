@@ -5,14 +5,5 @@
   "trailingComma": "all",
   "bracketSpacing": true,
   "endOfLine": "lf",
-  "proseWrap": "preserve",
-  "overrides": [
-    {
-      "files": ["*.md", "*.mdx"],
-      "options": {
-        "proseWrap": "preserve",
-        "printWidth": 100
-      }
-    }
-  ]
+  "proseWrap": "preserve"
 }
