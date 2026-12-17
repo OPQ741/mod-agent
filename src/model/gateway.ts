@@ -189,7 +189,7 @@ export class ModelGateway {
         this.onRetry?.(backoff.event)
         options?.onRetry?.(backoff.event)
         // 退避等待可被 signal 打断，取消时不必等满整个退避。
-        await this.sleepFn(backoff.event.retryDelayMs, signal)
+        await this.waitForBackoff(backoff.event.retryDelayMs, signal)
       }
     }
 
@@ -295,7 +295,7 @@ export class ModelGateway {
         this.onRetry?.(backoff.event)
         options?.onRetry?.(backoff.event)
         yield { type: 'retry', event: backoff.event }
-        await this.sleepFn(backoff.event.retryDelayMs, signal)
+        await this.waitForBackoff(backoff.event.retryDelayMs, signal)
       } finally {
         if (idleTimer) clearTimeout(idleTimer)
         clearTimeout(maxTimer)
@@ -311,6 +311,16 @@ export class ModelGateway {
       lastError ??
       new AppError('MODEL_EXHAUSTED', 'Model gateway exhausted retries without a result')
     )
+  }
+
+  /** Normalize cancellation from injected sleep implementations to the gateway contract. */
+  private async waitForBackoff(ms: number, signal?: AbortSignal): Promise<void> {
+    try {
+      await this.sleepFn(ms, signal)
+    } catch (err) {
+      if (signal?.aborted) throw abortError('Retry backoff aborted')
+      throw err
+    }
   }
 
   /** 退避计算：Retry-After 优先，否则指数 + 抖动；顺带产出可观测事件。 */
