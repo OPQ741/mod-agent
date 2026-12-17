@@ -266,9 +266,7 @@ describe('policy/rules: 规则解析与匹配', () => {
 
   it('带通配符目录名的 deny 路径不走裸目录名快速路径', () => {
     const rule = parseRule('Read(secret*/**)')
-    expect(matchPath(rule, '/repo/other/key', 'deny', { cwd: '/repo', homeDir: '/h' })).toBe(
-      false,
-    )
+    expect(matchPath(rule, '/repo/other/key', 'deny', { cwd: '/repo', homeDir: '/h' })).toBe(false)
   })
 
   it('matchGlob：** 跨目录、* 不跨目录、? 单字符', () => {
