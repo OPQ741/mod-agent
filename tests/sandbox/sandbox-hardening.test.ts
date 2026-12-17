@@ -222,12 +222,8 @@ describe('sandbox/hardening: Docker 后端', () => {
   })
 
   it('resolveDaemonMountSource 对 Docker Desktop、WSL 和不可映射路径作出确定性判断', () => {
-    expect(resolveDaemonMountSource('C:\\work\\repo', 'Docker Desktop', 'win32')).toBe(
-      'C:\\work\\repo',
-    )
-    expect(resolveDaemonMountSource('D:\\work\\repo', 'Ubuntu', 'win32')).toBe(
-      '/mnt/d/work/repo',
-    )
+    expect(resolveDaemonMountSource('C:\\work\\repo', 'Docker Desktop', 'win32')).toBe('C:\\work\\repo')
+    expect(resolveDaemonMountSource('D:\\work\\repo', 'Ubuntu', 'win32')).toBe('/mnt/d/work/repo')
     expect(() => resolveDaemonMountSource('/tmp/work', 'Ubuntu', 'win32')).toThrow(
       /Cannot map Windows workspace path/u,
     )
