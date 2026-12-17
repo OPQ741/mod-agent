@@ -27,7 +27,7 @@ mod-agent 可以读取和修改文件，也可以执行命令。权限判定和�
 
 ## 版本支持
 
-项目尚未发布稳定版本（`package.json` 仍为 `private: true`）。开始发布后，我们将对最近的主版本线提供安全修复。
+项目目前只通过 GitHub Release 发布，尚未作为 npm 包发布（`package.json` 仍为 `private: true`）。首个正式版本 1.0.0 发布后，我们将对最近的主版本线提供安全修复。
 
 ## 已启用的 GitHub 安全能力
 

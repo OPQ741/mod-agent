@@ -208,7 +208,7 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 | `dependency-audit.yml`  | PR（不限目标分支）/ 每周 / 手动     | 全量审计报告（含 devDependencies）；`pnpm audit --prod --audit-level high` 在 PR 与非 PR 一律强制                               |
 | `secret-scan.yml`       | push / PR                           | gitleaks 扫历史与 diff                                                                                                          |
 | `scorecard.yml`         | 每周 / 主干 / 分支保护变化          | OpenSSF Scorecard，结果进 code scanning                                                                                         |
-| `release-please.yml`    | push `master`                       | 累积 Conventional Commits 生成 release PR 与 CHANGELOG                                                                          |
+| `release-please.yml`    | push `master`                       | 累积 Conventional Commits 生成 release PR 与 CHANGELOG；合入后打 tag 并建 GitHub Release                                        |
 | `stale.yml`             | 每日                                | 60/45 天无活动标 stale，再 14 天关闭                                                                                            |
 | `docker-image.yml`      | tag `v*` / 手动                     | 构建并推沙箱镜像到 GHCR（amd64 + arm64），推完做冒烟                                                                            |
 | `tui-benchmark.yml`     | 相关路径的 PR / 每周                | TUI 与端到端 Agent 性能基准，结果存 artifact                                                                                    |
@@ -218,7 +218,7 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 - `.github/actions/setup/action.yml` —— 复合 action：装 pnpm（版本取自 `packageManager`）→ 装 Node（`.nvmrc`）→ 恢复 pnpm store 缓存 → `pnpm install --frozen-lockfile`。所有需要依赖的 job 都调它，避免六份安装步骤各自漂移。
 - `codeql/codeql-config.yml` —— CodeQL 的路径与查询配置。
 - `ISSUE_TEMPLATE/*.yml`、`pull_request_template.md` —— 表单化收集复现信息与自检清单。
-- `.github/release-please-config.json`、`.github/.release-please-manifest.json` —— release-please 的版本规则与当前版本锚点，`release-please.yml` 显式传入这两个路径。
+- `.github/release-please-config.json`、`.github/.release-please-manifest.json` —— release-please 的版本规则与当前版本锚点，`release-please.yml` 显式传入这两个路径。仓库 Settings → Actions → General 必须开启 "Allow GitHub Actions to create and approve pull requests"，否则 `GITHUB_TOKEN` 开不出 release PR；另外 `GITHUB_TOKEN` 创建的 PR / tag 不会再触发其他 workflow，release PR 上不会跑 `ci.yml`，`v*` tag 也不会自动触发 `docker-image.yml`。
 - `.github/CODEOWNERS`、`.github/dependabot.yml`、`.github/copilot-instructions.md` —— review 指派、依赖更新、Copilot 入口（只指向 AGENTS.md）。
 - AI 入口四件套：`AGENTS.md`（唯一手册）、`CLAUDE.md`（`@AGENTS.md` 指针）、`.agents/skills/`（技能正文）、`.claude/skills/`（短指针），一致性由 `pnpm run lint:ai` 校验。
 

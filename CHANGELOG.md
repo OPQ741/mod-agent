@@ -10,4 +10,8 @@
 
 ## 当前状态
 
-尚未发布任何版本。项目已进入代码阶段（`src/` 下有可运行的 Agent Runtime，`npm test` 可在离线环境跑全量用例），但还没有对外发布，因此 `package.json` 与 `.github/.release-please-manifest.json` 的版本基线定为 `0.0.0`：第一条带 `feat` 的提交合入后，release-please 会开出 `v0.1.0` 的 release PR。
+尚未发布任何版本。项目已进入代码阶段（`src/` 下有可运行的 Agent Runtime，`pnpm test` 可在离线环境跑全量用例），但还没有对外发布，因此 `package.json` 与 `.github/.release-please-manifest.json` 的版本基线定为 `0.0.0`。
+
+首个正式版本计划直接发布 **1.0.0**。当前基线 `0.0.0` 叠加 `bump-minor-pre-major` 规则时，第一条 `feat` 只会开出 `v0.1.0`；到发布 1.0.0 时，在合入的提交正文里带一行 `Release-As: 1.0.0` footer（一次性覆盖），release-please 就会直接开出 `v1.0.0` 的 release PR。此后按 Conventional Commits 正常递增。
+
+发布范围目前只到 GitHub Release（tag、Release 说明与本文件），`package.json` 保持 `private: true`，不发布到 npm。将来若要支持 `npm install mod-agent`，需要另行设计 npm 发布流程、权限与供应链安全策略。

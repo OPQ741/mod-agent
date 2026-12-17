@@ -5,6 +5,12 @@ on:
     branches: [master]
   workflow_dispatch:
 
+concurrency:
+  group: release-please-${{ github.ref }}
+  # 不让新一次 push 取消正在跑的实例：release-please 以 PR 为幂等单元，
+  # 但中途取消可能留下只更新了一半的状态，串行排队更稳。
+  cancel-in-progress: false
+
 permissions:
   contents: read
   pull-requests: write

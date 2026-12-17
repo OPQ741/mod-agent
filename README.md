@@ -50,7 +50,7 @@ pnpm run build:all   # 两者都跑；CI 与 prepack 用这条
 
 产物是压缩后的单文件，栈里的行号靠同目录的 `*.js.map` 还原。CLI 入口启动时会自己调 `process.setSourceMapsEnabled(true)`，所以 `mod` 无论是 `pnpm link --global`、`pnpm dlx` 还是 `node dist/cli/main.js` 启动，未捕获异常的栈都直接指向 `src/` 的源码行。没有走 CLI 入口、只 `import` SDK 的程序需要自己开 `node --enable-source-maps`——库不该去改宿主进程的全局设置。
 
-`package.json` 目前是 `private: true`（尚未作为 npm 包发布）；`bin` 已声明 `mod` / `mod-agent` 两个入口，指向同一个 `dist/cli/main.js`。本地试用可先 `pnpm link --global` 再敲 `mod`。
+`package.json` 目前是 `private: true`，只通过 GitHub Release 发布版本，尚未作为 npm 包发布；`bin` 已声明 `mod` / `mod-agent` 两个入口，指向同一个 `dist/cli/main.js`。本地试用可先 `pnpm link --global` 再敲 `mod`。
 
 ## 环境要求
 
@@ -143,7 +143,7 @@ GitHub Actions 在推送和 PR 时自动运行。所有需要依赖的 job 都�
 | `dependency-audit.yml`  | PR / 每周的全量审计报告（含 devDependencies）                                                                                             |
 | `secret-scan.yml`       | gitleaks 扫 commit 历史与 diff                                                                                                            |
 | `stale.yml`             | 60/45 天无活动的 Issue / PR 自动 stale，再 14 天关闭                                                                                      |
-| `release-please.yml`    | 合入 `master` 的 Conventional Commits 累积成 release PR                                                                                   |
+| `release-please.yml`    | 合入 `master` 的 Conventional Commits 累积成 release PR；合入后打 tag 并生成 GitHub Release                                               |
 | `docker-image.yml`      | 打 tag 时构建沙箱镜像并推到 GHCR                                                                                                          |
 | `tui-benchmark.yml`     | 相关路径变更时的 TUI 与端到端性能基准                                                                                                     |
 
