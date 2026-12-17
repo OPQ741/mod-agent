@@ -208,6 +208,15 @@ function ensureColumnOn(db: DatabaseSyncLike, table: string, column: string, ddl
 /** 打开结果，与 `OpenDatabaseResult` 同构：要么拿到 store，要么拿到降级原因。 */
 type OpenResult = { store: SqliteStore; reason?: undefined } | { store?: undefined; reason: string }
 
+/** Preserve the original SQLite failure when SQLite has already rolled back a transaction. */
+function rollbackQuietly(db: DatabaseSyncLike): void {
+  try {
+    db.exec('ROLLBACK')
+  } catch {
+    // Some I/O failures (for example SQLITE_FULL) automatically roll back.
+  }
+}
+
 export class SqliteStore implements Store {
   readonly kind = 'sqlite' as const
 
@@ -240,7 +249,7 @@ export class SqliteStore implements Store {
         this.db.exec('COMMIT')
       } catch (err) {
         try {
-          this.db.exec('ROLLBACK')
+          rollbackQuietly(this.db)
         } catch {
           // 回滚失败不该掩盖原始迁移错误
         }
@@ -507,25 +516,24 @@ export class SqliteStore implements Store {
     let maxSeq = 0
     this.db.exec('BEGIN IMMEDIATE')
     try {
+      const insertEvent = this.db.prepare(
+        `INSERT INTO task_events (task_id, seq, event_type, payload_json, parent_call_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
+      )
       for (const event of events) {
-        this.db
-          .prepare(
-            `INSERT INTO task_events (task_id, seq, event_type, payload_json, parent_call_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            taskId,
-            event.seq,
-            event.type,
-            JSON.stringify(event.payload ?? {}),
-            event.parentCallId ?? null,
-            event.timestamp,
-          )
+        insertEvent.run(
+          taskId,
+          event.seq,
+          event.type,
+          JSON.stringify(event.payload ?? {}),
+          event.parentCallId ?? null,
+          event.timestamp,
+        )
         maxSeq = Math.max(maxSeq, event.seq)
       }
       this.db.exec('COMMIT')
     } catch (err) {
-      this.db.exec('ROLLBACK')
+      rollbackQuietly(this.db)
       throw err
     }
     return { seq: maxSeq }
@@ -582,7 +590,7 @@ export class SqliteStore implements Store {
         )
       this.db.exec('COMMIT')
     } catch (err) {
-      this.db.exec('ROLLBACK')
+      rollbackQuietly(this.db)
       throw err
     }
     return this.requireTask(taskId)
@@ -641,7 +649,7 @@ export class SqliteStore implements Store {
       }
       this.db.exec('COMMIT')
     } catch (err) {
-      this.db.exec('ROLLBACK')
+      rollbackQuietly(this.db)
       throw err
     }
   }
