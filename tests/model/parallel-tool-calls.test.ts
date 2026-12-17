@@ -132,7 +132,7 @@ describe('provider conformance · parallel tool calls', () => {
             usage: { prompt_tokens: 10, completion_tokens: 8, total_tokens: 18 },
           }),
           'data: [DONE]\n\n',
-        ])) as unknown as typeof fetch,
+        ])),
     })
 
     const chunks: ModelStreamChunk[] = []
@@ -194,7 +194,7 @@ describe('provider conformance · parallel tool calls', () => {
             usage: { output_tokens: 8 },
           }),
           anthropicEvent('message_stop', { type: 'message_stop' }),
-        ])) as unknown as typeof fetch,
+        ])),
     })
 
     const chunks: ModelStreamChunk[] = []
