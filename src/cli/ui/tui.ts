@@ -178,6 +178,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     // 模型正文 / 工具输出是不可信内容：连颜色码一起剥，避免它改写终端配色。
     out: (text) => write(stripAnsi(text)),
     err: (text) => write(stripAnsi(text), true),
+    drain: () => base.drain?.() ?? Promise.resolve(),
     ask: (question) => base.ask(question),
     event(item) {
       const payload = isRecord(item.payload) ? item.payload : {}
@@ -416,6 +417,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       isTty: false,
       out: (text) => base.out(text),
       err: (text) => base.err(text),
+      drain: () => base.drain?.() ?? Promise.resolve(),
       ask: (question) => base.ask(question),
       event: (event) => {
         if (base.event) base.event(event)
@@ -762,6 +764,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     isTty: base.isTty,
     out: (text) => append(text, 'normal'),
     err: (text) => append(text, 'warn'),
+    drain: () => base.drain?.() ?? Promise.resolve(),
     event,
     async ask(question: string): Promise<string | null> {
       const prompt = question.replace(/\s+/g, ' ').trim() || '>'
