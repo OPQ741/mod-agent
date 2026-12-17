@@ -48,9 +48,6 @@ export function parseRule(raw: string): PermissionRule {
   const tool = match[1] ?? ''
   const pattern = match[2]
 
-  if (tool.length === 0) {
-    throw new Error(`Invalid permission rule (missing tool name): ${JSON.stringify(raw)}`)
-  }
   if (pattern === undefined || pattern.length === 0) {
     return { raw: trimmed, tool, kind: 'all', matcher: '*', requireSeparator: false }
   }
