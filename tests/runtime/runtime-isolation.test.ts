@@ -35,6 +35,7 @@ import {
 import { final, toolUse } from '../../src/model/scripted'
 import type { ModelProvider, ModelRequest, ModelResponse } from '../../src/model/types'
 import { AgentRuntime } from '../../src/runtime/runtime'
+import { SqliteStore } from '../../src/store/sqlite'
 
 /** Promise 的拒绝理由必须是 Error（`AbortSignal.reason` 是 `any`）。 */
 function toError(value: unknown, fallback: string): Error {
@@ -494,6 +495,79 @@ describe('Runtime · 跨 Runtime 任务租约', () => {
       await runtime.close()
     }
   })
+})
+
+describe('Runtime · 跨 Runtime 活跃任务取消', () => {
+  it('另一个 Runtime 请求取消后，中断正在等待的 Provider 请求', async () => {
+    const ws = await workspace()
+    const file = ws.abs('cross-runtime-cancel.sqlite')
+    const ownerOpened = await SqliteStore.open(file)
+    const controllerOpened = await SqliteStore.open(file)
+    if (!ownerOpened.store || !controllerOpened.store) {
+      await ownerOpened.store?.close()
+      await controllerOpened.store?.close()
+      throw new Error('SQLite stores unavailable for cross-Runtime cancellation test')
+    }
+
+    let notifyRequestStarted!: () => void
+    const requestStarted = new Promise<void>((resolve) => {
+      notifyRequestStarted = resolve
+    })
+    let providerSignal: AbortSignal | undefined
+    const provider: ModelProvider = {
+      id: 'cross-runtime-blocking-provider',
+      capabilities: {
+        toolCalling: true,
+        streaming: false,
+        structuredOutput: false,
+        vision: false,
+      },
+      generate: async (_request: ModelRequest, signal?: AbortSignal): Promise<ModelResponse> => {
+        providerSignal = signal
+        notifyRequestStarted()
+        return new Promise<ModelResponse>((_resolve, reject) => {
+          const abort = () => reject(toError(signal?.reason, 'aborted'))
+          if (signal?.aborted) abort()
+          else signal?.addEventListener('abort', abort, { once: true })
+        })
+      },
+    }
+    const options = {
+      workspaceRoot: ws.root,
+      settings: settingsWith({ permissionMode: 'acceptEdits' }),
+      provider,
+      logger: noopLogger(),
+      metrics: new Metrics(),
+    }
+    const owner = await AgentRuntime.create({ ...options, store: ownerOpened.store })
+    const controller = await AgentRuntime.create({
+      ...options,
+      provider: new ScriptedProvider([final('unused')]),
+      store: controllerOpened.store,
+    })
+
+    vi.useFakeTimers()
+    try {
+      const taskId = await owner.createTask({
+        title: 'cross-runtime cancellation',
+        userRequest: 'wait for provider',
+        mode: 'edit',
+      })
+      const running = collect(owner.run(taskId))
+      await requestStarted
+      await controller.cancel(taskId, 'remote integration test cancellation')
+      await vi.advanceTimersByTimeAsync(1_000)
+
+      const { outcome } = await running
+      expect(providerSignal?.aborted).toBe(true)
+      expect(outcome.status).toBe('cancelled')
+      expect((await ownerOpened.store.getTask(taskId))?.status).toBe('cancelled')
+    } finally {
+      vi.useRealTimers()
+      await owner.close()
+      await controller.close()
+    }
+  }, 15_000)
 })
 
 describe('Runtime · 同一任务单飞锁', () => {
