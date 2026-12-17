@@ -35,6 +35,7 @@ import {
 import { final, toolUse } from '../../src/model/scripted'
 import type { ModelProvider, ModelRequest, ModelResponse } from '../../src/model/types'
 import { AgentRuntime } from '../../src/runtime/runtime'
+import { SqliteStore } from '../../src/store/sqlite'
 
 /** Promise 的拒绝理由必须是 Error（`AbortSignal.reason` 是 `any`）。 */
 function toError(value: unknown, fallback: string): Error {
