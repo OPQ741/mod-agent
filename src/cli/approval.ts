@@ -19,7 +19,7 @@ import type { McpServerStartupRequest } from '../mcp/trust'
 import { TrustStore } from '../config/trust-store'
 
 export function createInteractivePrompter(io: CliIo): ApprovalResolver {
-  return async (request: PendingApproval): Promise<ApprovalResolution> => {
+  return async (request: PendingApproval, signal?: AbortSignal): Promise<ApprovalResolution> => {
     if (!io.isTty) return denyWithNotice(io, request, '非交互环境')
     io.err('')
     io.err(`[审批] 动作需要批准：${request.tool}`)
@@ -27,8 +27,8 @@ export function createInteractivePrompter(io: CliIo): ApprovalResolver {
     io.err(`       参数指纹：${request.parameterHash}（参数变了会重新问）`)
     io.err('')
     io.err('  1) 允许一次   2) 本会话放行   3) 拒绝')
-    // 输入结束（Ctrl-D）与直接回车一样按拒绝处理
-    const answer = (await io.ask('选择 [默认 3]：'))?.trim() ?? ''
+    // 输入结束（Ctrl-D）或任务取消都按拒绝处理；拿不到明确同意就不动
+    const answer = (await io.ask('选择 [默认 3]：', signal))?.trim() ?? ''
     switch (answer) {
       case '1':
         return { decision: 'allowed', sessionScope: false, by: 'user' }

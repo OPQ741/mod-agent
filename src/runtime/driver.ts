@@ -36,11 +36,14 @@ export interface ApprovalResolution {
   by?: string
 }
 
-export type ApprovalResolver = (request: PendingApproval) => Promise<ApprovalResolution>
+export type ApprovalResolver = (
+  request: PendingApproval,
+  signal?: AbortSignal,
+) => Promise<ApprovalResolution>
 
 export interface DriveOptions {
   signal?: AbortSignal
-  onEvent?: (event: TaskEvent) => void
+  onEvent?: (event: TaskEvent) => unknown
   /** 审批求解器。不传或返回 denied 都停在审批点（fail-closed），退出码为 2。 */
   resolveApproval?: ApprovalResolver
   /** 连续审批轮次上限，防止反复审批的死循环。到顶后停在当前审批点，退出码为 2。 */
@@ -112,7 +115,7 @@ export async function driveTask(
     let step = await iterator.next()
     while (!step.done) {
       const event = step.value
-      options.onEvent?.(event)
+      await options.onEvent?.(event)
       if (event.type === 'approval.required') {
         pendingApproval = toPendingApproval(event)
       }
@@ -127,15 +130,35 @@ export async function driveTask(
 
     const resolver = options.resolveApproval
     if (!resolver) break
+    const approval = pendingApproval
 
     // 等审批的时间要计入指标，否则报告里分不清耗在模型还是耗在人上。
     const stopTimer = runtime.metrics.startTimer('approval.blocked_ms')
-    let resolution: ApprovalResolution
+    let resolution: ApprovalResolution | undefined
     try {
-      resolution = await resolver(pendingApproval)
+      if (options.signal?.aborted) break
+      const signal = options.signal
+      if (signal) {
+        resolution = await new Promise<ApprovalResolution | undefined>((resolve, reject) => {
+          const onAbort = (): void => {
+            signal.removeEventListener('abort', onAbort)
+            resolve(undefined)
+          }
+          signal.addEventListener('abort', onAbort, { once: true })
+          resolver(approval, signal)
+            .then((value) => resolve(value))
+            .catch(reject)
+            .finally(() => signal.removeEventListener('abort', onAbort))
+          if (signal.aborted) onAbort()
+        })
+      } else {
+        resolution = await resolver(pendingApproval)
+      }
     } finally {
       stopTimer()
     }
+    // Cancellation wins a race with a late approval: never persist a late "allow".
+    if (!resolution || options.signal?.aborted) break
     const by = resolution.by ?? 'user'
     if (resolution.decision !== 'allowed') {
       await runtime.decideApproval(pendingApproval.approvalId, 'denied', by)
