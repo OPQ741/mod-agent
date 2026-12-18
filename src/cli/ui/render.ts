@@ -138,6 +138,8 @@ export function formatTaskFailure(code: string | undefined, message?: string): s
       return clean.length > 0
         ? `工具执行异常：${clipFailureText(clean)}`
         : '工具执行异常，任务已停止'
+    case undefined:
+      break
   }
   if (/^Budget exhausted/i.test(clean)) {
     return '已达到本次任务的轮次、费用或时长上限；调高预算后可用 /resume 继续'

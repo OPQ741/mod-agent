@@ -30,12 +30,12 @@ import { renderDiffBlock } from './diff'
 import { createMarkdownStream, renderMarkdown, type MarkdownStream } from './markdown'
 import {
   formatApprovalReason,
-  formatTokenCount,
+  formatTaskFailure,
   formatToolFailure,
   formatUsageTokens,
   validationStatusLabel,
 } from './render'
-import { fit, fitAnsi, stripAnsi, wrapAnsi, wrapPlain, displayWidth } from './text'
+import { fit, fitAnsi, stripAnsi, truncateToWidth, wrapAnsi, wrapPlain, displayWidth } from './text'
 
 interface TuiOptions {
   workspace: string
@@ -49,7 +49,7 @@ interface TuiOptions {
   animate?: boolean
   /** 动画延迟出现，避免极短任务闪一下。 */
   spinnerDelayMs?: number
-  /** 长时间等待时多久追加一条进度日志；默认 10s，测试可调小。 */
+  /** 心跳选项保留兼容：状态已固定在单行刷新，不再往历史里追加进度行。 */
   spinnerHeartbeatMs?: number
 }
 
@@ -152,8 +152,6 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let closed = false
   let status = '就绪'
   let mode = options.mode
-  /** 是否已经有过第一帧输出：之前的 setStatus 只更新状态，不单独打印一行。 */
-  let announced = false
   /** splash 之后才有值；用于状态 / 模式变化时同步刷新终端标题。 */
   let titleReady = false
   let assistantOpen = false
@@ -166,10 +164,15 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   /** diff 块的裁剪宽度；与备用屏的 `size()` 同源，但不需要 rows。 */
   const terminalColumns = (): number =>
     Math.max(20, options.columns ?? process.stdout.columns ?? 80)
+  type ProgressEntry = {
+    stream: 'stdout' | 'stderr'
+    text: string
+  }
   type ProgressState = {
     stream: 'stdout' | 'stderr'
     buffer: string
-    shownLines: number
+    /** 只保留尾部若干行：运行中滚动在状态行，失败时才落进历史。 */
+    tail: ProgressEntry[]
     omittedLines: number
   }
   const progressByCall = new Map<string, ProgressState>()
@@ -178,26 +181,48 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const maxProgressLineChars = 240
   const maxProgressBufferChars = 4_096
 
-  const emitProgressLine = (state: ProgressState, value: string): void => {
-    if (value.length === 0) return
-    if (state.shownLines >= maxProgressLinesPerCall) {
-      state.omittedLines += 1
-      return
-    }
+  const recordProgressLine = (
+    state: ProgressState,
+    stream: 'stdout' | 'stderr',
+    value: string,
+  ): void => {
+    const clean = stripAnsi(value).replace(/\s+$/u, '')
+    if (clean.trim().length === 0) return
     const truncated =
-      value.length > maxProgressLineChars ? value.slice(0, maxProgressLineChars - 1) + '…' : value
-    line(`  ${state.stream} │ ${truncated}`, state.stream === 'stderr')
-    state.shownLines += 1
+      clean.length > maxProgressLineChars ? clean.slice(0, maxProgressLineChars - 1) + '…' : clean
+    if (state.tail.length >= maxProgressLinesPerCall) {
+      state.tail.shift()
+      state.omittedLines += 1
+    }
+    state.tail.push({ stream, text: truncated })
   }
 
-  const flushProgress = (callId: string): void => {
+  const updateProgressActivity = (state: ProgressState): void => {
+    const latest =
+      state.buffer.length > 0
+        ? { stream: state.stream, text: state.buffer }
+        : state.tail[state.tail.length - 1]
+    if (!latest) return
+    const clean = stripAnsi(latest.text).replace(/\s+/gu, ' ').trim()
+    if (clean.length === 0) return
+    updateSpinner(currentToolSpinnerLabel('等待模型响应'), `${latest.stream} │ ${clean}`)
+  }
+
+  const flushProgress = (callId: string, persist: boolean): void => {
     const state = progressByCall.get(callId)
     if (!state) return
-    if (state.buffer.length > 0) emitProgressLine(state, state.buffer)
-    if (state.omittedLines > 0) {
-      line(`  … ${state.omittedLines} additional output lines omitted`, state.stream === 'stderr')
+    if (state.buffer.length > 0) {
+      recordProgressLine(state, state.stream, state.buffer)
+      state.buffer = ''
     }
     progressByCall.delete(callId)
+    if (!persist) return
+    for (const entry of state.tail) {
+      line(`  ${entry.stream} │ ${entry.text}`, entry.stream === 'stderr')
+    }
+    if (state.omittedLines > 0) {
+      line(`  ${palette.dim(`… 省略 ${state.omittedLines} 行输出`)}`)
+    }
   }
 
   const consumeProgress = (callId: string, stream: 'stdout' | 'stderr', chunk: string): void => {
@@ -205,12 +230,12 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     if (!state) {
       if (progressByCall.size >= maxProgressCalls) {
         const oldest = progressByCall.keys().next().value
-        if (oldest !== undefined) flushProgress(oldest)
+        if (oldest !== undefined) flushProgress(oldest, false)
       }
-      state = { stream, buffer: '', shownLines: 0, omittedLines: 0 }
+      state = { stream, buffer: '', tail: [], omittedLines: 0 }
       progressByCall.set(callId, state)
     } else if (state.stream !== stream) {
-      if (state.buffer.length > 0) emitProgressLine(state, state.buffer)
+      if (state.buffer.length > 0) recordProgressLine(state, state.stream, state.buffer)
       state.buffer = ''
       state.stream = stream
     }
@@ -223,79 +248,67 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     state.buffer = combined.slice(-maxProgressBufferChars)
     const parts = state.buffer.split(/\r\n|\n|\r/)
     state.buffer = parts.pop() ?? ''
-    for (const part of parts) emitProgressLine(state, part)
+    for (const part of parts) recordProgressLine(state, state.stream, part)
+    updateProgressActivity(state)
   }
 
-  const flushAllProgress = (): void => {
-    for (const callId of [...progressByCall.keys()]) flushProgress(callId)
+  const flushAllProgress = (persist = false): void => {
+    for (const callId of [...progressByCall.keys()]) flushProgress(callId, persist)
   }
 
   // 运行中的临时状态行：只在真实 TTY / 显式开启时绘制，用回车覆盖同一行。
   const spinnerFrames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
   const animate = options.animate ?? (base.isTty && process.stdout.isTTY === true)
   const spinnerDelayMs = options.spinnerDelayMs ?? 180
-  const spinnerHeartbeatMs = options.spinnerHeartbeatMs ?? 10_000
   let spinnerTimer: NodeJS.Timeout | undefined
   let spinnerDelayTimer: NodeJS.Timeout | undefined
-  let spinnerHeartbeatTimer: NodeJS.Timeout | undefined
   let retryLabelTimer: NodeJS.Timeout | undefined
   let spinnerActive = false
   let spinnerVisible = false
   let spinnerFrameIndex = 0
   let spinnerLabel = '等待模型响应'
+  let activityDetail = ''
   let spinnerStartedAt = 0
+  let cursorAtLineStart = true
   const activeTools = new Map<string, string>()
   const toolDetailByCall = new Map<string, string>()
 
   const eraseSpinner = (): void => {
     if (!spinnerVisible) return
     spinnerVisible = false
+    cursorAtLineStart = true
     base.out('\r\x1b[2K')
   }
   const drawSpinner = (): void => {
     if (!spinnerActive || closed || !animate) return
     const elapsed = (Date.now() - spinnerStartedAt) / 1000
     const frame = spinnerFrames[spinnerFrameIndex % spinnerFrames.length] ?? '⠋'
-    const label = `${spinnerLabel}… ${formatElapsed(elapsed)}`
+    const summary = `${spinnerLabel}${activityDetail.length > 0 ? ` · ${activityDetail}` : ''}… ${formatElapsed(elapsed)}`
+    // 运行中的临时信息只占这一行：超宽就截断，绝不自动折到第二行。
+    const label = truncateToWidth(summary, Math.max(12, terminalColumns() - 2))
     base.out(`\r\x1b[2K${palette.accent(frame)} ${palette.dim(label)}`)
     spinnerVisible = true
-  }
-  const clearHeartbeat = (): void => {
-    if (spinnerHeartbeatTimer) clearInterval(spinnerHeartbeatTimer)
-    spinnerHeartbeatTimer = undefined
-  }
-  const scheduleHeartbeat = (): void => {
-    clearHeartbeat()
-    if (!animate || closed || spinnerHeartbeatMs <= 0) return
-    spinnerHeartbeatTimer = setInterval(() => {
-      if (!spinnerActive || closed) return
-      const elapsed = (Date.now() - spinnerStartedAt) / 1000
-      // 长等待不能只刷新同一行：定时把当前阶段写进滚动历史，终端里能看出时间在走。
-      line(
-        `${palette.accent('⋯')} ${palette.dim(`${spinnerLabel} · 已等待 ${formatElapsed(elapsed)}`)}`,
-      )
-    }, spinnerHeartbeatMs)
-    spinnerHeartbeatTimer.unref?.()
+    cursorAtLineStart = false
   }
   const stopSpinner = (): void => {
     spinnerActive = false
+    activityDetail = ''
     if (spinnerDelayTimer) clearTimeout(spinnerDelayTimer)
     spinnerDelayTimer = undefined
     if (retryLabelTimer) clearTimeout(retryLabelTimer)
     retryLabelTimer = undefined
     if (spinnerTimer) clearInterval(spinnerTimer)
     spinnerTimer = undefined
-    clearHeartbeat()
     eraseSpinner()
   }
-  const startSpinner = (label?: string): void => {
+  const startSpinner = (label?: string, detail?: string): void => {
     if (label !== undefined) spinnerLabel = label
+    activityDetail = detail ?? ''
     if (retryLabelTimer) clearTimeout(retryLabelTimer)
     retryLabelTimer = undefined
     if (!animate || closed) return
     spinnerStartedAt = Date.now()
     spinnerFrameIndex = 0
-    scheduleHeartbeat()
     if (spinnerActive) {
       if (spinnerVisible) drawSpinner()
       return
@@ -313,11 +326,12 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     }, spinnerDelayMs)
     spinnerDelayTimer.unref?.()
   }
-  const updateSpinner = (label: string): void => {
-    if (spinnerLabel === label) return
+  const updateSpinner = (label: string, detail?: string): void => {
+    const nextDetail = detail ?? ''
+    if (spinnerLabel === label && activityDetail === nextDetail) return
+    if (spinnerLabel !== label) spinnerStartedAt = Date.now()
     spinnerLabel = label
-    spinnerStartedAt = Date.now()
-    scheduleHeartbeat()
+    activityDetail = nextDetail
     if (spinnerActive && spinnerVisible) drawSpinner()
   }
   const currentToolSpinnerLabel = (fallback: string): string => {
@@ -330,20 +344,22 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const clearPartial = (): void => {
     if (!partialVisible) return
     partialVisible = false
+    cursorAtLineStart = true
     if (!closed) base.out('\r\x1b[2K')
   }
   const write = (text: string, error = false): void => {
     if (closed || text.length === 0) return
     clearPartial()
     eraseSpinner()
-    announced = true
     // 保留 SGR：本层自己上的颜色要能活着出去；其余控制序列一律剥掉。
     const safe = sanitizeTerminalText(text, { keepSgr: true })
     if (error) base.err(safe)
     else base.out(safe)
+    cursorAtLineStart = safe.endsWith('\n')
   }
   const line = (text: string, error = false): void => {
-    write(`\n${text}\n`, error)
+    const needsBreak = !cursorAtLineStart && !spinnerVisible && !partialVisible
+    write(`${needsBreak ? '\n' : ''}${text}\n`, error)
   }
   /**
    * 原位刷新模型半行：用回车覆盖同一行，让正文在换行到达前就能逐段出现，
@@ -352,10 +368,10 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const writePartial = (text: string): void => {
     if (closed || text.length === 0) return
     eraseSpinner()
-    announced = true
     const safe = sanitizeTerminalText(text, { keepSgr: true })
     base.out(`\r\x1b[2K${safe}`)
     partialVisible = true
+    cursorAtLineStart = false
   }
   const closeAssistant = (): void => {
     clearPartial()
@@ -421,33 +437,19 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           const contextCount = numberValue('messages')
           const toolCount = numberValue('tools')
           const meta = [
+            model,
             turn > 0 ? `第 ${turn} 轮` : undefined,
             contextCount !== undefined ? `${contextCount} 条上下文` : undefined,
             toolCount !== undefined ? `${toolCount} 个工具` : undefined,
             payload.streaming === true ? '流式' : undefined,
           ].filter((part): part is string => part !== undefined)
-          line(
-            `${palette.dim('◷')} ${palette.dim('请求')} ${palette.accent(model)}${meta.length > 0 ? palette.dim(` · ${meta.join(' · ')}`) : ''}`,
-          )
-          startSpinner('等待模型响应')
+          // 请求元数据只在运行中的单行状态里更新，不写进滚动历史。
+          startSpinner('等待模型响应', meta.join(' · '))
           return
         }
         case 'model.responded': {
           closeAssistant()
           stopSpinner()
-          const durationMs = numberValue('durationMs') ?? 0
-          const inputTokens = numberValue('inputTokens') ?? 0
-          const outputTokens = numberValue('outputTokens') ?? 0
-          const toolCalls = numberValue('toolCalls') ?? 0
-          const detail = [
-            `${(durationMs / 1000).toFixed(1)}s`,
-            `输入 ${formatTokenCount(inputTokens)} / 输出 ${formatTokenCount(outputTokens)}`,
-            toolCalls > 0 ? `${toolCalls} 个工具调用` : undefined,
-          ]
-            .filter((part): part is string => part !== undefined)
-            .join(' · ')
-          line(`${palette.success('✓')} 模型响应 ${palette.dim(`· ${detail}`)}`)
-          startSpinner(toolCalls > 0 ? '执行工具' : '整理结果')
           return
         }
         case 'agent.message_delta': {
@@ -489,12 +491,11 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           progressByCall.delete(callId)
           const tool = stringValue('tool', 'tool')
           const detail = stringValue('detail')
-          activeTools.set(callId, tool)
-          if (detail.length > 0) toolDetailByCall.set(callId, detail)
-          line(
-            `${palette.accent('▶')} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''} · ${palette.dim('执行中')}`,
-          )
-          startSpinner(currentToolSpinnerLabel(`执行 ${tool}`))
+          const label = `${tool}${detail.length > 0 ? ` ${detail}` : ''}`
+          activeTools.set(callId, label)
+          toolDetailByCall.set(callId, detail)
+          // 工具启动只在状态行刷新；完成结果才写进历史。
+          startSpinner(currentToolSpinnerLabel(`执行 ${label}`))
           return
         }
         case 'tool.progress': {
@@ -505,7 +506,6 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         }
         case 'tool.completed': {
           const callId = `${item.taskId}:${stringValue('callId', item.eventId)}`
-          flushProgress(callId)
           activeTools.delete(callId)
           const detail = toolDetailByCall.get(callId) ?? ''
           toolDetailByCall.delete(callId)
@@ -514,7 +514,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           const tool = stringValue('tool', 'tool')
           const errorCode = stringValue('errorCode')
           line(
-            `${failed ? palette.error('✗') : palette.success('✓')} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''} · ${failed ? palette.error('失败') : palette.success('完成')}${duration === undefined ? '' : palette.dim(` · ${duration}ms`)}`,
+            `${failed ? palette.error('✗') : palette.success('✓')} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''}${failed ? palette.error(' · 失败') : ''}${duration === undefined ? '' : palette.dim(` · ${duration}ms`)}`,
             failed,
           )
           if (failed) {
@@ -527,6 +527,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
               true,
             )
           }
+          // 运行中滚动过状态行的输出只在失败时留尾部几行；成功的中间输出不占历史。
+          flushProgress(callId, failed)
           startSpinner(currentToolSpinnerLabel('等待模型响应'))
           return
         }
@@ -565,13 +567,10 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           return
         }
         case 'validation.started': {
-          updateSpinner('运行验证')
           const ids = Array.isArray(payload.checks)
             ? payload.checks.map((check) => stripAnsi(String(check)))
             : []
-          line(
-            `${palette.dim('◷')} ${palette.dim('验证')} ${ids.length > 0 ? ids.join(palette.dim(' · ')) : palette.dim('检查项')}`,
-          )
+          startSpinner('运行验证', ids.length > 0 ? ids.join(' · ') : '检查项')
           return
         }
         case 'validation.completed': {
@@ -686,12 +685,16 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           const attempt = numberValue('attempt') ?? '?'
           const maxRetries = numberValue('maxRetries') ?? '?'
           const retryDelayMs = numberValue('retryDelayMs')
+          const retryReason = stringValue('error')
           const retryLabel = `请求失败，等待重试（${attempt}/${maxRetries}）`
-          line(
-            `${palette.warn('↻')} API 重试：第 ${attempt}/${maxRetries} 次，等待 ${retryDelayMs ?? '?'}ms`,
-            true,
-          )
-          startSpinner(retryLabel)
+          const detail = [
+            retryReason || undefined,
+            retryDelayMs !== undefined ? `等待 ${retryDelayMs}ms` : undefined,
+          ]
+            .filter((part): part is string => part !== undefined)
+            .join(' · ')
+          // 重试是过程信息：滚动在单行状态里，重试失败后由 task.failed 给出最终原因。
+          startSpinner(retryLabel, detail)
           // 退避结束后切回“等待模型响应”，否则长时间请求会一直显示“等待重试”并计入错误的耗时。
           if (retryDelayMs !== undefined && retryDelayMs >= 0) {
             if (retryLabelTimer) clearTimeout(retryLabelTimer)
@@ -711,21 +714,26 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             true,
           )
           return
-        case 'task.failed':
+        case 'task.failed': {
           stopSpinner()
           closeAssistant()
           activeTools.clear()
           toolDetailByCall.clear()
+          flushAllProgress(false)
+          const code = stringValue('code')
+          const reason = formatTaskFailure(code || undefined, stringValue('message') || undefined)
           line(
-            `${palette.error('✗ 任务失败')} ${palette.error(stringValue('message', stringValue('code', '未知错误')))}`,
+            `${palette.error('✗ 任务失败')} ${palette.error(reason)}${code ? palette.dim(` · ${code}`) : ''}`,
             true,
           )
           return
+        }
         case 'task.cancelled':
           stopSpinner()
           closeAssistant()
           activeTools.clear()
           toolDetailByCall.clear()
+          flushAllProgress(false)
           line(palette.warn(`■ 任务已取消：${stringValue('reason', '用户中断')}`))
           return
         case 'task.completed':
@@ -733,6 +741,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           closeAssistant()
           activeTools.clear()
           toolDetailByCall.clear()
+          flushAllProgress(false)
           line(palette.success('✓ 任务执行完成'))
           return
         default:
@@ -745,15 +754,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       if (titleReady) {
         writeTerminalTitle(base, terminalTitle(mode, status))
       }
-      if (announced) {
-        const tone =
-          next === '运行中'
-            ? palette.accent(next)
-            : next === '就绪'
-              ? palette.success(next)
-              : palette.warn(next)
-        line(`${palette.dim('状态：')}${tone}`)
-      }
+      // 状态常驻在终端标题与输入区，不再往滚动历史里写一行“状态：运行中/就绪”。
       if (next === '运行中') {
         sawFileChange = false
         sawValidation = false

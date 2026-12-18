@@ -84,7 +84,7 @@ mod models add --id gw --provider anthropic --model claude-sonnet-4 `
 
 Key 需要轮换、写坏或换槽位时，用 `mod config set-key`：隐藏输入、只写 `~/.mod/credentials`，不改 `settings.json`；`--provider` 只决定写哪个后端槽位（默认取当前生效后端），与 `settings.provider` 不一致时会提示。非交互环境会直接拒绝 —— CI 请用 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`，Key 永远不作为命令行参数传入。
 
-交互模式默认使用 scrollback-first transcript：不切换 ANSI 备用屏幕，保留终端原生滚动历史，便于复制模型回复、回看工具调用和使用终端滚动；工具开始/完成、审批、文件修改与验证状态会以简洁事件行呈现，模型正文持续流式输出。该模式不引入第三方 UI 依赖。使用 `--fullscreen` 可切换到实验性的全屏 TUI（助手正文同样渲染 Markdown）；使用 `--no-tui` 则关闭终端增强，退回普通行式 REPL。
+交互模式默认使用 scrollback-first transcript：不切换 ANSI 备用屏幕，保留终端原生滚动历史，便于复制模型回复、回看工具调用和使用终端滚动；运行中的请求元数据、模型响应统计、工具启动、命令输出进度、验证开始与重试退避固定在底部一行原位刷新，步骤完成时才写入关键结果行（工具完成摘要与失败原因、文件修改、验证结果、任务终态）。模型正文持续流式输出。该模式不引入第三方 UI 依赖。使用 `--fullscreen` 可切换到实验性的全屏 TUI（助手正文同样渲染 Markdown）；使用 `--no-tui` 则关闭终端增强，退回普通行式 REPL。
 
 按 `Ctrl-C` 或 `Ctrl-D` 都可以退出。`Ctrl-C` 会先中断当前任务，再关闭输入并恢复终端；如果进程因任务卡住没有退出，再按一次是强制退出。
 

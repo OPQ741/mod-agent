@@ -40,7 +40,7 @@ interface TaskEvent<T = unknown> {
 
 CLI 全屏 TUI 直接消费结构化 `TaskEvent`，不先把事件格式化成不可追踪的字符串：assistant 增量按 `taskId + turn` 合并，工具调用按 `taskId + callId` 维护 `started → progress → completed/failed`，审批按 `taskId + approvalId` 从 `pending → resolved` 更新。助手正文与 scrollback 模式一样走同一套 Markdown 渲染，并保留 SGR 样式做 ANSI-aware 折行。每条消息保留内部稳定 ID、role 与状态；终端显示 role / 状态 / 脱敏后的工具调用摘要（路径、命令或搜索词），不回显文件内容等敏感正文。事件条目与普通日志共用 1,000 条上限，每条消息正文仍限制 16,000 字符，避免结构化生命周期引入新的无界内存增长。重绘时从事件尾部逆向收集当前视口所需的行，不再对完整历史做全量 wrap / flatten；历史数组采用延迟压缩，避免每条新事件都移动整个队列。运行 `pnpm run bench:tui` 可生成 10,000 条混合 assistant/tool 事件并测量事件分发吞吐，使用 `TUI_BENCH_EVENTS` 可调整规模。`stream-json` 和行式 REPL 的输出契约保持不变。
 
-`agent.message_delta` 已随真流式落地：`capabilities.streaming === true` 的后端走 `gateway.stream()`，逐块文本只走内存临时通道（`TransientUiEvent`）供终端实时显示；落库则在整句（中英文句末标点、分号或换行）、定时（1s）或单条上限（512 字符）的检查点写一条 `agent.message_delta`，payload 为 `{ turn, text }`。这样既保留逐词/小段平滑输出，又不会把 SQLite 事件表按 token 级撑大。消费端把持久化的增量拼起来就是本轮正文，与最终 `task.completed` 里的 summary 一致。scrollback TUI 在换行到达前会把未完成的当前行原位刷新；长时间等待（模型响应、重试退避或工具执行）每秒计时只刷新状态行，每 10s 额外追加一条进度日志，避免整个等待区间只占一行。
+`agent.message_delta` 已随真流式落地：`capabilities.streaming === true` 的后端走 `gateway.stream()`，逐块文本只走内存临时通道（`TransientUiEvent`）供终端实时显示；落库则在整句（中英文句末标点、分号或换行）、定时（1s）或单条上限（512 字符）的检查点写一条 `agent.message_delta`，payload 为 `{ turn, text }`。这样既保留逐词/小段平滑输出，又不会把 SQLite 事件表按 token 级撑大。消费端把持久化的增量拼起来就是本轮正文，与最终 `task.completed` 里的 summary 一致。滚动历史 TUI 在换行到达前会把未完成的当前行原位刷新；请求元数据、模型响应统计、工具启动与输出进度、验证开始、重试退避这些过程信息只在底部单行状态里刷新（超宽截断），不再逐条写进滚动历史。步骤完成时才落关键结果行：工具完成摘要与失败原因、文件修改、验证结果和任务终态；工具运行中的 stdout/stderr 只在失败时保留尾部若干行，成功的中间输出不占历史。
 
 `tool.progress` 用于长命令（构建、测试）的增量输出：沙箱每来一块 stdout/stderr 就回调一次，主循环按 `PROGRESS_TICK_MS = 200` 合并成一条事件，payload 为 `{ callId, tool, stream, text }`。三条边界：
 
