@@ -1,6 +1,6 @@
 # Repo Map · 仓库地图
 
-> 基线：2026-12-14，`master`，包管理器 pnpm（唯一），Node 22。下面的计数与清单由 `pnpm run repo:sync` 扫描生成，请勿手改；架构说明为人工维护。
+> 基线口径：包管理器 pnpm（唯一），Node 22。下面的计数与清单由 `pnpm run repo:sync` 在推送前扫描生成，正文不写死提交号与扫描日期，生成块请勿手改；架构说明为人工维护。
 >
 > <!-- repo-stats:begin name="counts" -->
 >

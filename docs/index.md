@@ -51,19 +51,14 @@ flowchart LR
 
 ## 技术栈
 
-下表只列当前实现在用的；每一项为什么这样判、什么条件下重判、怎么验收，见 [tech-stack.md](./tech-stack.md)。
+只列四条与“能不能跑起来”直接相关的；完整选型与每项的裁决过程只在 [tech-stack.md](./tech-stack.md) 维护，本文不复制。
 
-| 层次          | 当前实现                                | 说明                                                            |
-| ------------- | --------------------------------------- | --------------------------------------------------------------- |
-| 语言 / 运行时 | TypeScript + Node.js 22.12+             | ESM；SQLite 用 Node 内置 `node:sqlite`                          |
-| CLI           | Commander + Chalk                       | 命令解析、REPL、流式输出和审批交互                              |
-| 数据校验      | Zod                                     | 校验工具入参、任务计划和配置                                    |
-| 本地存储      | `node:sqlite` / 内存 Store              | 任务、消息、事件、检查点和审批记录                              |
-| LLM 接入      | Model Gateway                           | Anthropic Messages API 和 OpenAI-compatible Provider            |
-| 协议扩展      | 内部 MCP Client                         | 支持 stdio 与 Streamable HTTP；不是通过官方 TypeScript SDK 接入 |
-| 命令执行      | 受限子进程；可选 Docker                 | Docker 沙箱需显式启用；未启用时不提供文件系统和网络隔离         |
-| 代码检索      | 文件遍历、文本搜索、TypeScript 符号工具 | 词法搜索与符号查询分开处理                                      |
-| 工作区隔离    | Git Worktree（可选）                    | 默认不创建 Worktree；当前支持创建、查看和清理，不自动合并       |
+| 层次          | 当前实现                    | 说明                                                               |
+| ------------- | --------------------------- | ------------------------------------------------------------------ |
+| 语言 / 运行时 | TypeScript + Node.js 22.12+ | ESM；本地存储用 Node 内置 `node:sqlite`                            |
+| LLM 接入      | Model Gateway               | Anthropic Messages 与 OpenAI-compatible 两个适配器，共用流式与重试 |
+| 命令执行      | 受限子进程；可选 Docker     | Docker 需显式启用；未启用时不提供文件系统与网络隔离                |
+| 工作区隔离    | Git Worktree（可选）        | 默认不创建；支持创建、查看、清理，不自动合并                       |
 
 > 远期方向（MVP 不做）：把单 CLI 扩展为 Web 控制台 + BFF + PostgreSQL + 队列的团队平台（多租户、RBAC、PR/Issue 集成）。相关设计见 `roadmap.md` Phase 5。
 
@@ -79,7 +74,7 @@ flowchart LR
 | [research.md](./research.md)                                       | 领域调研：主流产品、评测基准、架构范式、失败模式与安全实证                                 |
 | [coding-agents.md](./coding-agents.md)                             | Coding Agent 全景图鉴：63 个产品 / 框架 / 协议的逐一对标画像，以及对 mod-agent 的设计启示  |
 | [claude-code-guide.md](./claude-code-guide.md)                     | 对标产品实战教程：Claude Code 今天怎么用、内部发生什么、每一处限制的数值是多少（逐页核实） |
-| [architecture.md](./architecture.md)                               | 总体分层、架构决策记录（ADR）、技术选型、仓库实际结构                                      |
+| [architecture.md](./architecture.md)                               | 为什么这样分层、架构决策记录（ADR）与业界依据、模块边界约束                                |
 | [architecture-layers.md](./architecture-layers.md)                 | 8 层契约：每层能依赖谁、出错返回什么、发不发事件，以及已知借道与未落地能力                 |
 | [tech-stack.md](./tech-stack.md)                                   | 技术栈逐项裁决：哪些已在用、哪些不做、哪些有缺口，P0/P1/P2 的验收清单                      |
 | [codebase-map.md](./codebase-map.md)                               | 代码库地图：`src/` 每个目录放什么、真实依赖怎么走、结构债在哪                              |

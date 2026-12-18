@@ -2,15 +2,15 @@
 
 > 这份文档回答：改代码时，这一层能依赖谁、出错该返回什么、该不该发事件。
 >
-> 分工：[architecture.md](./architecture.md) 讲为什么这样分层和 ADR 的依据；[codebase-map.md](./codebase-map.md) 讲每个目录放什么、多少行、结构债在哪；本文只讲层与层之间的契约，也是 [scripts/eslint/boundaries.mjs](https://github.com/OPQ741/mod-agent/blob/master/scripts/eslint/boundaries.mjs) 那张规则表的人读版本。
+> 分工：[architecture.md](./architecture.md) 讲为什么这样分层和 ADR 的依据；[codebase-map.md](./codebase-map.md) 讲每个目录放什么、多少行、结构债在哪；本文只讲层与层之间的契约，也是 [scripts/eslint/boundaries.mjs](https://github.com/OPQ741/mod-agent/blob/master/scripts/eslint/boundaries.mjs) 那张规则表的人读版本。层次编号（L1–L8）以本文 §1.1 为准，architecture.md 与 codebase-map.md 不引入第二套编号。
 >
 > 写作纪律：只写今天成立的契约。还没落地的能力进 §5，不混进正文冒充现状；规则表里故意留白的借道进 §4，不写成理想态，否则 lint 永远是红的。
 
-## 1. 8 层与 17 个目录
+## 1. 8 层与目录映射
 
 ### 1.1 映射
 
-"层"指职责，"目录"指物理位置，两者不一一对应：L4 有五个目录，L6 有三个。改代码时先判断改动属于哪一层，再确认它落在哪个目录。
+“层”指职责，“目录”指物理位置，两者不一一对应：L4 有五个目录，L6 有三个。`src/` 现有 18 个目录——16 个落在下面这 8 层里，`config/` 与 `shared/` 横切在所有层之外（每个目录放什么见 [codebase-map.md](./codebase-map.md) §3）。改代码时先判断改动属于哪一层，再确认它落在哪个目录。**层次编号以本节为唯一口径**：其他文档提到 L1–L8，指的都是这张表。
 
 | 层            | 目录                                          | 这一层管什么                               | 规则表状态                         |
 | ------------- | --------------------------------------------- | ------------------------------------------ | ---------------------------------- |

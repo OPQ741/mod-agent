@@ -11,7 +11,7 @@ mod-agent 的目标是提供一个可读、可扩展、可审计的编程智能�
 下列链接是可直接抓取的在线页面；仓库内源文件路径标在括号里，供已 clone 仓库的读者对照。
 
 - [文档首页](https://opq741.github.io/mod-agent/): 设计目标、一次任务的六个阶段、技术栈与阅读主线（`docs/index.md`）
-- [总体架构](https://opq741.github.io/mod-agent/architecture.html): 分层架构、架构决策记录、仓库实际结构（`docs/architecture.md`）
+- [总体架构](https://opq741.github.io/mod-agent/architecture.html): 分层动机与调用关系、架构决策记录（ADR）、模块边界约束（`docs/architecture.md`）
 - [分层契约](https://opq741.github.io/mod-agent/architecture-layers.html): 8 层各自的对外接口、禁止依赖、失败语义与可观测事件，含已知借道与未落地能力（`docs/architecture-layers.md`）
 - [Agent 主循环](https://opq741.github.io/mod-agent/agent-loop.html): 任务状态机、核心循环、停止 / 恢复 / 预算语义（`docs/agent-loop.md`）
 - [上下文工程](https://opq741.github.io/mod-agent/context-engineering.html): 代码库理解、分层检索、上下文压缩与注入防护（`docs/context-engineering.md`）

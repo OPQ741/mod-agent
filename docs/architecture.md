@@ -2,70 +2,71 @@
 
 > 本文说明模块职责和依赖关系：任务由哪个模块推进，策略在哪里判定，状态与事件如何持久化。具体机制见对应专题文档。
 
-> 这里的“六层”指职责划分，不要求拆成六个目录。Runtime 推进任务；Policy、Store 与日志横向约束并记录整个过程；其余模块围绕它提供计划、上下文、模型与执行能力。
+> 下图按“关注点”分组，不是目录清单。层的编号与目录映射只有一套口径，在 [architecture-layers.md §1.1](./architecture-layers.md#_1-1-映射) 的八层表里，本文不另立编号。Runtime 推进任务；Policy、Store 与日志横向约束并记录整个过程；其余模块围绕它提供计划、上下文、模型与执行能力。
 
 ## 阅读方式
 
-开始实现前，先阅读“组件职责边界”和“建议代码仓库结构”，再按 [development-guide.md](./development-guide.md) 的顺序落地。ADR 记录当前架构决策；需要调整时，应说明原因并同步更新相关文档。
+开始实现前，先读“组件职责边界”与“模块边界约束”，再按 [development-guide.md](./development-guide.md) 的顺序落地。ADR 记录当前架构决策；需要调整时，应说明原因并同步更新相关文档。
 
 ## 1. 分层架构
 
 ```mermaid
 flowchart TD
-    subgraph L1["用户交互层（CLI / TUI）"]
+    subgraph I["交互"]
         U1["命令与子命令<br/>Commander"]
-        U2["流式渲染 / 工具状态 / 权限确认<br/>自研 ANSI 布局 + Chalk"]
+        U2["流式渲染 / 工具状态 / 审批确认<br/>自研 ANSI 布局 + Chalk"]
         U3["计划确认 · Diff 审阅 · 阻塞澄清"]
     end
-    subgraph L2["编排与规划层"]
+    subgraph O["编排"]
         P1["需求澄清与意图理解"]
-        P2["Planner 任务分解"]
-        P3["Replan 动态重规划"]
+        P2["计划状态 ExecutionPlan<br/>含修订与步骤 status"]
+        P3["预算 / 停止条件 / 检查点"]
     end
-    subgraph L3["Agent 核心循环层"]
-        A1["ReAct 主循环"]
-        A2["Reflexion 失败反思"]
-        A3["Evaluator-Optimizer 测试回灌"]
+    subgraph C["循环"]
+        A1["ReAct 主循环<br/>唯一的动力源"]
+        A2["失败回喂与有限重试"]
+        A3["验证通过后交付"]
     end
-    subgraph L4["工具与执行层"]
-        T1["文件读写 / 编辑 / LSP"]
-        T2["受控 Shell 命令"]
-        T3["代码检索 repo map + RAG"]
-        T4["MCP 外接工具"]
+    subgraph T["能力"]
+        T0["模型网关<br/>provider 适配 / 流式 / 重试"]
+        T1["文件读写 / 精确编辑"]
+        T2["受控命令与测试"]
+        T3["词法检索 + TS 符号 + 影响分析"]
+        T4["MCP 外部工具 · Skills"]
     end
-    subgraph L5["上下文与记忆层"]
+    subgraph X["上下文"]
         M1["上下文预算装配"]
-        M2["Compaction 压缩"]
-        M3["项目记忆 AGENTS.md / NOTES.md"]
-        M4["长期记忆与子代理上下文隔离"]
+        M2["裁剪与压缩"]
+        M3["项目规则 AGENTS.md / 项目记忆"]
+        M4["子任务上下文隔离"]
     end
-    subgraph L6["安全与基础设施层"]
-        S1["沙箱运行时 Docker / 受限子进程"]
-        S2["权限策略引擎与审批分级"]
-        S3["密钥管理与注入检测"]
-        S4["EventStream 事件日志与可观测性"]
+    subgraph B["边界"]
+        S1["沙箱：受限子进程 / Docker"]
+        S2["策略引擎与审批分级"]
+        S3["密钥与注入防护"]
+        S4["事件日志 / 持久化 / 观测"]
     end
-    L1 --> L2 --> L3
-    L3 --> L4
-    L4 --> L6
-    L3 --> L5
-    L5 --> L6
+    I --> O --> C
+    C --> T
+    T --> B
+    C --> X
+    X --> B
 ```
 
-各层的职责如下：
+这些块是**关注点**，不是目录。与八层的对应关系：交互 = L1；编排 + 循环 = L2（`runtime/`）；能力 = L3 + L4（`model`、`tools` 等）；上下文 = L5（`context`）；边界 = L6 + L7 + L8（`policy` / `sandbox` / `worktree`、`store`、`observability` / `validation`）。要精确到“哪个目录属于哪一层”，看 [architecture-layers.md §1.1](./architecture-layers.md#_1-1-映射)，本文不重复那张表。
 
-- L1 对接终端三种交互：任务输入、进度与审批展示、最终 diff 审阅；
-- L2 负责拆分步骤，并在执行中动态重规划；
-- L3 是自由 ReAct 主循环，叠加 Reflexion 与 evaluator-optimizer 两个固化子流程；
-- L4 是按 ACI 反向定制的工具表面（输出裁剪、结构化报错）；
-- L5 单独成层：长时程 coding 的成败主要由上下文工程决定；
-- L6 是横切关注点：沙箱、权限、密钥、事件日志贯穿所有下层，不归属某个模块。
+- 交互：终端上的三件事——任务输入、进度与审批展示、最终 diff 审阅；
+- 编排：把需求拆成步骤，在执行中修订计划、卡预算、落检查点；
+- 循环：全系统唯一的动力源，只负责“问模型 → 过权限关 → 执行工具 → 回灌结果”；
+- 能力：模型网关、工具与检索，都是被循环调用的表面，彼此可并行演进；
+- 上下文：决定模型每一轮看到什么，长时程 coding 的成败主要在这里；
+- 边界：沙箱、权限、密钥、事件与持久化属横切约束，不归属任何业务模块。
 
 一次请求从输入到交付大致经过这条路径：
 
 ```mermaid
 flowchart LR
-    U["你在终端输入需求"] --> P["Planner 拆任务"]
+    U["你在终端输入需求"] --> P["产出计划（ExecutionPlan）"]
     P --> Loop["ReAct 主循环"]
     Loop --> Tool["受控工具 / 命令"]
     Tool --> SB["沙箱里执行"]
@@ -113,7 +114,7 @@ flowchart LR
 | ADR-10 CLI 与 SDK 同内核          | Claude Code Agent SDK 通过 `query()` 起子进程复用同一 CLI 内核，hooks / MCP / skills / plugins / permission 全部按 CLI 契约加载（https://code.claude.com/docs/en/agent-sdk/overview ）                                                                                               | 同一份规则在两入口下语义一致，避免 SDK 用户与 CLI 用户行为漂移                                                                                                                                         |
 | 沙箱只覆盖 Bash，不覆盖工具执行层 | Claude Code 官方"沙箱不覆盖清单"：内置 Read/Edit/Write/WebFetch/WebSearch 走权限规则、hooks/本地 MCP/statusline 在沙箱外执行（https://code.claude.com/docs/en/sandboxing ）                                                                                                          | 沙箱覆盖率必须显式声明；mod-agent 的工具执行层必须独立受策略引擎约束，见 [security.md §3.3](./security.md#_3-3-沙箱不覆盖清单-claude-code-v2-1-300-实证-出处-https-code-claude-com-docs-en-sandboxing) |
 
-### 4.1 协议层边界（MCP / A2A / ACP / AGENTS.md / Skills）
+### 2.2 协议层边界（MCP / A2A / ACP / AGENTS.md / Skills）
 
 2026 年这一层已经基本定型，四个协议各管一段、互补而不竞争。分清谁管什么，能避免把一个协议硬塞进它不该管的场景：
 
@@ -135,7 +136,7 @@ flowchart TB
     style AG fill:#7c5cfc,color:#fff
 ```
 
-紫色那个是我们的位置，其余四个是外部定义的开放标准。首版先读取仓库规则并提供基础 Skill；内部工具契约稳定后再接 MCP；ACP 与 A2A 由真实的编辑器或跨 Agent 需求驱动，不为“兼容性”抢跑。
+紫色那个是我们的位置，其余四个是外部定义的开放标准。规则读取、Skills 与 MCP（stdio / Streamable HTTP）都已落地；ACP 与 A2A 仍由真实的编辑器或跨 Agent 需求驱动，不为“兼容性”抢跑。
 
 边界原则：日常默认只做 MCP；A2A 官方明确"不是框架、不是子代理协议"，内部多步 / 子任务编排用单主循环 + 子工具委托（ADR-1），不在主线里把 A2A 当工具调用协议用（出处：https://a2a-protocol.org/latest/ ）。
 
@@ -165,75 +166,17 @@ flowchart TB
 
 ## 4. 技术选型
 
-表中"MVP 选型"是代码里的实际选型（`package.json` 的运行时依赖只有 `commander`、`chalk`、`typescript`、`zod` 四项），"备选 / 升级"是尚未实施的方向。每一项为什么这样判、什么条件下重判、怎么验收，记录在 [tech-stack.md](./tech-stack.md)。
+选型表不在这里复述：每一项“用的是什么、为什么这样判、什么条件下重判、怎么验收”只在 [tech-stack.md](./tech-stack.md) 维护。这里只留三条约束了架构形状的事实：
 
-| 层次          | MVP 选型                                   | 备选 / 升级            | 理由                                              |
-| ------------- | ------------------------------------------ | ---------------------- | ------------------------------------------------- |
-| 语言 / 运行时 | TypeScript + Node.js                       | —                      | 流式原生、生态成熟                                |
-| CLI 框架      | Commander                                  | —                      | 子命令组合标准方案                                |
-| 终端渲染      | 自研 ANSI 布局 + Chalk 着色                | Ink（T-05，暂缓）      | 布局与重绘不引框架；颜色只做 SGR 生成，可统一降级 |
-| 数据校验      | Zod                                        | TypeBox                | 入参 / 计划 / 模型输出统一校验                    |
-| 本地存储      | `node:sqlite`（Node 22.5+ 内置）           | PostgreSQL（团队阶段） | 零运维本地持久化，不引原生模块                    |
-| 代码解析      | TypeScript Compiler API（按需加载）        | tree-sitter / SCIP     | 符号定义 / 引用 / 类型；多语言再补语法树          |
-| 词法检索      | 自研 walk（默认）+ 探测式 ripgrep          | ripgrep 硬依赖         | 零依赖能跑；有 rg 时自动提速并尊重 .gitignore     |
-| 向量检索      | 未实现（词法 + 符号 + repo map）           | LanceDB                | 先证明词法不够用，再引向量服务                    |
-| 沙箱          | 受限子进程（默认）+ Docker（显式启用）     | OS 级沙箱              | Docker 需显式开启，未开启时不宣称隔离             |
-| 协议扩展      | 自研 MCP Client（stdio / Streamable HTTP） | 官方 TypeScript SDK    | 需要 DNS pin 与私网校验，SDK 表达不了             |
-| 工作区隔离    | Git Worktree + shadow commit               | 每任务副本             | diff 易审查、任务间不污染                         |
-| 观测          | 自研结构化日志（脱敏）+ metrics            | OpenTelemetry          | 串联任务 / 模型 / 工具 / 审批                     |
-| 浏览器验证    | Playwright（后期）                         | —                      | UI 复现、截图、E2E                                |
+- 运行时依赖只有 `commander`、`chalk`、`typescript`、`zod` 四项（`package.json`），其余能力走 Node 内置模块或自研；
+- 本地持久化用 `node:sqlite`（Node 22.5+ 内置），不引原生模块，也不在 CLI 阶段上 PostgreSQL；
+- 沙箱默认是受限子进程，Docker 需显式启用；未启用时不宣称文件系统与网络隔离（基线见 [security.md](./security.md) §3）。
 
 > 框架取舍：先实现清晰的领域状态机与轻量 Agent Loop，再按需评估 Agents SDK / LangGraph.js。无论是否引入图框架，任务状态、权限与业务审计都要留在本系统手里。
 
 ## 5. 代码仓库结构
 
-下面是当前仓库实际结构（`master` @ `04022d2`）。目录取自 `ls src/` 的结果；每一项都能在 `src/` 里点到文件。
-
-```text
-src/
-  cli/                  # Commander 命令注册与执行、REPL、TUI 渲染、审批交互、
-                        # 凭证与首启引导、doctor / worktree-review / models 子命令
-    commands/           #   命令注册：main / doctor / trust / config / worktree
-    execute/            #   执行体：main / diagnostics / worktree
-    args.ts             #   全局选项、参数解析、错误分流
-  sdk/                  # query()：与 CLI 共用内核的编程接口
-  runtime/              # 任务生命周期、状态机、驱动器、预算、进度守卫、变更范围
-    loop/               # 唯一主循环
-      index.ts          #   runTask：编排 + 预算 / 解析决策 / ask / 检查点
-      state.ts          #   LoopState / LoopRuntime / StageResult
-      context.ts        #   上下文装配（含压缩）
-      model-call.ts     #   模型调用、流式增量、断流恢复
-      tools.ts          #   工具批处理、审批挂起与恢复
-      verify.ts         #   验证、修复回喂、交付
-      events.ts         #   EventSink、事件序号、失败事件脱敏
-      stream.ts         #   增量 / 进度合并阈值
-      messages.ts       #   种子消息、悬空 tool_use 补齐、结果渲染
-      delivery.ts       #   失败锚点、交付报告、computeDiff
-      plumbing.ts       #   工具上下文、检查点
-      artifacts.ts      #   产物落盘（runtime 里显式允许读盘的两处之一）
-  context/              # 系统提示词分层、规则收集（AGENTS.md / @import）、repo map、压缩
-  model/                # 网关（超时 / 重试 / 记账 / 流式）、anthropic 与 openai-compat
-                        # 适配器、provider-http、消息块工具、模型档案、回放
-  tools/                # registry、executor、Hook、builtin/（repo、edit、command、
-                        # plan、symbols、impact、subagent）
-  mcp/                  # 自研 MCP 客户端（stdio + Streamable HTTP）、HTTP 安全、信任指纹
-  plugins/              # 声明式 bundle：manifest 校验 + 发现（只扩展 skills 与 mcpServers）
-  skills/               # 多根技能加载（project / user / MOD_AGENT_SKILLS_DIR / plugin）+ 内容指纹
-  policy/               # 权限判定引擎、规则匹配、命令拆段、路径守卫、自动分类
-  sandbox/              # 受限子进程与 Docker 后端、分层路由、命令生命周期、可执行文件解析
-  patch/                # 统一 diff、编辑引擎（read-before-edit、精确替换、结构化校验）
-  validation/           # typecheck / lint / test / build 的统一执行与报告归一化
-  worktree/             # Git worktree 创建 / 清理 / 状态、结构化 diff、按 hunk 撤销
-  store/                # node:sqlite 与内存 Store、事件追加、检查点、迁移
-  observability/        # 结构化日志（脱敏）与 metrics
-  config/               # settings、profiles、permissions、用户设置落盘
-  shared/               # 契约与 Zod schema、错误、id、hash、token 估算、脱敏（唯一叶子层）
-infra/                  # 部署资产：infra/docker/Dockerfile（沙箱运行时镜像）
-tests/                  # 45 个测试文件 / 817 条离线用例（ScriptedProvider 回放，另有 3 个 fixture）
-evals/                  # 39 个确定性端到端场景 + run.mjs
-scripts/                # 文档链接校验、AGENTS.md 命令校验、压测
-docs/                   # VitePress 站点：docs/*.md 是正文；audit/ 是档案，已 srcExclude
-```
+`src/` 的目录清单、每个目录的职责、行数与真实依赖边只在 [codebase-map.md](./codebase-map.md) §3 维护；仓库根配置、脚本与 workflow 见 [repo-map.md](./repo-map.md)。本文不复述目录树，只讲两件架构层的事：设计与实现的差异，以及模块边界约束。
 
 ### 设计稿里有、代码里没有（以及 2026-12-11 补齐的部分）
 

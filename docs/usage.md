@@ -124,9 +124,9 @@ $ mod --help
 > （Enter）
 [改] 写 cli/reports.ts（精确替换，1 处命中）      [审批] 允许一次 / 本会话放行 / 拒绝 / 改参数 > 允许一次
 [改] 写 tests/reports.json.test.ts
-[验证] npm run typecheck ✓   npm run test reports ✗（exit 1：json 出参少一个换行）
+[验证] pnpm run typecheck ✓   pnpm run test reports ✗（exit 1：json 出参少一个换行）
 [自修] 回到 [改] 修 reports() 的序列化，再跑一次
-[验证] npm run typecheck ✓   npm run test reports ✓（新增 2 用例通过）
+[验证] pnpm run typecheck ✓   pnpm run test reports ✓（新增 2 用例通过）
 [交付] 改动 3 文件 · +41/-3 · base 9f2a1c → worktree 分支 agent/checkout-7b
 diff 已生成，输入 /diff 逐文件审 · /restore 回退 · 满意后自己合分支
 
