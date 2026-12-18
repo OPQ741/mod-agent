@@ -31,10 +31,13 @@ import {
 import {
   clipByTokens,
   clipLines,
+  createHeuristicTokenizer,
   createTokenCalibrator,
   estimateMessagesTokens,
   estimateTokens,
   estimateToolSpecsTokens,
+  heuristicTokenizer,
+  type Tokenizer,
 } from '../../src/shared/tokens'
 import {
   DEFAULT_ENV_ALLOWLIST,
@@ -196,6 +199,122 @@ describe('shared/tokens', () => {
     }
     expect(estimateToolSpecsTokens([spec])).toBe(estimateTokens(JSON.stringify([spec])))
     expect(estimateToolSpecsTokens([spec])).toBeGreaterThan(10)
+  })
+
+  it('clipByTokens 线性裁剪与旧二分参考实现逐例一致', () => {
+    const reference = (
+      text: string,
+      budget: number,
+      options: { head?: number; tail?: number; marker?: string } = {},
+    ) => {
+      const head = options.head ?? 0.6
+      const tail = options.tail ?? 0.4
+      const marker = options.marker ?? '\n…<truncated>…\n'
+      const total = estimateTokens(text)
+      if (total <= budget) return { text, truncated: false, droppedChars: 0 }
+      if (budget <= 0) return { text: '', truncated: true, droppedChars: text.length }
+      const usable = Math.max(0, budget - estimateTokens(marker))
+      const headTokens = Math.floor(usable * head)
+      const tailTokens = Math.max(0, Math.floor(usable * tail))
+      const charsFor = (b: number, side: 'head' | 'tail'): number => {
+        if (b <= 0) return 0
+        let lo = 0
+        let hi = text.length
+        while (lo < hi) {
+          const mid = Math.ceil((lo + hi) / 2)
+          const sample = side === 'head' ? text.slice(0, mid) : text.slice(text.length - mid)
+          if (estimateTokens(sample) <= b) lo = mid
+          else hi = mid - 1
+        }
+        return lo
+      }
+      const hc = charsFor(headTokens, 'head')
+      const tc = charsFor(tailTokens, 'tail')
+      const hp = text.slice(0, hc)
+      const tp = tc > 0 ? text.slice(text.length - tc) : ''
+      return {
+        text: tp ? `${hp}${marker}${tp}` : hp,
+        truncated: true,
+        droppedChars: Math.max(0, text.length - hc - tc),
+      }
+    }
+
+    const samples = [
+      Array.from({ length: 400 }, (_, i) => `line ${i}: const value = ${i};`).join('\n'),
+      '中文内容'.repeat(300),
+      'mixed 中文 and English code\n'.repeat(120),
+      `${'import x from "y"\n'.repeat(50)}${'错误：类型不匹配\n'.repeat(40)}`,
+    ]
+    const optionSets = [
+      undefined,
+      { head: 0.5, tail: 0.5 },
+      { head: 1, tail: 0 },
+      { head: 0.7, tail: 0.3, marker: '\n[...]\n' },
+    ]
+    for (const sample of samples) {
+      for (const budget of [0, 1, 5, 20, 64, 200, 1_000]) {
+        for (const options of optionSets) {
+          expect(clipByTokens(sample, budget, options)).toEqual(reference(sample, budget, options))
+        }
+      }
+    }
+  })
+
+  it('线性裁剪按码点推进，不把 emoji 代理对从中间截断', () => {
+    const text = `aa😀${'x'.repeat(50)}`
+    const clipped = clipByTokens(text, 1, { head: 1, tail: 0, marker: '' })
+    expect(clipped.truncated).toBe(true)
+    expect(clipped.text).toBe('aa')
+    expect(clipped.droppedChars).toBe(text.length - 2)
+
+    const tailClipped = clipByTokens(`xx😀aa`, 1, { head: 0, tail: 1, marker: '' })
+    expect(tailClipped.text).toBe('aa')
+  })
+})
+
+describe('shared/tokens: Tokenizer 接口', () => {
+  it('默认启发式 tokenizer 带稳定 id，count 与 estimateTokens 一致', () => {
+    const tokenizer = createHeuristicTokenizer()
+    expect(tokenizer.id).toBe('heuristic-v1')
+    expect(heuristicTokenizer.id).toBe('heuristic-v1')
+    expect(tokenizer.count('你好abc')).toBe(estimateTokens('你好abc'))
+  })
+
+  it('估算函数均可注入自定义 tokenizer', () => {
+    const chars: Tokenizer = { id: 'chars', count: (text) => text.length }
+    expect(estimateTokens('abc', chars)).toBe(3)
+    expect(estimateMessagesTokens([{ role: 'user', content: 'abcd' }], chars)).toBe(4)
+    const spec = { name: 't', description: 'd', inputSchema: { type: 'object' as const } }
+    expect(estimateToolSpecsTokens([spec], chars)).toBe(JSON.stringify([spec]).length)
+  })
+
+  it('没有自带 clip 的 tokenizer 走通用二分回退，结果不超预算', () => {
+    const chars: Tokenizer = { id: 'chars', count: (text) => text.length }
+    const text = 'x'.repeat(1_000)
+    const clipped = clipByTokens(text, 100, { head: 0.5, tail: 0.5, marker: '...' }, chars)
+    expect(clipped.truncated).toBe(true)
+    expect(chars.count(clipped.text)).toBeLessThanOrEqual(100)
+    expect(clipped.text.startsWith('xxx')).toBe(true)
+    expect(clipped.text.endsWith('xxx')).toBe(true)
+  })
+
+  it('自带 clip 的 tokenizer 直接走自己的实现', () => {
+    let called = 0
+    const custom: Tokenizer = {
+      id: 'custom',
+      count: (text) => text.length,
+      clip: (text, budget) => {
+        called += 1
+        return {
+          text: text.slice(0, budget),
+          truncated: true,
+          droppedChars: text.length - budget,
+        }
+      },
+    }
+    const result = clipByTokens('abcdefgh', 3, undefined, custom)
+    expect(called).toBe(1)
+    expect(result.text).toBe('abc')
   })
 })
 

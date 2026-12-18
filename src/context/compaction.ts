@@ -15,7 +15,7 @@
  * 裁剪历史会改变已缓存的前缀，所以触发阈值做成配置项，由调用方按缓存热度权衡（model-gateway.md §5.2）。
  */
 
-import { estimateMessagesTokens } from '../shared/tokens'
+import { estimateMessagesTokens, heuristicTokenizer, type Tokenizer } from '../shared/tokens'
 import type { ContentBlock, ModelMessage } from '../shared/message'
 import { messageToText } from '../shared/message'
 import { buildContinuationPrompt } from './system-prompt'
@@ -38,6 +38,8 @@ interface CompactionOptions {
    * 用供应商返回的 usage 校准后，压缩判断按 `估算 × 系数` 比较窗口。
    */
   calibrationFactor?: number
+  /** 分词器，默认启发式估算；接入精确 tokenizer 后可在此注入。 */
+  tokenizer?: Tokenizer
   /** 兜底摘要器；不提供时只做规则式压缩，不调用模型。 */
   summarizer?: (messages: readonly ModelMessage[]) => Promise<string>
 }
@@ -59,7 +61,8 @@ const DEFAULT_KEEP_RECENT = 5
 
 /** 本轮总占用估算：消息 + 固定开销（工具 schema），再乘校正系数。 */
 function totalTokens(messages: readonly ModelMessage[], options: CompactionOptions): number {
-  const raw = estimateMessagesTokens(messages) + (options.overheadTokens ?? 0)
+  const tokenizer = options.tokenizer ?? heuristicTokenizer
+  const raw = estimateMessagesTokens(messages, tokenizer) + (options.overheadTokens ?? 0)
   const factor = options.calibrationFactor ?? 1
   return Math.ceil(raw * factor)
 }

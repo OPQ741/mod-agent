@@ -123,4 +123,12 @@ export * from './shared/contracts'
 export { AppError, ERROR_CODES, toAppError, RETRYABLE } from './shared/errors'
 export { parameterHash, sha256, stableStringify } from './shared/hash'
 export { stripInvisibleCharacters, redactSecrets, filterEnv } from './shared/sanitize'
-export { estimateTokens, clipByTokens } from './shared/tokens'
+export {
+  estimateTokens,
+  estimateMessagesTokens,
+  estimateToolSpecsTokens,
+  clipByTokens,
+  createHeuristicTokenizer,
+  heuristicTokenizer,
+} from './shared/tokens'
+export type { Tokenizer, ClipOptions, ClipResult } from './shared/tokens'

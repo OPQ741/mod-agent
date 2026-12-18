@@ -705,6 +705,16 @@ describe('context/compaction: 只在 turn boundary 压缩且不破坏配对', ()
     expect(result.beforeTokens).toBe(160)
     expect(result.afterTokens).toBe(160)
   })
+
+  it('CompactionOptions 可注入自定义 tokenizer，压缩判断改用它的计数', () => {
+    const messages: ModelMessage[] = [{ role: 'user', content: 'abcd' }]
+    const tenX = { id: 'tenx', count: (text: string): number => text.length * 10 }
+    // 启发式估算 4 字符约 2 token，未超 25；注入后 40 token，超 25。
+    expect(shouldCompact(messages, { contextWindowTokens: 50, threshold: 0.5 })).toBe(false)
+    expect(
+      shouldCompact(messages, { contextWindowTokens: 50, threshold: 0.5, tokenizer: tenX }),
+    ).toBe(true)
+  })
 })
 
 describe('context/rules: 真实仓库文件', () => {
