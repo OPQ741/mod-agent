@@ -1407,3 +1407,42 @@ describe('cli/tui · 运行中动画与收尾', () => {
     expect(combined).toContain('activeProfile "sub-" 不在 profiles 中')
   })
 })
+
+describe('cli/tui · 任务警告文案', () => {
+  const warning = {
+    eventId: 'w1',
+    taskId: 't1',
+    type: 'task.warning',
+    timestamp: '2026-11-30T00:00:00.000Z',
+    payload: { reason: 'context_compacted', beforeTokens: 9000, afterTokens: 3000, folded: 12 },
+  } as const
+
+  it('滚动历史界面用与 text 模式一致的人话描述，而不是原始 message/reason', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'edit' })
+    tui.event(warning as never)
+    tui.close()
+
+    const output = `${base.stdoutText()}${base.stderrText()}`
+    expect(output).toContain('上下文已压缩：9000 → 3000 tokens（折叠 12 条）')
+    expect(output).not.toContain('context_compacted')
+  })
+
+  it('全屏界面把 task.warning 渲染成同文案的系统警告消息', async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: 'C:\\work\\repo',
+      mode: 'edit',
+      columns: 100,
+      rows: 20,
+      attachResize: false,
+    })
+    tui.event(warning as never)
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+
+    const plain = stripAnsi(base.stdoutText())
+    expect(plain).toContain('⚠ 上下文已压缩：9000 → 3000 tokens（折叠 12 条）')
+    expect(plain).not.toContain('context_compacted')
+  })
+})

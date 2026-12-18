@@ -3,7 +3,7 @@
  *
  * - `TASK_EVENT_TYPES` 里每个事件类型都必须有显式路由（新增类型时 `Record<TaskEventType, …>`
  *   编译就会提醒补样例；`presenters/index.ts` 的 switch 有 never 哨兵）；
- * - 未专门排版的事件（生命周期与模型元数据）保持原来的通用 `[type] payload` 行；
+ * - 契约内事件都有专属人读路由，不落回通用 `[type] payload` 兜底；
  * - 契约外的未知事件不抛错，仍输出类型与载荷。
  */
 
@@ -87,31 +87,63 @@ describe('cli/presenters · 契约内事件全部显式路由', () => {
   it('TASK_EVENT_TYPES 每个类型都能渲染而不落到未知兜底', () => {
     for (const type of TASK_EVENT_TYPES) {
       const line = renderEventText(evt(type, samples[type]))
-      const knownGeneric =
-        type === 'task.created' ||
-        type === 'task.queued' ||
-        type === 'task.started' ||
-        type === 'task.paused' ||
-        type === 'model.requested' ||
-        type === 'model.responded'
       if (type === 'tool.progress' || type === 'agent.message_delta' || type === 'task.completed') {
         expect(line, type).toBeUndefined()
       } else {
         expect(typeof line, type).toBe('string')
-        expect(
-          knownGeneric ? line?.startsWith(`[${type}] `) : !line?.startsWith(`[${type}] `),
-        ).toBe(true)
+        // 契约内事件都有专属人读文案，不应落回通用的 `[type] ...` 兜底行
+        expect(line?.startsWith(`[${type}] `), type).toBe(false)
       }
     }
   })
 
-  it('任务生命周期与模型元数据事件保持通用 [type] payload 行', () => {
+  it('统一任务生命周期事件有专属人读文案', () => {
     expect(renderEventText(evt('task.created', samples['task.created']))).toBe(
-      '[task.created] {"title":"任务","mode":"edit","workspaceRoot":"/w"}',
+      '[任务] 已创建：任务 · 模式 edit',
     )
+    expect(renderEventText(evt('task.queued', samples['task.queued']))).toBe(
+      '[任务] 已入队 · 新任务',
+    )
+    expect(renderEventText(evt('task.started', samples['task.started']))).toBe(
+      '[任务] 开始执行（来自 queued）',
+    )
+    expect(renderEventText(evt('task.paused', samples['task.paused']))).toBe(
+      '[任务] 已暂停（来自 executing）',
+    )
+  })
+
+  it('model.requested / model.responded 输出轮次、上下文与用量摘要', () => {
     expect(renderEventText(evt('model.requested', samples['model.requested']))).toBe(
-      '[model.requested] {"turn":1,"model":"m","messages":1,"tools":1,"streaming":false}',
+      '[模型] 第 1 轮 · m · 1 条上下文 · 1 个工具',
     )
+    expect(renderEventText(evt('model.responded', samples['model.responded']))).toBe(
+      '[模型] 第 1 轮完成 · 1ms · 输入 1 / 输出 1 · end_turn',
+    )
+    expect(
+      renderEventText(
+        evt('model.requested', {
+          turn: 2,
+          model: 'm',
+          messages: 4,
+          tools: 6,
+          streaming: true,
+        }),
+      ),
+    ).toBe('[模型] 第 2 轮 · m · 4 条上下文 · 6 个工具 · 流式')
+    expect(
+      renderEventText(
+        evt('model.responded', {
+          turn: 2,
+          model: 'm',
+          durationMs: 1200,
+          inputTokens: 12000,
+          outputTokens: 300,
+          toolCalls: 2,
+          stopReason: 'tool_use',
+          streamed: true,
+        }),
+      ),
+    ).toBe('[模型] 第 2 轮完成 · 1200ms · 输入 12.0k / 输出 300 · tool_use · 2 个工具调用')
   })
 
   it('契约外未知事件仍输出类型与载荷', () => {

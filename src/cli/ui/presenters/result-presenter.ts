@@ -20,6 +20,33 @@ export function presentFileChanged(event: TaskEvent): string {
   return `[改动] ${p.path}${stat}`
 }
 
+/** 用量摘要的着色钩子；行式输出不传，交互式 REPL 传 palette 方法。 */
+export interface UsageSummaryStyle {
+  accent(text: string): string
+  success(text: string): string
+}
+
+/** 用量一行文案（不含 emoji）：`/cost` 与终态摘要共用同一套字段与格式。 */
+export function formatUsageSummary(usage: BudgetUsage, style?: UsageSummaryStyle): string {
+  const accent = (text: string): string => (style ? style.accent(text) : text)
+  const success = (text: string): string => (style ? style.success(text) : text)
+  return `轮次 ${accent(String(usage.rounds))} · 工具调用 ${accent(String(usage.toolCalls))} · tokens ${accent(formatUsageTokens(usage.inputTokens, usage.outputTokens))} · ${success(`$${usage.costUsd.toFixed(4)}`)}`
+}
+
+/** 改动文件清单的着色钩子；行式输出不传。 */
+export interface ChangedFilesStyle {
+  heading(text: string): string
+  path(text: string): string
+}
+
+/** `/files` 的改动文件清单正文；没有改动时返回空串，由调用方给空态提示。 */
+export function formatChangedFiles(files: readonly string[], style?: ChangedFilesStyle): string {
+  if (files.length === 0) return ''
+  const heading = style ? style.heading('本次改动文件') : '本次改动文件'
+  const list = files.map((file) => (style ? style.path(file) : file)).join('\n')
+  return `${heading}：\n${list}`
+}
+
 /** headless `--output-format json` 的返回体。 */
 export interface JsonResult {
   type: 'result'
@@ -110,9 +137,7 @@ export function renderFinalText(input: {
   }
   const usage = input.usage
   if (usage) {
-    lines.push(
-      `轮次 ${usage.rounds} · 工具调用 ${usage.toolCalls} · tokens ${formatUsageTokens(usage.inputTokens, usage.outputTokens)} · $${usage.costUsd.toFixed(4)} · ${input.durationMs}ms`,
-    )
+    lines.push(`${formatUsageSummary(usage)} · ${input.durationMs}ms`)
   }
   return lines.join('\n')
 }

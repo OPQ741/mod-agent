@@ -787,15 +787,20 @@ export type ValidationReport = z.infer<typeof ValidationReportSchema>
  * ------------------------------------------------------------------ */
 
 export const BudgetSchema = z.object({
+  /** 主循环轮数 */
   maxRounds: z.number().int().positive().default(30),
+  /** 工具调用次数 */
   maxToolCalls: z.number().int().positive().default(200),
+  /** 按模型画像单价估算的费用 */
   maxCostUsd: z.number().nonnegative().default(2),
   maxWallClockMs: z
     .number()
     .int()
     .positive()
     .default(30 * 60_000),
+  /** 累计输入 token */
   maxInputTokens: z.number().int().nonnegative().default(2_000_000),
+  /** 校验修复轮 */
   maxRepairRounds: z.number().int().nonnegative().default(3),
   /** 连续无进展轮次上限，超过即停。 */
   maxNoProgressRounds: z.number().int().nonnegative().default(3),

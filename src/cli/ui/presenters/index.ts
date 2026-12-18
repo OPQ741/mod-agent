@@ -8,21 +8,24 @@
  */
 
 import { TASK_EVENT_TYPES, type TaskEvent, type TaskEventType } from '../../../shared/contracts'
-import { safeJson } from '../formatters/json'
 import {
   presentApprovalDecided,
   presentApprovalExpired,
   presentApprovalRequired,
 } from './approval-presenter'
 import { presentGenericEvent } from './generic-presenter'
-import { presentRetryApi } from './model-presenter'
+import { presentModelRequested, presentModelResponded, presentRetryApi } from './model-presenter'
 import { presentFileChanged } from './result-presenter'
 import {
   presentCheckpointCreated,
   presentPlanReady,
   presentPlanUpdated,
   presentTaskCancelled,
+  presentTaskCreated,
   presentTaskFailed,
+  presentTaskPaused,
+  presentTaskQueued,
+  presentTaskStarted,
   presentTaskStatusChanged,
   presentTaskWarning,
 } from './task-presenter'
@@ -37,7 +40,7 @@ function isTaskEventType(type: string): type is TaskEventType {
 
 /** 把一条事件渲染成一行人类可读文本；返回 undefined 表示这条不值得占用一行。 */
 export function presentTextEvent(event: TaskEvent): string | undefined {
-  if (!isTaskEventType(event.type)) return `[${event.type}] ${safeJson(event.payload)}`
+  if (!isTaskEventType(event.type)) return presentGenericEvent(event)
   return presentKnownEvent(event, event.type)
 }
 
@@ -57,15 +60,17 @@ function presentKnownEvent(event: TaskEvent, type: TaskEventType): string | unde
     case 'tool.completed':
       return presentToolCompleted(event)
     case 'task.created':
+      return presentTaskCreated(event)
     case 'task.queued':
+      return presentTaskQueued(event)
     case 'task.started':
+      return presentTaskStarted(event)
     case 'task.paused':
-      // 统一任务生命周期事件目前沿用通用 `[type] payload` 行，不另造文案。
-      return presentGenericEvent(event)
+      return presentTaskPaused(event)
     case 'model.requested':
+      return presentModelRequested(event)
     case 'model.responded':
-      // 模型请求元数据主要给 TUI 状态行用；行式 text 输出保持通用行。
-      return presentGenericEvent(event)
+      return presentModelResponded(event)
     case 'agent.message_delta':
       // 增量正文由 session 直接写到 stdout，不作为状态行。
       return undefined

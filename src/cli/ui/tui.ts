@@ -35,6 +35,7 @@ import {
   validationCheckLabel,
   validationStatusLabel,
 } from './render'
+import { describeTaskWarning } from './presenters/task-presenter'
 import {
   applyBoardEvent,
   boardFileTotals,
@@ -1108,10 +1109,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           return
         }
         case 'task.warning':
-          line(
-            `${palette.warn('⚠')} ${stringValue('message', stringValue('reason', '任务警告'))}`,
-            true,
-          )
+          // 与 text 模式共用同一份人话描述；payload 来自事件（非受信文本），先剥控制序列。
+          line(`${palette.warn('⚠')} ${stripAnsi(describeTaskWarning(item.payload))}`, true)
           return
         case 'task.failed': {
           stopSpinner()
@@ -1758,6 +1757,19 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     if (item.type === 'file.changed' || item.type === 'task.plan_updated') return
     if (item.type === 'validation.completed' && payload.status === 'passed') return
 
+    if (item.type === 'task.warning') {
+      // 与 text 模式共用同一份人话描述；先剥控制序列再写入消息列表。
+      upsertMessage({
+        kind: 'message',
+        id: `event:${item.eventId}`,
+        role: 'system',
+        status: 'completed',
+        tone: 'warn',
+        text: `⚠ ${stripAnsi(describeTaskWarning(item.payload))}`,
+      })
+      return
+    }
+
     const summaries: Record<string, string> = {
       'task.status_changed': 'task status',
       'task.plan_ready': 'plan ready',
@@ -1768,7 +1780,6 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       'validation.started': 'validation started',
       'validation.completed': 'validation completed',
       'checkpoint.created': 'checkpoint created',
-      'task.warning': 'warning',
       'task.completed': 'task completed',
       'task.failed': 'task failed',
       'task.cancelled': 'task cancelled',
