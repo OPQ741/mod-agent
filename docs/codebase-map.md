@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> `src/` 共 133 个 TS 文件、31,172 行；`tests/` 72 个测试文件（另有 2 个 fixture）、25,651 行。
+> `src/` 共 133 个 TS 文件、31,199 行；`tests/` 72 个测试文件（另有 2 个 fixture）、25,651 行。
 > <!-- repo-stats:end -->
 >
 > 测试运行快照（不进自动校验，2026-12-12）：`pnpm run test:coverage` 记录 1,167 通过 / 5 跳过 / 0 失败（共 1,172 条），行覆盖 91.04%。§1–§5 是"地图"，随代码更新；§6 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。
@@ -39,7 +39,7 @@
 
 | 目录                 | TS 文件 | 非空行 | 最大的文件（行）                      |
 | -------------------- | ------- | ------ | ------------------------------------- |
-| `src/cli/`           | 31      | 6,632  | `cli/ui/tui.ts`（1,250）              |
+| `src/cli/`           | 31      | 6,659  | `cli/ui/tui.ts`（1,250）              |
 | `src/config/`        | 2       | 1,157  | `config/settings.ts`（849）           |
 | `src/context/`       | 4       | 1,452  | `context/repo-map.ts`（556）          |
 | `src/mcp/`           | 4       | 1,559  | `mcp/client.ts`（1,063）              |

@@ -21,7 +21,7 @@ import type { TaskMode } from '../shared/contracts'
 import type { CliIo } from './io'
 import { displayCredentialsPath, saveCredentials, type StoredProviderId } from './credentials'
 import { resolveProvider, type ProviderResolution } from './provider'
-import { createPalette, detectColorSupport } from './ui/color'
+import { createPalette, detectColorSupport, type Palette } from './ui/color'
 
 interface FirstRunSetupOptions {
   io: CliIo
@@ -48,11 +48,11 @@ export async function runFirstRunSetup(
   const palette = createPalette(detectColorSupport(io))
   io.out(`\n${palette.accent('首次运行')}：未检测到模型凭证。\n`)
 
-  const provider = await chooseProvider(io, options.defaultProvider)
+  const provider = await chooseProvider(io, options.defaultProvider, palette)
   if (!provider) return undefined
 
   if (!io.askSecret) {
-    io.err('终端不支持隐藏输入，请改用环境变量设置 API Key。\n')
+    io.err(`${palette.error('终端不支持隐藏输入，请改用环境变量设置 API Key。')}\n`)
     return undefined
   }
 
@@ -60,12 +60,12 @@ export async function runFirstRunSetup(
   // 隐藏输入没有回显也就没有换行，补一行避免后面的输出接在提示符后
   io.out('\n')
   if (secret === null) {
-    io.err('已取消首次配置。\n')
+    io.err(`${palette.warn('已取消首次配置。')}\n`)
     return undefined
   }
   const apiKey = secret.trim()
   if (apiKey.length === 0) {
-    io.out('已跳过配置，可稍后用 /doctor 查看。\n')
+    io.out(`${palette.dim('已跳过配置，可稍后用 /doctor 查看。')}\n`)
     return undefined
   }
 
@@ -74,9 +74,9 @@ export async function runFirstRunSetup(
   if (!options.settings.provider) patch.provider = provider
 
   if (provider === 'openai-compat' && !options.settings.baseUrl) {
-    const answer = await askOpenAiBaseUrl(io)
+    const answer = await askOpenAiBaseUrl(io, palette)
     if (answer === null) {
-      io.err('已取消首次配置。\n')
+      io.err(`${palette.warn('已取消首次配置。')}\n`)
       return undefined
     }
     patch.baseUrl = answer
@@ -92,7 +92,7 @@ export async function runFirstRunSetup(
   } catch (err) {
     // 只报告失败原因与路径，不把 apiKey 拼进错误
     io.err(
-      `写入 ${displayCredentialsPath()} 失败：${err instanceof Error ? err.message : String(err)}\n`,
+      `${palette.error(`写入 ${displayCredentialsPath()} 失败`)}：${palette.error(err instanceof Error ? err.message : String(err))}\n`,
     )
     return undefined
   }
@@ -102,8 +102,8 @@ export async function runFirstRunSetup(
       await saveUserSettings(patch, options.homeDir)
     } catch (err) {
       io.err(
-        `写入 ${displaySettingsPath()} 失败：${err instanceof Error ? err.message : String(err)}；` +
-          'Key 已保存，请手动补上 provider/baseUrl。\n',
+        `${palette.error(`写入 ${displaySettingsPath()} 失败`)}：${palette.error(err instanceof Error ? err.message : String(err))}；` +
+          `${palette.warn('Key 已保存，请手动补上 provider/baseUrl。')}\n`,
       )
     }
   }
@@ -115,7 +115,8 @@ export async function runFirstRunSetup(
   })
   if (resolution.authRequired && !resolution.credentialsPresent) {
     io.err(
-      `Key 已保存，但当前后端 ${resolution.id} 仍读不到凭证；检查 settings.provider / MOD_AGENT_PROVIDER，或运行 /doctor。\n`,
+      `${palette.error(`Key 已保存，但当前后端 ${resolution.id} 仍读不到凭证`)}；` +
+        `${palette.dim('检查 settings.provider / MOD_AGENT_PROVIDER，或运行 /doctor。')}\n`,
     )
     return undefined
   }
@@ -139,6 +140,7 @@ export async function runFirstRunSetup(
 async function chooseProvider(
   io: CliIo,
   defaultProvider: StoredProviderId,
+  palette: Palette,
 ): Promise<StoredProviderId | undefined> {
   const anthropicLabel = defaultProvider === 'anthropic' ? 'Anthropic（默认）' : 'Anthropic'
   const openaiLabel = defaultProvider === 'openai-compat' ? 'OpenAI 兼容（默认）' : 'OpenAI 兼容'
@@ -156,16 +158,16 @@ async function chooseProvider(
       return 'openai-compat'
     }
     if (normalized === '0' || normalized === 'skip' || normalized === 's') {
-      io.out('已跳过配置，可稍后用 /doctor 查看。\n')
+      io.out(`${palette.dim('已跳过配置，可稍后用 /doctor 查看。')}\n`)
       return undefined
     }
-    io.err('请输入 1、2 或 0。\n')
+    io.err(`${palette.warn('请输入 1、2 或 0。')}\n`)
   }
-  io.err('输入无效，已跳过配置。\n')
+  io.err(`${palette.warn('输入无效，已跳过配置。')}\n`)
   return undefined
 }
 
-async function askOpenAiBaseUrl(io: CliIo): Promise<string | null> {
+async function askOpenAiBaseUrl(io: CliIo, palette: Palette): Promise<string | null> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     const answer = await io.ask(`? Base URL（默认 ${DEFAULT_OPENAI_BASE_URL}） `)
     if (answer === null) return null
@@ -174,19 +176,19 @@ async function askOpenAiBaseUrl(io: CliIo): Promise<string | null> {
     try {
       const parsed = new URL(trimmed)
       if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-        io.err('Base URL 必须是 http(s) 地址。\n')
+        io.err(`${palette.error('Base URL 必须是 http(s) 地址。')}\n`)
         continue
       }
       if (parsed.username || parsed.password) {
-        io.err('Base URL 不能包含用户名或密码。\n')
+        io.err(`${palette.error('Base URL 不能包含用户名或密码。')}\n`)
         continue
       }
       return trimmed.replace(/\/+$/, '')
     } catch {
-      io.err('Base URL 不是合法地址。\n')
+      io.err(`${palette.error('Base URL 不是合法地址。')}\n`)
     }
   }
-  io.err('Base URL 无效，已取消配置。\n')
+  io.err(`${palette.warn('Base URL 无效，已取消配置。')}\n`)
   return null
 }
 

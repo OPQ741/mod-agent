@@ -8,7 +8,15 @@ import path from 'node:path'
 
 import { EXIT_ERROR, EXIT_OK } from '../../runtime/driver'
 import type { CliIo } from '../io'
-import { createPalette, detectColorSupport } from '../ui/color'
+import { createPalette, detectColorSupport, type Palette } from '../ui/color'
+
+function errorText(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+function createWorktreePalette(io: CliIo): Palette {
+  return createPalette(detectColorSupport(io))
+}
 import {
   findRepoRoot,
   listWorktrees,
@@ -24,14 +32,14 @@ export async function executeWorktreeList(input: {
   cwd: string
   asJson: boolean
 }): Promise<number> {
+  const palette = createWorktreePalette(input.io)
   let repoRoot: string
   try {
     repoRoot = await findRepoRoot(input.cwd)
   } catch (err) {
-    input.io.err(`${err instanceof Error ? err.message : String(err)}\n`)
+    input.io.err(`${palette.error(errorText(err))}\n`)
     return EXIT_ERROR
   }
-  const palette = createPalette(detectColorSupport(input.io))
 
   try {
     const items = await listWorktrees(repoRoot)
@@ -60,7 +68,7 @@ export async function executeWorktreeList(input: {
     }
     return EXIT_OK
   } catch (err) {
-    input.io.err(`${err instanceof Error ? err.message : String(err)}\n`)
+    input.io.err(`${palette.error(errorText(err))}\n`)
     return EXIT_ERROR
   }
 }
@@ -72,6 +80,7 @@ export async function executeWorktreeDiff(input: {
   stat: boolean
   asJson?: boolean
 }): Promise<number> {
+  const palette = createWorktreePalette(input.io)
   let repoRoot: string
   try {
     repoRoot = await findRepoRoot(input.cwd)
@@ -84,19 +93,25 @@ export async function executeWorktreeDiff(input: {
         path.resolve(info.path) === path.resolve(input.cwd, target),
     )
     if (candidates.length === 0) {
-      input.io.err(`没有找到匹配 "${target}" 的托管检出（用 worktree list 查看）。\n`)
+      input.io.err(
+        `${palette.error(`没有找到匹配 "${target}" 的托管检出`)}${palette.dim('（用 worktree list 查看）')}。\n`,
+      )
       return EXIT_ERROR
     }
     if (candidates.length > 1) {
-      input.io.err(`"${target}" 匹配到多个检出，请改用完整分支名或目录：\n`)
-      for (const info of candidates) input.io.err(`  ${info.branch} · ${info.path}\n`)
+      input.io.err(`"${target}" ${palette.error('匹配到多个检出')}，请改用完整分支名或目录：\n`)
+      for (const info of candidates) {
+        input.io.err(
+          `  ${palette.accent(info.branch)} ${palette.dim('·')} ${palette.path(info.path)}\n`,
+        )
+      }
       return EXIT_ERROR
     }
     // noUncheckedIndexedAccess 下索引结果可能是 undefined，这里收窄类型
     const info = candidates[0]
     if (!info) return EXIT_ERROR
     if (input.asJson && input.stat) {
-      input.io.err('--json 与 --stat 不能同时使用。\n')
+      input.io.err(`${palette.error('--json 与 --stat 不能同时使用。')}\n`)
       return EXIT_ERROR
     }
     if (input.asJson) {
@@ -105,10 +120,10 @@ export async function executeWorktreeDiff(input: {
       return EXIT_OK
     }
     const diff = await worktreeDiff(info, { stat: input.stat })
-    input.io.out(diff.length > 0 ? `${diff}\n` : '(没有未提交改动)\n')
+    input.io.out(diff.length > 0 ? `${diff}\n` : `${palette.dim('(没有未提交改动)')}\n`)
     return EXIT_OK
   } catch (err) {
-    input.io.err(`${err instanceof Error ? err.message : String(err)}\n`)
+    input.io.err(`${palette.error(errorText(err))}\n`)
     return EXIT_ERROR
   }
 }
@@ -121,6 +136,7 @@ export async function executeWorktreeRejectHunk(input: {
   hunkIndex: string
   patchHash: string
 }): Promise<number> {
+  const palette = createWorktreePalette(input.io)
   try {
     const repoRoot = await findRepoRoot(input.cwd)
     const target = input.target.trim()
@@ -133,15 +149,17 @@ export async function executeWorktreeRejectHunk(input: {
     )
     if (candidates.length !== 1) {
       input.io.err(
-        candidates.length === 0
-          ? `没有找到匹配 "${target}" 的托管检出。\n`
-          : `"${target}" 匹配到多个检出，请使用完整分支名或目录。\n`,
+        `${palette.error(
+          candidates.length === 0
+            ? `没有找到匹配 "${target}" 的托管检出。`
+            : `"${target}" 匹配到多个检出，请使用完整分支名或目录。`,
+        )}\n`,
       )
       return EXIT_ERROR
     }
     const hunkIndex = Number(input.hunkIndex)
     if (!Number.isInteger(hunkIndex) || hunkIndex < 0) {
-      input.io.err('Hunk index 必须是从 0 开始的非负整数。\n')
+      input.io.err(`${palette.error('Hunk index 必须是从 0 开始的非负整数。')}\n`)
       return EXIT_ERROR
     }
     const info = candidates[0]
@@ -150,11 +168,15 @@ export async function executeWorktreeRejectHunk(input: {
     const file = document.files.find((candidate) => candidate.path === input.filePath)
     const hunk = file?.hunks[hunkIndex]
     if (!hunk) {
-      input.io.err(`找不到文件或 Hunk：${input.filePath} #${hunkIndex}。请刷新 diff。\n`)
+      input.io.err(
+        `${palette.error(`找不到文件或 Hunk：${input.filePath} #${hunkIndex}`)}。${palette.dim('请刷新 diff。')}\n`,
+      )
       return EXIT_ERROR
     }
     if (hunk.patchHash !== input.patchHash) {
-      input.io.err('Hunk 已变化或 patch hash 不匹配；请重新查看 worktree diff --json。\n')
+      input.io.err(
+        `${palette.error('Hunk 已变化或 patch hash 不匹配')}；${palette.dim('请重新查看 worktree diff --json。')}\n`,
+      )
       return EXIT_ERROR
     }
     await rejectWorktreeHunk(info, {
@@ -162,10 +184,12 @@ export async function executeWorktreeRejectHunk(input: {
       hunkIndex,
       expectedPatch: hunk.patch,
     })
-    input.io.out(`已拒绝 ${input.filePath} 的 Hunk #${hunkIndex}（仅撤销该补丁，不改动暂存区）。\n`)
+    input.io.out(
+      `${palette.success('已拒绝')} ${palette.path(input.filePath)} ${palette.dim(`的 Hunk #${hunkIndex}`)}${palette.dim('（仅撤销该补丁，不改动暂存区）')}。\n`,
+    )
     return EXIT_OK
   } catch (err) {
-    input.io.err(`${err instanceof Error ? err.message : String(err)}\n`)
+    input.io.err(`${palette.error(errorText(err))}\n`)
     return EXIT_ERROR
   }
 }
@@ -175,18 +199,19 @@ export async function executeWorktreeClean(input: {
   cwd: string
   force: boolean
 }): Promise<number> {
+  const palette = createWorktreePalette(input.io)
   let repoRoot: string
   try {
     repoRoot = await findRepoRoot(input.cwd)
   } catch (err) {
-    input.io.err(`${err instanceof Error ? err.message : String(err)}\n`)
+    input.io.err(`${palette.error(errorText(err))}\n`)
     return EXIT_ERROR
   }
 
   try {
     const items = await listWorktrees(repoRoot)
     if (items.length === 0) {
-      input.io.out('（没有需要清理的 worktree）\n')
+      input.io.out(palette.dim('（没有需要清理的 worktree）\n'))
       return EXIT_OK
     }
 
@@ -199,7 +224,7 @@ export async function executeWorktreeClean(input: {
         if (status.dirty) reasons.push(`${status.changedFiles} 个未提交改动`)
         if (status.unmergedCommits > 0) reasons.push(`${status.unmergedCommits} 个未合并提交`)
         input.io.err(
-          `[跳过] ${info.path}：${reasons.join('，')}。丢弃请加 --force（已提交的内容会保留）。\n`,
+          `${palette.warn('[跳过]')} ${palette.path(info.path)}${palette.dim('：')}${palette.warn(reasons.join('，'))}。丢弃请加 ${palette.accent('--force')}${palette.dim('（已提交的内容会保留）')}。\n`,
         )
         continue
       }
@@ -207,17 +232,19 @@ export async function executeWorktreeClean(input: {
       const removeBranch = status.unmergedCommits === 0
       await removeWorktree(info, { removeBranch })
       input.io.out(
-        `已删除 ${info.path}${removeBranch ? `（分支 ${info.branch}）` : `（分支 ${info.branch} 保留，含未合并提交）`}\n`,
+        `${palette.success('已删除')} ${palette.path(info.path)}${palette.dim(
+          removeBranch ? `（分支 ${info.branch}）` : `（分支 ${info.branch} 保留，含未合并提交）`,
+        )}\n`,
       )
     }
 
     if (skipped > 0) {
-      input.io.err(`${skipped} 个 worktree 仍有改动，未删除。\n`)
+      input.io.err(`${palette.error(`${skipped} 个 worktree 仍有改动，未删除。`)}\n`)
       return EXIT_ERROR
     }
     return EXIT_OK
   } catch (err) {
-    input.io.err(`${err instanceof Error ? err.message : String(err)}\n`)
+    input.io.err(`${palette.error(errorText(err))}\n`)
     return EXIT_ERROR
   }
 }
