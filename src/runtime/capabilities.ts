@@ -11,6 +11,7 @@
 
 import { AppError } from '../shared/errors'
 import type { ExecutionPlan, ToolExecutionContext } from '../shared/contracts'
+import type { EditEngine } from '../patch/edit'
 import type { Settings } from '../config/settings'
 import type { PathGuard } from '../policy/pathguard'
 import type { ToolRegistry } from '../tools/registry'
@@ -59,10 +60,14 @@ export interface McpServerStatus {
 
 /** 单个任务独占的运行态；任务结束即销毁，不复用到下一个任务。 */
 export interface TaskScopedState {
+  /** 首次进入 run 时依据任务模式/检查点初始化一次。 */
+  initialized: boolean
   planModeActive: boolean
   activatedDeferred: Set<string>
   /** 本任务已提交的计划。`plan.exit_plan_mode` 的修订判定与计划文件重写发生在工具执行期，此时主循环的 `s.activePlan` 还没更新。 */
   activePlan?: ExecutionPlan
+  /** 随任务保留的编辑会话：审批暂停后恢复仍能看到已读表，执行时再核对 mtime。 */
+  editEngine: EditEngine
 }
 
 /**

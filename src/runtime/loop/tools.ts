@@ -60,7 +60,9 @@ function toolCallDetail(args: Record<string, unknown>, workspaceRoot: string): s
   const relativePath = (raw: string): string => {
     const root = workspaceRoot.replace(/[\\/]+$/u, '')
     if (raw === root) return '.'
-    if (raw.startsWith(`${root}/`) || raw.startsWith(`${root}\\`)) return raw.slice(root.length + 1)
+    if (raw.startsWith(`${root}/`) || raw.startsWith(`${root}\\`)) {
+      return raw.slice(root.length + 1).replace(/\\/gu, '/')
+    }
     return raw
   }
 
@@ -92,6 +94,19 @@ function toolCallDetail(args: Record<string, unknown>, workspaceRoot: string): s
   if (parts.length === 0) return undefined
   const detail = shorten(parts.join(' '))
   return detail.length > 0 ? detail : undefined
+}
+
+/** 工具失败的人话摘要：脱敏、折叠空白并截断，随 tool.completed 事件供终端显示。 */
+function toolErrorFields(error: { code: string; message: string } | undefined): {
+  errorCode?: string
+  errorMessage?: string
+} {
+  if (!error) return {}
+  const clean = redactSecrets(error.message).text.replace(/\s+/gu, ' ').trim()
+  const message = clean.length > 300 ? `${clean.slice(0, 299)}…` : clean
+  return message.length > 0
+    ? { errorCode: error.code, errorMessage: message }
+    : { errorCode: error.code }
 }
 
 export async function* runToolBatch(
@@ -279,7 +294,7 @@ export async function* runToolBatch(
             tool: result.toolName,
             status: result.status,
             durationMs: result.durationMs,
-            ...(result.error ? { errorCode: result.error.code } : {}),
+            ...toolErrorFields(result.error),
             truncated: result.truncated,
           })
           rt.deps.metrics.recordTiming('tool.duration_ms', result.durationMs)
@@ -352,6 +367,7 @@ export async function* runToolBatch(
               status: 'failed',
               durationMs: 0,
               errorCode: 'NOT_EXECUTED',
+              errorMessage: '前一个工具调用正在等待审批，本次调用未执行',
               truncated: false,
             })
             continue
@@ -386,7 +402,7 @@ export async function* runToolBatch(
             tool: result.toolName,
             status: result.status,
             durationMs: result.durationMs,
-            ...(result.error ? { errorCode: result.error.code } : {}),
+            ...toolErrorFields(result.error),
             truncated: result.truncated,
           })
           rt.deps.metrics.recordTiming('tool.duration_ms', result.durationMs)
@@ -488,11 +504,16 @@ export async function* runToolBatch(
             rt.s.activePlan,
           )
           yield awaiting
+          const approvalDetail = toolCallDetail(
+            control.outcome.approval.args,
+            rt.task.workspaceRoot,
+          )
           yield await rt.sink.emit('approval.required', {
             approvalId,
             tool: control.outcome.approval.toolName,
             parameterHash: control.outcome.approval.parameterHash,
             reason: control.outcome.approval.reason,
+            ...(approvalDetail ? { detail: approvalDetail } : {}),
           })
           rt.deps.metrics.increment('policy.decision.ask')
           // 状态与事件统一交给 finish 在同一事务里落地；这里单独写一次
@@ -739,6 +760,7 @@ export async function* runToolBatch(
         tool: outcome.approval.toolName,
         parameterHash: outcome.approval.parameterHash,
         reason: outcome.approval.reason,
+        ...(detail ? { detail } : {}),
       })
       rt.deps.metrics.increment('policy.decision.ask')
 
@@ -758,7 +780,7 @@ export async function* runToolBatch(
       tool: result.toolName,
       status: result.status,
       durationMs: result.durationMs,
-      ...(result.error ? { errorCode: result.error.code } : {}),
+      ...toolErrorFields(result.error),
       truncated: result.truncated,
     })
     rt.deps.metrics.recordTiming('tool.duration_ms', result.durationMs)

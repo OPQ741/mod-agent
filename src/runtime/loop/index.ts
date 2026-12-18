@@ -375,10 +375,13 @@ export async function* runTask(
     return written.event ? sink.commit(written.event) : undefined
   }
 
-  // 本轮生效的任务模式。模型可以在任务中途 `plan.enter_plan_mode`，
-  // 那一刻起装配就要按只读档过滤，所以不能只看创建时的 `options.mode`。
-  const effectiveTaskMode = (): TaskMode =>
-    options.mode === 'plan' || deps.isPlanModeActive?.() === true ? 'plan' : options.mode
+  // 本轮生效的任务模式。plan 模式是动态状态：创建时是 plan 或模型中途
+  // `plan.enter_plan_mode` 后进入只读；`plan.exit_plan_mode` 提交计划后退出，
+  // 有效模式回落到 edit（而不是被创建时的 mode 永久锁死）。
+  const effectiveTaskMode = (): TaskMode => {
+    if (deps.isPlanModeActive?.() === true) return 'plan'
+    return options.mode === 'plan' ? 'edit' : options.mode
+  }
 
   /**
    * 压缩的兜底摘要器（规则折叠后仍超窗口 60% 时才会被调用）。

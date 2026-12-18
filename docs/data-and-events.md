@@ -48,6 +48,8 @@ CLI 全屏 TUI 直接消费结构化 `TaskEvent`，不先把事件格式化成�
 - 单条正文上限 4000 字符，超出截断；完整输出只在 `tool.completed` 里，进度事件不承载结果；
 - 增量在离开内核前就脱敏（`redactSecrets`），因为这条路径直接通向终端与事件表，不经过"工具结果回灌模型"那一步的清洗。
 
+`tool.completed` 在失败时可带可选 `errorCode` / `errorMessage`：`errorMessage` 是脱敏、折叠空白并截断到 300 字符的人话原因，只供终端解释失败与给出修复建议，不回灌模型；`approval.required` 可带可选 `detail`（相对路径、命令或搜索词这类调用摘要，不含文件内容），审批提示复用同一条摘要，避免事件流和交互卡片各说一遍。审批等待（`awaiting_approval`）期间任务内已读表与计划模式状态保留，批准后恢复同一任务不会丢失“已读过哪些文件”的进度；但真正写盘前仍会校验 mtime，暂停期间的外部改动会被 `MTIME_CHANGED` 拦住。
+
 `file.changed` 记录"改了什么"：载荷是 `{ path, additions?, deletions?, diff? }`。diff 由 `patch/diff.ts` 从改动前后的内容算出，来源是写文件工具经 `ToolExecutionContext.trackChange` 上报的 before/after。它不走 `tool.output`，因为那里会原样进模型上下文，几百行 diff 会白白消耗 token。写入事件表前再经 `formatUnifiedDiffBounded()` 按 120 行 / 8 KB 双上限截断，超出时末尾显式写 `… 省略 N 行 diff`，避免读者把它当成完整改动。两个落点：交互 TUI 按列宽折叠着色渲染；`--output-format text` 只多一段 `+N/-M` 统计，不打印 diff 正文（否则脚本按行解析会失败）。
 
 一次真实任务在流水账上的样子（这几行就是当时发生了什么的全部记录）：

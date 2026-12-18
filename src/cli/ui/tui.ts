@@ -28,7 +28,13 @@ import { isRecord } from '../../shared/guards'
 import { createPalette, detectColorSupport, type Palette } from './color'
 import { renderDiffBlock } from './diff'
 import { createMarkdownStream, renderMarkdown, type MarkdownStream } from './markdown'
-import { formatTokenCount, formatUsageTokens, validationStatusLabel } from './render'
+import {
+  formatApprovalReason,
+  formatTokenCount,
+  formatToolFailure,
+  formatUsageTokens,
+  validationStatusLabel,
+} from './render'
 import { fit, fitAnsi, stripAnsi, wrapAnsi, wrapPlain, displayWidth } from './text'
 
 interface TuiOptions {
@@ -506,25 +512,35 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           const duration = numberValue('durationMs')
           const failed = stringValue('status') !== 'succeeded'
           const tool = stringValue('tool', 'tool')
+          const errorCode = stringValue('errorCode')
           line(
-            `${failed ? palette.error('✗') : palette.success('✓')} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''} · ${failed ? palette.error('失败') : palette.success('完成')}${duration === undefined ? '' : palette.dim(` · ${duration}ms`)}${stringValue('errorCode') ? palette.dim(` · ${stringValue('errorCode')}`) : ''}`,
+            `${failed ? palette.error('✗') : palette.success('✓')} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''} · ${failed ? palette.error('失败') : palette.success('完成')}${duration === undefined ? '' : palette.dim(` · ${duration}ms`)}`,
             failed,
           )
+          if (failed) {
+            const reason = formatToolFailure(
+              errorCode || undefined,
+              stringValue('errorMessage') || undefined,
+            )
+            line(
+              `  ${palette.error('↳')} ${reason}${errorCode ? palette.dim(` · ${errorCode}`) : ''}`,
+              true,
+            )
+          }
           startSpinner(currentToolSpinnerLabel('等待模型响应'))
           return
         }
         case 'approval.required':
+          // 具体审批卡片由 interactive prompter 打印；这里只收掉 spinner，避免同一条审批重复刷两遍。
           stopSpinner()
           closeAssistant()
-          line(
-            `${palette.warn('⚠')} 需要确认：${palette.accent(stringValue('tool', 'tool'))} · ${stringValue('reason', '请检查操作后决定')}`,
-            true,
-          )
           return
         case 'approval.decided': {
-          const allowed = stringValue('decision') === 'allowed'
+          const decision = stringValue('decision')
+          const allowed = decision === 'allowed'
+          const label = allowed ? '已允许' : decision === 'denied' ? '已拒绝' : decision || '已处理'
           line(
-            `${allowed ? palette.success('✓') : palette.error('✗')} 审批：${palette.accent(stringValue('tool', 'tool'))} · ${stringValue('decision', '已处理')}`,
+            `${allowed ? palette.success('✓') : palette.error('✗')} 审批：${palette.accent(stringValue('tool', 'tool'))} · ${label}`,
           )
           startSpinner('继续执行')
           return
@@ -1189,7 +1205,12 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       } else {
         const status = payload.status === 'succeeded' ? 'completed' : 'failed'
         const duration = typeof payload.durationMs === 'number' ? ` · ${payload.durationMs}ms` : ''
-        const error = typeof payload.errorCode === 'string' ? ` · ${payload.errorCode}` : ''
+        const errorCode = typeof payload.errorCode === 'string' ? payload.errorCode : undefined
+        const errorMessage =
+          typeof payload.errorMessage === 'string' ? payload.errorMessage : undefined
+        const error = errorCode
+          ? `\n${formatToolFailure(errorCode, errorMessage)}${errorCode ? ` · ${errorCode}` : ''}`
+          : ''
         upsertMessage({
           kind: 'message',
           id,
@@ -1216,9 +1237,9 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         status: required ? 'pending' : 'resolved',
         tone: required || decision === 'denied' ? 'warn' : 'normal',
         text: required
-          ? `approval · pending · ${tool} · ${
-              typeof payload.reason === 'string' ? payload.reason : 'decision required'
-            }`
+          ? `approval · pending · ${tool} · ${formatApprovalReason(
+              typeof payload.reason === 'string' ? payload.reason : undefined,
+            )}`
           : `approval · ${decision || 'resolved'} · ${tool}`,
       })
       return

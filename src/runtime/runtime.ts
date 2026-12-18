@@ -59,6 +59,7 @@ import type { ValidationCheck } from '../validation/runner'
 import type { LoopOutcome } from './loop/index'
 import { type OutputStyle, type ToolExecutionContext } from '../shared/contracts'
 import { createWorktree, removeWorktree } from '../worktree/index'
+import { EditEngine } from '../patch/edit'
 import { SubagentConcurrencyGate } from './subagent-concurrency'
 import { CapabilityAssembler, type McpServerStatus, type TaskScopedState } from './capabilities'
 
@@ -350,7 +351,12 @@ export class AgentRuntime {
   private taskState(taskId: string): TaskScopedState {
     let state = this.taskStates.get(taskId)
     if (!state) {
-      state = { planModeActive: false, activatedDeferred: new Set<string>() }
+      state = {
+        initialized: false,
+        planModeActive: false,
+        activatedDeferred: new Set<string>(),
+        editEngine: new EditEngine(),
+      }
       this.taskStates.set(taskId, state)
     }
     return state

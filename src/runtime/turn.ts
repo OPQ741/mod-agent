@@ -12,7 +12,7 @@
 import path from 'node:path'
 
 import { AppError } from '../shared/errors'
-import type { OutputStyle, TaskEvent } from '../shared/contracts'
+import type { OutputStyle, TaskEvent, TaskMode } from '../shared/contracts'
 import type { ModelMessage } from '../model/types'
 import { EditEngine } from '../patch/edit'
 import type { Settings } from '../config/settings'
@@ -113,7 +113,12 @@ export class TaskRunner {
   private taskState(taskId: string): TaskScopedState {
     let state = this.taskStates.get(taskId)
     if (!state) {
-      state = { planModeActive: false, activatedDeferred: new Set<string>() }
+      state = {
+        initialized: false,
+        planModeActive: false,
+        activatedDeferred: new Set<string>(),
+        editEngine: new EditEngine(),
+      }
       this.taskStates.set(taskId, state)
     }
     return state
@@ -200,6 +205,15 @@ export class TaskRunner {
       heartbeatTimer.unref?.()
 
       const scoped = this.taskState(taskId)
+      // 任务级状态首次初始化：以 plan 模式创建的任务从一开始就在计划模式里，
+      // 这样 `plan.exit_plan_mode` 可以直接提交计划并退出；恢复时则从检查点继承已有计划。
+      // 审批暂停（awaiting_approval）不会销毁 scoped，见 finally。
+      if (!scoped.initialized) {
+        const latestCheckpoint = await this.store.latestCheckpoint(taskId)
+        if (latestCheckpoint?.plan) scoped.activePlan = latestCheckpoint.plan
+        scoped.planModeActive = existing.mode === 'plan' && latestCheckpoint?.plan === undefined
+        scoped.initialized = true
+      }
       return yield* this.runInternal(taskId, existing, { ...options, signal }, scoped)
     } finally {
       if (heartbeatTimer) clearInterval(heartbeatTimer)
@@ -215,10 +229,12 @@ export class TaskRunner {
           })
         }
       }
-      // 任务收尾即销毁任务级状态。计划模式表示这个任务此刻只读，任务无论以何种方式结束
-      // 都要收回，否则没来得及调用 `exit_plan_mode` 的任务会让下一个任务静默变成只读。
+      // 任务收尾即销毁任务级状态；审批暂停（awaiting_approval）例外：
+      // 恢复后要继续沿用同一套已读表与计划模式状态，否则批准编辑后会因新 EditEngine
+      // 没读过文件而报 READ_BEFORE_EDIT。
       this.runningTasks.delete(taskId)
-      this.taskStates.delete(taskId)
+      const latestTask = await this.store.getTask(taskId).catch(() => undefined)
+      if (latestTask?.status !== 'awaiting_approval') this.taskStates.delete(taskId)
     }
   }
 
@@ -246,8 +262,13 @@ export class TaskRunner {
       : { combined: '', files: [], memory: undefined }
     if (wantRules) await this.deps.loadProjectSkills()
     if (options.skipMcp !== true) await this.deps.loadMcpServers()
+    const initialTaskMode: TaskMode = scoped.planModeActive
+      ? 'plan'
+      : state.mode === 'plan'
+        ? 'edit'
+        : state.mode
     const assembled = this.registry.assemble({
-      taskMode: state.mode,
+      taskMode: initialTaskMode,
       permissionMode: this.settings.permissionMode ?? 'default',
       activatedDeferred: scoped.activatedDeferred,
       ...(options.allowedTools ? { allowTools: options.allowedTools } : {}),
@@ -278,8 +299,9 @@ export class TaskRunner {
       logger: this.logger,
     })
 
-    // 每个任务一套编辑会话：已读表、mtime 记录挂在这里，任务结束即弃，read-before-edit 按任务生效。
-    const editEngine = new EditEngine()
+    // 每个任务一套编辑会话：已读表、mtime 记录挂在任务级状态里，审批暂停后恢复仍可继续使用；
+    // 写盘前仍按 mtime 核对，暂停期间文件被外部修改会要求重读。
+    const editEngine = scoped.editEngine
 
     // 交付报告里的隔离声明取一次。describeIsolation() 只读构造参数，不跑容器；后端没实现就不传，报告里写"未报告"。
     const sandboxFacts = await this.sandbox.describeIsolation?.()
@@ -332,7 +354,7 @@ export class TaskRunner {
           cwd: this.workspaceRoot,
           workspaceRoot: this.workspaceRoot,
           platform: process.platform,
-          mode: state.mode,
+          mode: scoped.planModeActive ? 'plan' : state.mode === 'plan' ? 'edit' : state.mode,
           // `round` 已是累计轮次（主循环从 `state.usage.rounds` 接着数），不要再加 `state.usage.rounds`，
           // 否则恢复续跑时剩余轮次会算少。
           roundsLeft: Math.max(0, state.budget.maxRounds - round),

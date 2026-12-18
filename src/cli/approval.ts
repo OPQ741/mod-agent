@@ -18,6 +18,7 @@ import type { ApprovalResolution, ApprovalResolver, PendingApproval } from '../r
 import type { McpServerStartupRequest } from '../mcp/trust'
 import { TrustStore } from '../config/trust-store'
 import { createPalette, detectColorSupport } from './ui/color'
+import { formatApprovalReason } from './ui/render'
 
 export function createInteractivePrompter(io: CliIo): ApprovalResolver {
   const palette = createPalette(detectColorSupport(io))
@@ -30,17 +31,20 @@ export function createInteractivePrompter(io: CliIo): ApprovalResolver {
   return async (request: PendingApproval): Promise<ApprovalResolution> => {
     if (!io.isTty) return denyWithNotice(io, request, '非交互环境')
     show('')
-    show(`${palette.warn('⚠')} 需要批准：${palette.accent(request.tool)}`)
-    show(`  ${palette.dim('原因')}     ${request.reason || '未说明'}`)
-    show(
-      `  ${palette.dim('参数指纹')} ${request.parameterHash} ${palette.dim('· 参数变了会重新问')}`,
-    )
+    const target = request.detail ? palette.dim(` · ${request.detail}`) : ''
+    const shortHash =
+      request.parameterHash.length > 12
+        ? `${request.parameterHash.slice(0, 8)}…`
+        : request.parameterHash
+    show(`${palette.warn('⚠')} 需要批准：${palette.accent(request.tool)}${target}`)
+    show(`  ${palette.dim('原因')}  ${formatApprovalReason(request.reason)}`)
+    show(`  ${palette.dim('指纹')}  ${shortHash} ${palette.dim('· 参数变化后会重新确认')}`)
     show('')
     show(
-      `  ${palette.success('1')} 允许一次   ${palette.accent('2')} 本会话放行   ${palette.error('3')} 拒绝`,
+      `  ${palette.success('1')} 允许本次    ${palette.accent('2')} 本会话放行    ${palette.error('3')} 拒绝`,
     )
     // 输入结束（Ctrl-D）与直接回车一样按拒绝处理
-    const answer = (await io.ask('选择 [默认 3]：'))?.trim() ?? ''
+    const answer = (await io.ask('选择 [1/2/3，默认 3]：'))?.normalize('NFKC').trim() ?? ''
     switch (answer) {
       case '1':
         return { decision: 'allowed', sessionScope: false, by: 'user' }

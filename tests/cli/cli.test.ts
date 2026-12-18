@@ -1520,7 +1520,7 @@ describe('CLI · 审批', () => {
     )
     expect(result.code).toBe(EXIT_OK)
     expect(result.stderr).toContain('需要批准')
-    expect(result.stderr).toContain('允许一次')
+    expect(result.stderr).toContain('允许本次')
   })
 
   it('有 TTY 但人选择拒绝：停在审批点，退出码 2', async () => {

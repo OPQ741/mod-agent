@@ -977,6 +977,39 @@ describe('cli/tui · 运行中动画与收尾', () => {
     expect(output).toContain('✓ repo.list_files . · 完成 · 8ms')
   })
 
+  it('工具失败直接显示人话原因和修复建议，而不是只丢错误码', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'plan', columns: 120 })
+    const emit = (eventId: string, type: string, payload: Record<string, unknown>) =>
+      tui.event({
+        eventId,
+        taskId: 't1',
+        type,
+        timestamp: new Date().toISOString(),
+        payload,
+      } as never)
+    emit('s1', 'tool.started', {
+      callId: 'c1',
+      tool: 'repo.edit_file',
+      risk: 'workspace_write',
+      detail: 'a.ts',
+    })
+    emit('c1-done', 'tool.completed', {
+      callId: 'c1',
+      tool: 'repo.edit_file',
+      status: 'failed',
+      durationMs: 2,
+      errorCode: 'READ_BEFORE_EDIT',
+      errorMessage: 'Please read /w/a.ts before editing it.',
+      truncated: false,
+    })
+    tui.close()
+    const output = `${base.stdoutText()}${base.stderrText()}`
+    expect(output).toContain('✗ repo.edit_file a.ts · 失败 · 2ms')
+    expect(output).toContain('修改前需先读取该文件')
+    expect(output).toContain('READ_BEFORE_EDIT')
+  })
+
   it('运行中显示加载行，任务失败只打印一次原因，收尾统计不重复错误', async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, {

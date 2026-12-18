@@ -11,6 +11,12 @@
 
 mod-agent 是一个基于 **TypeScript + Node.js** 的 AI Coding Agent CLI。它在本地仓库中读取代码、修改文件、执行检查，并把变更和验证结果交给开发者审阅。
 
+推动一种新的软件工程实践：
+
+1. AI Agent 不仅参与软件开发，还参与软件全生命周期的维护、治理、测试和性能优化。
+2. 从 AI 辅助编程（AI-assisted Coding），走向 AI 驱动的软件持续治理（AI-driven Software Maintenance）。
+3. 让 Agent 不只是完成开发任务，还能够主动发现项目问题、分析证据、提出改进、执行验证，并通过 PR 和人工审核形成持续改进闭环。
+
 当前代码已包含 Agent Runtime、工具执行、权限策略、SQLite 持久化、命令执行后端和 CLI。`docs/` 同时记录已实现机制与后续设计；涉及当前行为时，以源码和测试为准。在线文档见 <https://opq741.github.io/mod-agent/>，仓库内入口见 [docs/index.md](./docs/index.md)；想知道每个目录、根配置文件、脚本与 workflow 各自负责什么，看 [仓库地图](./docs/repo-map.md)。
 
 ## 从源码运行

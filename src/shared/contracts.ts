@@ -583,6 +583,8 @@ export interface TaskEventPayloads {
     status: 'succeeded' | 'failed' | 'timed_out' | 'cancelled'
     durationMs: number
     errorCode?: string
+    /** 给终端看的人话失败原因（脱敏、截断）；不回灌模型，模型走 tool_result。 */
+    errorMessage?: string
     truncated: boolean
   }
   'agent.message_delta': { turn: number; text: string }
@@ -608,6 +610,8 @@ export interface TaskEventPayloads {
     tool: string
     parameterHash: string
     reason: string
+    /** 调用摘要（路径、命令或搜索词），让审批人先看清要操作什么。 */
+    detail?: string
   }
   'approval.decided': {
     approvalId: string

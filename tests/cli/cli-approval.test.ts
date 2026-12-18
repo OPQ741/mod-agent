@@ -323,8 +323,8 @@ describe('approval · 交互审批 prompter 的 TUI 无关性', () => {
       reason: '写盘',
     })
     expect(first).toMatchObject({ decision: 'allowed', sessionScope: false, by: 'user' })
-    expect(io.stderrText()).toContain('参数指纹 hash-1 · 参数变了会重新问')
-    expect(io.stderrText()).toContain('原因     写盘')
+    expect(io.stderrText()).toContain('指纹  hash-1 · 参数变化后会重新确认')
+    expect(io.stderrText()).toContain('原因  写盘')
 
     const second = await prompt({
       approvalId: 'a2',
@@ -333,7 +333,25 @@ describe('approval · 交互审批 prompter 的 TUI 无关性', () => {
       reason: '',
     })
     expect(second).toMatchObject({ decision: 'denied', by: 'user' })
-    expect(io.stderrText()).toContain('原因     未说明')
+    expect(io.stderrText()).toContain('原因  未说明')
+  })
+
+  it('审批提示带操作摘要、中文原因和截短指纹', async () => {
+    const io = createMemoryIo({ isTty: true, answers: ['1'] })
+    const { createInteractivePrompter } = await import('../../src/cli/approval')
+    const resolution = await createInteractivePrompter(io)({
+      approvalId: 'a',
+      tool: 'repo.edit_file',
+      parameterHash: '0123456789abcdef0123456789abcdef',
+      reason: 'Default mode requires interactive confirmation',
+      detail: 'src/a.ts',
+    })
+    expect(resolution.decision).toBe('allowed')
+    const stderr = io.stderrText()
+    expect(stderr).toContain('需要批准：repo.edit_file · src/a.ts')
+    expect(stderr).toContain('默认权限档位下，这项操作需要你确认')
+    expect(stderr).toContain('指纹  01234567… · 参数变化后会重新确认')
+    expect(stderr).not.toContain('0123456789abcdef0123456789abcdef')
   })
 
   it('原因缺失时不拼出 undefined', async () => {

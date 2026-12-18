@@ -54,6 +54,18 @@ export function createEditFileTool(deps: EditToolDeps): AgentTool<EditFileInput>
     isReadOnly: false,
     isConcurrencySafe: () => false,
     policyPaths: (input) => [input.path],
+    async validate(input, ctx) {
+      // 在读盘/审批之前先检查：文件必须存在且本次任务已读过。否则用户先点了允许，
+      // 执行阶段才报 READ_BEFORE_EDIT，既意外又多一次无用的审批。
+      const guard = await deps.pathGuard.assertWritable(input.path)
+      if (!(await fileExists(guard.path))) {
+        throw new AppError(
+          'READ_BEFORE_EDIT',
+          `File not found: ${guard.path}. Create it with write_file instead of edit_file.`,
+        )
+      }
+      await assertReadAndFresh(guard.path, ctx)
+    },
     async execute(input, ctx: ToolExecutionContext) {
       const guard = await deps.pathGuard.assertWritable(input.path)
       if (guard.needsApproval) {
@@ -121,13 +133,23 @@ export function createWriteFileTool(deps: EditToolDeps): AgentTool<WriteFileInpu
     isReadOnly: false,
     isConcurrencySafe: () => false,
     policyPaths: (input) => [input.path],
-    validate(input) {
+    async validate(input, ctx) {
       if (input.content.length > input.maxBytes) {
         throw new AppError(
           'FILE_TOO_LARGE',
           `Content is ${input.content.length} bytes, over maxBytes=${input.maxBytes}. Use repo.edit_file for incremental changes.`,
         )
       }
+      // 覆盖已有文件时，把“必须先读”和 overwrite 约定提前到审批前检查。
+      const guard = await deps.pathGuard.assertWritable(input.path)
+      if (!(await fileExists(guard.path))) return
+      if (!input.overwrite) {
+        throw new AppError(
+          'PATCH_CONFLICT',
+          `${guard.path} already exists. Pass overwrite:true to replace it, or use repo.edit_file for a targeted change.`,
+        )
+      }
+      await assertReadAndFresh(guard.path, ctx)
     },
     async execute(input, ctx: ToolExecutionContext) {
       const guard = await deps.pathGuard.assertWritable(input.path)
@@ -180,5 +202,24 @@ async function fileExists(target: string): Promise<boolean> {
     return true
   } catch {
     return false
+  }
+}
+
+/** 审批前预检：目标必须已读，且 mtime 仍与读取时一致。 */
+async function assertReadAndFresh(resolved: string, ctx: ToolExecutionContext): Promise<void> {
+  const record = ctx.editEngine.readRecord(resolved)
+  if (!record) {
+    throw new AppError(
+      'READ_BEFORE_EDIT',
+      `Please read ${resolved} before editing it. This guarantees the edit is based on current content, not stale memory.`,
+    )
+  }
+  const stat = await fs.stat(resolved)
+  if (Math.floor(stat.mtimeMs) !== Math.floor(record.mtimeMs)) {
+    throw new AppError(
+      'MTIME_CHANGED',
+      `${resolved} changed on disk after you read it (mtime ${record.mtimeMs} → ${stat.mtimeMs}). ` +
+        'Re-read the file and redo the edit; refusing to overwrite external changes.',
+    )
   }
 }

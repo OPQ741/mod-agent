@@ -595,6 +595,70 @@ describe('主循环 · 审批分支', () => {
     expect(open[0]?.idempotency).toBe('non_idempotent')
   })
 
+  it('未读文件直接编辑在审批前就被拒绝，不会先弹审批', async () => {
+    const ws = await workspace({ 'src/a.ts': 'const a = 1\n' })
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        toolUse('repo.edit_file', {
+          path: ws.abs('src/a.ts'),
+          oldString: 'const a = 1',
+          newString: 'const a = 2',
+        }),
+        final('done'),
+      ],
+      settings: settingsWith({ mode: 'edit', permissionMode: 'default' }),
+      hasTty: true,
+    })
+    const { outcome, events } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe('completed')
+    expect(events.some((event) => event.type === 'approval.required')).toBe(false)
+    const completed = events.find(
+      (event) =>
+        event.type === 'tool.completed' &&
+        (event.payload as TaskEventPayload<'tool.completed'>).tool === 'repo.edit_file',
+    )
+    const payload = completed?.payload as TaskEventPayload<'tool.completed'>
+    expect(payload.status).toBe('failed')
+    expect(payload.errorCode).toBe('READ_BEFORE_EDIT')
+    expect(payload.errorMessage).toContain('before editing')
+    expect(await ws.exists('src/a.ts')).toBe(true)
+  })
+
+  it('审批通过的编辑沿用同一任务的已读表，审批事件带调用摘要', async () => {
+    const ws = await workspace({ 'src/a.ts': 'const a = 1\n' })
+    const editArgs = {
+      path: ws.abs('src/a.ts'),
+      oldString: 'const a = 1',
+      newString: 'const a = 2',
+    }
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        toolUse('repo.read_file', { path: ws.abs('src/a.ts') }),
+        toolUse('repo.edit_file', editArgs),
+      ],
+      settings: settingsWith({ mode: 'edit', permissionMode: 'default' }),
+      hasTty: true,
+    })
+    // 审批后模型重新发起同一条编辑（此时已在会话放行表里），再收尾。
+    runtime.provider.append(toolUse('repo.edit_file', editArgs), final('done'))
+
+    const result = await driveTask(runtime, taskId, {
+      resolveApproval: async (request) => {
+        expect(request.detail).toBe('src/a.ts')
+        return { decision: 'allowed', by: 'tester' }
+      },
+    })
+    expect(result.exitCode).toBe(EXIT_OK)
+    expect(result.outcome?.status).toBe('completed')
+    expect(await fs.readFile(ws.abs('src/a.ts'), 'utf8')).toBe('const a = 2\n')
+    const required = (await runtime.store.readAllEvents(taskId)).find(
+      (event) => event.type === 'approval.required',
+    )
+    expect((required?.payload as TaskEventPayload<'approval.required'>).detail).toBe('src/a.ts')
+  })
+
   it('批准后恢复：driver 一路驱动到完成，退出码 0，命令真的执行了', async () => {
     const ws = await workspace()
     const { runtime, taskId } = await boot({
@@ -1199,6 +1263,57 @@ describe('主循环 · 任务模式', () => {
     const { outcome } = await collect(runtime.run(taskId))
     expect(outcome.permissionDenials.length).toBeGreaterThan(0)
     expect(await ws.exists('src/x.ts')).toBe(false)
+  })
+
+  it('以 plan 模式创建的任务可直接提交计划并退出计划模式，随后写工具恢复可用', async () => {
+    const ws = await workspace()
+    const requests: ModelRequest[] = []
+    const plan = {
+      summary: 'implement feature',
+      assumptions: [],
+      steps: [
+        {
+          id: 's1',
+          objective: 'write output file',
+          filesLikelyAffected: ['src/out.ts'],
+          toolsAllowed: ['repo.write_file'],
+          dependencies: [],
+          doneWhen: ['src/out.ts exists'],
+          risk: 'low',
+          status: 'pending',
+        },
+      ],
+      validation: [],
+      requiresApproval: false,
+    }
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        toolUse('tool_search', { query: 'plan' }),
+        toolUse('plan.exit_plan_mode', { plan }),
+        toolUse('repo.write_file', {
+          path: ws.abs('src/out.ts'),
+          content: 'export const ok = true\n',
+        }),
+        final('done'),
+      ],
+      settings: settingsWith({ mode: 'plan', permissionMode: 'bypassPermissions' }),
+      mode: 'plan',
+      onRequest: (request) => requests.push(request),
+    })
+    const { outcome, events } = await collect(runtime.run(taskId))
+
+    expect(outcome.status).toBe('completed')
+    expect(await ws.exists('src/out.ts')).toBe(true)
+    // 计划模式期间写工具被过滤；提交计划后的下一轮恢复。
+    expect(requests[0]?.tools.map((tool) => tool.name)).not.toContain('repo.write_file')
+    expect(requests[2]?.tools.map((tool) => tool.name)).toContain('repo.write_file')
+    const completed = events.find(
+      (event) =>
+        event.type === 'tool.completed' &&
+        (event.payload as TaskEventPayload<'tool.completed'>).tool === 'plan.exit_plan_mode',
+    )
+    expect((completed?.payload as TaskEventPayload<'tool.completed'>).status).toBe('succeeded')
   })
 
   it('plan 模式提交计划后：计划落检查点、未完成步骤进每轮上下文', async () => {

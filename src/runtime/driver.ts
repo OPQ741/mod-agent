@@ -26,6 +26,8 @@ export interface PendingApproval {
   tool: string
   parameterHash: string
   reason: string
+  /** 调用摘要（路径、命令或搜索词），来自 approval.required 事件。 */
+  detail?: string
 }
 
 export interface ApprovalResolution {
@@ -182,5 +184,6 @@ function toPendingApproval(event: TaskEvent): PendingApproval {
   ) {
     throw new AppError('INTERNAL_ERROR', '审批事件载荷字段缺失')
   }
-  return { approvalId, tool, parameterHash, reason }
+  const detail = stringField(payload, 'detail')
+  return { approvalId, tool, parameterHash, reason, ...(detail ? { detail } : {}) }
 }
