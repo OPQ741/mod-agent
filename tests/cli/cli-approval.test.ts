@@ -11,7 +11,7 @@
 
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { beforeEach, afterEach, describe, expect, it } from 'vitest'
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createMcpStartupApprover, resolveWorkspaceTrust } from '../../src/cli/approval'
 import { createMemoryIo } from '../../src/cli/io'
@@ -365,5 +365,22 @@ describe('approval · 交互审批 prompter 的 TUI 无关性', () => {
     })
     expect(resolution.sessionScope).toBe(true)
     expect(io.stderrText()).not.toContain('undefined')
+  })
+
+  it('IO 提供 select 时走方向键菜单，默认项为拒绝', async () => {
+    const base = createMemoryIo({ isTty: true })
+    const select = vi.fn(async () => '2')
+    const io = { ...base, select }
+    const { createInteractivePrompter } = await import('../../src/cli/approval')
+    const resolution = await createInteractivePrompter(io)({
+      approvalId: 'menu',
+      tool: 'repo.edit_file',
+      parameterHash: 'abcdef0123456789',
+      reason: '写盘',
+    })
+    expect(resolution).toMatchObject({ decision: 'allowed', sessionScope: true, by: 'user' })
+    expect(select).toHaveBeenCalledWith('请选择处理方式', expect.any(Array), 2)
+    expect(base.stderrText()).toContain('需要批准：repo.edit_file')
+    expect(base.stderrText()).not.toContain('选择 [1/2/3，默认 3]')
   })
 })

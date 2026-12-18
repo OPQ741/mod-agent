@@ -53,6 +53,9 @@ export function buildStaticSystemPrompt(options: StaticPromptOptions): string {
       '7. Be honest about verification. If a check was not run, say so.',
       '8. When finishing, state the outcome briefly. The CLI already shows changed files and',
       '   verification results, so do not restate them in a closing summary.',
+      '9. Batch related edits before running repository-wide checks. During iteration prefer targeted',
+      '   tests or single-file checks; run the full lint/format/test suite once near the end, not',
+      '   after every small edit or file write.',
     ].join('\n'),
   )
 

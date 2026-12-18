@@ -31,6 +31,7 @@ export function createInteractivePrompter(io: CliIo): ApprovalResolver {
   return async (request: PendingApproval): Promise<ApprovalResolution> => {
     if (!io.isTty) return denyWithNotice(io, request, '非交互环境')
     show('')
+    show(palette.dim('─'.repeat(52)))
     const target = request.detail ? palette.dim(` · ${request.detail}`) : ''
     const shortHash =
       request.parameterHash.length > 12
@@ -40,11 +41,22 @@ export function createInteractivePrompter(io: CliIo): ApprovalResolver {
     show(`  ${palette.dim('原因')}  ${formatApprovalReason(request.reason)}`)
     show(`  ${palette.dim('指纹')}  ${shortHash} ${palette.dim('· 参数变化后会重新确认')}`)
     show('')
-    show(
-      `  ${palette.success('1')} 允许本次    ${palette.accent('2')} 本会话放行    ${palette.error('3')} 拒绝`,
-    )
-    // 输入结束（Ctrl-D）与直接回车一样按拒绝处理
-    const answer = (await io.ask('选择 [1/2/3，默认 3]：'))?.normalize('NFKC').trim() ?? ''
+
+    const choices = [
+      { value: '1', label: `${palette.success('1')} 允许本次` },
+      { value: '2', label: `${palette.accent('2')} 本会话放行` },
+      { value: '3', label: `${palette.error('3')} 拒绝` },
+    ] as const
+    let answer: string
+    if (io.select) {
+      answer = (await io.select('请选择处理方式', choices, 2)) ?? ''
+    } else {
+      show(
+        `  ${palette.success('1')} 允许本次    ${palette.accent('2')} 本会话放行    ${palette.error('3')} 拒绝`,
+      )
+      // 输入结束（Ctrl-D）与直接回车一样按拒绝处理
+      answer = (await io.ask('选择 [1/2/3，默认 3]：'))?.normalize('NFKC').trim() ?? ''
+    }
     switch (answer) {
       case '1':
         return { decision: 'allowed', sessionScope: false, by: 'user' }

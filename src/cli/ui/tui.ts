@@ -183,6 +183,10 @@ export interface TuiIo extends CliIo {
   richErr?(text: string): void
   /** 开始一个新任务：让底部实时看板显示任务标题与步骤。 */
   taskStarted?(title: string): void
+  /** 运行中底部输入行：传入回调后接管单行输入；传 undefined 交还输入。 */
+  setBusyInput?(handler: ((line: string) => void) | undefined): void
+  /** 运行中 `/status` 用的一行进度摘要。 */
+  getRunningStatus?(): string
   /** `fullscreen` 自带标题栏，REPL 不再往正文里塞启动横幅。 */
   readonly screen?: 'scrollback' | 'fullscreen'
   /** 任务收尾摘要：TUI 自己排版与着色，避免和事件流重复打印错误原因。 */
@@ -384,6 +388,14 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let partialRows = 0
   const activeTools = new Map<string, string>()
   const toolDetailByCall = new Map<string, string>()
+  let busyInputHandler: ((line: string) => void) | undefined
+  let busyBuffer = ''
+  let busyCaptureRelease: (() => void) | undefined
+  let promptActive = false
+  let contentSinceRule = false
+
+  const horizontalRule = (width = terminalColumns()): string =>
+    palette.dim('─'.repeat(Math.max(8, Math.min(48, width - 2))))
 
   const panelWidth = (): number => Math.max(12, terminalColumns() - 2)
   const clipPanelText = (text: string, width = panelWidth()): string =>
@@ -458,7 +470,16 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         `  ${palette.dim('$')} ${palette.accent(clipPanelText(board.command.text, panelWidth() - 4))}`,
       )
     }
-    if (spinnerActive) lines.push(palette.dim('  Ctrl-C 停止'))
+    if (busyInputHandler && busyCaptureRelease) {
+      const placeholder = clipPanelText('输入 /status 查看状态 · Ctrl-C 停止', panelWidth() - 4)
+      const shown =
+        busyBuffer.length > 0
+          ? clipPanelText(busyBuffer, panelWidth() - 4)
+          : palette.dim(placeholder)
+      lines.push(`  ${palette.accent('❯')} ${shown}`)
+    } else if (spinnerActive) {
+      lines.push(palette.dim('  Ctrl-C 停止'))
+    }
     return lines
   }
 
@@ -536,6 +557,78 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     activityDetail = nextDetail
     if (spinnerActive && spinnerVisible) drawSpinner()
   }
+  const stopBusyCapture = (): void => {
+    busyCaptureRelease?.()
+    busyCaptureRelease = undefined
+  }
+  const startBusyCapture = (): void => {
+    if (closed || promptActive || !busyInputHandler || busyCaptureRelease) return
+    const capture = base.captureKeys?.bind(base)
+    if (!capture) return
+    busyCaptureRelease = capture((key) => {
+      if (key.ctrl && key.name === 'c') {
+        stopBusyCapture()
+        process.emit('SIGINT', 'SIGINT')
+        return
+      }
+      if (key.name === 'return' || key.name === 'enter') {
+        const submitted = busyBuffer
+        busyBuffer = ''
+        const handler = busyInputHandler
+        if (spinnerActive) drawSpinner()
+        if (submitted.trim().length > 0) handler?.(submitted)
+        return
+      }
+      if (key.name === 'backspace') {
+        busyBuffer = [...busyBuffer].slice(0, -1).join('')
+        if (spinnerActive) drawSpinner()
+        return
+      }
+      if (key.ctrl && key.name === 'u') {
+        busyBuffer = ''
+        if (spinnerActive) drawSpinner()
+        return
+      }
+      if (key.ctrl || key.meta) return
+      if (
+        key.name !== undefined &&
+        ([
+          'up',
+          'down',
+          'left',
+          'right',
+          'escape',
+          'tab',
+          'delete',
+          'home',
+          'end',
+          'pageup',
+          'pagedown',
+        ].includes(key.name) ||
+          /^f\d+$/u.test(key.name))
+      ) {
+        return
+      }
+      const printable = [...key.sequence].filter((ch) => ch >= ' ' && ch !== '\x7f').join('')
+      if (printable.length === 0) return
+      busyBuffer += printable
+      if (spinnerActive) drawSpinner()
+    })
+    if (spinnerActive) drawSpinner()
+  }
+  const runningStatusText = (): string => {
+    const elapsed = formatElapsed((Date.now() - (board.startedAt || spinnerStartedAt)) / 1000)
+    const done = board.steps.filter((step) => step.status === 'done').length
+    const active = board.steps.find((step) => step.status === 'in_progress')
+    const parts: string[] = []
+    if (board.steps.length > 0) parts.push(`步骤 ${done}/${board.steps.length}`)
+    if (active) {
+      parts.push(`当前：${active.title}${active.detail ? ` · ${active.detail}` : ''}`)
+    }
+    if (board.command) parts.push(`命令：${board.command.text}`)
+    parts.push(`已运行 ${elapsed}`)
+    return parts.join(' · ')
+  }
   const currentToolSpinnerLabel = (fallback: string): string => {
     if (activeTools.size === 0) return fallback
     if (board.title.length > 0) {
@@ -565,6 +658,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     if (error) base.err(safe)
     else base.out(safe)
     cursorAtLineStart = safe.endsWith('\n')
+    if (safe.trim().length > 0) contentSinceRule = true
   }
   const line = (text: string, error = false): void => {
     const needsBreak = !cursorAtLineStart && !spinnerVisible && !partialVisible
@@ -573,7 +667,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   /** 明确标出下面一整段是助手回复；同一段回复只打印一次。 */
   const openAssistant = (): void => {
     if (assistantOpen) return
-    line(`${palette.accent('✦')} ${palette.bold(palette.accent('AI 回复'))}`)
+    line(`${palette.accent('●')} ${palette.badge('AI 回复')}`)
     assistantOpen = true
   }
   const hasVisibleContent = (rows: string[]): boolean =>
@@ -619,7 +713,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   }
 
   // 启动横幅由 REPL 统一打印（那里才是唯一知道模型名的地方）。
-  return {
+  const tui: TuiIo = {
     isTty: base.isTty,
     getStatus: () => status,
     screen: 'scrollback',
@@ -644,16 +738,44 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     richErr: (text) => write(text, true),
     ask: async (question) => {
       const wasSpinning = spinnerActive
+      promptActive = true
+      stopBusyCapture()
+      const isUserPrompt = question.replace(/\s+/g, ' ').trim() === '>'
+      if (isUserPrompt && contentSinceRule) {
+        line(horizontalRule())
+        contentSinceRule = false
+      }
       if (wasSpinning) stopSpinner()
       try {
-        return await base.ask(question)
+        const newline = question.includes('\n') ? '\n' : ''
+        const prompt = isUserPrompt
+          ? palette.enabled
+            ? `${newline}${palette.badge(' ❯ ')} `
+            : `${newline}❯ `
+          : question
+        return await base.ask(prompt)
       } finally {
+        promptActive = false
         if (wasSpinning && status === '运行中') startSpinner()
+        if (busyInputHandler) startBusyCapture()
       }
     },
     taskStarted(title) {
       board = createTaskBoard(taskBoardTitle(title), Date.now())
     },
+    setBusyInput(handler) {
+      if (handler) {
+        busyInputHandler = handler
+        busyBuffer = ''
+        startBusyCapture()
+      } else {
+        stopBusyCapture()
+        busyInputHandler = undefined
+        busyBuffer = ''
+        if (spinnerActive && spinnerVisible) drawSpinner()
+      }
+    },
+    getRunningStatus: () => runningStatusText(),
     event(item) {
       const payload = isRecord(item.payload) ? item.payload : {}
       const stringValue = (key: string, fallback = ''): string =>
@@ -1047,14 +1169,20 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       // 模式切换的确认由 REPL 打印一次（「模式已切换为 …」），这里不再重复一行。
     },
     final(info) {
+      stopBusyCapture()
       stopSpinner()
       closeAssistant()
+      if (contentSinceRule) {
+        line(horizontalRule())
+        contentSinceRule = false
+      }
       for (const entry of buildFinalSummary(info, board, palette)) {
         line(entry.text, entry.error)
       }
     },
     close() {
       if (closed) return
+      stopBusyCapture()
       stopSpinner()
       flushAllProgress()
       closeAssistant()
@@ -1062,6 +1190,24 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       base.close()
     },
   }
+
+  if (base.select) {
+    const baseSelect = base.select.bind(base)
+    tui.select = async (question, options, defaultIndex) => {
+      const wasSpinning = spinnerActive
+      promptActive = true
+      stopBusyCapture()
+      if (wasSpinning) stopSpinner()
+      try {
+        return await baseSelect(question, options, defaultIndex)
+      } finally {
+        promptActive = false
+        if (wasSpinning && status === '运行中') startSpinner()
+        if (busyInputHandler) startBusyCapture()
+      }
+    }
+  }
+  return tui
 }
 
 /**
@@ -1141,6 +1287,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let spinnerFrameIndex = 0
   let spinnerLabel = '等待模型响应'
   let spinnerStartedAt = 0
+  let busyInputHandler: ((line: string) => void) | undefined
+  let busyBuffer = ''
+  let busyCaptureRelease: (() => void) | undefined
+  let promptActive = false
 
   const clearHeartbeat = (): void => {
     if (spinnerHeartbeatTimer) clearInterval(spinnerHeartbeatTimer)
@@ -1224,6 +1374,78 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       timer = undefined
     }
     render(force)
+  }
+
+  const stopBusyCapture = (): void => {
+    busyCaptureRelease?.()
+    busyCaptureRelease = undefined
+  }
+  const startBusyCapture = (): void => {
+    if (closed || promptActive || !busyInputHandler || busyCaptureRelease) return
+    const capture = base.captureKeys?.bind(base)
+    if (!capture) return
+    busyCaptureRelease = capture((key) => {
+      if (key.ctrl && key.name === 'c') {
+        stopBusyCapture()
+        process.emit('SIGINT', 'SIGINT')
+        return
+      }
+      if (key.name === 'return' || key.name === 'enter') {
+        const submitted = busyBuffer
+        busyBuffer = ''
+        renderNow()
+        if (submitted.trim().length > 0) busyInputHandler?.(submitted)
+        return
+      }
+      if (key.name === 'backspace') {
+        busyBuffer = [...busyBuffer].slice(0, -1).join('')
+        renderNow()
+        return
+      }
+      if (key.ctrl && key.name === 'u') {
+        busyBuffer = ''
+        renderNow()
+        return
+      }
+      if (key.ctrl || key.meta) return
+      if (
+        key.name !== undefined &&
+        ([
+          'up',
+          'down',
+          'left',
+          'right',
+          'escape',
+          'tab',
+          'delete',
+          'home',
+          'end',
+          'pageup',
+          'pagedown',
+        ].includes(key.name) ||
+          /^f\d+$/u.test(key.name))
+      ) {
+        return
+      }
+      const printable = [...key.sequence].filter((ch) => ch >= ' ' && ch !== '\x7f').join('')
+      if (printable.length === 0) return
+      busyBuffer += printable
+      renderNow()
+    })
+    renderNow()
+  }
+  const runningStatusText = (): string => {
+    const elapsed = formatElapsed((Date.now() - (board.startedAt || spinnerStartedAt)) / 1000)
+    const done = board.steps.filter((step) => step.status === 'done').length
+    const active = board.steps.find((step) => step.status === 'in_progress')
+    const parts: string[] = []
+    if (board.steps.length > 0) parts.push(`步骤 ${done}/${board.steps.length}`)
+    if (active) {
+      parts.push(`当前：${active.title}${active.detail ? ` · ${active.detail}` : ''}`)
+    }
+    if (board.command) parts.push(`命令：${board.command.text}`)
+    parts.push(`已运行 ${elapsed}`)
+    return parts.join(' · ')
   }
 
   const append = (text: string, tone: LogLine['tone']): void => {
@@ -1671,11 +1893,21 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       }
     }
     // footer 不补齐整行，光标要停在提示符末尾；行尾残留由 `\x1b[J` 擦除。
-    const fittedFooter = fit(footerPrompt, columns).trimEnd()
-    const footer =
-      footerPrompt.endsWith(' ') && displayWidth(fittedFooter) < columns
-        ? `${fittedFooter} `
-        : fittedFooter
+    let footer: string
+    if (busyInputHandler && busyCaptureRelease) {
+      const placeholder = '输入 /status 查看状态 · Ctrl-C 停止'
+      const text = `❯ ${busyBuffer.length > 0 ? busyBuffer : placeholder}${busyBuffer.length > 0 ? '▏' : ''}`
+      footer =
+        busyBuffer.length > 0
+          ? palette.accent(fit(text, columns).trimEnd())
+          : palette.dim(fit(text, columns).trimEnd())
+    } else {
+      const fittedFooter = fit(footerPrompt, columns).trimEnd()
+      footer =
+        footerPrompt.endsWith(' ') && displayWidth(fittedFooter) < columns
+          ? `${fittedFooter} `
+          : fittedFooter
+    }
     const screen = [palette.badge(header), divider, ...body, ...boardLines, divider, footer].join(
       '\r\n',
     )
@@ -1693,7 +1925,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     process.stdout.on('resize', onResize)
   }
 
-  return {
+  const tui: TuiIo = {
     isTty: base.isTty,
     out: (text) => append(text, 'normal'),
     err: (text) => append(text, 'warn'),
@@ -1703,14 +1935,21 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     async ask(question: string): Promise<string | null> {
       const prompt = question.replace(/\s+/g, ' ').trim() || '>'
       footerPrompt = prompt.endsWith(' ') ? prompt : `${prompt} `
+      promptActive = true
+      stopBusyCapture()
       reading = true
       renderNow(true)
-      const answer = await base.ask('')
-      reading = false
-      if (answer !== null) append(`${footerPrompt}${answer}`, 'normal')
-      footerPrompt = '> '
-      renderNow()
-      return answer
+      try {
+        const answer = await base.ask('')
+        if (answer !== null) append(`${footerPrompt}${answer}`, 'normal')
+        return answer
+      } finally {
+        reading = false
+        promptActive = false
+        footerPrompt = '> '
+        if (busyInputHandler) startBusyCapture()
+        renderNow()
+      }
     },
     setStatus(text) {
       if (status === text) return
@@ -1724,6 +1963,19 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       board = createTaskBoard(taskBoardTitle(title), Date.now())
       schedule()
     },
+    setBusyInput(handler) {
+      if (handler) {
+        busyInputHandler = handler
+        busyBuffer = ''
+        startBusyCapture()
+      } else {
+        stopBusyCapture()
+        busyInputHandler = undefined
+        busyBuffer = ''
+      }
+      schedule()
+    },
+    getRunningStatus: () => runningStatusText(),
     setMode(next) {
       if (mode === next) return
       mode = next
@@ -1733,6 +1985,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     getStatus: () => status,
     screen: 'fullscreen',
     final(info) {
+      stopBusyCapture()
       stopSpinner()
       for (const entry of buildFinalSummary(info, board, palette)) {
         append(`${entry.text}\n`, entry.error ? 'warn' : 'normal')
@@ -1742,6 +1995,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     close(): void {
       if (closed) return
       closed = true
+      stopBusyCapture()
       stopSpinner()
       if (timer) clearTimeout(timer)
       timer = undefined
@@ -1750,4 +2004,23 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       base.close()
     },
   }
+
+  if (base.select) {
+    const baseSelect = base.select.bind(base)
+    tui.select = async (question, options, defaultIndex) => {
+      promptActive = true
+      stopBusyCapture()
+      reading = true
+      renderNow(true)
+      try {
+        return await baseSelect(question, options, defaultIndex)
+      } finally {
+        reading = false
+        promptActive = false
+        if (busyInputHandler) startBusyCapture()
+        renderNow()
+      }
+    }
+  }
+  return tui
 }

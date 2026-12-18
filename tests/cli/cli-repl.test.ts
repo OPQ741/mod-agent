@@ -87,7 +87,21 @@ function fakeSession(parts: FakeSessionParts = {}): CliSession {
 function fakeTui() {
   const setStatus = vi.fn()
   const setMode = vi.fn()
-  return { tui: { setStatus, setMode } as unknown as TuiIo, setStatus, setMode }
+  const setBusyInput = vi.fn()
+  const taskStarted = vi.fn()
+  return {
+    tui: {
+      setStatus,
+      setMode,
+      setBusyInput,
+      taskStarted,
+      getRunningStatus: () => '步骤 1/2 · 已运行 1.0s',
+    } as unknown as TuiIo,
+    setStatus,
+    setMode,
+    setBusyInput,
+    taskStarted,
+  }
 }
 
 async function repl(
@@ -413,6 +427,49 @@ describe('cli/repl · /diff /files /cost /status /doctor', () => {
       fakeSession({ getTask: async () => undefined }),
     )
     expect(missing.io.stdoutText()).toContain('task_1 · unknown')
+  })
+
+  it('运行中底部输入支持 /status 查看进度，并可排队下一条消息', async () => {
+    const { tui, setBusyInput } = fakeTui()
+    let resolveFirst: ((value: DriveResult & { taskId: string }) => void) | undefined
+    let calls = 0
+    const runOnce = vi.fn((_options: unknown): Promise<DriveResult & { taskId: string }> => {
+      calls += 1
+      if (calls === 1) {
+        return new Promise<DriveResult & { taskId: string }>((resolve) => {
+          resolveFirst = resolve
+        })
+      }
+      return Promise.resolve({ ...drive(), taskId: 'task_queued', outcome: completed([]) })
+    })
+    let activeTaskId: string | undefined = 'task_live'
+    const session = fakeSession({
+      runOnce,
+      getTask: async () => ({ status: 'executing' }),
+    })
+    Object.defineProperty(session, 'activeTaskId', { get: () => activeTaskId })
+    const io = createMemoryIo({ isTty: true, answers: ['do work', '/exit'] })
+    const runPromise = runRepl({ session, io, mode: 'edit', tui })
+    for (let index = 0; index < 50 && setBusyInput.mock.calls.length === 0; index += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1))
+    }
+    const handler = setBusyInput.mock.calls[0]?.[0] as ((line: string) => void) | undefined
+    expect(handler).toBeTypeOf('function')
+    handler?.('/status')
+    await new Promise((resolve) => setTimeout(resolve, 1))
+    expect(io.stdoutText()).toContain('task_live')
+    expect(io.stdoutText()).toContain('运行中')
+    expect(io.stdoutText()).toContain('步骤 1/2')
+
+    handler?.('next prompt')
+    expect(io.stdoutText()).toContain('已排队')
+    activeTaskId = undefined
+    resolveFirst?.({ ...drive(), taskId: 'task_live', outcome: completed([]) })
+    await runPromise
+
+    expect(runOnce).toHaveBeenCalledTimes(2)
+    expect((runOnce.mock.calls[1]?.[0] as { prompt: string }).prompt).toBe('next prompt')
+    expect(setBusyInput).toHaveBeenCalledWith(undefined)
   })
 
   it('/doctor 输出恰好一个结尾换行（避免连续空行）', async () => {

@@ -15,6 +15,21 @@ function hasTty(stream: unknown): boolean {
   return isRecord(stream) && stream['isTTY'] === true
 }
 
+/** 一个可选项：`value` 是返回值，`label` 是展示文案。 */
+export interface CliSelectOption {
+  value: string
+  label: string
+}
+
+/** 原始键盘事件里本层关心的字段。 */
+export interface CapturedKey {
+  sequence: string
+  name?: string
+  ctrl: boolean
+  meta: boolean
+  shift: boolean
+}
+
 export interface CliIo {
   readonly isTty: boolean
   /** stdout：headless 的机器可读输出专用。 */
@@ -28,6 +43,20 @@ export interface CliIo {
    * 与用户直接回车（空输入）要区分：前者退出循环。
    */
   ask(question: string): Promise<string | null>
+  /**
+   * 交互式单选菜单：上下键移动、Enter 确认；数字键按 value 直接确认。
+   * 只有真实终端需要实现；返回 null 表示取消/输入结束（调用方按 fail-closed 处理）。
+   */
+  select?(
+    question: string,
+    options: readonly CliSelectOption[],
+    defaultIndex?: number,
+  ): Promise<string | null>
+  /**
+   * 临时接管原始键盘输入（运行中底部输入行用），返回释放函数。
+   * 接管期间普通 `ask()` 应让出 readline，释放后由下一次 `ask()` 重建。
+   */
+  captureKeys?(onKey: (key: CapturedKey) => void): () => void
   /**
    * 问一行但不回显，用于粘贴 API Key 这类不能留在终端历史或截图里的输入。
    * 非 TTY 返回 null，调用方应给出非交互错误提示。
@@ -55,8 +84,12 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
   let rl: readline.Interface | undefined
   let secretRl: readline.Interface | undefined
   let closed = false
-  /** 为 askSecret 临时关闭普通 readline 时，不把整个 IO 标记成已关闭。 */
+  /** 为 askSecret / select / captureKeys 临时关闭普通 readline 时，不把整个 IO 标记成已关闭。 */
   const reopeningForSecret = new Set<readline.Interface>()
+  /** 当前 raw 键盘监听的清理函数；close() 与下一次接管前都会调用。 */
+  let rawCleanup: (() => void) | undefined
+  /** close() 时用来结束正在等待的 select。 */
+  let rawAbort: (() => void) | undefined
 
   const ensureRl = (): readline.Interface => {
     if (!rl) {
@@ -75,6 +108,57 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
       })
     }
     return rl
+  }
+
+  const detachReadline = (): void => {
+    if (!rl) return
+    const current = rl
+    reopeningForSecret.add(current)
+    current.close()
+    rl = undefined
+  }
+
+  type RawInput = NodeJS.ReadableStream & {
+    isTTY?: boolean
+    setRawMode?: (mode: boolean) => void
+    resume?: () => void
+    on?: (event: string, listener: (...args: unknown[]) => void) => unknown
+    off?: (event: string, listener: (...args: unknown[]) => void) => unknown
+    removeListener?: (event: string, listener: (...args: unknown[]) => void) => unknown
+  }
+
+  const acquireKeys = (onKey: (key: CapturedKey) => void): (() => void) => {
+    rawCleanup?.()
+    detachReadline()
+    const stream = input as RawInput
+    const canRaw = stream.isTTY === true && typeof stream.setRawMode === 'function'
+    if (canRaw) stream.setRawMode?.(true)
+    stream.resume?.()
+    readline.emitKeypressEvents(input)
+    const listener = (...args: unknown[]): void => {
+      const sequence = typeof args[0] === 'string' ? args[0] : ''
+      const key = isRecord(args[1]) ? args[1] : undefined
+      const name = key && typeof key['name'] === 'string' ? key['name'] : undefined
+      onKey({
+        sequence,
+        ...(name !== undefined ? { name } : {}),
+        ctrl: key?.['ctrl'] === true,
+        meta: key?.['meta'] === true,
+        shift: key?.['shift'] === true,
+      })
+    }
+    if (typeof stream.on === 'function') stream.on('keypress', listener)
+    let cleaned = false
+    const cleanup = (): void => {
+      if (cleaned) return
+      cleaned = true
+      if (typeof stream.off === 'function') stream.off('keypress', listener)
+      else stream.removeListener?.('keypress', listener)
+      if (canRaw) stream.setRawMode?.(false)
+      if (rawCleanup === cleanup) rawCleanup = undefined
+    }
+    rawCleanup = cleanup
+    return cleanup
   }
 
   return {
@@ -98,16 +182,97 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
         iface.question(question, (answer) => finish(answer))
       })
     },
+    async select(
+      question: string,
+      options: readonly CliSelectOption[],
+      defaultIndex = options.length - 1,
+    ): Promise<string | null> {
+      if (!isTty || closed || options.length === 0) return null
+      let selected = Math.min(Math.max(defaultIndex, 0), options.length - 1)
+      const noColor = process.env.NO_COLOR !== undefined && process.env.NO_COLOR !== ''
+      const dim = (text: string): string => (noColor ? text : `\x1b[2m${text}\x1b[0m`)
+      const optionLine = (index: number, label: string): string => {
+        const text = `${index === selected ? '❯' : ' '} ${index + 1} ${label}`
+        return index === selected && !noColor ? `\x1b[7m${text}\x1b[0m` : text
+      }
+      const writeOptions = (): void => {
+        options.forEach((option, index) => {
+          writeOut(`\r\x1b[2K${optionLine(index, option.label)}`)
+          if (index < options.length - 1) writeOut('\n')
+        })
+      }
+      const clearOptions = (): void => {
+        const up = options.length > 1 ? `\x1b[${options.length - 1}A` : ''
+        writeOut(`\r${up}\x1b[J`)
+      }
+
+      writeOut(`${question}\n`)
+      writeOut(`${dim('↑/↓ 选择 · Enter 确认 · 1/2/3 直接确认 · Esc 取消')}\n`)
+      writeOptions()
+
+      const promise = new Promise<string | null>((resolve) => {
+        let settled = false
+        let cleanup: () => void = () => {}
+        const finish = (value: string | null): void => {
+          if (settled) return
+          settled = true
+          cleanup()
+          if (rawAbort === abort) rawAbort = undefined
+          clearOptions()
+          if (value === null) {
+            writeOut(`${dim('已取消')}\n`)
+          } else {
+            const index = options.findIndex((option) => option.value === value)
+            const label = index >= 0 ? `${index + 1} ${options[index]?.label ?? value}` : value
+            writeOut(`${dim('已选择')} ${label}\n`)
+          }
+          resolve(value)
+        }
+        const abort = (): void => finish(null)
+        rawAbort = abort
+        cleanup = acquireKeys((key) => {
+          if (key.ctrl && key.name === 'c') {
+            finish(null)
+            return
+          }
+          if (key.name === 'up' || key.name === 'down') {
+            const delta = key.name === 'up' ? -1 : 1
+            selected = (selected + delta + options.length) % options.length
+            clearOptions()
+            writeOptions()
+            return
+          }
+          if (key.name === 'return' || key.name === 'enter') {
+            finish(options[selected]?.value ?? null)
+            return
+          }
+          if (key.name === 'escape') {
+            finish(null)
+            return
+          }
+          const normalized = key.sequence.normalize('NFKC').trim()
+          if (normalized.length === 0) return
+          const index = options.findIndex((option) => option.value === normalized)
+          if (index >= 0) {
+            selected = index
+            clearOptions()
+            writeOptions()
+            finish(options[index]?.value ?? null)
+          }
+        })
+        if (closed) finish(null)
+      })
+      return await promise
+    },
+    captureKeys(onKey: (key: CapturedKey) => void): () => void {
+      if (!isTty || closed) return () => {}
+      return acquireKeys(onKey)
+    },
     async askSecret(question: string): Promise<string | null> {
       if (!isTty || closed) return null
       // 同一 stdin 上不能同时挂两个 readline，普通 readline 会抢走下一行。
       // 先关掉它（不标记整个 IO 关闭），secret 结束后下一次 ask 再重建。
-      if (rl) {
-        const current = rl
-        reopeningForSecret.add(current)
-        current.close()
-        rl = undefined
-      }
+      detachReadline()
       // 不传 output，readline 不会回显输入；terminal:true 会把终端切到 raw 模式，
       // 避免终端驱动自己把字符打出来。
       writeOut(question)
@@ -131,6 +296,10 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
     close(): void {
       // 关闭后 `ask()` 不再重开 readline，避免 Ctrl-C / Ctrl-D 关掉的输入流复活导致进程卡住。
       closed = true
+      rawAbort?.()
+      rawAbort = undefined
+      rawCleanup?.()
+      rawCleanup = undefined
       secretRl?.close()
       secretRl = undefined
       rl?.close()

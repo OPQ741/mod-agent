@@ -98,6 +98,8 @@ export class CliSession {
   private streamedText = ''
   /** 临时 UI 事件的内存序号，只用于 TUI 事件键去重，不写库。 */
   private transientSeq = 0
+  /** 正在执行的任务 id；运行中 `/status` 用它读取实时状态。 */
+  private runningTaskId: string | undefined
 
   private constructor(
     runtime: AgentRuntime,
@@ -124,6 +126,11 @@ export class CliSession {
   /** 当前会话使用的输出风格。 */
   get outputStyle(): OutputStyle {
     return this.runtime.getOutputStyle()
+  }
+
+  /** 正在执行的任务 id；没有任务在跑时为 undefined。 */
+  get activeTaskId(): string | undefined {
+    return this.runningTaskId
   }
 
   setOutputStyle(style: OutputStyle): void {
@@ -311,20 +318,25 @@ export class CliSession {
   ): Promise<DriveResult> {
     this.streamedText = ''
     this.transientSeq = 0
-    const result = await driveTask(this.runtime, taskId, {
-      ...(options.signal ? { signal: options.signal } : {}),
-      onEvent: (event) => this.emitEvent(event),
-      // 逐块正文只走内存通道；事件表由 runtime 在整句 / 定时检查点写一条。
-      ...(this.format === 'text'
-        ? { onTransientEvent: (event: TransientUiEvent) => this.emitTransientEvent(event) }
-        : {}),
-      // 不传求解器 = 停在审批点（fail-closed）；交互场景由调用方注入
-      resolveApproval: options.resolveApproval ?? createDenyResolver(this.io),
-      ...(options.noValidation ? { validationChecks: [] } : {}),
-      ...(options.skipProjectRules ? { skipProjectRules: true } : {}),
-    })
-    this.emitFinal(taskId, result)
-    return result
+    this.runningTaskId = taskId
+    try {
+      const result = await driveTask(this.runtime, taskId, {
+        ...(options.signal ? { signal: options.signal } : {}),
+        onEvent: (event) => this.emitEvent(event),
+        // 逐块正文只走内存通道；事件表由 runtime 在整句 / 定时检查点写一条。
+        ...(this.format === 'text'
+          ? { onTransientEvent: (event: TransientUiEvent) => this.emitTransientEvent(event) }
+          : {}),
+        // 不传求解器 = 停在审批点（fail-closed）；交互场景由调用方注入
+        resolveApproval: options.resolveApproval ?? createDenyResolver(this.io),
+        ...(options.noValidation ? { validationChecks: [] } : {}),
+        ...(options.skipProjectRules ? { skipProjectRules: true } : {}),
+      })
+      this.emitFinal(taskId, result)
+      return result
+    } finally {
+      if (this.runningTaskId === taskId) this.runningTaskId = undefined
+    }
   }
 
   /** 仅内存的流式正文：不落库，直接给 TUI 或 stdout。 */

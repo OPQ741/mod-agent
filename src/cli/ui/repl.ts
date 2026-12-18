@@ -46,7 +46,7 @@ export const SLASH_HELP = [
   '/diff              看当前工作区 diff（/diff --stat 只看统计）',
   '/files             上一次任务改动的文件',
   '/cost              上一次任务的用量与花费',
-  '/status            上一次任务的状态',
+  '/status            当前任务或上一次任务的状态',
   '/doctor            环境与配置诊断（含模型凭证）',
   '/resume <任务 id>  从检查点继续跑',
   '/exit              退出（Ctrl-D 同效）',
@@ -90,6 +90,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
   const prompter = createInteractivePrompter(io)
   let mode: TaskMode = options.mode
   let last: { taskId: string; result: DriveResult } | undefined
+  const pendingPrompts: string[] = []
 
   /**
    * 模型没准备好属于"还没开始"，不算任务失败。
@@ -275,6 +276,16 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         return 'continue'
       }
       case 'status': {
+        const activeTaskId = session.activeTaskId
+        if (activeTaskId) {
+          const state = await session.runtime.store.getTask(activeTaskId)
+          const rawStatus = state?.status ?? 'running'
+          const label = rawStatus === 'executing' ? '运行中' : rawStatus
+          emit(`📌 ${palette.accent(activeTaskId)} · ${palette.warn(label)}`)
+          const snapshot = tui?.getRunningStatus?.()
+          if (snapshot) emit(`  ${palette.dim(snapshot)}`)
+          return 'continue'
+        }
         if (!last) {
           emit(palette.dim('📌 (还没有跑过任务)'))
           return 'continue'
@@ -302,6 +313,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         }
         tui?.taskStarted?.(`继续任务 ${argument}`)
         tui?.setStatus('运行中')
+        tui?.setBusyInput?.(handleRunningInput)
         let result: DriveResult
         try {
           result = await session.resumeTask(argument, {
@@ -311,6 +323,8 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         } catch (err) {
           if (reportNotReady(err)) return 'continue'
           throw err
+        } finally {
+          tui?.setBusyInput?.(undefined)
         }
         last = { taskId: argument, result }
         tui?.setStatus(result.exitCode === EXIT_BLOCKED ? '待审批' : '就绪')
@@ -321,6 +335,65 @@ export async function runRepl(options: ReplOptions): Promise<number> {
           `${palette.error('✗')} 未知命令：${palette.accent(`/${command}`)}（${palette.dim('/help 看全部')}）`,
         )
         return 'continue'
+    }
+  }
+
+  const handleRunningInput = (line: string): void => {
+    const trimmed = line.trim()
+    if (trimmed.length === 0) return
+    if (trimmed.startsWith('/')) {
+      const command = trimmed.slice(1).split(/\s+/u)[0] ?? ''
+      if (command === 'status') {
+        void handleSlash(trimmed).catch((err: unknown) => {
+          emitErr(`${palette.error('✗')} ${err instanceof Error ? err.message : String(err)}`)
+        })
+      } else {
+        emit(
+          `${palette.warn('⚠')} 任务运行中，目前只支持 ${palette.accent('/status')}；其他命令请在任务结束后输入。`,
+        )
+      }
+      return
+    }
+    const preview = trimmed.length > 60 ? `${trimmed.slice(0, 59)}…` : trimmed
+    pendingPrompts.push(trimmed)
+    emit(
+      `${palette.dim('⏳ 已排队：')}${palette.accent(preview)}${palette.dim('（当前任务完成后执行）')}`,
+    )
+  }
+  const runPromptTask = async (prompt: string): Promise<void> => {
+    tui?.taskStarted?.(prompt)
+    tui?.setStatus('运行中')
+    tui?.setBusyInput?.(handleRunningInput)
+    let result: (DriveResult & { taskId: string }) | undefined
+    try {
+      result = await session.runOnce({
+        prompt,
+        mode,
+        ...(options.signal ? { signal: options.signal } : {}),
+        resolveApproval: prompter,
+      })
+    } catch (err) {
+      if (reportNotReady(err)) return
+      throw err
+    } finally {
+      tui?.setBusyInput?.(undefined)
+    }
+    if (!result) return
+    last = { taskId: result.taskId, result }
+    tui?.setStatus(result.exitCode === EXIT_BLOCKED ? '待审批' : '就绪')
+    if (typeof tui?.final !== 'function') {
+      if (result.exitCode === EXIT_BLOCKED) {
+        io.err('任务被中断或卡在审批上；改完配置可用 /resume 继续。\n')
+      } else if (result.exitCode !== EXIT_OK) {
+        io.err(`任务未成功完成（退出码 ${result.exitCode}）。\n`)
+      }
+    }
+  }
+
+  const drainQueuedPrompts = async (): Promise<void> => {
+    while (pendingPrompts.length > 0) {
+      const next = pendingPrompts.shift()
+      if (next) await runPromptTask(next)
     }
   }
 
@@ -380,31 +453,11 @@ export async function runRepl(options: ReplOptions): Promise<number> {
       if (prompt.length === 0) continue
     } else if (trimmed.startsWith('/')) {
       if ((await handleSlash(trimmed)) === 'exit') return EXIT_OK
+      await drainQueuedPrompts()
       continue
     }
 
-    tui?.taskStarted?.(prompt)
-    tui?.setStatus('运行中')
-    let result: DriveResult & { taskId: string }
-    try {
-      result = await session.runOnce({
-        prompt,
-        mode,
-        ...(options.signal ? { signal: options.signal } : {}),
-        resolveApproval: prompter,
-      })
-    } catch (err) {
-      if (reportNotReady(err)) continue
-      throw err
-    }
-    last = { taskId: result.taskId, result }
-    tui?.setStatus(result.exitCode === EXIT_BLOCKED ? '待审批' : '就绪')
-    if (typeof tui?.final !== 'function') {
-      if (result.exitCode === EXIT_BLOCKED) {
-        io.err('任务被中断或卡在审批上；改完配置可用 /resume 继续。\n')
-      } else if (result.exitCode !== EXIT_OK) {
-        io.err(`任务未成功完成（退出码 ${result.exitCode}）。\n`)
-      }
-    }
+    await runPromptTask(prompt)
+    await drainQueuedPrompts()
   }
 }

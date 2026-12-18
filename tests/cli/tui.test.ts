@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { createMemoryIo } from '../../src/cli/io'
+import { createMemoryIo, type CapturedKey, type CliIo } from '../../src/cli/io'
 import { runRepl } from '../../src/cli/ui/repl'
 import { createScrollbackTuiIo, createTuiIo } from '../../src/cli/ui/tui'
 import { displayWidth, stripAnsi } from '../../src/cli/ui/text'
@@ -72,6 +72,53 @@ describe('cli/tui', () => {
     expect(output).not.toContain('\x1b[?1049l')
   })
 
+  it('运行中底部输入行接管键盘：可编辑、Enter 提交，结束后释放按键接管', () => {
+    const base = createMemoryIo({ isTty: true })
+    let captured: ((key: CapturedKey) => void) | undefined
+    let released = false
+    const withCapture: CliIo = {
+      ...base,
+      captureKeys(onKey) {
+        captured = onKey
+        return () => {
+          released = true
+          captured = undefined
+        }
+      },
+    }
+    const tui = createScrollbackTuiIo(withCapture, {
+      workspace: '/w',
+      mode: 'edit',
+      columns: 80,
+      rows: 30,
+      animate: true,
+      spinnerDelayMs: 0,
+    })
+    const submitted: string[] = []
+    tui.taskStarted?.('修复分页')
+    tui.setStatus('运行中')
+    tui.setBusyInput?.((line) => submitted.push(line))
+    const key = (sequence: string, name?: string): void => {
+      captured?.({
+        sequence,
+        ...(name !== undefined ? { name } : {}),
+        ctrl: false,
+        meta: false,
+        shift: false,
+      })
+    }
+    key('a', 'a')
+    key('b', 'b')
+    expect(stripAnsi(base.stdoutText())).toContain('❯ ab')
+    key('\x7f', 'backspace')
+    expect(stripAnsi(base.stdoutText())).toContain('❯ a')
+    key('\r', 'return')
+    expect(submitted).toEqual(['a'])
+    tui.setBusyInput?.(undefined)
+    expect(released).toBe(true)
+    tui.close()
+  })
+
   it('滚动历史界面启动横幅只打印两行且无多余空行', async () => {
     const home = process.env.HOME ?? process.env.USERPROFILE
     expect(home, '需要用户目录环境变量才能验证 ~ 缩写').toBeTruthy()
@@ -92,7 +139,8 @@ describe('cli/tui', () => {
     expect(output).toBe(
       '\x1b]0;✳️ mod-agent · plan\x07' +
         `🤖 mod-agent v${readVersion()} · claude-sonnet-4-5 · plan\n` +
-        '📁 ~/projects/my-app · ✓ 就绪 · 输入任务开始，/help 查看命令\n',
+        '📁 ~/projects/my-app · ✓ 就绪 · 输入任务开始，/help 查看命令\n' +
+        `${'─'.repeat(48)}\n`,
     )
     expect(output.match(/mod-agent/g)).toHaveLength(2)
   })
@@ -114,7 +162,8 @@ describe('cli/tui', () => {
     expect(output).toBe(
       '\x1b]0;✳️ mod-agent · plan · 未配置模型\x07' +
         `🤖 mod-agent v${readVersion()} · claude-sonnet-4-5 · plan\n` +
-        '📁 /w · ⚠ 未配置模型 · 输入任务开始，/help 查看命令\n',
+        '📁 /w · ⚠ 未配置模型 · 输入任务开始，/help 查看命令\n' +
+        `${'─'.repeat(48)}\n`,
     )
     expect(output).not.toMatch(/^状态：/m)
   })
