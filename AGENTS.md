@@ -44,7 +44,7 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - `pnpm run build:types` — 只生成 `dist/index.d.ts`（api-extractor 展平，约 15s）；改过对外 API 后跑。
 - `pnpm run build:all` — JS + 类型全量；CI 与 `prepack` 用这条。
 - `pnpm test` — 运行 Vitest 全量测试；默认不调用真实模型 API。
-- `pnpm run test:coverage` — 全量测试 + v8 覆盖率（阈值写在 `vitest.config.ts` 的 `coverage.thresholds`；基线见 `docs/codebase-map.md` §6.5；报告落在 `artifacts/coverage/`，整个 `artifacts/` 被 gitignore）。
+- `pnpm run test:coverage` — 全量测试 + v8 覆盖率（阈值写在 `vitest.config.ts` 的 `coverage.thresholds`；基线来源见 `docs/audit/REVIEW_2026-12-18_STRUCTURE_DEBT.md`（原 `docs/codebase-map.md` §6.5 已归档）；报告落在 `artifacts/coverage/`，整个 `artifacts/` 被 gitignore）。
 - `pnpm run test:coverage:log` — 同 `test:coverage`，并把终端输出写入 `artifacts/coverage-run.log`。
 - `pnpm run test:watch` — 监听模式，改一处跑相关用例时用。
 - `pnpm run eval` — 构建后跑 `evals/` 端到端评测（39 个确定性场景，离线；JSON 摘要进 stdout，失败退出码 1）。
@@ -115,7 +115,7 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - 提交信息必须符合 Conventional Commits（`commit-msg` 钩子会拦，`release-please` 也依赖它）。
 - 不要在生成的源码、提交信息、日志或测试报告中输出密钥、Token、密码等敏感数据（`secret-scan.yml` 会跑 gitleaks）。
 - 不擅自升级依赖、不删除看似无用但未确认的代码、不直接向主分支推送。
-- 文档里的 `repo-stats` 生成块（`docs/repo-map.md`、`docs/codebase-map.md` 中的文件数、行数、依赖边、清单）由 `pnpm run repo:sync` / `pre-push` 维护，禁止手改统计数字；**AI 编码流程不要主动运行 `pnpm run repo:sync`，也不要修改任何 `repo-stats` 生成块**（包括 `docs/codebase-map.md` 的 `name="counts"` 块）。本地 `pnpm run lint` 已不包含 `lint:repo`，不要再为了让它变绿去同步统计。带基线日期的历史快照段落（`docs/codebase-map.md` §6 之后、`docs/audit/`）不在校验范围。块外的人工说明（职责、结论、维护约定）仍需随改动维护。
+- 文档里的 `repo-stats` 生成块（`docs/repo-map.md`、`docs/codebase-map.md` 中的文件数、行数、依赖边、清单）由 `pnpm run repo:sync` / `pre-push` 维护，禁止手改统计数字；**AI 编码流程不要主动运行 `pnpm run repo:sync`，也不要修改任何 `repo-stats` 生成块**（包括 `docs/codebase-map.md` 的 `name="counts"` 块）。本地 `pnpm run lint` 已不包含 `lint:repo`，不要再为了让它变绿去同步统计。带基线日期的历史快照段落（`docs/codebase-map.md` 的 `historical-start` 之后、`docs/audit/`）不在校验范围。块外的人工说明（职责、结论、维护约定）仍需随改动维护。
 - 修改范围应尽可能小，不做与任务无关的重构。
 - 默认分支是 `master`（不是 `main`），PR 目标始终为 `master`，只允许 squash merge。
 

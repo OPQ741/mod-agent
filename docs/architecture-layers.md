@@ -177,14 +177,14 @@ flowchart TD
 
 ## 7. 与既有文档的关系
 
-| 文档                                           | 回答什么                               | 什么时候读                 |
-| ---------------------------------------------- | -------------------------------------- | -------------------------- |
-| 本文                                           | 每层能依赖谁、出错返回什么、发不发事件 | 动手前确认边界             |
-| [architecture.md](./architecture.md)           | 为什么这样分层、ADR 与业界依据         | 质疑某个决策时             |
-| [codebase-map.md](./codebase-map.md)           | 每个目录放什么、多少行、结构债         | 找代码、判断该拆哪个文件时 |
-| [agent-loop.md](./agent-loop.md)               | 14 状态怎么迁移、循环怎么停            | 改 `runtime/` 时           |
-| [data-and-events.md](./data-and-events.md)     | 事件模型、检查点、一致性规则           | 改 `store/` 或事件载荷时   |
-| [security.md](./security.md)                   | 威胁模型、权限判定、沙箱基线           | 改 `policy/` `sandbox/` 时 |
-| [development-guide.md](./development-guide.md) | 先写哪个模块、各模块怎么自测           | 从零加一块能力时           |
+| 文档                                           | 回答什么                                                   | 什么时候读                 |
+| ---------------------------------------------- | ---------------------------------------------------------- | -------------------------- |
+| 本文                                           | 每层能依赖谁、出错返回什么、发不发事件                     | 动手前确认边界             |
+| [architecture.md](./architecture.md)           | 为什么这样分层、ADR 与业界依据                             | 质疑某个决策时             |
+| [codebase-map.md](./codebase-map.md)           | 每个目录放什么、多少行、结构债                             | 找代码、判断该拆哪个文件时 |
+| [agent-loop.md](./agent-loop.md)               | 14 状态怎么迁移、循环怎么停                                | 改 `runtime/` 时           |
+| [data-and-events.md](./data-and-events.md)     | 事件模型、检查点、一致性规则                               | 改 `store/` 或事件载荷时   |
+| [security.md](./security.md)                   | 威胁模型、权限判定、沙箱基线                               | 改 `policy/` `sandbox/` 时 |
+| [development-guide.md](./development-guide.md) | 改一个工具 / Provider / 事件要动哪儿、怎么调试、改完跑什么 | 动手改代码时               |
 
 一处不一致时的处理：以本文与 `scripts/eslint/boundaries.mjs` 为准；两者冲突说明本文过期，改文档并同步规则表，不要迁就 lint。

@@ -2,11 +2,11 @@
 
 mod-agent 是一个基于 TypeScript + Node.js 的 AI Coding Agent CLI。它读取仓库代码和项目约定，根据任务执行分析、计划、文件修改与验证，并提供 diff 供开发者审阅。
 
-当前代码审查记录见 [审计报告（GitHub）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)；`docs/audit/` 中较早的报告已标注审计基线，引用其中结论前请先核对日期和适用范围。想知道 `src/` 每个目录放什么、真实依赖怎么走、哪里还欠账，看 [codebase-map.md](./codebase-map.md)；想知道根配置文件、脚本、workflow 各自负责什么，看 [repo-map.md](./repo-map.md)。
+架构决策只保留在正文的 ADR 表（[architecture.md](./architecture.md) §2）；`docs/audit/` 存带日期的归档快照，见文末「评审存档」。想知道 `src/` 每个目录放什么、真实依赖怎么走、哪里还欠账，看 [codebase-map.md](./codebase-map.md)；想知道根配置文件、脚本、workflow 各自负责什么，看 [repo-map.md](./repo-map.md)。
 
 > 项目处于持续开发阶段。`src/` 和 `tests/` 反映当前实现；`docs/` 同时包含架构决策、目标设计和开发说明。文档中的规划能力不代表已经上线。描述当前行为时，以源码和测试为准；实现发生变化时，同步更新对应文档。
 
-> 文档分两层。本站（`docs/*.md`）是随代码同步维护的正文；`docs/audit/` 是仓库档案，包括带日期的 ADR、架构评审、安全与测试审计，记录当时的结论，不随代码回改。档案不参与本站构建，正文里引用它们一律指向 GitHub。
+> 文档分两层。本站（`docs/*.md`）是随代码同步维护的正文；`docs/audit/` 是仓库档案，存带日期的评审快照（结构债、已关闭阶段、未来的 ADR），记录当时的结论，不随代码回改。档案不参与本站构建，正文里引用它们一律指向 GitHub。
 
 ## 先从这里开始
 
@@ -14,7 +14,7 @@ mod-agent 是一个基于 TypeScript + Node.js 的 AI Coding Agent CLI。它读�
 
 1. 读 [overview.md](./overview.md)，了解产品边界、任务模式和 MVP。
 2. 读 [usage.md](./usage.md)，用一个完整任务理解计划、审批、验证与交付会怎样发生。
-3. 读 [architecture.md](./architecture.md) 和 [development-guide.md](./development-guide.md)，决定模块边界与第一批代码的实现顺序。
+3. 读 [architecture.md](./architecture.md) 和 [development-guide.md](./development-guide.md)，确认模块边界与改动入口。
 4. 遇到具体问题时，再按下表进入安全、工具、上下文或验证专题。
 
 ## 设计目标
@@ -77,7 +77,7 @@ flowchart LR
 | [architecture.md](./architecture.md)                               | 为什么这样分层、架构决策记录（ADR）与业界依据、模块边界约束                                |
 | [architecture-layers.md](./architecture-layers.md)                 | 8 层契约：每层能依赖谁、出错返回什么、发不发事件，以及已知借道与未落地能力                 |
 | [tech-stack.md](./tech-stack.md)                                   | 技术栈逐项裁决：哪些已在用、哪些不做、哪些有缺口，P0/P1/P2 的验收清单                      |
-| [codebase-map.md](./codebase-map.md)                               | 代码库地图：`src/` 每个目录放什么、真实依赖怎么走、结构债在哪                              |
+| [codebase-map.md](./codebase-map.md)                               | 代码库地图：`src/` 每个目录放什么、真实依赖怎么走、未结清的结构债                          |
 | [repo-map.md](./repo-map.md)                                       | 仓库地图：根配置文件、脚本、workflow、文档集与生成物各自是什么，改它要跑哪些门禁           |
 | [agent-loop.md](./agent-loop.md)                                   | Agent Runtime：任务状态机、核心循环、停止/恢复/预算语义                                    |
 | [context-engineering.md](./context-engineering.md)                 | 代码库理解、分层检索、上下文装配与压缩、注入防护                                           |
@@ -93,8 +93,8 @@ flowchart LR
 | [data-and-events.md](./data-and-events.md)                         | EventStream 事件模型、SQLite 持久化、检查点、一致性规则                                    |
 | [model-gateway.md](./model-gateway.md)                             | Provider 适配、模型路由、提示词版本管理、结构化输出                                        |
 | [observability-evaluation.md](./observability-evaluation.md)       | Trace/指标/日志/成本，以及评测体系与发布门禁                                               |
-| [roadmap.md](./roadmap.md)                                         | 分阶段路线（Phase 0–6）、优先开发顺序、MVP 验收清单                                        |
-| [development-guide.md](./development-guide.md)                     | 开发者视角：模块依赖顺序、最小可跑循环、各模块自测口径、前人踩过的实现坑                   |
+| [roadmap.md](./roadmap.md)                                         | 未完成事项与验收标准、阶段状态、MVP 验收清单                                               |
+| [development-guide.md](./development-guide.md)                     | 改动现有代码的手册：入口在哪、加工具 / Provider / 事件、怎么调试、改完跑什么               |
 | [references.md](./references.md)                                   | 参考来源汇总                                                                               |
 | [testing-guide.md](./testing-guide.md)                             | 自动化测试矩阵、真实模型验收、安全与稳定性测试步骤                                         |
 
@@ -125,13 +125,12 @@ flowchart LR
 
 ## 评审存档
 
-`docs/audit/` 里是带日期的决策与评审快照：3 份 ADR、3 份代码审查、架构 / 安全 / 测试覆盖 / 功能缺口评审各 1 份，以及 GitHub 工程配置评审。它们记录当时的结论和命令写法，后续不回改，只作为仓库档案保存在 GitHub 上，不参与本站构建。
+`docs/audit/` 存带日期的归档快照：记录当时的结论与命令写法，后续不回改，也不参与本站构建（`config.mts` 的 `srcExclude: ['audit/**']`）。早先的 ADR 与代码审查已在 `c7c814c`（"删除过时的审计ADR文档"）中移出仓库，只保留在 git 历史里；正文提到某条架构决策时，以 [architecture.md](./architecture.md) §2 的 ADR 表为准。
 
-- [audit/ 目录总览](https://github.com/OPQ741/mod-agent/tree/master/docs/audit)
-- [最近一次代码审查（2026-12-01）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)
-- [技术选型 ADR（2026-12-10）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md) ／ [扩展面 ADR（2026-12-11）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-11_EXTENSION_SURFACE.md) ／ [沙箱容器复用 ADR（2026-12-12）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-12_SANDBOX_CONTAINER_REUSE.md)
+- [结构债快照（2026-12-18）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/REVIEW_2026-12-18_STRUCTURE_DEBT.md)：原 `codebase-map` 的结构债章节，含覆盖率 ratchet 过程与当时的数字
+- [已关闭阶段（2026-12-18）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ROADMAP_2026-12-18_CLOSED_PHASES.md)：Phase 0–8 的实现史、建议开发顺序与沙箱证据的实跑记录
 
-引用其中任何数字前，先核对文件头的基线日期；历史页里出现的 `npm run` 是存档写法，当前命令面以 [AGENTS.md](https://github.com/OPQ741/mod-agent/blob/master/AGENTS.md) 与 [repo-map.md](./repo-map.md) 为准。
+引用其中任何数字前，先核对文件头的归档日期；历史页里出现的 `npm run` 是存档写法，当前命令面以 [AGENTS.md](https://github.com/OPQ741/mod-agent/blob/master/AGENTS.md) 与 [repo-map.md](./repo-map.md) 为准。
 
 ## 设计原则（速览）
 

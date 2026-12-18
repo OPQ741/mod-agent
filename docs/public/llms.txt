@@ -23,8 +23,8 @@ mod-agent 的目标是提供一个可读、可扩展、可审计的编程智能�
 - [项目记忆](https://opq741.github.io/mod-agent/project-memory.html): `.mod/MEMORY.md` 的写法、加载位置与信任边界（`docs/project-memory.md`）
 - [Coding Agent 图鉴](https://opq741.github.io/mod-agent/coding-agents.html): 主流产品 / 框架 / 协议的逐一对标（`docs/coding-agents.md`）
 - [Claude Code 实战教程](https://opq741.github.io/mod-agent/claude-code-guide.html): 对标产品的逐条实操与机制拆解：权限模式、规则语法、沙箱边界、hooks 事件、子代理上限、skills/plugins/mods、headless 与 Agent SDK，含数值上限与版本演进（`docs/claude-code-guide.md`）
-- [路线图](https://opq741.github.io/mod-agent/roadmap.html): 分阶段计划与 MVP 验收清单（`docs/roadmap.md`）
-- [开发实现指南](https://opq741.github.io/mod-agent/development-guide.html): 模块依赖顺序、最小可跑循环、各模块自测口径与前人实现坑（`docs/development-guide.md`）
+- [路线图](https://opq741.github.io/mod-agent/roadmap.html): 未完成事项与验收标准、阶段状态、MVP 验收清单（`docs/roadmap.md`）
+- [开发实现指南](https://opq741.github.io/mod-agent/development-guide.html): 改动现有代码的手册：入口链路、加工具 / Provider / 事件、调试与验证矩阵、各模块自测口径（`docs/development-guide.md`）
 - [仓库地图](https://opq741.github.io/mod-agent/repo-map.html): 根配置文件、脚本、workflow、文档集与"改动 → 门禁"关系（`docs/repo-map.md`）
 
 全部 30 篇章节的索引见文档首页。
