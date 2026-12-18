@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest'
 import { createMemoryIo } from '../../src/cli/io'
 import { runRepl } from '../../src/cli/ui/repl'
 import { createScrollbackTuiIo, createTuiIo } from '../../src/cli/ui/tui'
-import { stripAnsi } from '../../src/cli/ui/text'
+import { displayWidth, stripAnsi } from '../../src/cli/ui/text'
 import { readVersion } from '../../src/cli/args'
 import type { CliSession } from '../../src/cli/session'
 import { AppError } from '../../src/shared/errors'
@@ -529,6 +529,44 @@ describe('cli/tui', () => {
     expect(output).not.toContain('模型响应')
   })
 
+  it('长半行按终端宽度折行刷新并整块清除，不会把同一段英文重复铺满屏幕', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, {
+      workspace: '.',
+      mode: 'plan',
+      columns: 24,
+      rows: 12,
+      animate: false,
+    })
+    const emit = (eventId: string, text: string) =>
+      tui.event({
+        eventId,
+        taskId: 'task_wrap',
+        type: 'agent.message_delta',
+        timestamp: '2026-11-30T00:00:00.000Z',
+        payload: { turn: 1, text },
+      } as never)
+
+    emit('m1', '\n')
+    emit('m2', 'I can not run the tests in plan mode because this step is blocked')
+    emit('m3', ' and needs your approval before executing anything.\n')
+    emit('m4', '下一段正常回复\n')
+    tui.close()
+
+    const raw = base.stdoutText()
+    // eslint-disable-next-line no-control-regex
+    expect(raw).toMatch(/\r\x1b\[\d+A\x1b\[J/)
+    expect(raw).toContain('AI 回复')
+    // 同一段助手回复只出现一次标题，不因半行刷新反复打印。
+    expect(raw.match(/AI 回复/g)).toHaveLength(1)
+    // 每次原位刷新的半行都已折到终端列宽内，不再依赖终端自动折行。
+    // eslint-disable-next-line no-control-regex
+    const partialRows = [...raw.matchAll(/\r\x1b\[2K([^\r\n]*)/g)].map((match) => match[1] ?? '')
+    expect(partialRows.length).toBeGreaterThan(0)
+    for (const row of partialRows) expect(displayWidth(row)).toBeLessThanOrEqual(24)
+    expect(stripAnsi(raw)).toContain('下一段正常回复')
+  })
+
   it('按稳定 message id 合并 assistant delta，并维护 tool call 生命周期', async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createTuiIo(base, {
@@ -551,16 +589,18 @@ describe('cli/tui', () => {
 
     event('evt-1', 'agent.message_delta', { turn: 1, text: 'Inspecting ' })
     event('evt-2', 'agent.message_delta', { turn: 1, text: 'the repository' })
-    event('evt-3', 'tool.started', { callId: 'call-1', tool: 'repo.read_file', risk: 'read' })
+    event('evt-3', 'tool.started', { callId: 'call-1', tool: 'command.run', detail: 'pnpm test' })
     event('evt-4', 'tool.progress', {
       callId: 'call-1',
-      tool: 'repo.read_file',
+      tool: 'command.run',
       stream: 'stdout',
-      text: 'src/index.ts',
+      text: 'running...\n',
     })
     event('evt-5', 'tool.completed', {
       callId: 'call-1',
-      tool: 'repo.read_file',
+      tool: 'command.run',
+      command: 'pnpm test',
+      resultSummary: '42 tests passed',
       status: 'succeeded',
       durationMs: 12,
     })
@@ -569,13 +609,10 @@ describe('cli/tui', () => {
     tui.close()
 
     const raw = base.stdoutText()
-    expect(raw).toContain('[assistant · completed] assistant · turn 1')
-    expect(raw).toContain('Inspecting the repository')
-    expect(raw).toContain('[tool · completed] tool · repo.read_file · running')
-    expect(raw).toContain('src/index.ts')
-    expect(raw).toContain('completed · 12ms')
+    expect(raw).toContain('[assistant · completed] Inspecting the repository')
+    expect(raw).toContain('[tool · completed] $ pnpm test ✓ 42 tests passed · 12ms')
     // 两段 delta 复用同一条 turn message，而不是产生两条碎片消息
-    expect(raw.match(/assistant · turn 1/g)).toHaveLength(1)
+    expect(raw.match(/Inspecting the repository/g)).toHaveLength(1)
   })
 
   it('重复投递相同 eventId 时不会重复追加 assistant delta', async () => {

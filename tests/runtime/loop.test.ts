@@ -479,6 +479,34 @@ describe('主循环 · 工具执行', () => {
     expect(await ws.read('src/a.ts')).toBe('const a = 2\n')
   })
 
+  it('命令成功时 tool.completed 带实际命令与结果摘要，供终端显示一行证据', async () => {
+    const ws = await workspace({
+      'scripts/report.js': "console.log('Tests  42 passed (42)')\n",
+    })
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        toolUse('command.run', {
+          executable: process.execPath,
+          args: [ws.abs('scripts/report.js')],
+          cwd: ws.root,
+          reason: 'report test output',
+          timeoutMs: 30_000,
+          networkProfile: 'none',
+        }),
+        final('reported'),
+      ],
+      settings: settingsWith({ mode: 'edit', permissionMode: 'bypassPermissions' }),
+    })
+    const { events, outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe('completed')
+    const completed = events.find((e) => e.type === 'tool.completed')
+    const payload = completed?.payload as TaskEventPayload<'tool.completed'>
+    expect(payload.command).toBeTruthy()
+    expect(payload.resultSummary).toBe('42 tests passed')
+    expect(payload.detail).toBeTruthy()
+  })
+
   it('工具调用记录会开合：成功后闭合，不留在未闭合状态', async () => {
     const ws = await workspace({ 'src/a.ts': 'x\n' })
     const { runtime, taskId } = await boot({

@@ -585,6 +585,12 @@ export interface TaskEventPayloads {
     errorCode?: string
     /** 给终端看的人话失败原因（脱敏、截断）；不回灌模型，模型走 tool_result。 */
     errorMessage?: string
+    /** 调用摘要（路径、命令或搜索词），与 tool.started 的 detail 一致，供看板聚合与结果展示。 */
+    detail?: string
+    /** 命令类工具实际执行的命令（含自动发现的 test.run 命令），供终端显示 `$ ...`。 */
+    command?: string
+    /** 命令成功时的简短结果摘要（如 `42 tests passed`），不包含完整输出。 */
+    resultSummary?: string
     truncated: boolean
   }
   'agent.message_delta': { turn: number; text: string }

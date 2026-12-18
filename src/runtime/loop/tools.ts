@@ -109,6 +109,57 @@ function toolErrorFields(error: { code: string; message: string } | undefined): 
     : { errorCode: error.code }
 }
 
+const COMMAND_OUTPUT_MAX_CHARS = 80
+
+function truncateCommandText(raw: string): string | undefined {
+  const clean = redactSecrets(raw).text.replace(/\s+/gu, ' ').trim()
+  if (clean.length === 0) return undefined
+  return clean.length > COMMAND_OUTPUT_MAX_CHARS
+    ? `${clean.slice(0, COMMAND_OUTPUT_MAX_CHARS - 1)}…`
+    : clean
+}
+
+/** 从 command.run / test.run 的结果里取实际执行的命令（含自动发现的 test.run 命令）。 */
+function commandFromResult(output: unknown): string | undefined {
+  if (!isRecord(output)) return undefined
+  const command = output['command']
+  if (Array.isArray(command)) {
+    const parts = command.filter((part): part is string => typeof part === 'string')
+    if (parts.length > 0) return truncateCommandText(parts.join(' '))
+  } else if (typeof command === 'string' && command.trim().length > 0) {
+    return truncateCommandText(command)
+  }
+  const executable = stringField(output, 'executable')
+  if (!executable) return undefined
+  const rawArgs = output['args']
+  const args = Array.isArray(rawArgs)
+    ? rawArgs.filter((part): part is string => typeof part === 'string')
+    : []
+  return truncateCommandText([executable, ...args].join(' '))
+}
+
+/**
+ * 命令成功时的简短结果摘要（如 `42 tests passed`）。
+ * 只读工具结果末尾文本里的常见测试统计行，不把完整输出塞进事件。
+ */
+function commandResultSummary(output: unknown): string | undefined {
+  if (!isRecord(output)) return undefined
+  if (output['passed'] === false || output['exitCode'] !== 0) return undefined
+  const rawText = stringField(output, 'output')
+  if (!rawText) return undefined
+  /* eslint-disable-next-line no-control-regex */
+  const text = rawText.replace(/\u001b\[[0-9;]*m/gu, '')
+  const testsLine = /(?:^|\n)\s*Tests?\s*:?\s*(\d+)\s+passed\b/i.exec(text)
+  if (testsLine?.[1]) return `${testsLine[1]} tests passed`
+  const nodePassLine = /(?:^|\n)\s*#\s*pass\s+(\d+)\b/i.exec(text)
+  if (nodePassLine?.[1]) return `${nodePassLine[1]} tests passed`
+  const passingLine = /(?:^|\n)\s*(\d+)\s+passing\b/i.exec(text)
+  if (passingLine?.[1]) return `${passingLine[1]} tests passed`
+  const filesLine = /(?:^|\n)\s*Test Files\s+(\d+)\s+passed\b/i.exec(text)
+  if (filesLine?.[1]) return `${filesLine[1]} test files passed`
+  return undefined
+}
+
 export async function* runToolBatch(
   rt: LoopRuntime,
   batch: readonly PreparedCall[],
@@ -775,11 +826,20 @@ export async function* runToolBatch(
     }
 
     const result = outcome.result
+    const isCommandTool = result.toolName === 'command.run' || result.toolName === 'test.run'
+    const command = isCommandTool ? commandFromResult(result.output) : undefined
+    const resultSummary =
+      isCommandTool && result.status === 'succeeded'
+        ? commandResultSummary(result.output)
+        : undefined
     yield await rt.sink.emit('tool.completed', {
       callId,
       tool: result.toolName,
       status: result.status,
       durationMs: result.durationMs,
+      ...(detail ? { detail } : {}),
+      ...(command ? { command } : {}),
+      ...(resultSummary ? { resultSummary } : {}),
       ...toolErrorFields(result.error),
       truncated: result.truncated,
     })

@@ -198,12 +198,14 @@ describe('cli/ui task-board', () => {
     emit('tool.completed', {
       callId: 'cmd',
       tool: 'test.run',
+      command: 'pnpm test',
+      resultSummary: '42 tests passed',
       status: 'succeeded',
       durationMs: 120,
     })
     await waitFor(() => base.stdoutText().includes('$ pnpm test  ✓'))
     const output = base.stdoutText()
-    expect(output).toContain('$ pnpm test  ✓')
+    expect(output).toContain('$ pnpm test  ✓ 42 tests passed')
     expect(output).not.toContain('▶ test.run')
     tui.close()
   })

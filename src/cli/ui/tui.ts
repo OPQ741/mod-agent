@@ -78,6 +78,97 @@ export interface TuiSplashInfo {
   version: string
 }
 
+/** 收尾摘要的逐行内容：滚动历史与全屏 TUI 共用，保证两边展示同一套结果与证据。 */
+function buildFinalSummary(
+  info: TuiFinalInfo,
+  board: TaskBoardState,
+  palette: Palette,
+): Array<{ text: string; error: boolean }> {
+  const lines: Array<{ text: string; error: boolean }> = []
+  const add = (text: string, error = false): void => {
+    lines.push({ text, error })
+  }
+  if (info.exitCode === 0 && !info.pendingApproval) {
+    add(palette.success('✓ 任务完成'))
+  }
+
+  const changedFiles =
+    info.outcome && info.outcome.changedFiles.length > 0
+      ? info.outcome.changedFiles
+      : [...board.changedFiles.keys()]
+  if (changedFiles.length > 0) {
+    const totals = boardFileTotals(board)
+    const stat = totals.known
+      ? `${palette.dim(' · ')}${palette.diffAdd(`+${totals.additions}`)} ${palette.dim('/')} ${palette.diffRemove(`-${totals.deletions}`)}`
+      : ''
+    add(`${palette.accent('修改文件')}${palette.dim(` · ${changedFiles.length} 个`)}${stat}`)
+    for (const file of changedFiles.slice(0, 12)) {
+      add(`  ${palette.path(file)}`)
+    }
+    if (changedFiles.length > 12) {
+      add(palette.dim(`  … 还有 ${changedFiles.length - 12} 个`))
+    }
+    add(palette.dim('  /diff 查看完整改动'))
+  }
+
+  const validation = info.outcome?.validation
+  if (validation) {
+    if (validation.status === 'not_run') {
+      add(`${palette.accent('验证结果')}${palette.dim(' · 未运行验证')}`)
+    } else {
+      add(palette.accent('验证结果'))
+      for (const check of validation.checks) {
+        const label = validationCheckLabel(check.id)
+        if (check.status === 'passed') {
+          add(`  ${palette.success('✓')} ${label}${palette.dim(' · 通过')}`)
+        } else if (check.status === 'failed') {
+          add(
+            `  ${palette.error('✗')} ${label}${palette.dim(' · 未通过')}${check.exitCode !== undefined ? palette.dim(` (exit ${check.exitCode})`) : ''}`,
+            true,
+          )
+        } else if (check.status === 'blocked') {
+          add(`  ${palette.warn('⚠')} ${label}${palette.dim(' · 未授权')}`, true)
+        } else {
+          add(`  ${palette.dim('○')} ${palette.dim(label)}${palette.dim(' · 跳过')}`)
+        }
+      }
+      if (validation.checks.length === 0) {
+        add(
+          `  ${validation.status === 'passed' ? palette.success('✓') : palette.error('✗')} 验证${validationStatusLabel(validation.status)}`,
+          validation.status !== 'passed',
+        )
+      }
+    }
+  }
+
+  if (info.pendingApproval) {
+    add(
+      `${palette.warn('⏸')} 停在审批：${palette.accent(info.pendingApproval.tool)} ${palette.dim(`（${info.pendingApproval.approvalId}）`)}`,
+      true,
+    )
+  }
+  if (info.exitCode === EXIT_BLOCKED) {
+    add(palette.warn('⚠ 任务被中断或卡在审批上；改完配置可用 /resume 继续。'), true)
+  }
+  if (info.usage) {
+    const sep = palette.dim(' · ')
+    const duration =
+      info.durationMs >= 1000 ? `${(info.durationMs / 1000).toFixed(1)}s` : `${info.durationMs}ms`
+    const outcome =
+      info.exitCode === 0
+        ? palette.success('✓')
+        : info.exitCode === EXIT_BLOCKED
+          ? palette.warn(`⚠ 退出 ${info.exitCode}`)
+          : palette.error(`✗ 退出 ${info.exitCode}`)
+    add(
+      `${palette.dim('✦')} ${palette.dim('轮次')} ${palette.accent(String(info.usage.rounds))}${sep}${palette.dim('工具调用')} ${palette.accent(String(info.usage.toolCalls))}${sep}${palette.dim('tokens')} ${palette.accent(formatUsageTokens(info.usage.inputTokens, info.usage.outputTokens))}${sep}${palette.dim(`$${info.usage.costUsd.toFixed(4)}`)}${sep}${palette.dim(duration)}${sep}${outcome}`,
+    )
+  } else if (info.exitCode !== 0) {
+    add(palette.error(`✗ 退出码 ${info.exitCode}`), true)
+  }
+  return lines
+}
+
 export interface TuiIo extends CliIo {
   event(event: TaskEvent): void
   setStatus(text: string): void
@@ -181,6 +272,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   /** diff 块的裁剪宽度；与备用屏的 `size()` 同源，但不需要 rows。 */
   const terminalColumns = (): number =>
     Math.max(20, options.columns ?? process.stdout.columns ?? 80)
+  const terminalRows = (): number => Math.max(8, options.rows ?? process.stdout.rows ?? 24)
   type ProgressEntry = {
     stream: 'stdout' | 'stderr'
     text: string
@@ -288,6 +380,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let spinnerStartedAt = 0
   let cursorAtLineStart = true
   let panelRows = 0
+  /** 正在原位刷新的模型半行占了几行（终端自动折行后的实际行数）。 */
+  let partialRows = 0
   const activeTools = new Map<string, string>()
   const toolDetailByCall = new Map<string, string>()
 
@@ -451,12 +545,16 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     return `执行 ${activeTools.size} 个工具`
   }
 
-  /** 清掉正在原位刷新的模型半行（尚未收到换行符）。 */
+  /** 清掉正在原位刷新的模型半行（尚未收到换行符），包括终端自动折出的多行。 */
   const clearPartial = (): void => {
     if (!partialVisible) return
+    const rows = Math.max(1, partialRows)
     partialVisible = false
+    partialRows = 0
     cursorAtLineStart = true
-    if (!closed) base.out('\r\x1b[2K')
+    if (closed) return
+    if (rows > 1) base.out(`\r\x1b[${rows - 1}A\x1b[J`)
+    else base.out('\r\x1b[2K')
   }
   const write = (text: string, error = false): void => {
     if (closed || text.length === 0) return
@@ -472,16 +570,39 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const needsBreak = !cursorAtLineStart && !spinnerVisible && !partialVisible
     write(`${needsBreak ? '\n' : ''}${text}\n`, error)
   }
+  /** 明确标出下面一整段是助手回复；同一段回复只打印一次。 */
+  const openAssistant = (): void => {
+    if (assistantOpen) return
+    line(`${palette.accent('✦')} ${palette.bold(palette.accent('AI 回复'))}`)
+    assistantOpen = true
+  }
+  const hasVisibleContent = (rows: string[]): boolean =>
+    rows.some((row) => stripAnsi(row).trim().length > 0)
   /**
-   * 原位刷新模型半行：用回车覆盖同一行，让正文在换行到达前就能逐段出现，
-   * 而不是一直停在 spinner。内容先过控制序列清洗，只保留本层上的 SGR。
+   * 原位刷新模型半行：按终端宽度折行后整块覆盖，长段落自动折行也不会残留旧行；
+   * 只保留最近几行作为滚动窗口，避免一个长段落每次 delta 都全屏重绘。
+   * 内容先过控制序列清洗，只保留本层上的 SGR。
    */
   const writePartial = (text: string): void => {
     if (closed || text.length === 0) return
     eraseSpinner()
     const safe = sanitizeTerminalText(text, { keepSgr: true })
-    base.out(`\r\x1b[2K${safe}`)
+    const width = Math.max(8, terminalColumns())
+    let rows = wrapAnsi(safe, width)
+    const maxRows = Math.max(2, Math.min(6, terminalRows() - 4))
+    if (rows.length > maxRows) rows = ['…', ...rows.slice(-(maxRows - 1))]
+    if (partialVisible) {
+      const up = partialRows > 1 ? `\x1b[${partialRows - 1}A` : ''
+      base.out(`\r${up}\x1b[J`)
+    } else if (!cursorAtLineStart) {
+      base.out('\n')
+    }
+    for (let index = 0; index < rows.length; index += 1) {
+      base.out(`\r\x1b[2K${rows[index] ?? ''}`)
+      if (index < rows.length - 1) base.out('\n')
+    }
     partialVisible = true
+    partialRows = rows.length
     cursorAtLineStart = false
   }
   const closeAssistant = (): void => {
@@ -489,11 +610,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     if (assistantStream) {
       const rest = assistantStream.flush()
       assistantStream = undefined
-      if (rest.length > 0) {
-        if (!assistantOpen) {
-          line(palette.accent('assistant'))
-          assistantOpen = true
-        }
+      if (hasVisibleContent(rest) || (assistantOpen && rest.length > 0)) {
+        openAssistant()
         write(rest.join('\n') + '\n')
       }
     }
@@ -576,19 +694,15 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           if (rendered.length > 0) {
             clearPartial()
             stopSpinner()
-            if (!assistantOpen) {
-              line(palette.accent('assistant'))
-              assistantOpen = true
+            if (hasVisibleContent(rendered) || assistantOpen) {
+              openAssistant()
+              write(rendered.join('\n') + '\n')
             }
-            write(rendered.join('\n') + '\n')
           }
           const partial = assistantStream.partial()
           if (partial.length > 0) {
             stopSpinner()
-            if (!assistantOpen) {
-              line(palette.accent('assistant'))
-              assistantOpen = true
-            }
+            openAssistant()
             writePartial(partial)
           } else if (rendered.length === 0) {
             updateSpinner('模型生成中')
@@ -636,8 +750,10 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         case 'tool.completed': {
           const callId = `${item.taskId}:${stringValue('callId', item.eventId)}`
           activeTools.delete(callId)
-          const detail = toolDetailByCall.get(callId) ?? ''
+          const detail = stringValue('detail') || toolDetailByCall.get(callId) || ''
           toolDetailByCall.delete(callId)
+          const payloadCommand = stringValue('command')
+          const resultSummary = stringValue('resultSummary')
           const duration = numberValue('durationMs')
           const failed = stringValue('status') !== 'succeeded'
           const tool = stringValue('tool', 'tool')
@@ -647,7 +763,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 
           if (failed) {
             if (kind === 'command') {
-              const command = detail || tool
+              const command = payloadCommand || detail || tool
               line(
                 `${palette.dim('$')} ${palette.accent(command)}  ${palette.error('✗ 失败')}${durationText}`,
                 true,
@@ -684,9 +800,10 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           }
 
           if (kind === 'command') {
-            const command = detail || tool
+            const command = payloadCommand || detail || tool
+            const summary = resultSummary.length > 0 ? ` ${palette.success(resultSummary)}` : ''
             line(
-              `${palette.dim('$')} ${palette.accent(command)}  ${palette.success('✓')}${durationText}`,
+              `${palette.dim('$')} ${palette.accent(command)}  ${palette.success('✓')}${summary}${durationText}`,
             )
             flushProgress(callId, false)
             startSpinner(
@@ -932,85 +1049,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     final(info) {
       stopSpinner()
       closeAssistant()
-      if (info.exitCode === 0 && !info.pendingApproval) {
-        line(palette.success('✓ 任务完成'))
-      }
-
-      const changedFiles =
-        info.outcome && info.outcome.changedFiles.length > 0
-          ? info.outcome.changedFiles
-          : [...board.changedFiles.keys()]
-      if (changedFiles.length > 0) {
-        const totals = boardFileTotals(board)
-        const stat = totals.known
-          ? `${palette.dim(' · ')}${palette.diffAdd(`+${totals.additions}`)} ${palette.dim('/')} ${palette.diffRemove(`-${totals.deletions}`)}`
-          : ''
-        line(`${palette.accent('修改文件')}${palette.dim(` · ${changedFiles.length} 个`)}${stat}`)
-        for (const file of changedFiles.slice(0, 12)) {
-          line(`  ${palette.path(file)}`)
-        }
-        if (changedFiles.length > 12) {
-          line(palette.dim(`  … 还有 ${changedFiles.length - 12} 个`))
-        }
-        line(palette.dim('  /diff 查看完整改动'))
-      }
-
-      const validation = info.outcome?.validation
-      if (validation) {
-        if (validation.status === 'not_run') {
-          line(`${palette.accent('验证结果')}${palette.dim(' · 未运行验证')}`)
-        } else {
-          line(palette.accent('验证结果'))
-          for (const check of validation.checks) {
-            const label = validationCheckLabel(check.id)
-            if (check.status === 'passed') {
-              line(`  ${palette.success('✓')} ${label}${palette.dim(' · 通过')}`)
-            } else if (check.status === 'failed') {
-              line(
-                `  ${palette.error('✗')} ${label}${palette.dim(' · 未通过')}${check.exitCode !== undefined ? palette.dim(` (exit ${check.exitCode})`) : ''}`,
-                true,
-              )
-            } else if (check.status === 'blocked') {
-              line(`  ${palette.warn('⚠')} ${label}${palette.dim(' · 未授权')}`, true)
-            } else {
-              line(`  ${palette.dim('○')} ${palette.dim(label)}${palette.dim(' · 跳过')}`)
-            }
-          }
-          if (validation.checks.length === 0) {
-            line(
-              `  ${validation.status === 'passed' ? palette.success('✓') : palette.error('✗')} 验证${validationStatusLabel(validation.status)}`,
-              validation.status !== 'passed',
-            )
-          }
-        }
-      }
-
-      if (info.pendingApproval) {
-        line(
-          `${palette.warn('⏸')} 停在审批：${palette.accent(info.pendingApproval.tool)} ${palette.dim(`（${info.pendingApproval.approvalId}）`)}`,
-          true,
-        )
-      }
-      if (info.exitCode === EXIT_BLOCKED) {
-        line(palette.warn('⚠ 任务被中断或卡在审批上；改完配置可用 /resume 继续。'), true)
-      }
-      if (info.usage) {
-        const sep = palette.dim(' · ')
-        const duration =
-          info.durationMs >= 1000
-            ? `${(info.durationMs / 1000).toFixed(1)}s`
-            : `${info.durationMs}ms`
-        const outcome =
-          info.exitCode === 0
-            ? palette.success('✓')
-            : info.exitCode === EXIT_BLOCKED
-              ? palette.warn(`⚠ 退出 ${info.exitCode}`)
-              : palette.error(`✗ 退出 ${info.exitCode}`)
-        line(
-          `${palette.dim('✦')} ${palette.dim('轮次')} ${palette.accent(String(info.usage.rounds))}${sep}${palette.dim('工具调用')} ${palette.accent(String(info.usage.toolCalls))}${sep}${palette.dim('tokens')} ${palette.accent(formatUsageTokens(info.usage.inputTokens, info.usage.outputTokens))}${sep}${palette.dim(`$${info.usage.costUsd.toFixed(4)}`)}${sep}${palette.dim(duration)}${sep}${outcome}`,
-        )
-      } else if (info.exitCode !== 0) {
-        line(palette.error(`✗ 退出码 ${info.exitCode}`), true)
+      for (const entry of buildFinalSummary(info, board, palette)) {
+        line(entry.text, entry.error)
       }
     },
     close() {
@@ -1083,6 +1123,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const palette: Palette = createPalette(detectColorSupport(base))
   const entries: TuiEntry[] = []
   const messages = new Map<string, TuiMessage>()
+  let board: TaskBoardState = createTaskBoard()
   let entryOffset = 0
   // 模型流式 delta 通常按 token/小片段到达；把同一行的连续片段合并，
   // 避免每个 delta 都变成一条 LogLine，造成视觉碎片和 O(delta × log) 重排。
@@ -1272,6 +1313,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     seenEventIds.add(eventKey)
 
     const payload = isRecord(item.payload) ? item.payload : {}
+    board = applyBoardEvent(board, item)
     const taskPrefix = item.taskId
 
     switch (item.type) {
@@ -1287,9 +1329,20 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       case 'task.status_changed':
         if (payload.to === 'running') startSpinner('等待模型响应')
         break
-      case 'tool.started':
-        startSpinner(`执行 ${typeof payload.tool === 'string' ? payload.tool : 'tool'}`)
+      case 'tool.started': {
+        const tool = typeof payload.tool === 'string' ? payload.tool : 'tool'
+        const kind = classifyTool(tool)
+        const label =
+          kind === 'read'
+            ? '检查代码'
+            : kind === 'edit'
+              ? '修改代码'
+              : kind === 'command'
+                ? '运行命令'
+                : `执行 ${tool}`
+        startSpinner(label)
         break
+      }
       case 'tool.completed':
         startSpinner('等待模型响应')
         break
@@ -1341,7 +1394,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         role: 'assistant',
         status: 'streaming',
         tone: 'normal',
-        text: (current?.text ?? `assistant · turn ${turn}\n`) + delta,
+        text: (current?.text ?? '') + delta,
       })
       return
     }
@@ -1355,6 +1408,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       const id = `tool:${taskPrefix}:${callId}`
       const current = messages.get(id)
       const tool = typeof payload.tool === 'string' ? payload.tool : 'tool'
+      const kind = classifyTool(tool)
+
+      // 内部只读与写文件不刷日志：读取聚合到底部看板，改动文件由最终摘要列出。
+      if (kind === 'read' || kind === 'edit') return
 
       if (item.type === 'tool.started') {
         for (const message of messages.values()) {
@@ -1366,16 +1423,20 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             message.status = 'completed'
           }
         }
-        const detail = typeof payload.detail === 'string' ? ` · ${payload.detail}` : ''
+        const detail = typeof payload.detail === 'string' ? payload.detail : ''
         upsertMessage({
           kind: 'message',
           id,
           role: 'tool',
           status: 'running',
           tone: 'normal',
-          text: `tool · ${tool} · running${detail}`,
+          text:
+            kind === 'command'
+              ? `$ ${detail || tool}`
+              : `tool · ${tool} · running${detail ? ` · ${detail}` : ''}`,
         })
       } else if (item.type === 'tool.progress') {
+        if (!current) return
         const stream = payload.stream === 'stderr' ? 'stderr' : 'stdout'
         const chunk = typeof payload.text === 'string' ? payload.text : ''
         upsertMessage({
@@ -1384,10 +1445,11 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           role: 'tool',
           status: 'running',
           tone: stream === 'stderr' ? 'warn' : 'normal',
-          text: (current?.text ?? `tool · ${tool} · running\n`) + chunk,
+          text: current.text + chunk,
         })
       } else {
-        const status = payload.status === 'succeeded' ? 'completed' : 'failed'
+        const succeeded = payload.status === 'succeeded'
+        const status = succeeded ? 'completed' : 'failed'
         const duration = typeof payload.durationMs === 'number' ? ` · ${payload.durationMs}ms` : ''
         const errorCode = typeof payload.errorCode === 'string' ? payload.errorCode : undefined
         const errorMessage =
@@ -1395,14 +1457,40 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         const error = errorCode
           ? `\n${formatToolFailure(errorCode, errorMessage)}${errorCode ? ` · ${errorCode}` : ''}`
           : ''
-        upsertMessage({
-          kind: 'message',
-          id,
-          role: 'tool',
-          status,
-          tone: status === 'failed' ? 'warn' : 'normal',
-          text: (current?.text ?? `tool · ${tool}`) + `\n${status}${duration}${error}`,
-        })
+        if (kind === 'command') {
+          const detail = typeof payload.detail === 'string' ? payload.detail : ''
+          const command =
+            typeof payload.command === 'string' && payload.command.length > 0
+              ? payload.command
+              : detail || tool
+          const summary =
+            succeeded &&
+            typeof payload.resultSummary === 'string' &&
+            payload.resultSummary.length > 0
+              ? ` ${payload.resultSummary}`
+              : ''
+          upsertMessage({
+            kind: 'message',
+            id,
+            role: 'tool',
+            status,
+            tone: status === 'failed' ? 'warn' : 'normal',
+            text: succeeded
+              ? `$ ${command} ✓${summary}${duration}`
+              : `$ ${command} · 失败${duration}${error}`,
+          })
+        } else {
+          upsertMessage({
+            kind: 'message',
+            id,
+            role: 'tool',
+            status,
+            tone: status === 'failed' ? 'warn' : 'normal',
+            text:
+              (current?.text ?? `tool · ${tool}`) +
+              `\n${succeeded ? 'completed' : 'failed'}${duration}${error}`,
+          })
+        }
       }
       return
     }
@@ -1443,6 +1531,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         }
       }
     }
+    // 单行刷新 / 最终摘要会统一交代这些结果，不在这里逐条写日志。
+    if (item.type === 'task.completed') return
+    if (item.type === 'file.changed' || item.type === 'task.plan_updated') return
+    if (item.type === 'validation.completed' && payload.status === 'passed') return
 
     const summaries: Record<string, string> = {
       'task.status_changed': 'task status',
@@ -1492,8 +1584,49 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const render = (force = false): void => {
     if (closed || (reading && !force)) return
     const { columns, rows } = size()
-    const bodyRows = rows - 4
     const spinnerFrame = spinnerFrames[spinnerFrameIndex % spinnerFrames.length] ?? '⠋'
+    const boardLines: string[] = []
+    if (board.title.length > 0 || board.steps.length > 0) {
+      if (board.title.length > 0) {
+        const elapsed = formatElapsed((Date.now() - (board.startedAt || spinnerStartedAt)) / 1000)
+        boardLines.push(
+          palette.bold(truncateToWidth(`${board.title} · Working · ${elapsed}`, columns)),
+        )
+      }
+      for (const step of board.steps.slice(0, 3)) {
+        const icon =
+          step.status === 'done'
+            ? '✓'
+            : step.status === 'in_progress'
+              ? spinnerFrame
+              : step.status === 'blocked'
+                ? '✗'
+                : '○'
+        const body = truncateToWidth(
+          `${step.title}${step.detail ? ` · ${step.detail}` : ''}`,
+          Math.max(4, columns - 4),
+        )
+        const text = `  ${icon} ${body}`
+        boardLines.push(
+          step.status === 'done'
+            ? palette.dim(text)
+            : step.status === 'in_progress'
+              ? palette.accent(text)
+              : step.status === 'blocked'
+                ? palette.error(text)
+                : palette.dim(text),
+        )
+      }
+      if (board.steps.length > 3) {
+        boardLines.push(palette.dim(`  … 还有 ${board.steps.length - 3} 步`))
+      }
+      if (board.command) {
+        boardLines.push(
+          palette.dim(`  $ ${truncateToWidth(board.command.text, Math.max(4, columns - 4))}`),
+        )
+      }
+    }
+    const bodyRows = Math.max(1, rows - 4 - boardLines.length)
     const headerStatus = spinnerActive
       ? `${spinnerFrame} ${status} · ${spinnerLabel} · ${formatElapsed((Date.now() - spinnerStartedAt) / 1000)}`
       : status
@@ -1543,7 +1676,9 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       footerPrompt.endsWith(' ') && displayWidth(fittedFooter) < columns
         ? `${fittedFooter} `
         : fittedFooter
-    const screen = [palette.badge(header), divider, ...body, divider, footer].join('\r\n')
+    const screen = [palette.badge(header), divider, ...body, ...boardLines, divider, footer].join(
+      '\r\n',
+    )
     write(`\x1b[H${screen}\x1b[J`)
   }
 
@@ -1585,6 +1720,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       else stopSpinner()
       schedule()
     },
+    taskStarted(title) {
+      board = createTaskBoard(taskBoardTitle(title), Date.now())
+      schedule()
+    },
     setMode(next) {
       if (mode === next) return
       mode = next
@@ -1595,24 +1734,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     screen: 'fullscreen',
     final(info) {
       stopSpinner()
-      if (info.pendingApproval) {
-        append(
-          `停在审批：${info.pendingApproval.tool}（${info.pendingApproval.approvalId}）\n`,
-          'warn',
-        )
-      }
-      if (info.exitCode === EXIT_BLOCKED) {
-        append('任务被中断或卡在审批上；改完配置可用 /resume 继续。\n', 'warn')
-      }
-      if (info.usage) {
-        const duration =
-          info.durationMs >= 1000
-            ? `${(info.durationMs / 1000).toFixed(1)}s`
-            : `${info.durationMs}ms`
-        append(
-          `✦ 轮次 ${info.usage.rounds} · 工具调用 ${info.usage.toolCalls} · tokens ${formatUsageTokens(info.usage.inputTokens, info.usage.outputTokens)} · $${info.usage.costUsd.toFixed(4)} · ${duration} · ${info.exitCode === 0 ? '完成' : `退出 ${info.exitCode}`}\n`,
-          info.exitCode === 0 ? 'normal' : 'warn',
-        )
+      for (const entry of buildFinalSummary(info, board, palette)) {
+        append(`${entry.text}\n`, entry.error ? 'warn' : 'normal')
       }
       schedule()
     },

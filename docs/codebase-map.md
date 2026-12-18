@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> `src/` 共 134 个 TS 文件、32,252 行；`tests/` 73 个测试文件（另有 2 个 fixture）、26,366 行。
+> `src/` 共 134 个 TS 文件、32,435 行；`tests/` 73 个测试文件（另有 2 个 fixture）、26,429 行。
 > <!-- repo-stats:end -->
 >
 > 测试运行快照（不进自动校验，2026-12-12）：`pnpm run test:coverage` 记录 1,167 通过 / 5 跳过 / 0 失败（共 1,172 条），行覆盖 91.04%。§1–§5 是"地图"，随代码更新；§6 的结构债带日期，属于快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。
@@ -39,7 +39,7 @@
 
 | 目录                 | TS 文件 | 非空行 | 最大的文件（行）                      |
 | -------------------- | ------- | ------ | ------------------------------------- |
-| `src/cli/`           | 32      | 7,460  | `cli/ui/tui.ts`（1,557）              |
+| `src/cli/`           | 32      | 7,581  | `cli/ui/tui.ts`（1,678）              |
 | `src/config/`        | 2       | 1,157  | `config/settings.ts`（849）           |
 | `src/context/`       | 4       | 1,454  | `context/repo-map.ts`（556）          |
 | `src/mcp/`           | 4       | 1,559  | `mcp/client.ts`（1,063）              |
@@ -48,10 +48,10 @@
 | `src/patch/`         | 2       | 593    | `patch/edit.ts`（356）                |
 | `src/plugins/`       | 2       | 208    | `plugins/discovery.ts`（182）         |
 | `src/policy/`        | 5       | 1,656  | `policy/engine.ts`（546）             |
-| `src/runtime/`       | 23      | 5,668  | `runtime/runtime.ts`（963）           |
+| `src/runtime/`       | 23      | 5,724  | `runtime/loop/tools.ts`（974）        |
 | `src/sandbox/`       | 9       | 1,557  | `sandbox/docker.ts`（451）            |
 | `src/sdk/`           | 1       | 112    | `sdk/index.ts`（112）                 |
-| `src/shared/`        | 16      | 1,934  | `shared/contracts.ts`（775）          |
+| `src/shared/`        | 16      | 1,940  | `shared/contracts.ts`（781）          |
 | `src/skills/`        | 1       | 297    | `skills/loader.ts`（297）             |
 | `src/store/`         | 4       | 1,547  | `store/sqlite.ts`（1,028）            |
 | `src/tools/`         | 11      | 3,491  | `tools/builtin/repo.ts`（1,012）      |
