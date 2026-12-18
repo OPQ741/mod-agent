@@ -26,7 +26,7 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 
 - `pnpm run docs` — 本地预览文档站（默认 `http://localhost:5173`）。
 - `pnpm run docs:build` — 构建静态产物到 `docs/.vitepress/dist`。
-- `pnpm run lint` — 全量校验：ESLint + markdownlint + 文档链接 + Prettier。
+- `pnpm run lint` — 本地全量校验：ESLint + markdownlint + 文档链接 + AI 入口 + tsconfig/类型逃逸/package 契约 + Prettier。**不包含** `lint:repo`，不会因为生成统计块变化而失败。
 - `pnpm run lint:eslint` — 仅检查 JS/TS（含**类型感知**规则：`no-floating-promises`、`no-misused-promises`、`switch-exhaustiveness-check` 等）。
 - `pnpm run lint:md` — 仅检查 Markdown。
 - `pnpm run lint:links` — 按 VitePress 锚点规则校验 `docs/` 内文档的页内 / 跨页链接。
@@ -34,8 +34,8 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - `pnpm run lint:tsconfig` — 守卫 `tsconfig.json` 的严格档位与 include 覆盖面（`scripts/verify/verify-tsconfig-guard.mjs`）。
 - `pnpm run lint:types` — 扫描 `@ts-ignore` / `@ts-nocheck` / 裸 `@ts-expect-error` / `any` 逃逸（`scripts/verify/verify-type-escapes.mjs`）。
 - `pnpm run lint:package` — 校验 `package.json` 入口字段、`engines` 与 `lint` 汇总（`scripts/verify/verify-package-contract.mjs`）。
-- `pnpm run lint:repo` — 校验 `docs/repo-map.md`、`docs/codebase-map.md` 的 `repo-stats` 生成块与仓库实际一致，且当前态段落里的仓库路径都存在（`scripts/repo/verify-repo-docs.mjs`）。
-- `pnpm run repo:sync` — 重新扫描仓库并更新两份仓库地图里的统计块（文件数、行数、依赖边、清单）；`pre-push` 钩子会自动调用并 amend 进当前提交。
+- `pnpm run lint:repo` — 仅校验 `docs/repo-map.md`、`docs/codebase-map.md` 的 `repo-stats` 生成块与仓库实际一致，且当前态段落里的仓库路径都存在（`scripts/repo/verify-repo-docs.mjs`）。该命令留给 CI / 维护者在需要检查生成统计时运行，**AI 编码流程不要主动运行**。
+- `pnpm run repo:sync` — 重新扫描仓库并更新两份仓库地图里的统计块（文件数、行数、依赖边、清单）；`pre-push` 钩子会自动调用并 amend 进当前提交。**AI 编码流程不要主动运行，也不要手改 `repo-stats` 生成块**；块外的人工说明仍需随改动维护。
 - `pnpm run lint:fix` — 自动修复 ESLint / markdownlint / Prettier 问题。
 - `pnpm run format:check` — 仅检查格式，不写文件。
 - `pnpm run typecheck` — TypeScript strict 类型检查（`tsc --noEmit`）。
@@ -50,7 +50,7 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - `pnpm run eval` — 构建后跑 `evals/` 端到端评测（39 个确定性场景，离线；JSON 摘要进 stdout，失败退出码 1）。
 - `pnpm run eval:mock` — 构建后跑 Mock LLM 端到端场景（本地 HTTP 服务模拟 OpenAI 兼容 / Anthropic 协议，虚拟 Key 只走环境变量；离线，失败退出码 1）。
 - `pnpm run cli` — 跑构建产物 `node --enable-source-maps dist/cli/main.js`（需先 `pnpm run build`）。
-- `pnpm run verify` — `typecheck` + `test`；改代码后至少跑这一条。
+- `pnpm run verify` — `typecheck` + `test`；迭代期间不要用这条替代定向检查，任务收尾验证时再用。
 
 跨语言协作者或脚本可以用根目录 `Makefile` 的统一目标：`make install` / `make docs` / `make lint` / `make typecheck` / `make check`（= lint + typecheck，CI 的最小子集）。
 
@@ -61,7 +61,7 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 | 任务                                                                       | 入口                                                                                                                                                                                                                                                                                                      | 完成后必跑                                                                                                   |
 | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
 | 改某篇文档正文                                                             | `docs/<name>.md`                                                                                                                                                                                                                                                                                          | `pnpm run lint:links` → `pnpm run lint`                                                                      |
-| 改代码 / 脚本 / 文档导致仓库统计变化（增删文件、改行数、增删 workflow 等） | 无需手改统计数字：`pnpm run repo:sync` 扫描仓库并写入 `docs/repo-map.md`、`docs/codebase-map.md` 的 `repo-stats` 生成块（`scripts/repo/`）；`pre-push` 钩子自动同步并 amend，块外的人工说明仍需自己改                                                                                                     | `pnpm run lint:repo`（模块依赖 / 目录说明变化时同时改 `docs/codebase-map.md` 人工段落）                      |
+| 改代码 / 脚本 / 文档导致仓库统计变化（增删文件、改行数、增删 workflow 等） | **AI 编码流程不要运行 `pnpm run repo:sync`，也不要改 `docs/repo-map.md`、`docs/codebase-map.md` 里的 `repo-stats` 生成块**；生成块由 `pre-push` 钩子在推送时同步并 amend，块外的人工说明（模块依赖 / 目录职责变化）仍需自己改                                                                             | 本地迭代不跑 `pnpm run lint:repo`；正常跑 `pnpm run lint`                                                    |
 | 加 / 删 / 重命名一篇文档                                                   | `docs/` 新增文件 + `docs/.vitepress/config.mts` sidebar + `docs/index.md` 导航表 + `docs/public/llms.txt` 页面清单，四处同步                                                                                                                                                                              | `pnpm run lint:links` → `pnpm run lint`                                                                      |
 | 正文要引用 `docs/audit/` 里的档案                                          | 用 GitHub 绝对链接 `https://github.com/OPQ741/mod-agent/blob/master/docs/audit/<file>.md`；`audit/` 已在 `config.mts` 的 `srcExclude` 里，不参与站点构建，写相对链接会让 `docs:build` 报 dead link 或产出 404                                                                                             | `pnpm run lint:links` → `pnpm run docs:build`                                                                |
 | 新增一份评审 / ADR（`docs/audit/`）                                        | 直接放进 `docs/audit/`，文件名带日期；**不进** sidebar / `index.md` 导航表 / `llms.txt`（它是档案，不是正文）                                                                                                                                                                                             | `pnpm run docs:build`（确认没被构建）、`pnpm run lint`                                                       |
@@ -70,7 +70,7 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 | 改 AI 入口 / 技能（CLAUDE.md、`.agents/skills`、Copilot 指令）             | `AGENTS.md`（唯一手册）、`CLAUDE.md`（只放 `@AGENTS.md` 指针）、`.agents/skills/<name>/SKILL.md`（技能正文）                                                                                                                                                                                              | `pnpm run lint:ai`                                                                                           |
 | 修 ESLint / Prettier / commitlint / markdownlint 规则                      | 分别对应 `eslint.config.mjs`、`.prettierrc.json`、`commitlint.config.mjs`、`.markdownlint-cli2.jsonc`                                                                                                                                                                                                     | `pnpm run lint`                                                                                              |
 | 改 tsconfig 严格档位 / include                                             | `tsconfig.json`；档位是契约，必须同步 `scripts/verify/verify-tsconfig-guard.mjs` 的期望值                                                                                                                                                                                                                 | `pnpm run lint:tsconfig` → `pnpm run typecheck`                                                              |
-| 改 package.json 入口 / scripts / engines                                   | `package.json`；新增子校验必须同时挂进 `lint` 汇总，`scripts/verify/verify-package-contract.mjs` 会拦                                                                                                                                                                                                     | `pnpm run lint:package`                                                                                      |
+| 改 package.json 入口 / scripts / engines                                   | `package.json`；新增本地子校验必须同时挂进 `lint` 汇总，`scripts/verify/verify-package-contract.mjs` 会拦；`lint:repo` 例外，只留 CI / 手动校验                                                                                                                                                           | `pnpm run lint:package`                                                                                      |
 | 改跨层依赖 / 新增跨目录 import                                             | `scripts/eslint/boundaries.mjs` 里的分层规则表；方向依据见 `docs/codebase-map.md` §5                                                                                                                                                                                                                      | `pnpm run lint:eslint`（探针文件验证规则确实会拦）                                                           |
 | 改 Git 钩子                                                                | `.husky/pre-commit`、`.husky/commit-msg`、`.husky/pre-push`；`lint-staged.config.mjs` 决定哪些文件跑哪些命令，`pre-push` 逻辑在 `scripts/repo/pre-push-sync.mjs`                                                                                                                                          | 本地 `git commit` / `git push` 空提交一次自测                                                                |
 | 改 CI / GitHub Actions                                                     | `.github/workflows/*.yml`；`.nvmrc` 决定 Node 版本；需要依赖的 job 一律调 `.github/actions/setup`（复合 action），不要把安装步骤再抄一遍；每个 workflow 声明最小 `permissions` 与 `timeout-minutes`；`dependabot.yml` 决定依赖更新节奏                                                                    | `actionlint`（可选），推送后看 Actions                                                                       |
@@ -115,14 +115,20 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - 提交信息必须符合 Conventional Commits（`commit-msg` 钩子会拦，`release-please` 也依赖它）。
 - 不要在生成的源码、提交信息、日志或测试报告中输出密钥、Token、密码等敏感数据（`secret-scan.yml` 会跑 gitleaks）。
 - 不擅自升级依赖、不删除看似无用但未确认的代码、不直接向主分支推送。
-- 文档里的 `repo-stats` 生成块（`docs/repo-map.md`、`docs/codebase-map.md` 中的文件数、行数、依赖边、清单）由 `pnpm run repo:sync` 生成，禁止手改统计数字；带基线日期的历史快照段落（`docs/codebase-map.md` §6 之后、`docs/audit/`）不在校验范围。块外的人工说明（职责、结论、维护约定）仍需随改动维护。
+- 文档里的 `repo-stats` 生成块（`docs/repo-map.md`、`docs/codebase-map.md` 中的文件数、行数、依赖边、清单）由 `pnpm run repo:sync` / `pre-push` 维护，禁止手改统计数字；**AI 编码流程不要主动运行 `pnpm run repo:sync`，也不要修改任何 `repo-stats` 生成块**（包括 `docs/codebase-map.md` 的 `name="counts"` 块）。本地 `pnpm run lint` 已不包含 `lint:repo`，不要再为了让它变绿去同步统计。带基线日期的历史快照段落（`docs/codebase-map.md` §6 之后、`docs/audit/`）不在校验范围。块外的人工说明（职责、结论、维护约定）仍需随改动维护。
 - 修改范围应尽可能小，不做与任务无关的重构。
 - 默认分支是 `master`（不是 `main`），PR 目标始终为 `master`，只允许 squash merge。
 
 ## 6. 完成任何改动前
 
-- 文档改动：先跑 `pnpm run lint:links` 确认没断链，再跑 `pnpm run lint`。
-- 代码改动：先跑 `pnpm run typecheck` 与 `pnpm run test`，再跑 `pnpm run lint`；新增行为应有对应测试。
+**验证节奏（保底）**：
+
+- **迭代期间只跑定向检查**：改哪个文件就检查哪个文件——`pnpm exec vitest run tests/<对应测试>.test.ts`、`pnpm exec eslint src/<文件>.ts`、`pnpm exec prettier src/<文件>.ts --write`；需要类型反馈时在改完一批相关文件后跑一次 `pnpm run typecheck`。不要每改一个小点就重跑 `pnpm run lint`、`pnpm test`、`pnpm run format`、`pnpm run lint:fix` 或 `pnpm run verify`。
+- **全部改完后再跑一次全量**：按改动类型收尾跑 `pnpm run lint`、`pnpm test`；动到 `src/runtime/`、`src/policy/`、`src/sandbox/`、`src/tools/` 等核心模块再补 `pnpm run eval`；需要构建产物时补 `pnpm run build` / `pnpm run build:all`。
+- **不要自动维护生成文档**：不要运行 `pnpm run repo:sync`、`pnpm run lint:repo`，不要编辑 `docs/codebase-map.md` / `docs/repo-map.md` 的 `repo-stats` 生成块；`pre-push` 钩子负责在推送前同步统计。
+
+- 文档改动：先跑 `pnpm run lint:links` 确认没断链，收尾跑一次 `pnpm run lint`。
+- 代码改动：收尾跑 `pnpm run typecheck`、`pnpm test`、`pnpm run lint`；新增行为应有对应测试。
 - 修缺陷时优先补一条**断言用户可观察结果**的回归用例（存库状态、磁盘内容、事件流、模型收到什么），而不是断言内部实现 —— `tests/runtime/regression.test.ts` 就是按这个规矩积累起来的。
 - 检查 `git diff`，确认没有与任务无关的改动、没有覆盖用户已有修改。
 - 汇报实际跑了哪些校验、结果如何；没跑的不要声称跑过。

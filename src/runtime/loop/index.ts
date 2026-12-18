@@ -218,6 +218,7 @@ export async function* runTask(
     lastFailure: undefined,
     currentStatus: 'executing',
     progressGuard: new ProgressGuard({ maxNoProgressRounds: state.budget.maxNoProgressRounds }),
+    repositoryCheckRuns: new Map(),
     isFreshTask,
   }
   const usage = s.usage

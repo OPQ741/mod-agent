@@ -64,6 +64,8 @@ export interface LoopState {
   currentStatus: TaskStatus
   /** 无进展守卫（按工具调用序列判断是否在原地打转）。 */
   progressGuard: ProgressGuard
+  /** 仓库级全量校验按类别计数，用于提醒模型迭代期改用定向检查。 */
+  repositoryCheckRuns: Map<string, number>
   /** 全新任务（没有历史消息）为 true。 */
   isFreshTask: boolean
 }

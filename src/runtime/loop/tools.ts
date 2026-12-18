@@ -139,6 +139,66 @@ function commandFromResult(output: unknown): string | undefined {
 }
 
 /**
+ * 仓库级全量校验分类。定向命令（带具体文件或目录参数的 vitest / eslint / prettier）
+ * 返回 undefined，不参与“反复全量校验”的计数。
+ */
+export type RepositoryCheckKind = 'lint' | 'test' | 'format' | 'eval' | 'verify'
+
+function repoWideTargets(args: readonly string[]): boolean {
+  const targets = args.filter((arg) => !arg.startsWith('-'))
+  return targets.length === 0 || targets.some((target) => target === '.' || target === './')
+}
+
+function checkKindFromBinary(
+  bin: string | undefined,
+  args: readonly string[],
+): RepositoryCheckKind | undefined {
+  const name = bin?.replace(/\\/gu, '/').split('/').pop()
+  if (name === 'eslint') return repoWideTargets(args) ? 'lint' : undefined
+  if (name === 'prettier') return repoWideTargets(args) ? 'format' : undefined
+  if (name === 'vitest' && args[0] === 'run') {
+    return args.slice(1).every((arg) => arg.startsWith('-')) ? 'test' : undefined
+  }
+  return undefined
+}
+
+export function repositoryCheckKind(command: string | undefined): RepositoryCheckKind | undefined {
+  if (!command) return undefined
+  const tokens = command.trim().toLowerCase().split(/\s+/u).filter(Boolean)
+  const [executable, ...rest] = tokens
+  if (!executable) return undefined
+  if (executable === 'pnpm') {
+    if (rest[0] === 'exec') return checkKindFromBinary(rest[1], rest.slice(2))
+    if (rest[0] === 'test') return 'test'
+    if (rest[0] === 'run') {
+      const script = rest[1]
+      if (!script) return undefined
+      switch (script) {
+        case 'lint':
+        case 'lint:fix':
+          return 'lint'
+        case 'test':
+        case 'test:coverage':
+        case 'test:coverage:log':
+          return 'test'
+        case 'format':
+          return 'format'
+        case 'eval':
+          return 'eval'
+        case 'verify':
+        case 'test:all':
+          return 'verify'
+        default:
+          return undefined
+      }
+    }
+    return undefined
+  }
+  if (executable === 'npx') return checkKindFromBinary(rest[0], rest.slice(1))
+  return checkKindFromBinary(executable, rest)
+}
+
+/**
  * 命令成功时的简短结果摘要（如 `42 tests passed`）。
  * 只读工具结果末尾文本里的常见测试统计行，不把完整输出塞进事件。
  */
@@ -828,6 +888,19 @@ export async function* runToolBatch(
     const result = outcome.result
     const isCommandTool = result.toolName === 'command.run' || result.toolName === 'test.run'
     const command = isCommandTool ? commandFromResult(result.output) : undefined
+    const checkKind = isCommandTool ? repositoryCheckKind(command) : undefined
+    if (checkKind) {
+      const runs = (rt.s.repositoryCheckRuns.get(checkKind) ?? 0) + 1
+      rt.s.repositoryCheckRuns.set(checkKind, runs)
+      if (runs > 1) {
+        batchNotes.push(
+          `[validation-pacing] Repository-wide ${checkKind} check has run ${runs} times in this task. ` +
+            'During iteration use targeted checks instead: `pnpm exec vitest run <file>`, ' +
+            '`pnpm exec eslint <file>`, `pnpm exec prettier <file> --write`. ' +
+            'Run repository-wide `pnpm run lint`, `pnpm test`, and `pnpm run eval` once after all edits are complete.',
+        )
+      }
+    }
     const resultSummary =
       isCommandTool && result.status === 'succeeded'
         ? commandResultSummary(result.output)

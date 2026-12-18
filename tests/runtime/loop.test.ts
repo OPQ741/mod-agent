@@ -31,6 +31,7 @@ import {
   renderToolResultForModel,
   type LoopOutcome,
 } from '../../src/runtime/loop/index'
+import { repositoryCheckKind } from '../../src/runtime/loop/tools'
 import { failedResult, okResult } from '../../src/tools/executor'
 import type { ExecutionOutcome } from '../../src/tools/executor'
 import { AppError } from '../../src/shared/errors'
@@ -575,6 +576,62 @@ describe('主循环 · tool.progress', () => {
     })
     const { events } = await collect(runtime.run(taskId))
     expect(events.some((e) => e.type === 'tool.progress')).toBe(false)
+  })
+
+  it('仓库级校验分类：全量命令计数，定向文件检查不计入', () => {
+    expect(repositoryCheckKind('pnpm run lint')).toBe('lint')
+    expect(repositoryCheckKind('pnpm run lint:fix')).toBe('lint')
+    expect(repositoryCheckKind('pnpm test')).toBe('test')
+    expect(repositoryCheckKind('pnpm exec vitest run')).toBe('test')
+    expect(repositoryCheckKind('pnpm run format')).toBe('format')
+    expect(repositoryCheckKind('pnpm exec prettier . --write')).toBe('format')
+    expect(repositoryCheckKind('pnpm run eval')).toBe('eval')
+    expect(repositoryCheckKind('pnpm run verify')).toBe('verify')
+    expect(repositoryCheckKind('pnpm exec vitest run tests/cli/tui.test.ts')).toBeUndefined()
+    expect(repositoryCheckKind('pnpm exec eslint src/cli/ui/tui.ts')).toBeUndefined()
+    expect(repositoryCheckKind('pnpm exec prettier src/cli/ui/tui.ts --write')).toBeUndefined()
+  })
+
+  it('同一任务重复跑仓库级 Lint 时，给模型的工具结果追加改用定向检查的提醒', async () => {
+    const ws = await workspace({
+      'package.json': JSON.stringify({
+        name: 'fixture',
+        private: true,
+        scripts: { lint: 'node -e "process.exit(0)"' },
+      }),
+    })
+    const lintCommand = {
+      executable: 'pnpm',
+      args: ['run', 'lint'],
+      cwd: ws.root,
+      reason: 'run full lint to verify changes',
+      timeoutMs: 60_000,
+      networkProfile: 'none' as const,
+    }
+    const requests: ModelRequest[] = []
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        toolUse('command.run', lintCommand),
+        toolUse('command.run', lintCommand),
+        final('done'),
+      ],
+      settings: settingsWith({
+        mode: 'edit',
+        permissionMode: 'default',
+        permissions: { allow: ['command.run(pnpm run lint)'] },
+      }),
+      hasTty: true,
+      onRequest: (request) => requests.push(request),
+    })
+    const result = await driveTask(runtime, taskId, {
+      resolveApproval: async () => ({ decision: 'allowed', sessionScope: true, by: 'tester' }),
+    })
+    expect(result.exitCode).toBe(EXIT_OK)
+    expect(requests.length).toBeGreaterThanOrEqual(3)
+    expect(messageText(requests[0]?.messages)).not.toContain('[validation-pacing]')
+    expect(messageText(requests[1]?.messages)).not.toContain('[validation-pacing]')
+    expect(messageText(requests[2]?.messages)).toContain('[validation-pacing]')
   })
 })
 

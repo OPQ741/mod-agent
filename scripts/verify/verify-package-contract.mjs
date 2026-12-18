@@ -9,7 +9,8 @@
  * 检查项：
  * 1. 入口字段（bin / main / types / exports / files）指向约定的构建产物；
  * 2. `engines.node` 与 `.nvmrc` 的大版本一致（开发环境与声明不一致会掩盖兼容问题）；
- * 3. `lint` 汇总脚本包含全部子校验 —— 新增校验忘记挂进 lint 等于没有；
+ * 3. `lint` 汇总脚本包含全部本地子校验 —— 新增校验忘记挂进 lint 等于没有；
+ *    生成块校验 `lint:repo` 例外：它只在 CI / pre-push 维护统计时跑，不要求挂进本地 lint；
  * 4. 构建产物存在时，入口文件真的存在；
  * 5. 包管理器契约：唯一 pnpm（packageManager / engines.pnpm / 锁文件 / preinstall 守卫），
  *    并且 scripts 里不允许再出现 npm 调用（迁移最容易漏的就是这一层）。
@@ -80,7 +81,6 @@ const REQUIRED_LINT_SCRIPTS = [
   'lint:tsconfig',
   'lint:types',
   'lint:package',
-  'lint:repo',
   'format:check',
 ]
 const scripts = pkg.scripts ?? {}
@@ -91,6 +91,11 @@ for (const name of REQUIRED_LINT_SCRIPTS) {
     `lint 汇总脚本没有包含 ${name}：新增校验不挂进 lint 就等于没有`,
   )
 }
+check(typeof scripts['lint:repo'] === 'string', '缺少 npm script: lint:repo（CI 与手动校验依赖）')
+check(
+  typeof scripts.lint === 'string' && !scripts.lint.includes('lint:repo'),
+  'lint 汇总不应包含 lint:repo：生成块统计由 CI / pre-push 维护，本地迭代不追 repo-stats 差异',
+)
 
 // ---- 4. 构建产物存在时，入口必须真的在 ----
 if (existsSync(join(root, 'dist'))) {

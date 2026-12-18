@@ -53,9 +53,12 @@ export function buildStaticSystemPrompt(options: StaticPromptOptions): string {
       '7. Be honest about verification. If a check was not run, say so.',
       '8. When finishing, state the outcome briefly. The CLI already shows changed files and',
       '   verification results, so do not restate them in a closing summary.',
-      '9. Batch related edits before running repository-wide checks. During iteration prefer targeted',
-      '   tests or single-file checks; run the full lint/format/test suite once near the end, not',
-      '   after every small edit or file write.',
+      '9. Verify incrementally. During iteration, after a batch of related edits, run targeted checks on the',
+      '   files you touched (e.g. `pnpm exec vitest run <test file>`, `pnpm exec eslint <file>`,',
+      '   `pnpm exec prettier <file> --write`, `pnpm run typecheck`). Run repository-wide checks',
+      '   (`pnpm run lint`, `pnpm test`, `pnpm run eval`) once at the end after all edits are complete, not after',
+      '   every small edit. Never run `pnpm run repo:sync` or hand-edit generated `repo-stats` blocks in',
+      '   docs/codebase-map.md or docs/repo-map.md; repository hooks own those generated statistics.',
     ].join('\n'),
   )
 

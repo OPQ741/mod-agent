@@ -33,8 +33,8 @@ mod-agent 的目标是提供一个可读、可扩展、可审计的编程智能�
 
 - `pnpm run docs` — 本地预览文档站（http://localhost:5173）
 - `pnpm run docs:build` — 构建静态产物到 `docs/.vitepress/dist`
-- `pnpm run lint` — 全量校验：ESLint / markdownlint / 文档链接 / AGENTS 命令 / 仓库地图一致性 / Prettier
-- `pnpm run lint:repo` — 校验仓库地图（`docs/repo-map.md`、`docs/codebase-map.md`）的统计块与仓库实际一致
+- `pnpm run lint` — 本地全量校验：ESLint / markdownlint / 文档链接 / AGENTS 命令 / 包与类型契约 / Prettier（不含生成统计块检查）
+- `pnpm run lint:repo` — 校验仓库地图（`docs/repo-map.md`、`docs/codebase-map.md`）的统计块与仓库实际一致（CI / 手动维护时运行）
 - `pnpm run repo:sync` — 重新扫描仓库并更新两份仓库地图里的统计块
 - `pnpm run typecheck` — TypeScript 严格模式类型检查
 - `make check` — 一次性跑 lint + typecheck

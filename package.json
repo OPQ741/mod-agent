@@ -67,7 +67,7 @@
     "eval:mock": "pnpm run build && node evals/mock-llm/run.mjs",
     "verify": "pnpm run typecheck && pnpm run test",
     "test:all": "pnpm run lint && pnpm run verify && pnpm run eval && node evals/mock-llm/run.mjs && pnpm run build:types && node dist/cli/main.js --version && pnpm run docs:build",
-    "lint": "pnpm run lint:eslint && pnpm run lint:md && pnpm run lint:links && pnpm run lint:ai && pnpm run lint:tsconfig && pnpm run lint:types && pnpm run lint:package && pnpm run lint:repo && pnpm run format:check",
+    "lint": "pnpm run lint:eslint && pnpm run lint:md && pnpm run lint:links && pnpm run lint:ai && pnpm run lint:tsconfig && pnpm run lint:types && pnpm run lint:package && pnpm run format:check",
     "lint:eslint": "eslint .",
     "lint:md": "markdownlint-cli2 \"**/*.md\"",
     "lint:links": "node scripts/verify/verify-doc-links.mjs",

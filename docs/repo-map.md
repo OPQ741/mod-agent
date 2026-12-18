@@ -187,7 +187,7 @@ flowchart LR
 
 <!-- repo-stats:end -->
 
-约定：新增校验脚本必须挂进 `package.json` 的 `lint` 汇总，否则 `verify/verify-package-contract.mjs` 会拦——"有脚本没人跑"等于没有。仓库统计数字（文件数、行数、依赖边、清单）一律由 `pnpm run repo:sync` 写入 [repo-map.md](./repo-map.md) 与 [codebase-map.md](./codebase-map.md) 的 `repo-stats` 生成块，不要手改；`pnpm run lint:repo` 在 CI 拦截漂移。
+约定：新增本地校验脚本必须挂进 `package.json` 的 `lint` 汇总，否则 `verify/verify-package-contract.mjs` 会拦——"有脚本没人跑"等于没有；生成块校验 `lint:repo` 例外，只在 CI / 手动维护仓库统计时运行。仓库统计数字（文件数、行数、依赖边、清单）一律由 `pnpm run repo:sync` 写入 [repo-map.md](./repo-map.md) 与 [codebase-map.md](./codebase-map.md) 的 `repo-stats` 生成块，不要手改；AI 编码流程不要主动运行 `repo:sync` 或修改这些生成块，`pnpm run lint:repo` 在 CI 拦截漂移。
 
 ## 5. `.github/`
 
@@ -273,7 +273,7 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 
 ## 9. 维护这份地图
 
-- **统计数字**（文件数、行数、依赖边、脚本 / workflow / 文档清单）→ 不要手改：改完 `src/` / `tests/` / `docs/` / `scripts/` 后跑 `pnpm run repo:sync`；`pre-push` 钩子会自动同步生成块并把它 amend 进当前提交，CI 的 `pnpm run lint:repo` 兜底。带基线日期的历史快照段落（[codebase-map.md](./codebase-map.md) §6 之后）不受校验；
+- **统计数字**（文件数、行数、依赖边、脚本 / workflow / 文档清单）→ 不要手改：AI 编码流程不要主动运行 `pnpm run repo:sync` 或编辑 `repo-stats` 生成块；`pre-push` 钩子会在推送前自动同步生成块并把它 amend 进当前提交，CI 的 `pnpm run lint:repo` 兜底。本地 `pnpm run lint` 不包含 `lint:repo`，不会触发统计同步。带基线日期的历史快照段落（[codebase-map.md](./codebase-map.md) §6 之后）不受校验；
 - **新增 / 删除顶层目录或根配置文件** → 改 §2 §3；
 - **新增脚本** → 改 §4，并挂进 `lint` 汇总（会被 `lint:package` 拦）；
 - **新增 workflow** → 改 §5，并考虑是否需要 `permissions` 最小化与 `timeout-minutes`；
