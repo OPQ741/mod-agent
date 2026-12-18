@@ -5,25 +5,28 @@
  * 与 `evals/run.mjs` 的区别：
  * - `pnpm run eval` 走 `--script`（ScriptedProvider），跳过 HTTP 与协议适配层；
  * - 本脚本走真实 HTTP + SSE，覆盖 `openai-compat` / `anthropic` 两个 provider 的请求拼装、
- *   流式分片解析、工具调用回灌、鉴权失败与 429 重试，不联网、不用真实 API Key；
+ *   流式分片解析、工具调用回灌、鉴权失败、429 重试与 400 错误注入，不联网、不用真实 API Key；
  * - 从 8 号场景起改为"配置在 settings.json 的 mock 档案"驱动（activeProfile + profiles +
  *   credentials.json），不再用 --provider / --base-url / --model 命令行参数，
- *   顺带验证 ~/.mod 配置文件加载、权限规则（allow / deny / ask）、计划模式、路径守卫与命令审批。
+ *   覆盖 ~/.mod 配置文件加载、权限规则（allow / deny / ask）、权限档位、计划模式、
+ *   工具集（读写/搜索/符号/影响面/测试/命令/Git/计划）、预算、CLI 子命令与 worktree 隔离。
  *
  * 每个场景独立临时工作区（src/math.js 带 bug）与独立 HOME，不读取也不写真实 ~/.mod。
- * 用法：pnpm run eval:mock（或 dist 已构建时 node evals/mock-llm/run.mjs）
- * stdout 输出 JSON 摘要，stderr 输出人读结果；失败退出码 1。
+ * 产物（工作区、CLI stdout/stderr、mock 请求日志、report.json）落在仓库 artifacts/eval-mock/。
+ * 用法：pnpm run eval:mock（或 dist 已构建时 node evals/mock-llm/run.mjs [--json]）
+ * 逐场景流式打印进度；失败退出码 1。
  */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import chalk from 'chalk'
 import { startMockServer } from './server.mjs'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(here, '..', '..')
 const cliEntry = path.join(repoRoot, 'dist', 'cli', 'main.js')
+const artifactsDir = path.join(repoRoot, 'artifacts', 'eval-mock')
 const API_KEY = 'sk-mock-mod-agent-1234567890'
 
 const BUGGY_MATH = `export function add(a, b) {
@@ -44,10 +47,8 @@ const PACKAGE_JSON = JSON.stringify(
   2,
 )
 
-const runRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mod-mock-eval-'))
-
-function makeWorkspace(name, extraFiles = {}) {
-  const caseDir = path.join(runRoot, name)
+function prepareCaseDir(name) {
+  const caseDir = path.join(artifactsDir, name)
   const workspace = path.join(caseDir, 'workspace')
   fs.mkdirSync(path.join(workspace, 'src'), { recursive: true })
   fs.mkdirSync(path.join(workspace, 'test'), { recursive: true })
@@ -56,14 +57,29 @@ function makeWorkspace(name, extraFiles = {}) {
   fs.writeFileSync(path.join(workspace, 'package.json'), PACKAGE_JSON, 'utf8')
   // 工作区外的文件：给路径逃逸用例验证 PathGuard 用
   fs.writeFileSync(path.join(caseDir, 'outside-secret.txt'), 'TOP_SECRET_OUTSIDE\n', 'utf8')
-  for (const [rel, content] of Object.entries(extraFiles)) {
-    const target = path.join(workspace, rel)
-    fs.mkdirSync(path.dirname(target), { recursive: true })
-    fs.writeFileSync(target, content, 'utf8')
-  }
   const home = path.join(caseDir, 'home')
   fs.mkdirSync(home, { recursive: true })
-  return { workspace, home }
+  return { caseDir, workspace, home }
+}
+
+function initGitRepo(workspace) {
+  const run = (args) => {
+    const result = spawnSync('git', args, { cwd: workspace, encoding: 'utf8' })
+    if (result.status !== 0) {
+      throw new Error(`git ${args.join(' ')} 失败：${result.stderr || String(result.error)}`)
+    }
+  }
+  run(['init'])
+  run(['config', 'user.name', 'Mock Eval'])
+  run(['config', 'user.email', 'mock-eval@example.invalid'])
+  run(['config', 'commit.gpgsign', 'false'])
+  run(['add', '-A'])
+  run(['commit', '-m', 'chore: initial workspace'])
+}
+
+function gitOutput(workspace, args) {
+  const result = spawnSync('git', args, { cwd: workspace, encoding: 'utf8' })
+  return (result.stdout ?? '').trim()
 }
 
 function runCli(args, { cwd, env }) {
@@ -116,7 +132,7 @@ function expect(failures, condition, message) {
   if (!condition) failures.push(message)
 }
 
-/** 递归替换 turn 模板里的 `{{root}}`。 */
+/** 递归替换 turn / 文件模板里的 `{{root}}`。 */
 function replaceTemplates(value, replacements) {
   if (typeof value === 'string') {
     let out = value
@@ -238,6 +254,10 @@ const DENIED_EDIT_TURNS = [
   },
   { text: '修改被权限策略拒绝，文件保持原样。' },
 ]
+
+const TOUCH_SCRIPT = `import { writeFileSync } from "node:fs"
+writeFileSync("out.txt", "ok\\n")
+`
 
 /* ------------------------------- 场景 ------------------------------- */
 
@@ -710,9 +730,7 @@ const scenarios = [
   {
     name: '14-command-run-allow-rule',
     // default 档 + 精确 allow 规则放行 command.run，命令真实执行并写出 out.txt
-    files: {
-      'scripts/touch.mjs': `import { writeFileSync } from "node:fs"\nwriteFileSync("out.txt", "ok\\n")\n`,
-    },
+    files: { 'scripts/touch.mjs': TOUCH_SCRIPT },
     turns: [
       {
         tool: 'command.run',
@@ -763,9 +781,7 @@ const scenarios = [
   {
     name: '15-command-run-denied-headless',
     // 没有 allow 规则：acceptEdits 下 command 风险需要确认，headless 无审批人 → 拒绝且命令未执行
-    files: {
-      'scripts/touch.mjs': `import { writeFileSync } from "node:fs"\nwriteFileSync("out.txt", "ok\\n")\n`,
-    },
+    files: { 'scripts/touch.mjs': TOUCH_SCRIPT },
     turns: [
       {
         tool: 'command.run',
@@ -920,12 +936,668 @@ const scenarios = [
       expect(failures, ctx.requests.length === 1, `400 不应重试，实际请求数 ${ctx.requests.length}`)
     },
   },
+  {
+    name: '20-settings-inline-layer-override',
+    // 用户层 permissionMode=default 会拒写；CLI 层 --settings 内联 JSON 覆盖标量后放行
+    turns: READ_EDIT_FINAL_TURNS,
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl, { permissionMode: 'default' }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => [
+      ...settingsArgs(ctx),
+      '--settings',
+      JSON.stringify({ permissionMode: 'acceptEdits' }),
+    ],
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.json?.subtype === 'success',
+        `subtype 应为 success：${ctx.json?.subtype}`,
+      )
+      expect(
+        failures,
+        ctx.mathJs.includes('return a + b'),
+        `--settings 层应覆盖 permissionMode 并放行编辑`,
+      )
+      expect(
+        failures,
+        ctx.requests.length === 3,
+        `mock 应收到 3 次请求，实际 ${ctx.requests.length}`,
+      )
+    },
+  },
+  {
+    name: '21-mode-ask-readonly-tools',
+    // settings.mode=ask：本轮写工具从工具表过滤，即使 permissionMode=acceptEdits
+    turns: DENIED_EDIT_TURNS,
+    settings: (ctx) =>
+      mockProfileSettings(ctx.baseUrl, { mode: 'ask', permissionMode: 'acceptEdits' }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(failures, ctx.code === 0, `退出码应为 0（任务完成），实际 ${ctx.code}`)
+      expect(failures, ctx.mathJs.includes('return a - b'), `ask 模式应保持只读：${ctx.mathJs}`)
+      const toolResult = String(ctx.requests[2]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        toolResult.includes('not available in the current task mode'),
+        `模型应收到写工具不可用说明：${toolResult}`,
+      )
+      expect(
+        failures,
+        Array.isArray(ctx.json?.permission_denials) &&
+          ctx.json.permission_denials.some((d) => d.toolName === 'repo.edit_file'),
+        `permission_denials 应记录 repo.edit_file：${JSON.stringify(ctx.json?.permission_denials)}`,
+      )
+    },
+  },
+  {
+    name: '22-permission-dontask-denies-write',
+    // dontAsk：未在 allow 里的写操作一律拒绝，不进入审批阻塞
+    turns: DENIED_EDIT_TURNS,
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl, { permissionMode: 'dontAsk' }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(failures, ctx.code === 0, `退出码应为 0（任务完成），实际 ${ctx.code}`)
+      expect(failures, ctx.mathJs.includes('return a - b'), `dontAsk 应拒绝写操作：${ctx.mathJs}`)
+      expect(
+        failures,
+        Array.isArray(ctx.json?.permission_denials) &&
+          ctx.json.permission_denials.some((d) => d.toolName === 'repo.edit_file'),
+        `permission_denials 应记录 repo.edit_file：${JSON.stringify(ctx.json?.permission_denials)}`,
+      )
+      expect(
+        failures,
+        ctx.requests[2]?.lastToolResultText?.includes('TOOL_PERMISSION_DENIED') ?? false,
+        `模型应收到 TOOL_PERMISSION_DENIED：${JSON.stringify(ctx.requests[2]?.lastToolResultText)}`,
+      )
+    },
+  },
+  {
+    name: '23-permission-bypass-command',
+    // bypassPermissions：command.run 不需要 allow 规则也能执行（bypass-immune 除外）
+    files: { 'scripts/touch.mjs': TOUCH_SCRIPT },
+    turns: [
+      {
+        tool: 'command.run',
+        input: {
+          executable: 'node',
+          args: ['scripts/touch.mjs'],
+          cwd: '{{root}}',
+          reason: 'e2e bypass command',
+        },
+      },
+      { text: '命令已在 bypass 模式下执行。' },
+    ],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl, { permissionMode: 'bypassPermissions' }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.read('out.txt') === 'ok\n',
+        `out.txt 应为 ok\\n：${JSON.stringify(ctx.read('out.txt'))}`,
+      )
+      expect(
+        failures,
+        !Array.isArray(ctx.json?.permission_denials) || ctx.json.permission_denials.length === 0,
+        `不应有权限拒绝：${JSON.stringify(ctx.json?.permission_denials)}`,
+      )
+      expect(
+        failures,
+        ctx.requests.length === 2,
+        `mock 应收到 2 次请求，实际 ${ctx.requests.length}`,
+      )
+    },
+  },
+  {
+    name: '24-tools-readonly-suite',
+    // 只读工具全家桶：list_files → search_text → symbols → definition → impact
+    turns: [
+      { tool: 'repo.list_files', input: { path: '{{root}}' } },
+      {
+        tool: 'repo.search_text',
+        input: { pattern: 'return a - b', path: '{{root}}', withLines: true },
+      },
+      { tool: 'repo.symbols', input: { query: 'add' } },
+      { tool: 'repo.definition', input: { symbol: 'add' } },
+      { tool: 'repo.impact', input: { changedPaths: ['src/math.js'] } },
+      { text: '只读探针完成。' },
+    ],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.requests.length === 6,
+        `mock 应收到 6 次请求，实际 ${ctx.requests.length}`,
+      )
+      const resultOf = (index) => String(ctx.requests[index]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        resultOf(1).includes('math.test.js') || resultOf(1).includes('math.js'),
+        `list_files 应列出工作区文件：${resultOf(1).slice(0, 300)}`,
+      )
+      expect(
+        failures,
+        resultOf(2).includes('return a - b'),
+        `search_text 应命中旧实现：${resultOf(2).slice(0, 300)}`,
+      )
+      expect(
+        failures,
+        resultOf(3).includes('add'),
+        `symbols 应找到 add 声明：${resultOf(3).slice(0, 300)}`,
+      )
+      expect(
+        failures,
+        resultOf(4).includes('math.js'),
+        `definition 应定位到 src/math.js：${resultOf(4).slice(0, 300)}`,
+      )
+      expect(
+        failures,
+        resultOf(5).includes('math.test.js') || resultOf(5).includes('test/math.test.js'),
+        `impact 应列出受影响的测试文件：${resultOf(5).slice(0, 300)}`,
+      )
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('只读探针完成'),
+        `result 应为最终文本：${ctx.json?.result}`,
+      )
+    },
+  },
+  {
+    name: '25-tools-write-file',
+    // repo.write_file 新建文件（非覆盖）
+    turns: [
+      {
+        tool: 'repo.write_file',
+        input: { path: '{{root}}/notes/new-file.txt', content: 'hello from mock\n' },
+      },
+      { text: '已创建 notes/new-file.txt。' },
+    ],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.read('notes/new-file.txt') === 'hello from mock\n',
+        `notes/new-file.txt 内容不对：${JSON.stringify(ctx.read('notes/new-file.txt'))}`,
+      )
+      expect(
+        failures,
+        Array.isArray(ctx.json?.changed_files) &&
+          ctx.json.changed_files.some((f) =>
+            String(f).endsWith(path.join('notes', 'new-file.txt')),
+          ),
+        `changed_files 应包含 notes/new-file.txt：${JSON.stringify(ctx.json?.changed_files)}`,
+      )
+      expect(
+        failures,
+        ctx.requests.length === 2,
+        `mock 应收到 2 次请求，实际 ${ctx.requests.length}`,
+      )
+    },
+  },
+  {
+    name: '26-tools-test-run',
+    // test.run 显式命令跑 node --test，验证测试工具能真实执行并回传输出
+    turns: [
+      { tool: 'repo.read_file', input: { path: '{{root}}/src/math.js' } },
+      {
+        tool: 'repo.edit_file',
+        input: {
+          path: '{{root}}/src/math.js',
+          oldString: 'return a - b',
+          newString: 'return a + b',
+        },
+      },
+      { tool: 'test.run', input: { cwd: '{{root}}', command: ['node', '--test'] } },
+      { text: '已修复并运行测试，测试通过。' },
+    ],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl, { permissionMode: 'bypassPermissions' }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(failures, ctx.mathJs.includes('return a + b'), `math.js 未被修复：${ctx.mathJs}`)
+      expect(
+        failures,
+        ctx.requests.length === 4,
+        `mock 应收到 4 次请求，实际 ${ctx.requests.length}`,
+      )
+      const toolResult = String(ctx.requests[3]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        toolResult.includes('pass 1') || toolResult.includes('passed'),
+        `test.run 应回传测试通过结果：${toolResult.slice(0, 400)}`,
+      )
+      expect(
+        failures,
+        !toolResult.includes('fail 1'),
+        `test.run 不应有失败用例：${toolResult.slice(0, 400)}`,
+      )
+    },
+  },
+  {
+    name: '27-tools-git-flow',
+    // Git 工具闭环：status → read → edit → diff → stage → commit → status
+    git: true,
+    turns: [
+      { tool: 'repo.git_status', input: { path: '{{root}}' } },
+      { tool: 'repo.read_file', input: { path: '{{root}}/src/math.js' } },
+      {
+        tool: 'repo.edit_file',
+        input: {
+          path: '{{root}}/src/math.js',
+          oldString: 'return a - b',
+          newString: 'return a + b',
+        },
+      },
+      { tool: 'repo.read_diff', input: { path: '{{root}}' } },
+      {
+        tool: 'repo.git_stage',
+        input: { path: '{{root}}', files: ['{{root}}/src/math.js'] },
+      },
+      {
+        tool: 'repo.git_commit',
+        input: { path: '{{root}}', message: 'fix: correct add implementation' },
+      },
+      { tool: 'repo.git_status', input: { path: '{{root}}' } },
+      { text: '已提交修复。' },
+    ],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl, { permissionMode: 'bypassPermissions' }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.requests.length === 8,
+        `mock 应收到 8 次请求，实际 ${ctx.requests.length}`,
+      )
+      expect(
+        gitOutput(ctx.workspace, ['log', '-1', '--pretty=%s']) ===
+          'fix: correct add implementation',
+        `最新提交信息不对：${gitOutput(ctx.workspace, ['log', '-1', '--pretty=%s'])}`,
+      )
+      expect(
+        gitOutput(ctx.workspace, ['status', '--porcelain']) === '',
+        `提交后工作区应干净：${gitOutput(ctx.workspace, ['status', '--porcelain'])}`,
+      )
+      const diffResult = String(ctx.requests[4]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        diffResult.includes('-  return a - b') && diffResult.includes('+  return a + b'),
+        `read_diff 应包含修复前后差异：${diffResult.slice(0, 300)}`,
+      )
+      const statusResult = String(ctx.requests[1]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        statusResult.includes('"dirty": false'),
+        `初始 git_status 应为干净工作区：${statusResult.slice(0, 300)}`,
+      )
+      const finalStatus = String(ctx.requests[7]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        finalStatus.includes('Working tree clean'),
+        `提交后 git_status 应为干净：${finalStatus.slice(0, 300)}`,
+      )
+      const commitResult = String(ctx.requests[6]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        commitResult.includes('fix: correct add implementation'),
+        `git_commit 结果应回传提交信息：${commitResult.slice(0, 300)}`,
+      )
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('已提交修复'),
+        `result 应为最终文本：${ctx.json?.result}`,
+      )
+    },
+  },
+  {
+    name: '28-tools-plan-mode-flow',
+    // 模型先 tool_search 激活延迟工具，再 enter_plan_mode → 工具表移除写工具 → exit_plan_mode → 恢复编辑
+    turns: [
+      { tool: 'tool_search', input: { query: 'plan mode' } },
+      { tool: 'plan.enter_plan_mode', input: { reason: '需要先规划再修改' } },
+      {
+        tool: 'plan.exit_plan_mode',
+        input: {
+          plan: {
+            summary: '修复 src/math.js 的 add 实现',
+            steps: [
+              {
+                id: 's1',
+                objective: '修正 add 函数并验证',
+                filesLikelyAffected: ['src/math.js'],
+                toolsAllowed: ['repo.read_file', 'repo.edit_file'],
+                doneWhen: ['node --test 通过'],
+              },
+            ],
+            validation: [{ command: ['node', '--test'], purpose: '运行单元测试' }],
+          },
+        },
+      },
+      { tool: 'repo.read_file', input: { path: '{{root}}/src/math.js' } },
+      {
+        tool: 'repo.edit_file',
+        input: {
+          path: '{{root}}/src/math.js',
+          oldString: 'return a - b',
+          newString: 'return a + b',
+        },
+      },
+      { text: '计划已提交并完成修复。' },
+    ],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.requests.length === 6,
+        `mock 应收到 6 次请求，实际 ${ctx.requests.length}`,
+      )
+      const toolResult = (index) => String(ctx.requests[index]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        toolResult(1).includes('plan.enter_plan_mode'),
+        `tool_search 应激活 plan.enter_plan_mode：${toolResult(1).slice(0, 300)}`,
+      )
+      const toolNames = (index) =>
+        (ctx.requests[index]?.body.tools ?? []).map((t) => t.function?.name ?? t.name)
+      expect(
+        failures,
+        toolNames(0).includes('repo.edit_file'),
+        `进入 plan 模式前应有写工具：${toolNames(0).join(',')}`,
+      )
+      expect(
+        failures,
+        !toolNames(2).includes('repo.edit_file'),
+        `进入 plan 模式后写工具应从工具表移除：${toolNames(2).join(',')}`,
+      )
+      expect(
+        failures,
+        toolNames(3).includes('repo.edit_file'),
+        `退出 plan 模式后写工具应恢复：${toolNames(3).join(',')}`,
+      )
+      expect(
+        failures,
+        ctx.mathJs.includes('return a + b'),
+        `exit_plan_mode 后应能完成编辑：${ctx.mathJs}`,
+      )
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('计划已提交'),
+        `result 应为最终文本：${ctx.json?.result}`,
+      )
+    },
+  },
+  {
+    name: '29-budget-max-rounds',
+    // settings.budget.maxRounds=1：模型持续调用工具时应在预算处终止并报 error_max_turns
+    turns: [{ tool: 'repo.read_file', input: { path: '{{root}}/src/math.js' } }],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl, { budget: { maxRounds: 1 } }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(failures, ctx.code === 1, `退出码应为 1（预算耗尽），实际 ${ctx.code}`)
+      expect(failures, ctx.json?.is_error === true, 'json 输出应标记 is_error')
+      expect(
+        failures,
+        ctx.json?.subtype === 'error_max_turns',
+        `subtype 应为 error_max_turns，实际 ${ctx.json?.subtype}`,
+      )
+      expect(
+        failures,
+        ctx.requests.length <= 2,
+        `maxRounds=1 不应继续请求第 3 次，实际 ${ctx.requests.length}`,
+      )
+      expect(failures, ctx.mathJs.includes('return a - b'), '预算终止时文件不应被修改')
+    },
+  },
+  {
+    name: '30-cli-models-test-probe',
+    // `mod models test mock --probe`：/models 列表检查 + 最小工具调用探测（不进入主循环）
+    turns: [{ tool: 'ping', input: { value: 'ok' } }],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl),
+    credentials: () => ({ mock: API_KEY }),
+    args: () => ['models', 'test', 'mock', '--probe'],
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.stdout.includes('工具调用探测通过'),
+        `stdout 应报告探测通过：${ctx.stdout}`,
+      )
+      expect(failures, ctx.stdout.includes('ping'), `stdout 应提到探测调用的工具名：${ctx.stdout}`)
+      const reqs = ctx.requests
+      expect(
+        failures,
+        reqs.length === 2 &&
+          reqs[0].path === '/v1/models' &&
+          reqs[1].path === '/v1/chat/completions',
+        `请求应依次为 /v1/models 与 /v1/chat/completions：${JSON.stringify(reqs.map((r) => r.path))}`,
+      )
+      expect(
+        failures,
+        reqs.every((r) => r.authOk === true),
+        '列表检查与探测请求都应带正确 Key',
+      )
+      expect(
+        failures,
+        reqs[1]?.body.model === 'mock-gpt',
+        `探测请求 model 应来自档案：${reqs[1]?.body.model}`,
+      )
+    },
+  },
+  {
+    name: '31-cli-config-validate-ok',
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl),
+    credentials: () => ({ mock: API_KEY }),
+    args: () => ['config', 'validate'],
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-400)}`,
+      )
+      expect(
+        failures,
+        ctx.stdout.includes('配置校验通过'),
+        `stdout 应输出「配置校验通过」：${ctx.stdout}`,
+      )
+      expect(
+        failures,
+        ctx.stdout.includes('模型档案：通过'),
+        `stdout 应校验模型档案：${ctx.stdout}`,
+      )
+    },
+  },
+  {
+    name: '32-cli-config-validate-invalid',
+    // 非法字段值：配置校验应报错并以非 0 退出
+    settings: (ctx) => ({
+      ...mockProfileSettings(ctx.baseUrl),
+      permissionMode: 'not-a-real-mode',
+    }),
+    credentials: () => ({ mock: API_KEY }),
+    args: () => ['config', 'validate'],
+    check(ctx, failures) {
+      expect(failures, ctx.code === 1, `退出码应为 1，实际 ${ctx.code}`)
+      const output = `${ctx.stdout}\n${ctx.stderr}`
+      expect(
+        failures,
+        output.includes('配置校验未通过') || output.includes('配置校验失败'),
+        `输出应说明校验失败：${output.slice(-400)}`,
+      )
+      expect(
+        failures,
+        output.includes('permissionMode') || output.includes('invalid'),
+        `输出应指出非法字段：${output.slice(-400)}`,
+      )
+    },
+  },
+  {
+    name: '33-cli-models-list',
+    settings: (ctx) => {
+      const base = mockProfileSettings(ctx.baseUrl)
+      return {
+        ...base,
+        profiles: {
+          ...base.profiles,
+          'mock-anthropic': {
+            provider: 'anthropic',
+            model: 'mock-claude',
+            baseUrl: ctx.baseUrl,
+            authRequired: true,
+            allowPrivateNetwork: true,
+          },
+        },
+      }
+    },
+    credentials: () => ({ mock: API_KEY, 'mock-anthropic': API_KEY }),
+    args: () => ['models', 'list'],
+    check(ctx, failures) {
+      expect(failures, ctx.code === 0, `退出码应为 0，实际 ${ctx.code}`)
+      expect(failures, ctx.stdout.includes('mock'), `stdout 应列出 mock 档案：${ctx.stdout}`)
+      expect(failures, ctx.stdout.includes('mock-gpt'), `stdout 应显示 mock 的模型：${ctx.stdout}`)
+      expect(
+        failures,
+        ctx.stdout.includes('mock-anthropic') && ctx.stdout.includes('mock-claude'),
+        `stdout 应列出 mock-anthropic 档案：${ctx.stdout}`,
+      )
+    },
+  },
+  {
+    name: '34-cli-trust-untrust',
+    args: (ctx) => ['trust', '--yes', '-C', ctx.workspace],
+    check(ctx, failures) {
+      expect(failures, ctx.code === 0, `trust 退出码应为 0，实际 ${ctx.code}`)
+      expect(failures, ctx.stdout.includes('已信任工作区'), `trust 输出不对：${ctx.stdout}`)
+    },
+    async after(ctx, failures) {
+      const untrust = await runCli(['untrust', '-C', ctx.workspace], {
+        cwd: ctx.workspace,
+        env: baseEnv(ctx.home),
+      })
+      expect(failures, untrust.code === 0, `untrust 退出码应为 0，实际 ${untrust.code}`)
+      expect(
+        failures,
+        untrust.stdout.includes('已撤销工作区信任'),
+        `untrust 输出不对：${untrust.stdout}`,
+      )
+      fs.writeFileSync(path.join(ctx.caseDir, 'untrust-stdout.txt'), untrust.stdout, 'utf8')
+    },
+  },
+  {
+    name: '35-worktree-isolation',
+    // --worktree：会话与工具根切到 .mod-worktrees 下的独立检出，主检出保持原样
+    // 注意：mock 剧本里的 {{root}} 是主检出路径，worktree 会话里会被 PathGuard 拒绝，
+    // 所以这里只让模型给出最终文本，专注验证 worktree 装配与隔离。
+    git: true,
+    turns: [{ text: '已在独立 worktree 中完成任务。' }],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => [...settingsArgs(ctx), '--worktree'],
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.json?.subtype === 'success',
+        `subtype 应为 success：${ctx.json?.subtype}`,
+      )
+      expect(
+        failures,
+        ctx.mathJs.includes('return a - b'),
+        `主检出的 math.js 不应被改动：${ctx.mathJs}`,
+      )
+      expect(
+        failures,
+        ctx.stderr.includes('[worktree]'),
+        `stderr 应输出 worktree 提示：${ctx.stderr.slice(-300)}`,
+      )
+      const requestText = JSON.stringify(ctx.requests[0]?.body.messages ?? [])
+      expect(
+        failures,
+        requestText.includes('.mod-worktrees'),
+        '模型请求应包含 worktree 路径（会话根已切到独立检出）',
+      )
+      const worktreesRoot = path.join(ctx.caseDir, '.mod-worktrees')
+      let checkoutExists = false
+      if (fs.existsSync(worktreesRoot)) {
+        for (const entry of fs.readdirSync(worktreesRoot, { withFileTypes: true })) {
+          if (!entry.isDirectory()) continue
+          if (fs.existsSync(path.join(worktreesRoot, entry.name, 'src', 'math.js'))) {
+            checkoutExists = true
+          }
+        }
+      }
+      expect(failures, checkoutExists, `worktree 检出应包含仓库文件（${worktreesRoot}）`)
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('已在独立 worktree 中完成任务'),
+        `result 应为最终文本：${ctx.json?.result}`,
+      )
+    },
+  },
 ]
 
 /* ------------------------------- 执行 ------------------------------- */
 
 async function runScenario(def) {
-  const { workspace, home } = makeWorkspace(def.name, def.files ?? {})
+  const { caseDir, workspace, home } = prepareCaseDir(def.name)
+  for (const [rel, content] of Object.entries(def.files ?? {})) {
+    const target = path.join(workspace, rel)
+    fs.mkdirSync(path.dirname(target), { recursive: true })
+    fs.writeFileSync(target, replaceTemplates(content, { root: workspace }), 'utf8')
+  }
+  if (def.git) initGitRepo(workspace)
+
   const turns = def.turns
     ? replaceTemplates(typeof def.turns === 'function' ? def.turns({ workspace }) : def.turns, {
         root: workspace,
@@ -934,13 +1606,13 @@ async function runScenario(def) {
   const scenarioMock = startMockServer({
     apiKey: API_KEY,
     workspace,
-    logFile: path.join(runRoot, def.name, 'mock-requests.jsonl'),
+    logFile: path.join(caseDir, 'mock-requests.jsonl'),
     ...(turns ? { scenario: turns } : {}),
   })
   const { url: scenarioUrl } = await scenarioMock.listen(0)
   if (def.before) def.before(scenarioMock)
 
-  const meta = { workspace, home, baseUrl: scenarioUrl }
+  const meta = { caseDir, workspace, home, baseUrl: scenarioUrl }
   const settings = typeof def.settings === 'function' ? def.settings(meta) : def.settings
   if (settings) {
     const dir = path.join(home, '.mod')
@@ -984,17 +1656,18 @@ async function runScenario(def) {
     read: readWorkspaceFile,
     json: tryParseJson(run.stdout),
   }
-  await scenarioMock.close()
 
   const failures = []
   try {
     def.check(ctx, failures)
+    if (def.after) await def.after(ctx, failures)
   } catch (err) {
     failures.push(`断言抛错：${err instanceof Error ? err.stack : String(err)}`)
   }
+  await scenarioMock.close()
 
-  fs.writeFileSync(path.join(runRoot, def.name, 'cli-stdout.txt'), run.stdout, 'utf8')
-  fs.writeFileSync(path.join(runRoot, def.name, 'cli-stderr.txt'), run.stderr, 'utf8')
+  fs.writeFileSync(path.join(caseDir, 'cli-stdout.txt'), run.stdout, 'utf8')
+  fs.writeFileSync(path.join(caseDir, 'cli-stderr.txt'), run.stderr, 'utf8')
 
   return {
     name: def.name,
@@ -1014,34 +1687,99 @@ async function main() {
     throw new Error('找不到 dist/cli/main.js：请先运行 pnpm run build（pnpm run eval:mock 已包含）')
   }
 
+  const jsonMode = process.argv.includes('--json')
+  const onlyArg = process.argv.find((arg) => arg.startsWith('--only='))
+  const selected = onlyArg
+    ? scenarios.filter((item) => item.name.includes(onlyArg.slice('--only='.length)))
+    : scenarios
+  if (selected.length === 0) throw new Error(`没有匹配 ${onlyArg ?? ''} 的场景`)
+  const concurrencyArg = process.argv.find((arg) => arg.startsWith('--concurrency='))
+  const parsedConcurrency = Number(concurrencyArg?.slice('--concurrency='.length) ?? 4)
+  const concurrency =
+    Number.isInteger(parsedConcurrency) && parsedConcurrency > 0 ? parsedConcurrency : 4
+  fs.rmSync(artifactsDir, { recursive: true, force: true })
+  fs.mkdirSync(artifactsDir, { recursive: true })
+
+  const total = selected.length
+  process.stderr.write(
+    `\n${chalk.bold.cyan('▶ Mock LLM E2E')} ${chalk.dim(`· ${total} 个场景 · 并发 ${Math.min(concurrency, total)}`)}\n` +
+      `  ${chalk.dim('产物目录：')}${chalk.cyan(path.relative(repoRoot, artifactsDir))}\n\n`,
+  )
+
   const startedAt = Date.now()
-  const results = []
-  for (const def of scenarios) {
-    results.push(await runScenario(def))
+  const results = new Array(selected.length)
+  let nextIndex = 0
+  let completed = 0
+  async function worker() {
+    for (;;) {
+      const index = nextIndex++
+      if (index >= selected.length) return
+      const def = selected[index]
+      let result
+      try {
+        result = await runScenario(def)
+      } catch (err) {
+        result = {
+          name: def.name,
+          passed: false,
+          exit: null,
+          durationMs: 0,
+          requests: 0,
+          failures: [`场景启动失败：${err instanceof Error ? err.stack : String(err)}`],
+        }
+      }
+      results[index] = result
+      completed += 1
+      if (!jsonMode) {
+        const label = `${chalk.dim(`[${String(completed).padStart(2)}/${total}]`)} ${def.name}`
+        const seconds = `${(result.durationMs / 1000).toFixed(1)}s`
+        if (result.passed) {
+          process.stderr.write(
+            `  ${label} ${chalk.green('✔ 通过')} ${chalk.dim(`${seconds} · ${result.requests} 次 mock 请求`)}\n`,
+          )
+        } else {
+          process.stderr.write(
+            `  ${label} ${chalk.red('✘ 失败')} ${chalk.dim(`${seconds} · ${result.requests} 次 mock 请求`)}\n`,
+          )
+          for (const failure of result.failures) {
+            process.stderr.write(`      ${chalk.red('•')} ${chalk.red(failure)}\n`)
+          }
+        }
+      }
+    }
   }
+  await Promise.all(Array.from({ length: Math.min(concurrency, total) }, () => worker()))
 
   const passed = results.filter((result) => result.passed).length
+  const failed = results.length - passed
+  const durationMs = Date.now() - startedAt
   const report = {
-    version: 1,
+    version: 2,
     total: results.length,
     passed,
-    failed: results.length - passed,
-    durationMs: Date.now() - startedAt,
-    artifactsDir: runRoot,
+    failed,
+    durationMs,
+    artifactsDir,
     results,
   }
-  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
-  process.stderr.write(
-    `\nMock LLM E2E：${passed}/${results.length} 通过，用时 ${(report.durationMs / 1000).toFixed(1)}s\n`,
+  fs.writeFileSync(
+    path.join(artifactsDir, 'report.json'),
+    `${JSON.stringify(report, null, 2)}\n`,
+    'utf8',
   )
-  for (const result of results) {
+
+  if (jsonMode) {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
+  } else {
     process.stderr.write(
-      `${result.passed ? '✓' : '✗'} ${result.name} (exit=${result.exit}, ${result.durationMs}ms, mock 请求 ${result.requests} 次)` +
-        `${result.failures.length > 0 ? `\n  - ${result.failures.join('\n  - ')}` : ''}\n`,
+      `\n  ${chalk.dim('─'.repeat(56))}\n` +
+        `  ${failed === 0 ? chalk.green('✔') : chalk.red('✘')} ${chalk.bold(`通过 ${passed}/${results.length}`)}` +
+        `${failed > 0 ? ` · ${chalk.red(`失败 ${failed}`)}` : ''}` +
+        ` · ${chalk.dim(`用时 ${(durationMs / 1000).toFixed(1)}s`)}\n` +
+        `  ${chalk.dim('详细报告：')}${chalk.cyan(path.relative(repoRoot, path.join(artifactsDir, 'report.json')))}\n\n`,
     )
   }
-  process.stderr.write(`产物目录：${runRoot}\n`)
-  if (passed !== results.length) process.exitCode = 1
+  if (failed > 0) process.exitCode = 1
 }
 
 await main()

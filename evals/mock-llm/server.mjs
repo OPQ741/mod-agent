@@ -558,7 +558,11 @@ export function startMockServer(options = {}) {
       })
     },
     close() {
-      return new Promise((resolve) => server.close(() => resolve()))
+      return new Promise((resolve) => {
+        server.close(() => resolve())
+        // 不等待 keep-alive 连接自然过期，否则每个场景收尾要多等数秒
+        server.closeAllConnections?.()
+      })
     },
   }
 }
