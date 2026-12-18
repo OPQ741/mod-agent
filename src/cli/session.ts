@@ -11,17 +11,12 @@
 import { Logger, Metrics, type LogLevel } from '../observability/logger'
 import { AgentRuntime, type DoctorReport } from '../runtime/runtime'
 import { driveTask, type DriveResult, type ApprovalResolver } from '../runtime/driver'
-import type {
-  Budget,
-  OutputStyle,
-  TaskMode,
-  TaskEvent,
-  TransientUiEvent,
-} from '../shared/contracts'
+import type { Budget, OutputStyle, TaskMode, TransientUiEvent } from '../shared/contracts'
 import type { ModelProvider } from '../model/types'
 import type { Settings } from '../config/settings'
 import type { CliIo } from './io'
-import { buildJsonResult, renderEventText, renderFinalText, type OutputFormat } from './ui/render'
+import { createRenderer } from './ui/renderers/index'
+import type { OutputFormat } from './ui/renderers/types'
 import { createDenyResolver, createMcpStartupApprover } from './approval'
 import {
   formatMissingCredentials,
@@ -32,7 +27,6 @@ import {
 import { AppError } from '../shared/errors'
 import { formatDoctorReport, styleDoctorReport } from './doctor'
 import type { Palette } from './ui/color'
-import type { TuiIo } from './ui/tui'
 import type { ModelProfile } from '../model/profiles'
 import {
   activeProfileSettingsPatch,
@@ -88,16 +82,6 @@ export class CliSession {
   private readonly homeDir: string | undefined
   /** 用户级 settings.json 的绝对路径；缺模型提示里展示给用户。 */
   private readonly settingsPath: string | undefined
-  /**
-   * 本次任务已流式写到 stdout 的正文。
-   *
-   * 收尾时据此决定是否再打印 summary：流式场景下答案已逐段输出，
-   * 再重复整段会让 `--print` 的输出重复一遍。
-   * 中途取消也走这条判断，stdout 已有半句话，不再补完整摘要。
-   */
-  private streamedText = ''
-  /** 临时 UI 事件的内存序号，只用于 TUI 事件键去重，不写库。 */
-  private transientSeq = 0
   /** 正在执行的任务 id；运行中 `/status` 用它读取实时状态。 */
   private runningTaskId: string | undefined
 
@@ -316,118 +300,27 @@ export class CliSession {
     taskId: string,
     options: Omit<RunOnceOptions, 'prompt'>,
   ): Promise<DriveResult> {
-    this.streamedText = ''
-    this.transientSeq = 0
     this.runningTaskId = taskId
+    // 渲染器每次任务新建：流式正文累计与 TUI 临时事件序号都只属于本次任务。
+    const renderer = createRenderer(this.format, this.io)
     try {
       const result = await driveTask(this.runtime, taskId, {
         ...(options.signal ? { signal: options.signal } : {}),
-        onEvent: (event) => this.emitEvent(event),
+        onEvent: (event) => renderer.onEvent(event),
         // 逐块正文只走内存通道；事件表由 runtime 在整句 / 定时检查点写一条。
         ...(this.format === 'text'
-          ? { onTransientEvent: (event: TransientUiEvent) => this.emitTransientEvent(event) }
+          ? { onTransientEvent: (event: TransientUiEvent) => renderer.onTransient?.(event) }
           : {}),
         // 不传求解器 = 停在审批点（fail-closed）；交互场景由调用方注入
         resolveApproval: options.resolveApproval ?? createDenyResolver(this.io),
         ...(options.noValidation ? { validationChecks: [] } : {}),
         ...(options.skipProjectRules ? { skipProjectRules: true } : {}),
       })
-      this.emitFinal(taskId, result)
+      renderer.final(taskId, result)
       return result
     } finally {
       if (this.runningTaskId === taskId) this.runningTaskId = undefined
     }
-  }
-
-  /** 仅内存的流式正文：不落库，直接给 TUI 或 stdout。 */
-  private emitTransientEvent(event: TransientUiEvent): void {
-    if (event.type !== 'agent.message_delta') return
-    const text = event.payload.text
-    if (text.length === 0) return
-    if (this.io.event) {
-      this.transientSeq += 1
-      this.io.event({
-        eventId: `${event.taskId}:transient:${this.transientSeq}`,
-        taskId: event.taskId,
-        seq: 0,
-        type: event.type,
-        timestamp: event.timestamp,
-        payload: event.payload,
-        parentCallId: null,
-      })
-      return
-    }
-    this.streamedText += text
-    this.io.out(text)
-  }
-
-  private emitEvent(event: TaskEvent): void {
-    if (this.format === 'stream-json') {
-      this.io.out(`${JSON.stringify(event)}\n`)
-      return
-    }
-    if (this.format === 'text') {
-      // 正文增量已经通过内存临时通道实时送出；落库的检查点事件只用于审计/恢复，不再重放给 UI。
-      if (event.type === 'agent.message_delta') return
-      // 全屏 TUI 消费结构化事件并维护稳定的 message / tool-call 生命周期；
-      // 行式 CLI 没有 event 通道，继续使用原有的人读文本渲染。
-      if (this.io.event) {
-        this.io.event(event)
-        return
-      }
-      const line = renderEventText(event)
-      if (line !== undefined) this.io.err(`${line}\n`)
-    }
-  }
-
-  private emitFinal(taskId: string, result: DriveResult): void {
-    if (this.format === 'json') {
-      const payload = buildJsonResult({
-        taskId,
-        ...(result.outcome ? { outcome: result.outcome } : {}),
-        durationMs: result.durationMs,
-        ...(result.usage ? { usage: result.usage } : {}),
-        metrics: result.metrics,
-        ...(result.pendingApproval ? { pendingApproval: result.pendingApproval } : {}),
-      })
-      this.io.out(`${JSON.stringify(payload, null, 2)}\n`)
-      return
-    }
-    if (this.format === 'stream-json') {
-      const payload = buildJsonResult({
-        taskId,
-        ...(result.outcome ? { outcome: result.outcome } : {}),
-        durationMs: result.durationMs,
-        ...(result.usage ? { usage: result.usage } : {}),
-        metrics: result.metrics,
-        ...(result.pendingApproval ? { pendingApproval: result.pendingApproval } : {}),
-      })
-      this.io.out(`${JSON.stringify(payload)}\n`)
-      return
-    }
-    // 交互 TUI 已通过事件流打印了失败/完成信息；收尾交给 TUI 排版，避免再重复一遍错误原因。
-    const tuiSink = this.io as Partial<TuiIo>
-    if (this.io.event && typeof tuiSink.final === 'function') {
-      tuiSink.final({
-        exitCode: result.exitCode,
-        durationMs: result.durationMs,
-        ...(result.usage ? { usage: result.usage } : {}),
-        ...(result.outcome ? { outcome: result.outcome } : {}),
-        ...(result.pendingApproval ? { pendingApproval: result.pendingApproval } : {}),
-      })
-      return
-    }
-    // 流式正文没以换行结尾时先补一个，避免摘要与正文粘成一行
-    if (this.streamedText.length > 0) this.io.out('\n')
-    const text = renderFinalText({
-      ...(result.outcome ? { outcome: result.outcome } : {}),
-      durationMs: result.durationMs,
-      ...(result.usage ? { usage: result.usage } : {}),
-      ...(result.pendingApproval ? { pendingApproval: result.pendingApproval } : {}),
-      // 正文已流式输出，末尾不再重复 summary
-      omitSummary: this.streamedText.length > 0,
-    })
-    if (text.length > 0) this.io.out(`${text}\n`)
   }
 
   async doctor(): Promise<DoctorReport> {
