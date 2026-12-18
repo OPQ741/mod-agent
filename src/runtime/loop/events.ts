@@ -11,6 +11,15 @@ import { redactSecrets } from '../../shared/sanitize'
 import { isRecord } from '../../shared/guards'
 import type { Store } from '../../store/types'
 
+/** `reserveMany` 的入参：把 type 与 payload 绑在一起，写错字段在编译期报错。 */
+export type EventReserveInput = {
+  [K in TaskEventType]: {
+    type: K
+    payload: TaskEventPayload<K>
+    parentCallId?: string | null
+  }
+}[TaskEventType]
+
 /**
  * 失败事件的 `message` 会原样落库，并被 CLI 和 `--resume` 历史再次打印。
  * 上游错误体可能回显 API Key，所以入库前脱敏。只处理 `message`，不改事件结构。
@@ -82,6 +91,22 @@ export class EventSink {
       payload: type === 'task.failed' ? redactFailurePayload(payload) : payload,
       parentCallId: parentCallId ?? null,
     }
+  }
+
+  /** 一次预分配多条事件，供"状态迁移 + 多条事件"同事务写入（seq 连续且互不冲突）。 */
+  reserveMany(entries: readonly EventReserveInput[]): TaskEvent[] {
+    return entries.map((entry, index) => {
+      const seq = this.seq + index + 1
+      return {
+        eventId: `${this.taskId}:${seq}`,
+        taskId: this.taskId,
+        seq,
+        type: entry.type,
+        timestamp: new Date().toISOString(),
+        payload: entry.type === 'task.failed' ? redactFailurePayload(entry.payload) : entry.payload,
+        parentCallId: entry.parentCallId ?? null,
+      }
+    })
   }
 
   /** 事务成功后确认这条事件的序号；失败路径不要调用，否则后续 emit 会撞唯一约束。 */

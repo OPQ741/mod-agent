@@ -55,6 +55,12 @@ describe('runtime 门面: pause / resume 生命周期', () => {
           (event.payload as { to?: string }).to === 'paused',
       ),
     ).toBe(true)
+    expect(
+      eventsAfterPause.some(
+        (event) =>
+          event.type === 'task.paused' && (event.payload as { from?: string }).from === 'executing',
+      ),
+    ).toBe(true)
 
     // 第二次 pause：状态未变，只记一条 pause_ignored 告警，不抛错
     await runtime.pause(taskId)
@@ -66,6 +72,43 @@ describe('runtime 门面: pause / resume 生命周期', () => {
           (event.payload as { reason?: string }).reason === 'pause_ignored',
       ),
     ).toBe(true)
+
+    // resume 重新入队：同时写 status_changed 与统一协议的 task.queued
+    const resumed = await runtime.resume(taskId)
+    expect(resumed.resumed).toBe(true)
+    const afterResume = await runtime.store.readAllEvents(taskId)
+    expect(
+      afterResume.some(
+        (event) =>
+          event.type === 'task.queued' &&
+          (event.payload as { reason?: string }).reason === 'resume_requested',
+      ),
+    ).toBe(true)
+    expect((await runtime.store.getTask(taskId))?.status).toBe('queued')
+  })
+
+  it('createTask 写入统一协议事件，run 发出 task.started（与状态迁移同事务）', async () => {
+    const ws = await workspace()
+    const runtime = await createTestRuntime({ workspace: ws, script: [final('done')] })
+    const taskId = await runtime.createTask({ title: 'proto', userRequest: 'hi', mode: 'edit' })
+
+    const initial = await runtime.store.readAllEvents(taskId)
+    expect(initial.map((event) => event.type)).toEqual(['task.created', 'task.queued'])
+    expect(initial[0]?.payload).toEqual({
+      title: 'proto',
+      mode: 'edit',
+      workspaceRoot: ws.root,
+    })
+    expect(initial[1]?.payload).toEqual({ reason: 'created' })
+
+    await collect(runtime.run(taskId))
+    const events = await runtime.store.readAllEvents(taskId)
+    const startedIndex = events.findIndex((event) => event.type === 'task.started')
+    expect(startedIndex).toBeGreaterThan(-1)
+    expect(events[startedIndex]?.payload).toEqual({ from: 'queued' })
+    // 与 status_changed → executing 同事务相邻写入，客户端不会只看到其中一条
+    expect(events[startedIndex - 1]?.type).toBe('task.status_changed')
+    expect((events[startedIndex - 1]?.payload as { to?: string }).to).toBe('executing')
   })
 
   it('pause 对不可暂停状态（queued）只记告警不改变状态', async () => {

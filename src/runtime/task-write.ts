@@ -101,9 +101,9 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-/** 原子迁移的结果：`applied` 为真时 `event` 与状态是在同一个事务里落库的。 */
+/** 原子迁移的结果：`applied` 为真时 `events` 与状态是在同一个事务里落库的。 */
 type TransitionWriteResult =
-  | (Extract<TaskWriteResult, { applied: true }> & { event: TaskEvent })
+  | (Extract<TaskWriteResult, { applied: true }> & { events: TaskEvent[] })
   | Extract<TaskWriteResult, { applied: false }>
 
 /**
@@ -113,13 +113,16 @@ type TransitionWriteResult =
  * "库里已完成、事件流里没有这次转换"的状态（ADR-2 / data-and-events.md）。
  * `store.transition()` 把两者放进一个事务，这里把乐观锁冲突转成重读重试。
  *
- * 事件 seq 由调用方先 `reserve`，成功后再 `commit`，失败路径不推进游标，避免事件表出现空洞。
+ * 一次迁移可带多条事件（例如 `status_changed` + 统一协议的生命周期事件），
+ * 它们与状态一起落库，不会出现外部客户端看得到 started 却看不到状态变化的半条事实。
+ *
+ * 事件 seq 由调用方先 `reserve` / `reserveMany`，成功后再 `commit`，失败路径不推进游标，避免事件表出现空洞。
  */
 export async function transitionWithRetry(
   store: Store,
   taskId: string,
   to: TaskStatus,
-  buildEvent: (from: TaskStatus) => TaskEvent,
+  buildEvents: (from: TaskStatus) => readonly TaskEvent[],
   options: TaskWriteOptions & { patch?: Partial<TaskState> } = {},
 ): Promise<TransitionWriteResult> {
   const retries = options.retries ?? DEFAULT_RETRIES
@@ -140,10 +143,10 @@ export async function transitionWithRetry(
       return { applied: false, state, conflicts, reason: 'state_guard' }
     }
 
-    const event = buildEvent(state.status)
+    const events = [...buildEvents(state.status)]
     try {
-      const next = await store.transition(taskId, to, event, state.stateVersion, options.patch)
-      return { applied: true, state: next, previous: state, event, conflicts }
+      const next = await store.transition(taskId, to, events, state.stateVersion, options.patch)
+      return { applied: true, state: next, previous: state, events, conflicts }
     } catch (err) {
       if (!(err instanceof VersionConflictError)) throw err
       conflicts += 1

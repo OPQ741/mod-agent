@@ -1042,21 +1042,64 @@ function storeTests(
         const updated = await store.transition(
           'task_1',
           'executing',
-          {
-            eventId: 'task_1:1',
-            taskId: 'task_1',
-            seq: 1,
-            type: 'task.status_changed',
-            timestamp: new Date().toISOString(),
-            payload: { from: 'queued', to: 'executing' },
-            parentCallId: null,
-          },
+          [
+            {
+              eventId: 'task_1:1',
+              taskId: 'task_1',
+              seq: 1,
+              type: 'task.status_changed',
+              timestamp: new Date().toISOString(),
+              payload: { from: 'queued', to: 'executing' },
+              parentCallId: null,
+            },
+          ],
           1,
         )
         expect(updated.status).toBe('executing')
         expect(updated.stateVersion).toBe(2)
         const events = await store.readAllEvents('task_1')
         expect(events).toHaveLength(1)
+      } finally {
+        await cleanup()
+      }
+    })
+
+    it('createTask 接受首条事件并与任务行一起落库（同一事务）', async () => {
+      const { store, cleanup } = await create()
+      try {
+        const base = {
+          title: 't',
+          userRequest: 'r',
+          mode: 'edit' as const,
+          status: 'queued' as const,
+          workspaceRoot: 'D:/w',
+          budget: { ...DEFAULT_BUDGET },
+          usage: createUsage(0),
+        }
+        const event = (taskId: string, seq: number, type: string) => ({
+          eventId: `${taskId}:${seq}`,
+          taskId,
+          seq,
+          type,
+          timestamp: new Date().toISOString(),
+          payload: {},
+          parentCallId: null,
+        })
+        await store.createTask({ ...base, id: 'task_ok' }, [
+          event('task_ok', 1, 'task.created'),
+          event('task_ok', 2, 'task.queued'),
+        ])
+        expect(await store.readAllEvents('task_ok')).toHaveLength(2)
+        expect((await store.getTask('task_ok'))?.status).toBe('queued')
+
+        // 事件写入失败（seq 重复）时任务行不能残留
+        await expect(
+          store.createTask({ ...base, id: 'task_bad' }, [
+            event('task_bad', 1, 'task.created'),
+            event('task_bad', 1, 'task.queued'),
+          ]),
+        ).rejects.toThrow()
+        expect(await store.getTask('task_bad')).toBeUndefined()
       } finally {
         await cleanup()
       }
@@ -1088,14 +1131,14 @@ function storeTests(
 
         // 版本过旧：这次迁移整体作废，事件也不能留下（否则"库里还在 queued、事件说已开跑"）
         await expect(
-          store.transition('task_1', 'executing', event, 99, { usage }),
+          store.transition('task_1', 'executing', [event], 99, { usage }),
         ).rejects.toBeInstanceOf(VersionConflictError)
         expect(await store.readAllEvents('task_1')).toHaveLength(0)
         expect((await store.getTask('task_1'))?.status).toBe('queued')
         expect((await store.getTask('task_1'))?.usage.inputTokens).toBe(0)
 
         // 成功路径：伴随字段（usage）与状态、事件一起落地
-        const applied = await store.transition('task_1', 'executing', event, 1, { usage })
+        const applied = await store.transition('task_1', 'executing', [event], 1, { usage })
         expect(applied.status).toBe('executing')
         expect(applied.usage.inputTokens).toBe(42)
         expect(await store.readAllEvents('task_1')).toHaveLength(1)

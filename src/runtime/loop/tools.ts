@@ -593,6 +593,7 @@ export async function* runToolBatch(
 
         if (control.kind === 'approval') {
           const approvalId = `apr_${sha256(`${rt.options.taskId}:${control.callId}`).slice(0, 12)}`
+          const expiresAt = new Date(control.startedAt.getTime() + 30 * 60_000).toISOString()
           await rt.deps.store.createApproval({
             id: approvalId,
             taskId: rt.options.taskId,
@@ -603,7 +604,7 @@ export async function* runToolBatch(
             policyVersion: control.outcome.approval.policyVersion,
             status: 'pending',
             requestedAt: control.startedAt.toISOString(),
-            expiresAt: new Date(control.startedAt.getTime() + 30 * 60_000).toISOString(),
+            expiresAt,
           })
           const awaiting = await saveCheckpoint(
             rt.deps,
@@ -625,6 +626,7 @@ export async function* runToolBatch(
             parameterHash: control.outcome.approval.parameterHash,
             reason: control.outcome.approval.reason,
             ...(approvalDetail ? { detail: approvalDetail } : {}),
+            expiresAt,
           })
           rt.deps.metrics.increment('policy.decision.ask')
           // 状态与事件统一交给 finish 在同一事务里落地；这里单独写一次
@@ -833,6 +835,7 @@ export async function* runToolBatch(
     /* ---- ⑦-a 需要审批：存下请求就退出，不阻塞 ---- */
     if (outcome.kind === 'approval') {
       const approvalId = `apr_${sha256(`${rt.options.taskId}:${callId}`).slice(0, 12)}`
+      const expiresAt = new Date(startedAt.getTime() + 30 * 60_000).toISOString()
       await rt.deps.store.createApproval({
         id: approvalId,
         taskId: rt.options.taskId,
@@ -843,7 +846,7 @@ export async function* runToolBatch(
         policyVersion: outcome.approval.policyVersion,
         status: 'pending',
         requestedAt: startedAt.toISOString(),
-        expiresAt: new Date(startedAt.getTime() + 30 * 60_000).toISOString(),
+        expiresAt,
       })
       batchResults.push({
         type: 'tool_result',
@@ -872,6 +875,7 @@ export async function* runToolBatch(
         parameterHash: outcome.approval.parameterHash,
         reason: outcome.approval.reason,
         ...(detail ? { detail } : {}),
+        expiresAt,
       })
       rt.deps.metrics.increment('policy.decision.ask')
 

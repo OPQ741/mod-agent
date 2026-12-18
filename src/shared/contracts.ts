@@ -434,7 +434,16 @@ export type ToolUseDecision = z.infer<typeof ToolUseDecisionSchema>
  * 不是工具结果，结果仍然只走 `tool.completed`。
  */
 export const TASK_EVENT_TYPES = [
+  /** 状态机细粒度迁移（14 态）：调试、审计与内部消费端使用。 */
   'task.status_changed',
+  /** 统一任务事件协议：任务行创建（与创建同事务写入，seq = 1）。 */
+  'task.created',
+  /** 统一任务事件协议：任务进入待执行队列（创建、resume 重新入队）。 */
+  'task.queued',
+  /** 统一任务事件协议：主循环开始或恢复执行（与 status_changed → executing 同事务）。 */
+  'task.started',
+  /** 统一任务事件协议：任务被暂停。 */
+  'task.paused',
   'task.plan_ready',
   /** 计划修订（v2 及以后）：步骤状态变了，是同一份计划的新版本。 */
   'task.plan_updated',
@@ -564,6 +573,9 @@ export interface RetryEventPayload {
  * CLI / TUI / 审计端用它收窄读取端。`payload` 若只有 `unknown`，
  * 字段名写错或读了不存在的字段都发现不了（`retry.api` 就因此漏过一次字段改名）。
  */
+/** `task.queued` 的入队原因；与 resume 的 status_changed reason 共用一套取值。 */
+export type TaskQueuedReason = 'created' | 'resume_requested' | 'recovered_after_process_exit'
+
 export interface TaskEventPayloads {
   'task.status_changed': {
     from?: TaskStatus | null
@@ -573,6 +585,10 @@ export interface TaskEventPayloads {
     openCalls?: number
     unknownOutcomes?: string[]
   }
+  'task.created': { title: string; mode: TaskMode; workspaceRoot: string }
+  'task.queued': { reason: TaskQueuedReason }
+  'task.started': { from: TaskStatus }
+  'task.paused': { from: TaskStatus }
   'task.plan_ready': PlanEventPayload
   'task.plan_updated': PlanEventPayload
   'tool.started': { callId: string; tool: string; risk: ToolRisk; detail?: string }
@@ -618,6 +634,8 @@ export interface TaskEventPayloads {
     reason: string
     /** 调用摘要（路径、命令或搜索词），让审批人先看清要操作什么。 */
     detail?: string
+    /** 审批超时时刻（ISO 8601）；跨端展示倒计时与判过期，与 approvals.expires_at 一致。 */
+    expiresAt: string
   }
   'approval.decided': {
     approvalId: string

@@ -34,7 +34,20 @@ interface TaskEvent<T = unknown> {
 }
 ```
 
-事件类型：`task.status_changed`、`task.plan_ready`、`task.plan_updated`、`tool.started`、`tool.progress`、`tool.completed`、`agent.message_delta`、`approval.required`、`approval.decided`、`file.changed`、`validation.started`、`validation.completed`、`checkpoint.created`、`task.warning`、`task.completed`、`task.failed`、`task.cancelled`、`retry.api`。
+事件类型：`task.status_changed`、`task.created`、`task.queued`、`task.started`、`task.paused`、`task.plan_ready`、`task.plan_updated`、`tool.started`、`tool.progress`、`tool.completed`、`agent.message_delta`、`approval.required`、`approval.decided`、`file.changed`、`validation.started`、`validation.completed`、`checkpoint.created`、`task.warning`、`task.completed`、`task.failed`、`task.cancelled`、`retry.api`。
+
+统一任务事件协议：CLI / Web / IDE / 移动端等客户端消费任务生命周期时，统一使用下面这组规范事件，与内部事件同表、同流，并和状态迁移在同一事务里落库（创建任务时任务行、`task.created`、`task.queued` 同事务）：
+
+| 事件                                                | 触发时机                                   | 载荷                                                                            |
+| --------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------- |
+| `task.created`                                      | 任务行创建（seq = 1）                      | `{ title, mode, workspaceRoot }`                                                |
+| `task.queued`                                       | 创建入队或 `resume` 重新入队               | `{ reason: 'created' \| 'resume_requested' \| 'recovered_after_process_exit' }` |
+| `task.started`                                      | 主循环开始或恢复执行（status → executing） | `{ from }`                                                                      |
+| `task.paused`                                       | 暂停生效                                   | `{ from }`                                                                      |
+| `task.completed` / `task.failed` / `task.cancelled` | 任务终态（既有事件）                       | 见下方载荷契约                                                                  |
+| `approval.required`                                 | 需要人工审批                               | 含 `approvalId` / `parameterHash` / `expiresAt`                                 |
+
+`task.status_changed` 保留为 14 态状态机的细粒度迁移记录（`planning` / `validating` / `repairing` 等中间态只在这里出现）。消费端用规范事件驱动任务状态展示，需要阶段细节时再读 `task.status_changed`，不要两套各计一次。`task.steered`（执行中调整方向）、`review.comment.created`（审查意见，依赖评审实体）、`goal.progress.updated`（目标进度，当前可由 `task.plan_ready` / `task.plan_updated` 推导）属于后续里程碑，尚未实现，不在当前事件白名单里。
 
 `task.plan_ready` 是首次提交，`task.plan_updated` 是同一份计划的修订（步骤状态推进或范围调整）：两者 payload 同形（`{ revision, steps, done, blocked, plan, planFilePath }`），消费端按类型区分"计划范围变了"与"计划在推进"，不靠比对 payload 猜。计划步骤自带 `status`（`pending` / `in_progress` / `done` / `blocked`），修订号随计划一起落检查点，`--resume` 之后接着数。
 
@@ -48,7 +61,7 @@ CLI 全屏 TUI 直接消费结构化 `TaskEvent`，不先把事件格式化成�
 - 单条正文上限 4000 字符，超出截断；完整输出只在 `tool.completed` 里，进度事件不承载结果；
 - 增量在离开内核前就脱敏（`redactSecrets`），因为这条路径直接通向终端与事件表，不经过"工具结果回灌模型"那一步的清洗。
 
-`tool.completed` 在失败时可带可选 `errorCode` / `errorMessage`：`errorMessage` 是脱敏、折叠空白并截断到 300 字符的人话原因，只供终端解释失败与给出修复建议，不回灌模型。载荷还可带 `detail`（与 `tool.started` 一致的路径/命令/搜索词摘要，供看板聚合读取与搜索）、`command`（命令类工具实际执行的命令，含 `test.run` 自动发现后的命令）与 `resultSummary`（命令成功时的短摘要，如 `42 tests passed`，不携带完整输出）；看板据此更新读取计数，终端据此显示 `$ <命令>  ✓ <结果摘要>`。`approval.required` 可带可选 `detail`（相对路径、命令或搜索词这类调用摘要，不含文件内容），审批提示复用同一条摘要，避免事件流和交互卡片各说一遍。审批等待（`awaiting_approval`）期间任务内已读表与计划模式状态保留，批准后恢复同一任务不会丢失“已读过哪些文件”的进度；但真正写盘前仍会校验 mtime，暂停期间的外部改动会被 `MTIME_CHANGED` 拦住。
+`tool.completed` 在失败时可带可选 `errorCode` / `errorMessage`：`errorMessage` 是脱敏、折叠空白并截断到 300 字符的人话原因，只供终端解释失败与给出修复建议，不回灌模型。载荷还可带 `detail`（与 `tool.started` 一致的路径/命令/搜索词摘要，供看板聚合读取与搜索）、`command`（命令类工具实际执行的命令，含 `test.run` 自动发现后的命令）与 `resultSummary`（命令成功时的短摘要，如 `42 tests passed`，不携带完整输出）；看板据此更新读取计数，终端据此显示 `$ <命令>  ✓ <结果摘要>`。`approval.required` 可带可选 `detail`（相对路径、命令或搜索词这类调用摘要，不含文件内容）与必填 `expiresAt`（与 `approvals.expires_at` 一致的 ISO 8601 时刻，供客户端展示倒计时、判定过期），审批提示复用同一条摘要，避免事件流和交互卡片各说一遍。审批等待（`awaiting_approval`）期间任务内已读表与计划模式状态保留，批准后恢复同一任务不会丢失“已读过哪些文件”的进度；但真正写盘前仍会校验 mtime，暂停期间的外部改动会被 `MTIME_CHANGED` 拦住。
 
 `file.changed` 记录"改了什么"：载荷是 `{ path, additions?, deletions?, diff? }`。diff 由 `patch/diff.ts` 从改动前后的内容算出，来源是写文件工具经 `ToolExecutionContext.trackChange` 上报的 before/after。它不走 `tool.output`，因为那里会原样进模型上下文，几百行 diff 会白白消耗 token。写入事件表前再经 `formatUnifiedDiffBounded()` 按 120 行 / 8 KB 双上限截断，超出时末尾显式写 `… 省略 N 行 diff`，避免读者把它当成完整改动。两个落点：交互 TUI 用它更新看板的改动步骤与最终摘要的文件列表和增删总计，不在运行中逐文件内联 diff（完整 diff 用 `/diff` 查看，`/diff --stat` 只看统计）；`--output-format text` 只多一段 `+N/-M` 统计，不打印 diff 正文（否则脚本按行解析会失败）。`cli/ui/diff.ts` 仍保留终端 diff 渲染工具供后续面板复用。
 
@@ -60,7 +73,8 @@ sequenceDiagram
     participant RT as Runtime
     participant ST as EventStream
     U->>RT: "修一下登录页偶发报错"
-    RT->>ST: task.status_changed(created)
+    RT->>ST: task.created / task.queued
+    RT->>ST: task.status_changed(queued → executing) / task.started
     RT->>ST: tool.started(repo.search_text)
     ST-->>RT: tool.completed(命中 3 个文件)
     RT->>ST: tool.started(repo.read_file)

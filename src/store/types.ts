@@ -130,8 +130,13 @@ export interface Store {
   readonly kind: 'memory' | 'sqlite'
 
   /* 任务 */
+  /**
+   * 创建任务。可附带首条/首几条事件（如 `task.created` + `task.queued`），
+   * 与任务行在同一事务里落库：避免崩溃后出现"有任务无创建事件"或反之。
+   */
   createTask(
     input: Omit<TaskState, 'stateVersion' | 'createdAt' | 'updatedAt' | 'messages'>,
+    events?: readonly TaskEvent[],
   ): Promise<TaskState>
   getTask(taskId: string): Promise<TaskState | undefined>
   /** 乐观锁更新：版本不匹配抛错，本次转换作废。 */
@@ -147,11 +152,14 @@ export interface Store {
   appendEvents(taskId: string, events: readonly TaskEvent[]): Promise<AppendResult>
   readEventsSince(taskId: string, seq: number): Promise<TaskEvent[]>
   readAllEvents(taskId: string): Promise<TaskEvent[]>
-  /** 同一事务内更新状态并追加事件。`patch` 携带须与状态一起落地的字段（如 `usage`）。 */
+  /**
+   * 同一事务内更新状态并追加事件（一条或多条，按 seq 顺序）。
+   * `patch` 携带须与状态一起落地的字段（如 `usage`）。
+   */
   transition(
     taskId: string,
     to: TaskStatus,
-    event: TaskEvent,
+    events: readonly TaskEvent[],
     expectedVersion: number,
     patch?: Partial<TaskState>,
   ): Promise<TaskState>

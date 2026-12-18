@@ -280,36 +280,62 @@ export class SqliteStore implements Store {
 
   async createTask(
     input: Omit<TaskState, 'stateVersion' | 'createdAt' | 'updatedAt' | 'messages'>,
+    events: readonly TaskEvent[] = [],
   ): Promise<TaskState> {
     const now = new Date().toISOString()
     this.assertOpen()
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      this.db
+        .prepare(
+          `INSERT INTO coding_tasks
+           (id, title, user_request, mode, status, state_version, workspace_root, base_commit,
+            worktree_ref, budget_json, usage_json, plan_version, current_checkpoint_id,
+            last_error_code, cancel_requested_at, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.id,
+          input.title,
+          input.userRequest,
+          input.mode,
+          input.status,
+          input.workspaceRoot,
+          input.baseCommit ?? null,
+          input.worktreeRef ?? null,
+          JSON.stringify(input.budget),
+          JSON.stringify(input.usage),
+          input.planVersion ?? null,
+          input.currentCheckpointId ?? null,
+          input.lastErrorCode ?? null,
+          input.cancelRequestedAt ?? null,
+          now,
+          now,
+        )
+      for (const event of events) this.insertEvent(input.id, event)
+      this.db.exec('COMMIT')
+    } catch (err) {
+      this.db.exec('ROLLBACK')
+      throw err
+    }
+    return this.requireTask(input.id)
+  }
+
+  /** 单条事件插入；调用方负责事务与 seq 唯一性校验（由表约束兜底）。 */
+  private insertEvent(taskId: string, event: TaskEvent): void {
     this.db
       .prepare(
-        `INSERT INTO coding_tasks
-         (id, title, user_request, mode, status, state_version, workspace_root, base_commit,
-          worktree_ref, budget_json, usage_json, plan_version, current_checkpoint_id,
-          last_error_code, cancel_requested_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO task_events (task_id, seq, event_type, payload_json, parent_call_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?)`,
       )
       .run(
-        input.id,
-        input.title,
-        input.userRequest,
-        input.mode,
-        input.status,
-        input.workspaceRoot,
-        input.baseCommit ?? null,
-        input.worktreeRef ?? null,
-        JSON.stringify(input.budget),
-        JSON.stringify(input.usage),
-        input.planVersion ?? null,
-        input.currentCheckpointId ?? null,
-        input.lastErrorCode ?? null,
-        input.cancelRequestedAt ?? null,
-        now,
-        now,
+        taskId,
+        event.seq,
+        event.type,
+        JSON.stringify(event.payload ?? {}),
+        event.parentCallId ?? null,
+        event.timestamp,
       )
-    return this.requireTask(input.id)
   }
 
   async getTask(taskId: string): Promise<TaskState | undefined> {
@@ -508,19 +534,7 @@ export class SqliteStore implements Store {
     this.db.exec('BEGIN IMMEDIATE')
     try {
       for (const event of events) {
-        this.db
-          .prepare(
-            `INSERT INTO task_events (task_id, seq, event_type, payload_json, parent_call_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?)`,
-          )
-          .run(
-            taskId,
-            event.seq,
-            event.type,
-            JSON.stringify(event.payload ?? {}),
-            event.parentCallId ?? null,
-            event.timestamp,
-          )
+        this.insertEvent(taskId, event)
         maxSeq = Math.max(maxSeq, event.seq)
       }
       this.db.exec('COMMIT')
@@ -547,11 +561,11 @@ export class SqliteStore implements Store {
     return rows.map(toEvent)
   }
 
-  /** 状态转换与事件追加在同一事务里。 */
+  /** 状态转换与事件追加在同一事务里；一次可追加多条（如 status_changed + 生命周期事件）。 */
   async transition(
     taskId: string,
     to: TaskStatus,
-    event: TaskEvent,
+    events: readonly TaskEvent[],
     expectedVersion: number,
     patch: Partial<TaskState> = {},
   ): Promise<TaskState> {
@@ -567,19 +581,7 @@ export class SqliteStore implements Store {
       if (this.applyUpdate(taskId, { ...patch, status: to }, current, expectedVersion) === 0) {
         throw new VersionConflictError(taskId, expectedVersion, current.stateVersion + 1)
       }
-      this.db
-        .prepare(
-          `INSERT INTO task_events (task_id, seq, event_type, payload_json, parent_call_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
-        )
-        .run(
-          taskId,
-          event.seq,
-          event.type,
-          JSON.stringify(event.payload ?? {}),
-          event.parentCallId ?? null,
-          event.timestamp,
-        )
+      for (const event of events) this.insertEvent(taskId, event)
       this.db.exec('COMMIT')
     } catch (err) {
       this.db.exec('ROLLBACK')

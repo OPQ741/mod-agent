@@ -147,6 +147,7 @@ describe('cli/render · 每类事件都有人读文案', () => {
           tool: 'command.run',
           parameterHash: 'h',
           reason: '写文件',
+          expiresAt: '2026-12-18T12:00:00.000Z',
         }),
       ),
     ).toBe('[审批] command.run 需要批准：写文件')

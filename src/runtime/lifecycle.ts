@@ -26,6 +26,7 @@ import type { PolicyEngine } from '../policy/engine'
 import type { Logger } from '../observability/logger'
 import type { Store } from '../store/types'
 import { mergeBudget } from './budget'
+import { EventSink } from './loop/events'
 import { canTransition, isResumable } from './state-machine'
 import { updateTaskWithRetry } from './task-write'
 
@@ -95,18 +96,33 @@ export class TaskLifecycle {
     this.deps.assertModelConfigured()
     const sanitized = stripInvisibleCharacters(input.userRequest)
     const taskId = newTaskId()
-    await this.store.createTask({
-      id: taskId,
-      title: input.title,
-      userRequest: sanitized.text,
-      mode: input.mode ?? this.settings.mode ?? 'plan',
-      status: 'queued',
-      workspaceRoot: this.workspaceRoot,
-      // 三层来源，后者覆盖前者：schema 默认值 → 配置文件 budget → 调用方显式预算。
-      budget: mergeBudget(DEFAULT_BUDGET, this.settings.budget, input.budget),
-      usage: createUsage(this.now().getTime()),
-    })
-    this.logger.info('task.created', { taskId, mode: input.mode })
+    const mode = input.mode ?? this.settings.mode ?? 'plan'
+    // 任务行与 task.created / task.queued 同事务落库：外部客户端从 seq=1 起就能
+    // 还原"任务已创建并进入队列"，不会出现任务已存在但事件流为空的状态。
+    const sink = new EventSink(this.store, taskId, 0)
+    const events = sink.reserveMany([
+      {
+        type: 'task.created',
+        payload: { title: input.title, mode, workspaceRoot: this.workspaceRoot },
+      },
+      { type: 'task.queued', payload: { reason: 'created' } },
+    ])
+    await this.store.createTask(
+      {
+        id: taskId,
+        title: input.title,
+        userRequest: sanitized.text,
+        mode,
+        status: 'queued',
+        workspaceRoot: this.workspaceRoot,
+        // 三层来源，后者覆盖前者：schema 默认值 → 配置文件 budget → 调用方显式预算。
+        budget: mergeBudget(DEFAULT_BUDGET, this.settings.budget, input.budget),
+        usage: createUsage(this.now().getTime()),
+      },
+      events,
+    )
+    for (const event of events) sink.commit(event)
+    this.logger.info('task.created', { taskId, mode })
     return taskId
   }
 
@@ -129,10 +145,9 @@ export class TaskLifecycle {
       })
       return
     }
-    await this.deps.appendEvent(taskId, 'task.status_changed', {
-      from: result.previous?.status ?? result.state.status,
-      to: 'paused',
-    })
+    const from = result.previous?.status ?? result.state.status
+    await this.deps.appendEvent(taskId, 'task.status_changed', { from, to: 'paused' })
+    await this.deps.appendEvent(taskId, 'task.paused', { from })
   }
 
   /**
@@ -264,13 +279,15 @@ export class TaskLifecycle {
             (!isResumable(current.status) && !INTERRUPTED_TASK_STATUSES.has(current.status)),
         },
       )
+      const queueReason = interrupted ? 'recovered_after_process_exit' : 'resume_requested'
       await this.deps.appendEvent(taskId, 'task.status_changed', {
         from: state.status,
         to: 'queued',
-        reason: interrupted ? 'recovered_after_process_exit' : 'resume_requested',
+        reason: queueReason,
         openCalls: openCalls.length,
         unknownOutcomes,
       })
+      await this.deps.appendEvent(taskId, 'task.queued', { reason: queueReason })
       keepLease = requeued.applied
       return { resumed: requeued.applied, openCalls: openCalls.length, unknownOutcomes }
     } finally {

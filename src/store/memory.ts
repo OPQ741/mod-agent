@@ -32,6 +32,7 @@ export class MemoryStore implements Store {
 
   async createTask(
     input: Omit<TaskState, 'stateVersion' | 'createdAt' | 'updatedAt' | 'messages'>,
+    events: readonly TaskEvent[] = [],
   ): Promise<TaskState> {
     const now = new Date().toISOString()
     const state: TaskState = {
@@ -47,6 +48,20 @@ export class MemoryStore implements Store {
     this.messages.set(state.id, [])
     this.checkpoints.set(state.id, [])
     this.artifacts.set(state.id, [])
+    if (events.length > 0) {
+      try {
+        await this.appendEvents(state.id, events)
+      } catch (err) {
+        // 与 SQLite 事务语义对齐：事件写不进去时任务行也不能留下
+        this.tasks.delete(state.id)
+        this.events.delete(state.id)
+        this.seqs.delete(state.id)
+        this.messages.delete(state.id)
+        this.checkpoints.delete(state.id)
+        this.artifacts.delete(state.id)
+        throw err
+      }
+    }
     return structuredClone(state)
   }
 
@@ -168,7 +183,7 @@ export class MemoryStore implements Store {
   async transition(
     taskId: string,
     to: TaskStatus,
-    event: TaskEvent,
+    events: readonly TaskEvent[],
     expectedVersion: number,
     patch: Partial<TaskState> = {},
   ): Promise<TaskState> {
@@ -181,7 +196,7 @@ export class MemoryStore implements Store {
     // 若先 append，updateTask 冲突后事件残留，重试会撞 seq 唯一约束。
     const next = await this.updateTask(taskId, { ...patch, status: to }, expectedVersion)
     try {
-      await this.appendEvents(taskId, [event])
+      await this.appendEvents(taskId, events)
     } catch (err) {
       this.tasks.set(taskId, current)
       throw err

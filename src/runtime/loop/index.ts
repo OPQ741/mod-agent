@@ -273,12 +273,13 @@ export async function* runTask(
         deps.store,
         options.taskId,
         status,
-        (observedFrom) =>
+        (observedFrom) => [
           sink.reserve('task.status_changed', { from: observedFrom, to: status, subtype }),
+        ],
         { stopIf: (current) => !assertSafeTransition(current.status, status), patch: { usage } },
       )
       if (written.applied) {
-        event = sink.commit(written.event)
+        event = written.events[0] ? sink.commit(written.events[0]) : undefined
       } else {
         deps.logger.warn('task.finish_write_abandoned', {
           taskId: options.taskId,
@@ -327,14 +328,17 @@ export async function* runTask(
       options.taskId,
       'executing',
       (observedFrom) =>
-        sink.reserve('task.status_changed', { from: observedFrom, to: 'executing' }),
+        sink.reserveMany([
+          { type: 'task.status_changed', payload: { from: observedFrom, to: 'executing' } },
+          { type: 'task.started', payload: { from: observedFrom } },
+        ]),
       {
         stopIf: (current) => isTerminalStatus(current.status) || current.status === 'cancelling',
         patch: { usage },
       },
     )
     if (started.applied) {
-      yield sink.commit(started.event)
+      for (const event of started.events) yield sink.commit(event)
     } else {
       deps.logger.warn('task.start_write_abandoned', {
         taskId: options.taskId,
@@ -355,7 +359,7 @@ export async function* runTask(
       deps.store,
       options.taskId,
       to,
-      (observedFrom) => sink.reserve('task.status_changed', { from: observedFrom, to }),
+      (observedFrom) => [sink.reserve('task.status_changed', { from: observedFrom, to })],
       // 重读后若已不允许转到 `to`（例如中途被取消），放弃而不是硬写
       { stopIf: (current) => !assertSafeTransition(current.status, to), patch: { usage } },
     )
@@ -373,7 +377,7 @@ export async function* runTask(
       return undefined
     }
     s.currentStatus = to
-    return written.event ? sink.commit(written.event) : undefined
+    return written.events[0] ? sink.commit(written.events[0]) : undefined
   }
 
   // 本轮生效的任务模式。plan 模式是动态状态：创建时是 plan 或模型中途

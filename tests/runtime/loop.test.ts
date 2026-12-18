@@ -662,7 +662,12 @@ describe('主循环 · 审批分支', () => {
 
     const required = events.find((e) => e.type === 'approval.required')
     expect(required).toBeDefined()
-    const payload = required!.payload as { approvalId: string; tool: string; parameterHash: string }
+    const payload = required!.payload as {
+      approvalId: string
+      tool: string
+      parameterHash: string
+      expiresAt: string
+    }
     expect(payload.tool).toBe('command.run')
     expect(payload.parameterHash.length).toBeGreaterThan(0)
 
@@ -670,6 +675,8 @@ describe('主循环 · 审批分支', () => {
     expect(approval?.status).toBe('pending')
     expect(approval?.toolName).toBe('command.run')
     expect(approval?.policyVersion).toBe(runtime.policyVersion())
+    // 跨端审批需要事件自带超时时刻，与 approvals 表一致
+    expect(payload.expiresAt).toBe(approval?.expiresAt)
 
     // 检查点必须落在这个状态上，否则恢复方不知道自己停在审批点
     expect((await runtime.store.latestCheckpoint(taskId))?.status).toBe('awaiting_approval')
@@ -1766,11 +1773,12 @@ describe('loop: 事件序号接库里最大值，不按事件条数续号', () =
       payload: { reason: 'seeded' },
       parentCallId: null,
     })
-    // 1 与 3：模拟"写入失败留下空洞"的历史。按条数续号会算出 3，直接撞已有行。
-    await runtime.store.appendEvents(taskId, [seed(1), seed(3)])
+    // 创建时已写入 seq 1/2（task.created / task.queued）；补 3 与 5 模拟"写入失败留下空洞"
+    // 的历史。按条数续号会算出 5，直接撞已有行。
+    await runtime.store.appendEvents(taskId, [seed(3), seed(5)])
 
     const { events } = await collect(runtime.run(taskId))
-    expect(Math.min(...events.map((event) => event.seq))).toBe(4)
+    expect(Math.min(...events.map((event) => event.seq))).toBe(6)
 
     const stored = await runtime.store.readAllEvents(taskId)
     expect(new Set(stored.map((event) => event.seq)).size).toBe(stored.length)

@@ -7,8 +7,8 @@
  * - **发了却没定义**：`approval.expired` 曾经就这样漏在类型定义之外，
  *   消费者按枚举写 switch 时永远走不到这条分支，而它确实会写进事件表。
  *
- * 这条测试扫描 `src/` 里的真实发事件调用点（`sink.emit` / `runtime.appendEvent`），
- * 两个方向都对一遍。
+ * 这条测试扫描 `src/` 里的真实发事件调用点（`sink.emit` / `sink.reserve` / `reserveMany` 条目 /
+ * `runtime.appendEvent`），两个方向都对一遍。
  */
 
 import { promises as fs } from 'node:fs'
@@ -40,6 +40,10 @@ async function collectEmittedTypes(): Promise<Set<string>> {
     /\.emit\(\s*["']([a-z][a-z0-9_]*\.[a-z0-9_]+)["']/g,
     // appendEvent(taskId, "task.cancelled", …)
     /appendEvent\(\s*[^,\n]+,\s*["']([a-z][a-z0-9_]*\.[a-z0-9_]+)["']/g,
+    // sink.reserve("task.status_changed", …)
+    /\.reserve\(\s*["']([a-z][a-z0-9_]*\.[a-z0-9_]+)["']/g,
+    // reserveMany([{ type: "task.created", payload: … }]) —— 与状态迁移同事务的多事件
+    /\{\s*type:\s*["']([a-z][a-z0-9_]*\.[a-z0-9_]+)["']/g,
   ]
   for (const file of sources) {
     const text = await fs.readFile(file, 'utf8')
