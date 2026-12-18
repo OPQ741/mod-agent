@@ -17,14 +17,16 @@ pnpm run eval
 `pnpm run eval` 走 `--script` 离线回放，不经过 HTTP 与 Provider 协议适配层。`mock-llm/` 用一个本地 HTTP 服务模拟大模型接口，覆盖这段链路：
 
 ```bash
-pnpm run eval:mock                 # 构建后跑 35 个场景；同样离线、不需要真实 API Key
+pnpm run eval:mock                 # 构建后跑 45 个场景；同样离线、不需要真实 API Key
 node evals/mock-llm/run.mjs --only=permission   # dist 已构建时只跑名称匹配的场景
 node evals/mock-llm/run.mjs --concurrency=1     # 串行执行（默认并发 4）
 ```
 
-- `server.mjs`：Mock 大模型服务，同时兼容 OpenAI（`/v1/chat/completions`）与 Anthropic（`/v1/messages`），支持 SSE 流式、非流式、工具调用分片、鉴权校验（错误 Key 返回 401）与 429 限流注入。默认剧本按请求里已有的 assistant 轮次推进：`repo.read_file` → `repo.edit_file` → 最终文本；也可以用 `scenario`（独立运行为 `--scenario <file>`）传入自定义 turn 数组，逐轮返回 `{"tool":"...","input":{...}}` / `{"text":"..."}` / `{"type":"error","status":429,...}`，`{{root}}` 会替换成工作区绝对路径。
-- `run.mjs`：runner。逐场景真实执行 `node dist/cli/main.js`，虚拟 Key 只通过环境变量或临时 HOME 的 `~/.mod/credentials.json` 注入，每个场景独立工作区与 HOME；逐场景流式打印彩色进度（✔/✘、耗时、mock 请求数），失败时直接列出断言差异。所有产物（各场景工作区、CLI stdout/stderr、mock 请求日志、`report.json`）统一落在仓库 `artifacts/eval-mock/`（已 gitignore）；加 `--json` 可把报告同时打到 stdout。
-- 覆盖范围：前 7 个场景用命令行参数覆盖模型配置；第 8–35 个场景只写临时 `~/.mod/settings.json`（`activeProfile` + `profiles`）与 `credentials.json`，验证 mock 档案、`--settings` 分层覆盖、权限规则 `allow` / `deny` / `ask`、`default` / `acceptEdits` / `plan` / `ask` / `dontAsk` / `bypassPermissions`、计划模式与 `tool_search` 延迟工具、命令审批、路径逃逸、bypass-immune、只读工具组（list/search/symbols/definition/impact）、`write_file`、`edit_file`、`test.run`、Git 工具闭环、预算 `maxRounds`、`models test --probe` / `models list` / `config validate` / `trust` / `untrust` 子命令与 `--worktree` 隔离。
+- `server.mjs`：Mock 大模型服务，同时兼容 OpenAI（`/v1/chat/completions`）与 Anthropic（`/v1/messages`），支持 SSE 流式、非流式、工具调用分片、鉴权校验（错误 Key 返回 401）与 429 限流注入。默认剧本按请求里已有的 assistant 轮次推进：`repo.read_file` → `repo.edit_file` → 最终文本；也可以用 `scenario`（独立运行为 `--scenario <file>`）传入自定义 turn 数组，逐轮返回 `{"tool":"...","input":{...}}` / `{"text":"..."}` / `{"type":"error","status":429,...}`，`{{root}}` 会替换成工作区绝对路径。支持 `routes` 按请求内容分流（子 Agent、上下文摘要等）：`[{ match(body, { assistantTurns }), scenario|turns, sequential? }]`，`sequential: true` 时按服务端计数推进剧本，适合历史被折叠后 assistant 轮次不再单调递增的场景。
+- `mcp-stdio-server.mjs`：供 MCP 场景使用的轻量 stdio 对端（`initialize` / `tools/list` / `tools/call`，提供 `echo` 工具返回 `ECHO:<text>`），把收发消息记录到 `MCP_PROBE_FILE`，用于断言真实线协议往返。
+- `run.mjs`：runner。逐场景真实执行 `node dist/cli/main.js`，虚拟 Key 只通过环境变量或临时 HOME 的 `~/.mod/credentials.json` 注入，每个场景独立工作区与 HOME；逐场景流式打印彩色进度（✔/✘、耗时、mock 请求数），失败时直接列出断言差异。所有产物（各场景工作区、CLI stdout/stderr、mock 请求日志、MCP 探针日志、`report.json`）统一落在仓库 `artifacts/eval-mock/`（已 gitignore）；加 `--json` 可把报告同时打到 stdout。
+- 覆盖范围：前 7 个场景用命令行参数覆盖模型配置；第 8–45 个场景只写临时 `~/.mod/settings.json`（`activeProfile` + `profiles` 等）与 `credentials.json`，验证 mock 档案、`--settings` 分层覆盖、权限规则 `allow` / `deny` / `ask`、`default` / `acceptEdits` / `plan` / `ask` / `dontAsk` / `bypassPermissions`、计划模式与 `tool_search` 延迟工具、命令审批、路径逃逸、bypass-immune、只读工具组（list/search/symbols/definition/impact）、`write_file`、`edit_file`、`test.run`、Git 工具闭环、预算 `maxRounds`、`--max-cost`（`error_max_budget_usd`）、`models test --probe` / `models list` / `config validate` / `trust` / `untrust` 子命令、`--worktree` 隔离、`--resume` / `--continue` 任务恢复、`agent.spawn` 只读子 Agent、上下文压缩（折叠 + LLM 摘要）、项目技能（`.mod/skills`）与延迟激活、MCP stdio 服务（信任指纹放行 / 未信任拒绝）、插件 bundle（`plugin.json` 的技能与 MCP）以及 REPL 非 TTY 优雅退出。
+- 不在本层覆盖：进程内 hooks API（无 settings 配置入口）由 `tests/tools/hooks.test.ts` 覆盖；真实 TTY 下的 REPL / TUI 交互由 `tests/cli/cli-repl.test.ts`、`tests/cli/tui.test.ts` 覆盖；Docker 沙箱后端（需要 Docker 守护进程）由 `tests/sandbox/` 的真机开关用例覆盖。
 - `demo-scenario.json`：独立运行时的剧本示例（`read_file` → `edit_file` → 最终文本）。
 
 ### 配置到本机 `~/.mod/settings.json` 手动使用

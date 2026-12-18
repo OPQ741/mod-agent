@@ -17,6 +17,8 @@
  *   { "tool": "repo.read_file", "input": { ... }, "id": "call_1" }   // 或 { type: 'tool_call', name, input }
  *   { "text": "最终回答" }                                            // 或 { type: 'text', text }
  *   { "type": "error", "status": 429, "message": "rate limited" }     // 注入 HTTP 错误
+ * 需要按请求内容分流时（子 Agent 独立会话、上下文压缩摘要请求）传 `routes`：
+ *   [{ match: (body) => boolean, scenario: [...] }]  // 命中后按该剧本内的 assistant 轮次推进
  * 这样同一个 mock 服务可以驱动任意工具调用、权限拒绝、路径逃逸等 e2e 场景。
  *
  * 鉴权：OpenAI 校验 `Authorization: Bearer <apiKey>`，Anthropic 校验 `x-api-key: <apiKey>`；
@@ -91,6 +93,25 @@ export function startMockServer(options = {}) {
   const scenario = Array.isArray(options.scenario)
     ? options.scenario.map((turn, index) => normalizeTurn(turn, index))
     : null
+  // 可选路由：按请求内容分流到不同剧本（子 Agent 请求、上下文摘要请求等）。
+  // 规则顺序即优先级；match 命中后按该剧本内的 assistant 轮次推进。
+  const routes = Array.isArray(options.routes)
+    ? options.routes.map((route, index) => {
+        if (!route || typeof route.match !== 'function') {
+          throw new Error(`mock routes[${index}] needs a match(body) function`)
+        }
+        const turns = Array.isArray(route.scenario) ? route.scenario : route.turns
+        if (!Array.isArray(turns) || turns.length === 0) {
+          throw new Error(`mock routes[${index}] needs a non-empty scenario/turns array`)
+        }
+        return {
+          match: route.match,
+          turns: turns.map((turn, i) => normalizeTurn(turn, i)),
+          sequential: route.sequential === true,
+          served: 0,
+        }
+      })
+    : []
   const targetFile = path.join(workspace, 'src', 'math.js')
 
   /** @type {Array<Record<string, unknown>>} */
@@ -114,24 +135,40 @@ export function startMockServer(options = {}) {
     }
   }
 
+  /** 从剧本里按 assistant 轮次取 turn：超出后重复最后一个（方便测预算/循环）。 */
+  function materializeTurn(turns, assistantTurns) {
+    const turn = turns[Math.min(assistantTurns, turns.length - 1)]
+    if (turn.kind === 'tool_call') {
+      return {
+        kind: 'tool_call',
+        call: {
+          id: turn.call.id ?? `call_mock_${assistantTurns + 1}`,
+          name: turn.call.name,
+          input: turn.call.input,
+        },
+      }
+    }
+    return turn
+  }
+
   function planTurn(body) {
     const messages = Array.isArray(body.messages) ? body.messages : []
     const assistantTurns = messages.filter((m) => m?.role === 'assistant').length
 
+    for (const route of routes) {
+      if (route.match(body, { assistantTurns })) {
+        let index = assistantTurns
+        if (route.sequential) {
+          index = route.served
+          route.served += 1
+        }
+        return materializeTurn(route.turns, index)
+      }
+    }
+
     // 显式传入剧本：按 assistant 轮次取对应 turn，超出后重复最后一个（方便测预算/循环）。
     if (scenario && scenario.length > 0) {
-      const turn = scenario[Math.min(assistantTurns, scenario.length - 1)]
-      if (turn.kind === 'tool_call') {
-        return {
-          kind: 'tool_call',
-          call: {
-            id: turn.call.id ?? `call_mock_${assistantTurns + 1}`,
-            name: turn.call.name,
-            input: turn.call.input,
-          },
-        }
-      }
-      return turn
+      return materializeTurn(scenario, assistantTurns)
     }
 
     const fixed = readTarget().includes('return a + b')

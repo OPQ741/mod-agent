@@ -17,6 +17,7 @@
  * 逐场景流式打印进度；失败退出码 1。
  */
 import { spawn, spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -27,6 +28,7 @@ const here = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(here, '..', '..')
 const cliEntry = path.join(repoRoot, 'dist', 'cli', 'main.js')
 const artifactsDir = path.join(repoRoot, 'artifacts', 'eval-mock')
+const mcpFixtureEntry = path.join(repoRoot, 'evals', 'mock-llm', 'mcp-stdio-server.mjs')
 const API_KEY = 'sk-mock-mod-agent-1234567890'
 
 const BUGGY_MATH = `export function add(a, b) {
@@ -258,6 +260,72 @@ const DENIED_EDIT_TURNS = [
 const TOUCH_SCRIPT = `import { writeFileSync } from "node:fs"
 writeFileSync("out.txt", "ok\\n")
 `
+
+const COMPACT_README = `# Mock Lab
+
+${'lorem ipsum dolor sit amet consectetur adipiscing elit\n'.repeat(40)}`
+
+/** 用户级配置落盘：settings.json + credentials.json（测试永远用临时 HOME）。 */
+function writeUserConfig(home, settings, credentials) {
+  if (!settings && !credentials) return
+  const dir = path.join(home, '.mod')
+  fs.mkdirSync(dir, { recursive: true })
+  if (settings) {
+    fs.writeFileSync(
+      path.join(dir, 'settings.json'),
+      `${JSON.stringify(settings, null, 2)}\n`,
+      'utf8',
+    )
+  }
+  if (credentials) {
+    fs.writeFileSync(
+      path.join(dir, 'credentials.json'),
+      `${JSON.stringify(credentials, null, 2)}\n`,
+      'utf8',
+    )
+  }
+}
+
+/** MCP 测试对端的配置：指向 evals/mock-llm/mcp-stdio-server.mjs，探针落场景目录。 */
+function mockMcpServer(caseDir) {
+  return {
+    transport: 'stdio',
+    command: process.execPath,
+    args: [mcpFixtureEntry],
+    env: { MCP_PROBE_FILE: path.join(caseDir, 'mcp-probe.jsonl') },
+  }
+}
+
+function stableValue(value) {
+  if (Array.isArray(value)) return value.map(stableValue)
+  if (typeof value !== 'object' || value === null) return value
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, stableValue(value[key])]),
+  )
+}
+
+/**
+ * 复刻 src/mcp/trust.ts 的配置指纹（sha256 of stable JSON）：
+ * Zod 解析后的 stdio 配置含默认 args/env/timeoutMs，指纹按展开后的有效配置计算。
+ */
+function mcpTrustEntry(workspace, serverName, config) {
+  const effective = { transport: 'stdio', args: [], env: {}, timeoutMs: 10000, ...config }
+  const fingerprint = crypto
+    .createHash('sha256')
+    .update(JSON.stringify(stableValue({ serverName, config: effective })))
+    .digest('hex')
+  return { workspaceRoot: fs.realpathSync(workspace), serverName, fingerprint }
+}
+
+/** 从 stream-json 输出里解析事件行。 */
+function parseEventLines(text) {
+  return text
+    .split('\n')
+    .map((line) => tryParseJson(line.trim()))
+    .filter((event) => event !== undefined)
+}
 
 /* ------------------------------- 场景 ------------------------------- */
 
@@ -1585,13 +1653,691 @@ const scenarios = [
       )
     },
   },
+  {
+    name: '36-resume-from-approval',
+    // 首次运行停在审批点（awaiting_approval），改配置去掉 ask 规则后用 --resume <task_id> 继续完成
+    turns: [
+      { tool: 'repo.read_file', input: { path: '{{root}}/src/math.js' } },
+      {
+        tool: 'repo.edit_file',
+        input: {
+          path: '{{root}}/src/math.js',
+          oldString: 'return a - b',
+          newString: 'return a + b',
+        },
+      },
+      { tool: 'repo.read_file', input: { path: '{{root}}/src/math.js' } },
+      {
+        tool: 'repo.edit_file',
+        input: {
+          path: '{{root}}/src/math.js',
+          oldString: 'return a - b',
+          newString: 'return a + b',
+        },
+      },
+      { text: '恢复后已修复 src/math.js。' },
+    ],
+    settings: (ctx) =>
+      mockProfileSettings(ctx.baseUrl, {
+        permissions: { allow: [], ask: ['repo.edit_file'], deny: [] },
+      }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    async after(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 2,
+        `首次运行应停在审批点（退出码 2），实际 ${ctx.code}；stderr=${ctx.stderr.slice(-400)}`,
+      )
+      expect(
+        failures,
+        ctx.json?.subtype === 'approval_required',
+        `首次运行 subtype 应为 approval_required：${ctx.json?.subtype}`,
+      )
+      expect(failures, ctx.mathJs.includes('return a - b'), `审批前不应修改文件：${ctx.mathJs}`)
+      const taskId = ctx.json?.task_id
+      expect(failures, typeof taskId === 'string' && taskId.length > 0, `缺少 task_id：${taskId}`)
+      if (typeof taskId !== 'string' || taskId.length === 0) return
+
+      writeUserConfig(ctx.home, mockProfileSettings(ctx.baseUrl), { mock: API_KEY })
+      const resumed = await runCli(
+        ['-C', ctx.workspace, '--resume', taskId, '--bare', '--output-format', 'json', '--no-tui'],
+        { cwd: ctx.workspace, env: baseEnv(ctx.home) },
+      )
+      fs.writeFileSync(path.join(ctx.caseDir, 'resume-stdout.txt'), resumed.stdout, 'utf8')
+      fs.writeFileSync(path.join(ctx.caseDir, 'resume-stderr.txt'), resumed.stderr, 'utf8')
+      const resumedJson = tryParseJson(resumed.stdout)
+      expect(
+        failures,
+        resumed.code === 0,
+        `--resume 退出码应为 0，实际 ${resumed.code}；stderr=${resumed.stderr.slice(-400)}`,
+      )
+      expect(
+        failures,
+        resumedJson?.subtype === 'success',
+        `--resume subtype 应为 success：${resumedJson?.subtype}`,
+      )
+      expect(
+        failures,
+        resumedJson?.task_id === taskId,
+        `--resume 应沿用原任务 id：${resumedJson?.task_id} != ${taskId}`,
+      )
+      expect(
+        failures,
+        String(resumedJson?.result ?? '').includes('恢复后已修复'),
+        `--resume result 不对：${resumedJson?.result}`,
+      )
+      expect(
+        failures,
+        (ctx.read('src/math.js') ?? '').includes('return a + b'),
+        `--resume 后 math.js 应已修复：${ctx.read('src/math.js')}`,
+      )
+      expect(
+        failures,
+        ctx.requests.length === 5,
+        `两次运行合计应有 5 次 mock 请求：${ctx.requests.length}`,
+      )
+      const resumedRequestText = JSON.stringify(ctx.requests[2]?.body.messages ?? [])
+      expect(
+        failures,
+        resumedRequestText.includes('Approval required'),
+        '--resume 的模型请求应带上首次运行的审批结果上下文',
+      )
+    },
+  },
+  {
+    name: '37-continue-latest-task',
+    // --continue：不传任务 id，自动找到同工作区最新未终止任务（awaiting_approval）继续
+    turns: [
+      { tool: 'repo.read_file', input: { path: '{{root}}/src/math.js' } },
+      {
+        tool: 'repo.edit_file',
+        input: {
+          path: '{{root}}/src/math.js',
+          oldString: 'return a - b',
+          newString: 'return a + b',
+        },
+      },
+      { tool: 'repo.read_file', input: { path: '{{root}}/src/math.js' } },
+      {
+        tool: 'repo.edit_file',
+        input: {
+          path: '{{root}}/src/math.js',
+          oldString: 'return a - b',
+          newString: 'return a + b',
+        },
+      },
+      { text: '继续任务后已修复 src/math.js。' },
+    ],
+    settings: (ctx) =>
+      mockProfileSettings(ctx.baseUrl, {
+        permissions: { allow: [], ask: ['repo.edit_file'], deny: [] },
+      }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    async after(ctx, failures) {
+      expect(failures, ctx.code === 2, `首次运行退出码应为 2，实际 ${ctx.code}`)
+      expect(
+        failures,
+        ctx.json?.subtype === 'approval_required',
+        `首次运行 subtype 应为 approval_required：${ctx.json?.subtype}`,
+      )
+      const taskId = ctx.json?.task_id
+      if (typeof taskId !== 'string' || taskId.length === 0) {
+        failures.push(`缺少 task_id：${taskId}`)
+        return
+      }
+      writeUserConfig(ctx.home, mockProfileSettings(ctx.baseUrl), { mock: API_KEY })
+      const continued = await runCli(
+        ['-C', ctx.workspace, '--continue', '--bare', '--output-format', 'json', '--no-tui'],
+        { cwd: ctx.workspace, env: baseEnv(ctx.home) },
+      )
+      fs.writeFileSync(path.join(ctx.caseDir, 'continue-stdout.txt'), continued.stdout, 'utf8')
+      fs.writeFileSync(path.join(ctx.caseDir, 'continue-stderr.txt'), continued.stderr, 'utf8')
+      const continuedJson = tryParseJson(continued.stdout)
+      expect(
+        failures,
+        continued.code === 0,
+        `--continue 退出码应为 0，实际 ${continued.code}；stderr=${continued.stderr.slice(-400)}`,
+      )
+      expect(
+        failures,
+        continuedJson?.subtype === 'success',
+        `--continue subtype 应为 success：${continuedJson?.subtype}`,
+      )
+      expect(
+        failures,
+        continuedJson?.task_id === taskId,
+        `--continue 应接在原任务上：${continuedJson?.task_id} != ${taskId}`,
+      )
+      expect(
+        failures,
+        continued.stderr.includes('继续任务') && continued.stderr.includes(taskId),
+        `stderr 应提示继续的任务 id：${continued.stderr.slice(-300)}`,
+      )
+      expect(
+        failures,
+        (ctx.read('src/math.js') ?? '').includes('return a + b'),
+        `--continue 后 math.js 应已修复：${ctx.read('src/math.js')}`,
+      )
+      expect(
+        failures,
+        String(continuedJson?.result ?? '').includes('继续任务后已修复'),
+        `--continue result 不对：${continuedJson?.result}`,
+      )
+    },
+  },
+  {
+    name: '38-subagent-spawn-readonly',
+    // agent.spawn：子 Agent 走独立只读会话（mode=plan、无写工具）；mock 用 routes 区分父子请求
+    turns: [
+      { tool: 'agent.spawn', input: { task: '侦察 src/math.js', maxRounds: 4 } },
+      { text: '父任务已汇总子任务侦察结果。' },
+    ],
+    routes: () => [
+      {
+        match: (body) => {
+          const names = (body.tools ?? []).map((tool) => tool.function?.name ?? tool.name)
+          return !names.includes('repo.edit_file')
+        },
+        scenario: [
+          { tool: 'repo.read_file', input: { path: '{{root}}/src/math.js' } },
+          { text: '子任务结论：src/math.js 的 add 返回 a - b。' },
+        ],
+      },
+    ],
+    settings: (ctx) =>
+      mockProfileSettings(ctx.baseUrl, {
+        permissions: { allow: ['agent.spawn'], ask: [], deny: [] },
+      }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.json?.subtype === 'success',
+        `subtype 应为 success：${ctx.json?.subtype}`,
+      )
+      expect(failures, ctx.requests.length === 4, `应有 4 次 mock 请求：${ctx.requests.length}`)
+      const childFirst = ctx.requests[1]
+      const childTools = (childFirst?.body.tools ?? []).map((t) => t.function?.name ?? t.name)
+      expect(
+        failures,
+        !childTools.includes('repo.edit_file') && !childTools.includes('agent.spawn'),
+        `子 Agent 工具表应只有只读工具：${childTools.join(',')}`,
+      )
+      expect(
+        failures,
+        JSON.stringify(childFirst?.body.messages ?? []).includes('mode: plan'),
+        '子 Agent 请求的环境块应标记 mode: plan',
+      )
+      const childResult = String(ctx.requests[2]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        childResult.includes('return a - b'),
+        `子 Agent 应读到 math.js 内容：${childResult.slice(0, 200)}`,
+      )
+      const parentResult = String(ctx.requests[3]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        parentResult.includes('"status": "completed"') && parentResult.includes('"childTaskId"'),
+        `父任务应收到子任务完成结果：${parentResult.slice(0, 300)}`,
+      )
+      expect(
+        failures,
+        parentResult.includes('子任务结论'),
+        `父任务工具结果应包含子任务 summary：${parentResult.slice(0, 300)}`,
+      )
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('父任务已汇总'),
+        `result 不对：${ctx.json?.result}`,
+      )
+      expect(failures, ctx.mathJs.includes('return a - b'), '只读子任务不应修改文件')
+    },
+  },
+  {
+    name: '39-context-compaction',
+    // 上下文压缩：小窗口 + 低阈值触发规则折叠，必要时调用 LLM 摘要（mock routes 应答摘要请求）
+    files: { 'README.md': COMPACT_README },
+    routes: () => [
+      {
+        match: (body) => {
+          const system = (body.messages ?? []).find((m) => m.role === 'system')
+          const text =
+            typeof system?.content === 'string' ? system.content : JSON.stringify(system ?? '')
+          return text.includes('You compress an AI coding agent')
+        },
+        scenario: [{ text: '摘要：已确认 README.md 包含 Mock Lab 说明。' }],
+      },
+      {
+        // 折叠/摘要会缩短主会话历史，assistant 消息数不再单调递增，改用服务端计数推进剧本
+        sequential: true,
+        match: () => true,
+        scenario: [
+          ...Array.from({ length: 8 }, () => ({
+            tool: 'repo.read_file',
+            input: { path: '{{root}}/README.md' },
+          })),
+          { text: '多次读取后完成任务。' },
+        ],
+      },
+    ],
+    settings: (ctx) =>
+      mockProfileSettings(ctx.baseUrl, {
+        profiles: {
+          mock: {
+            provider: 'openai-compat',
+            model: 'mock-gpt',
+            baseUrl: `${ctx.baseUrl}/v1`,
+            authRequired: true,
+            allowPrivateNetwork: true,
+            contextWindowTokens: 1500,
+          },
+        },
+        limits: { compactionThreshold: 0.2 },
+      }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => [
+      '-C',
+      ctx.workspace,
+      '-p',
+      '多次读取 README.md 并总结',
+      '--bare',
+      '--output-format',
+      'stream-json',
+      '--no-tui',
+    ],
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-400)}`,
+      )
+      const events = parseEventLines(ctx.stdout)
+      const warnings = events
+        .filter((event) => event.type === 'task.warning')
+        .map((event) =>
+          event.payload && typeof event.payload === 'object' ? event.payload : event,
+        )
+      const compactions = warnings.filter((payload) => payload.reason === 'context_compacted')
+      expect(failures, compactions.length > 0, '应至少发出一次 context_compacted 事件')
+      expect(
+        failures,
+        compactions.some((item) => item.folded > 0),
+        `应有规则折叠（folded > 0）：${JSON.stringify(compactions.slice(0, 3))}`,
+      )
+      expect(
+        failures,
+        compactions.some((item) => item.summarized === true),
+        `应调用摘要器并标记 summarized：${JSON.stringify(compactions.slice(0, 3))}`,
+      )
+      const summaryRequests = ctx.requests.filter((request) =>
+        JSON.stringify(request.body.messages ?? []).includes('You compress an AI coding agent'),
+      )
+      expect(failures, summaryRequests.length > 0, '应至少发出一次摘要请求')
+      const finalEvent = events.find((event) => event.type === 'result')
+      expect(
+        failures,
+        finalEvent?.subtype === 'success',
+        `最终结果应为 success：${JSON.stringify(finalEvent)}`,
+      )
+      expect(
+        failures,
+        String(finalEvent?.result ?? '').includes('多次读取后完成任务'),
+        `最终文本不对：${finalEvent?.result}`,
+      )
+      expect(failures, ctx.mathJs.includes('return a - b'), '只读场景不应改动 math.js')
+    },
+  },
+  {
+    name: '40-budget-max-cost-usd',
+    // --max-cost：定价拉高后第二次请求后成本超限；验收失败回循环顶部被预算门禁拦下，报 error_max_budget_usd
+    turns: [
+      { tool: 'repo.write_file', input: { path: '{{root}}/notes.txt', content: 'hello\n' } },
+      { text: '我已修复 src/math.js' },
+    ],
+    settings: (ctx) =>
+      mockProfileSettings(ctx.baseUrl, {
+        profiles: {
+          mock: {
+            provider: 'openai-compat',
+            model: 'mock-gpt',
+            baseUrl: `${ctx.baseUrl}/v1`,
+            authRequired: true,
+            allowPrivateNetwork: true,
+            pricing: { inputUsdPerMTok: 100, outputUsdPerMTok: 100 },
+          },
+        },
+        permissionMode: 'bypassPermissions',
+        permissions: { allow: ['test.run'], ask: [], deny: [] },
+      }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => [
+      '-C',
+      ctx.workspace,
+      '-p',
+      '修复 src/math.js',
+      '--output-format',
+      'json',
+      '--no-tui',
+      '--max-cost',
+      '0.5',
+    ],
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 1,
+        `退出码应为 1（预算耗尽），实际 ${ctx.code}；stderr=${ctx.stderr.slice(-400)}`,
+      )
+      expect(failures, ctx.json?.is_error === true, 'json 输出应标记 is_error')
+      expect(
+        failures,
+        ctx.json?.subtype === 'error_max_budget_usd',
+        `subtype 应为 error_max_budget_usd：${ctx.json?.subtype}`,
+      )
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('Budget exceeded on costUsd'),
+        `result 应说明成本超限：${ctx.json?.result}`,
+      )
+      expect(
+        failures,
+        typeof ctx.json?.total_cost_usd === 'number' && ctx.json.total_cost_usd > 0.5,
+        `total_cost_usd 应超过 0.5：${ctx.json?.total_cost_usd}`,
+      )
+      expect(failures, ctx.requests.length === 2, `应有 2 次 mock 请求：${ctx.requests.length}`)
+      expect(
+        failures,
+        ctx.read('notes.txt') === 'hello\n',
+        `首轮 write_file 应已落盘：${JSON.stringify(ctx.read('notes.txt'))}`,
+      )
+      expect(failures, ctx.mathJs.includes('return a - b'), '未修复的 math.js 应保持原样')
+    },
+  },
+  {
+    name: '41-skills-project-activate',
+    // 项目技能发现（.mod/skills）→ 系统提示词带技能索引 → tool_search 激活 → skill.<slug> 读正文
+    files: {
+      '.mod/skills/demo-skill/SKILL.md':
+        '---\nname: demo-skill\ndescription: Demo skill for mock e2e\nwhen: when user says demo\n---\n# Demo Skill\n\nDo the demo thing.\n',
+    },
+    turns: [
+      { tool: 'tool_search', input: { query: 'demo-skill' } },
+      { tool: 'skill.demo-skill', input: {} },
+      { text: '已按 demo-skill 完成。' },
+    ],
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => [
+      '-C',
+      ctx.workspace,
+      '-p',
+      '使用 demo-skill 执行任务',
+      '--output-format',
+      'json',
+      '--no-tui',
+      '--no-validation',
+    ],
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-500)}`,
+      )
+      expect(
+        failures,
+        ctx.json?.subtype === 'success',
+        `subtype 应为 success：${ctx.json?.subtype}`,
+      )
+      const firstPrompt = JSON.stringify(ctx.requests[0]?.body.messages ?? [])
+      expect(
+        failures,
+        firstPrompt.includes('demo-skill') && firstPrompt.includes('Demo skill for mock e2e'),
+        '首轮请求应包含技能索引（名称与描述）',
+      )
+      const searchResult = String(ctx.requests[1]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        searchResult.includes('skill.demo-skill') && searchResult.includes('activated'),
+        `tool_search 应激活 skill.demo-skill：${searchResult.slice(0, 200)}`,
+      )
+      const skillResult = String(ctx.requests[2]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        skillResult.includes('Do the demo thing.') && skillResult.includes('"source": "project"'),
+        `skill 工具应返回正文与来源：${skillResult.slice(0, 300)}`,
+      )
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('已按 demo-skill 完成'),
+        `result 不对：${ctx.json?.result}`,
+      )
+    },
+  },
+  {
+    name: '42-mcp-stdio-server',
+    // MCP：信任指纹放行 → 真实 stdio 握手/tools.list/tools/call → tool_search 激活 → untrusted 包装回传
+    turns: [
+      { tool: 'tool_search', input: { query: 'echo' } },
+      { tool: 'mcp.demo.echo', input: { text: 'hello-mcp' } },
+      { text: 'MCP 工具调用完成。' },
+    ],
+    settings: (ctx) => {
+      const config = mockMcpServer(ctx.caseDir)
+      return mockProfileSettings(ctx.baseUrl, {
+        permissions: { allow: ['mcp.demo.echo'], ask: [], deny: [] },
+        mcpServers: { demo: config },
+        trust: { workspaces: [], entries: [mcpTrustEntry(ctx.workspace, 'demo', config)] },
+      })
+    },
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-600)}`,
+      )
+      expect(
+        failures,
+        ctx.json?.subtype === 'success',
+        `subtype 应为 success：${ctx.json?.subtype}`,
+      )
+      expect(failures, ctx.requests.length === 3, `应有 3 次 mock 请求：${ctx.requests.length}`)
+      const searchResult = String(ctx.requests[1]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        searchResult.includes('mcp.demo.echo') && searchResult.includes('activated'),
+        `tool_search 应激活 mcp.demo.echo：${searchResult.slice(0, 200)}`,
+      )
+      const toolResult = String(ctx.requests[2]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        toolResult.includes('ECHO:hello-mcp'),
+        `MCP 工具结果应包含 ECHO:hello-mcp：${toolResult.slice(0, 300)}`,
+      )
+      expect(
+        failures,
+        toolResult.includes('UNTRUSTED EXTERNAL CONTENT from MCP server'),
+        `MCP 结果应带 untrusted 包装：${toolResult.slice(0, 300)}`,
+      )
+      const probeFile = path.join(ctx.caseDir, 'mcp-probe.jsonl')
+      const probe = fs.existsSync(probeFile) ? fs.readFileSync(probeFile, 'utf8') : ''
+      expect(failures, probe.length > 0, '应生成 MCP 探针日志（真实 stdio 往返）')
+      expect(
+        failures,
+        probe.includes('"method":"initialize"') &&
+          probe.includes('"method":"tools/list"') &&
+          probe.includes('"method":"tools/call"'),
+        'MCP 线协议应依次包含 initialize / tools/list / tools/call',
+      )
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('MCP 工具调用完成'),
+        `result 不对：${ctx.json?.result}`,
+      )
+    },
+  },
+  {
+    name: '43-mcp-untrusted-denied',
+    // 未信任的 MCP server 在非交互环境不得启动：不 spawn 进程、工具不出现
+    turns: [{ text: '未启动 MCP 也能完成。' }],
+    settings: (ctx) =>
+      mockProfileSettings(ctx.baseUrl, { mcpServers: { demo: mockMcpServer(ctx.caseDir) } }),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => settingsArgs(ctx),
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-400)}`,
+      )
+      expect(
+        failures,
+        ctx.json?.subtype === 'success',
+        `subtype 应为 success：${ctx.json?.subtype}`,
+      )
+      expect(
+        failures,
+        ctx.stderr.includes('MCP 信任') && ctx.stderr.includes('demo'),
+        `stderr 应提示未信任的 MCP server：${ctx.stderr.slice(-400)}`,
+      )
+      expect(
+        failures,
+        !fs.existsSync(path.join(ctx.caseDir, 'mcp-probe.jsonl')),
+        '未信任时不应启动 MCP 子进程（探针文件不应存在）',
+      )
+      const tools = (ctx.requests[0]?.body.tools ?? []).map((t) => t.function?.name ?? t.name)
+      expect(
+        failures,
+        !tools.includes('mcp.demo.echo'),
+        `未信任 server 的工具不应进入工具表：${tools.join(',')}`,
+      )
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('未启动 MCP 也能完成'),
+        `result 不对：${ctx.json?.result}`,
+      )
+    },
+  },
+  {
+    name: '44-plugin-bundle-skill-mcp',
+    // 插件 bundle：plugin.json 声明的 skills 与 mcpServers 都能加载（技能来自 plugin:demo-bundle）
+    files: (ctx) => {
+      const config = mockMcpServer(ctx.caseDir)
+      const manifest = {
+        name: 'demo-bundle',
+        version: '1.0.0',
+        description: 'Mock plugin bundle',
+        skills: ['skills'],
+        mcpServers: { demo: config },
+      }
+      return {
+        '.mod/plugins/demo-bundle/plugin.json': `${JSON.stringify(manifest, null, 2)}\n`,
+        '.mod/plugins/demo-bundle/skills/review-skill/SKILL.md':
+          '---\nname: review-skill\ndescription: Plugin review skill\n---\n# Review\n\nCheck the diff.\n',
+      }
+    },
+    turns: [
+      { tool: 'tool_search', input: { query: 'review-skill' } },
+      { tool: 'skill.review-skill', input: {} },
+      { tool: 'tool_search', input: { query: 'echo' } },
+      { tool: 'mcp.demo.echo', input: { text: 'plugin-mcp' } },
+      { text: '插件技能与 MCP 均可用。' },
+    ],
+    settings: (ctx) => {
+      const config = mockMcpServer(ctx.caseDir)
+      return mockProfileSettings(ctx.baseUrl, {
+        permissions: { allow: ['mcp.demo.echo'], ask: [], deny: [] },
+        trust: { workspaces: [], entries: [mcpTrustEntry(ctx.workspace, 'demo', config)] },
+      })
+    },
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => [
+      '-C',
+      ctx.workspace,
+      '-p',
+      '使用插件技能和 MCP',
+      '--output-format',
+      'json',
+      '--no-tui',
+      '--no-validation',
+    ],
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-600)}`,
+      )
+      expect(
+        failures,
+        ctx.json?.subtype === 'success',
+        `subtype 应为 success：${ctx.json?.subtype}`,
+      )
+      expect(
+        failures,
+        JSON.stringify(ctx.requests[0]?.body.messages ?? []).includes('review-skill'),
+        '首轮请求应包含插件技能索引',
+      )
+      const skillResult = String(ctx.requests[2]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        skillResult.includes('plugin:demo-bundle') && skillResult.includes('Check the diff.'),
+        `插件技能结果应标注来源并返回正文：${skillResult.slice(0, 300)}`,
+      )
+      const toolResult = String(ctx.requests[4]?.lastToolResultText ?? '')
+      expect(
+        failures,
+        toolResult.includes('ECHO:plugin-mcp'),
+        `插件 MCP 工具结果应包含 ECHO:plugin-mcp：${toolResult.slice(0, 300)}`,
+      )
+      expect(
+        failures,
+        fs.existsSync(path.join(ctx.caseDir, 'mcp-probe.jsonl')),
+        '插件声明的 MCP server 应真实完成握手（探针文件存在）',
+      )
+      expect(
+        failures,
+        String(ctx.json?.result ?? '').includes('插件技能与 MCP 均可用'),
+        `result 不对：${ctx.json?.result}`,
+      )
+    },
+  },
+  {
+    name: '45-repl-non-tty-exits',
+    // 非 TTY 启动交互 REPL：打印横幅后因 stdin 结束立即优雅退出，不发起模型请求
+    settings: (ctx) => mockProfileSettings(ctx.baseUrl),
+    credentials: () => ({ mock: API_KEY }),
+    args: (ctx) => ['-C', ctx.workspace, '--bare', '--no-tui'],
+    check(ctx, failures) {
+      expect(
+        failures,
+        ctx.code === 0,
+        `退出码应为 0，实际 ${ctx.code}；stderr=${ctx.stderr.slice(-400)}`,
+      )
+      expect(
+        failures,
+        ctx.stdout.includes('mod-agent') && ctx.stdout.includes('mock-gpt'),
+        `stdout 应打印 REPL 横幅：${ctx.stdout.slice(0, 300)}`,
+      )
+      expect(failures, ctx.requests.length === 0, `不应发起模型请求：${ctx.requests.length}`)
+    },
+  },
 ]
 
 /* ------------------------------- 执行 ------------------------------- */
 
 async function runScenario(def) {
   const { caseDir, workspace, home } = prepareCaseDir(def.name)
-  for (const [rel, content] of Object.entries(def.files ?? {})) {
+  const filesDef =
+    typeof def.files === 'function' ? def.files({ caseDir, workspace, home }) : def.files
+  for (const [rel, content] of Object.entries(filesDef ?? {})) {
     const target = path.join(workspace, rel)
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.writeFileSync(target, replaceTemplates(content, { root: workspace }), 'utf8')
@@ -1603,37 +2349,24 @@ async function runScenario(def) {
         root: workspace,
       })
     : undefined
+  const routesDef =
+    typeof def.routes === 'function' ? def.routes({ caseDir, workspace, home }) : def.routes
+  const routes = routesDef ? replaceTemplates(routesDef, { root: workspace }) : undefined
   const scenarioMock = startMockServer({
     apiKey: API_KEY,
     workspace,
     logFile: path.join(caseDir, 'mock-requests.jsonl'),
     ...(turns ? { scenario: turns } : {}),
+    ...(routes ? { routes } : {}),
   })
   const { url: scenarioUrl } = await scenarioMock.listen(0)
   if (def.before) def.before(scenarioMock)
 
   const meta = { caseDir, workspace, home, baseUrl: scenarioUrl }
   const settings = typeof def.settings === 'function' ? def.settings(meta) : def.settings
-  if (settings) {
-    const dir = path.join(home, '.mod')
-    fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(
-      path.join(dir, 'settings.json'),
-      `${JSON.stringify(settings, null, 2)}\n`,
-      'utf8',
-    )
-  }
   const credentials =
     typeof def.credentials === 'function' ? def.credentials(meta) : def.credentials
-  if (credentials) {
-    const dir = path.join(home, '.mod')
-    fs.mkdirSync(dir, { recursive: true })
-    fs.writeFileSync(
-      path.join(dir, 'credentials.json'),
-      `${JSON.stringify(credentials, null, 2)}\n`,
-      'utf8',
-    )
-  }
+  writeUserConfig(home, settings, credentials)
 
   const args = def.args(meta)
   const env = baseEnv(home, def.env ? def.env(meta) : {})
@@ -1659,7 +2392,7 @@ async function runScenario(def) {
 
   const failures = []
   try {
-    def.check(ctx, failures)
+    if (def.check) def.check(ctx, failures)
     if (def.after) await def.after(ctx, failures)
   } catch (err) {
     failures.push(`断言抛错：${err instanceof Error ? err.stack : String(err)}`)
