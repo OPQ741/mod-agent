@@ -441,6 +441,10 @@ export const TASK_EVENT_TYPES = [
   'tool.started',
   'tool.progress',
   'tool.completed',
+  /** 每轮向模型发起请求前一条：终端显示轮次 / 模型 / 上下文与工具数，而不是只有一个转圈。 */
+  'model.requested',
+  /** 模型响应收尾：耗时、本次输入输出 token、是否产生工具调用。 */
+  'model.responded',
   /** data-and-events.md §1.2：模型流式输出的合并增量。 */
   'agent.message_delta',
   'approval.required',
@@ -569,6 +573,23 @@ export interface TaskEventPayloads {
     truncated: boolean
   }
   'agent.message_delta': { turn: number; text: string }
+  'model.requested': {
+    turn: number
+    model: string
+    messages: number
+    tools: number
+    streaming: boolean
+  }
+  'model.responded': {
+    turn: number
+    model: string
+    durationMs: number
+    inputTokens: number
+    outputTokens: number
+    toolCalls: number
+    stopReason: string
+    streamed: boolean
+  }
   'approval.required': {
     approvalId: string
     tool: string

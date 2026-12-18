@@ -932,4 +932,90 @@ describe('cli/tui · 运行中动画与收尾', () => {
     expect(combined).toContain('typecheck, lint')
     expect(output).toContain('输入 16.3k / 输出 141')
   })
+
+  it('模型步骤日志：请求轮次 / 流式标记 / 响应耗时与 token，并渲染 Markdown 正文', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: '.', mode: 'plan' })
+    const emit = (eventId: string, type: string, payload: Record<string, unknown>) =>
+      tui.event({
+        eventId,
+        taskId: 'task_model',
+        type,
+        timestamp: '2026-11-30T00:00:00.000Z',
+        payload,
+      } as never)
+
+    emit('m1', 'model.requested', {
+      turn: 1,
+      model: 'claude-opus-5-5',
+      messages: 2,
+      tools: 18,
+      streaming: true,
+    })
+    emit('m2', 'agent.message_delta', {
+      turn: 1,
+      text: '目前处于**计划模式**：\n- 使用 `repo.read_file` 查看文件\n',
+    })
+    emit('m3', 'model.responded', {
+      turn: 1,
+      model: 'claude-opus-5-5',
+      durationMs: 1200,
+      inputTokens: 16297,
+      outputTokens: 141,
+      toolCalls: 1,
+      stopReason: 'tool_use',
+      streamed: true,
+    })
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain('claude-opus-5-5 · 第 1 轮 · 2 条上下文 · 18 个工具 · 流式')
+    expect(output).toContain('计划模式')
+    expect(output).not.toContain('**计划模式**')
+    expect(output).toContain('• 使用 repo.read_file 查看文件')
+    expect(output).not.toContain('`repo.read_file`')
+    expect(output).toContain('模型响应')
+    expect(output).toContain('1.2s')
+    expect(output).toContain('输入 16.3k / 输出 141')
+    expect(output).toContain('1 个工具调用')
+  })
+
+  it('启动配置警告排在 banner 之后，而不是抢在启动信息前面', async () => {
+    const writes: string[] = []
+    const answers = ['/exit']
+    const base = {
+      isTty: true,
+      out: (text: string) => {
+        writes.push(text)
+      },
+      err: (text: string) => {
+        writes.push(text)
+      },
+      ask: async () => answers.shift() ?? null,
+      close: () => {},
+    }
+    const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'plan' })
+    const session = {
+      runtime: { workspaceRoot: '/w' },
+      modelName: 'claude-sonnet-4-5',
+      providerInfo: { id: 'anthropic', credentialsPresent: true, authRequired: true, notes: [] },
+    } as unknown as CliSession
+
+    await runRepl({
+      session,
+      io: tui,
+      mode: 'plan',
+      tui,
+      startupWarnings: ['activeProfile "sub-" 不在 profiles 中'],
+    })
+    tui.close()
+
+    const combined = writes.join('')
+    const bannerIndex = combined.indexOf('mod-agent')
+    const warningIndex = combined.indexOf('配置')
+    expect(bannerIndex).toBeGreaterThanOrEqual(0)
+    expect(warningIndex).toBeGreaterThan(bannerIndex)
+    expect(combined).toContain('⚠')
+    expect(combined).toContain('activeProfile "sub-" 不在 profiles 中')
+  })
 })

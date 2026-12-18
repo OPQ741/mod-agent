@@ -22,6 +22,10 @@ export interface Palette {
   dim(text: string): string
   /** 强调：工具名、计划标题。 */
   accent(text: string): string
+  /** 行内强调 / 标题 / 斜体 / 行内代码。 */
+  bold(text: string): string
+  italic(text: string): string
+  code(text: string): string
   success(text: string): string
   warn(text: string): string
   error(text: string): string
@@ -55,6 +59,9 @@ export function createPalette(enabled: boolean): Palette {
     enabled,
     dim: (text) => chalk.dim(text),
     accent: (text) => chalk.cyan(text),
+    bold: (text) => chalk.bold(text),
+    italic: (text) => chalk.italic(text),
+    code: (text) => chalk.cyan(text),
     success: (text) => chalk.green(text),
     warn: (text) => chalk.yellow(text),
     error: (text) => chalk.red(text),

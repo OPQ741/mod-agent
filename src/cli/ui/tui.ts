@@ -27,7 +27,8 @@ import { EXIT_BLOCKED } from '../../runtime/driver'
 import { isRecord } from '../../shared/guards'
 import { createPalette, detectColorSupport, type Palette } from './color'
 import { renderDiffBlock } from './diff'
-import { formatUsageTokens, validationStatusLabel } from './render'
+import { createMarkdownStream, type MarkdownStream } from './markdown'
+import { formatTokenCount, formatUsageTokens, validationStatusLabel } from './render'
 import { fit, stripAnsi, wrapPlain, displayWidth } from './text'
 
 interface TuiOptions {
@@ -139,6 +140,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   /** splash 之后才有值；用于状态 / 模式变化时同步刷新终端标题。 */
   let titleReady = false
   let assistantOpen = false
+  let assistantStream: MarkdownStream | undefined
   let sawFileChange = false
   let sawValidation = false
   /** 颜色只在真实终端开启；测试与重定向输出拿到的是恒等函数。 */
@@ -280,8 +282,17 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     write(`\n${text}\n`, error)
   }
   const closeAssistant = (): void => {
-    if (!assistantOpen) return
-    write('\n')
+    if (assistantStream) {
+      const rest = assistantStream.flush()
+      assistantStream = undefined
+      if (rest.length > 0) {
+        if (!assistantOpen) {
+          line(palette.accent('assistant'))
+          assistantOpen = true
+        }
+        write(rest.join('\n') + '\n')
+      }
+    }
     assistantOpen = false
   }
 
@@ -326,16 +337,57 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         typeof payload[key] === 'number' ? payload[key] : undefined
 
       switch (item.type) {
+        case 'model.requested': {
+          const turn = numberValue('turn') ?? 0
+          const model = stringValue('model', '模型')
+          const contextCount = numberValue('messages')
+          const toolCount = numberValue('tools')
+          const meta = [
+            turn > 0 ? `第 ${turn} 轮` : undefined,
+            contextCount !== undefined ? `${contextCount} 条上下文` : undefined,
+            toolCount !== undefined ? `${toolCount} 个工具` : undefined,
+            payload.streaming === true ? '流式' : undefined,
+          ].filter((part): part is string => part !== undefined)
+          line(
+            `${palette.dim('◷')} ${palette.dim('请求')} ${palette.accent(model)}${meta.length > 0 ? palette.dim(` · ${meta.join(' · ')}`) : ''}`,
+          )
+          startSpinner('等待模型响应')
+          return
+        }
+        case 'model.responded': {
+          closeAssistant()
+          stopSpinner()
+          const durationMs = numberValue('durationMs') ?? 0
+          const inputTokens = numberValue('inputTokens') ?? 0
+          const outputTokens = numberValue('outputTokens') ?? 0
+          const toolCalls = numberValue('toolCalls') ?? 0
+          const detail = [
+            `${(durationMs / 1000).toFixed(1)}s`,
+            `输入 ${formatTokenCount(inputTokens)} / 输出 ${formatTokenCount(outputTokens)}`,
+            toolCalls > 0 ? `${toolCalls} 个工具调用` : undefined,
+          ]
+            .filter((part): part is string => part !== undefined)
+            .join(' · ')
+          line(`${palette.success('✓')} 模型响应 ${palette.dim(`· ${detail}`)}`)
+          startSpinner(toolCalls > 0 ? '执行工具' : '整理结果')
+          return
+        }
         case 'agent.message_delta': {
           const delta = stringValue('text')
           if (delta.length === 0) return
-          // 正文开始流式输出时收起加载行，避免盖住半行文本。
+          if (!assistantStream) assistantStream = createMarkdownStream(palette)
+          const rendered = assistantStream.push(delta)
+          if (rendered.length === 0) {
+            // 流已经开始但还没凑满一整行：保留加载行并换成更准确的状态。
+            updateSpinner('模型生成中')
+            return
+          }
           stopSpinner()
           if (!assistantOpen) {
             line(palette.accent('assistant'))
             assistantOpen = true
           }
-          write(delta)
+          write(rendered.join('\n') + '\n')
           return
         }
         case 'task.status_changed': {
@@ -887,6 +939,12 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const taskPrefix = item.taskId
 
     switch (item.type) {
+      case 'model.requested':
+        startSpinner('等待模型响应')
+        break
+      case 'model.responded':
+        startSpinner('整理响应')
+        break
       case 'agent.message_delta':
         stopSpinner()
         break
@@ -1034,6 +1092,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       'task.status_changed': 'task status',
       'task.plan_ready': 'plan ready',
       'task.plan_updated': 'plan updated',
+      'model.requested': 'model request',
+      'model.responded': 'model response',
       'file.changed': 'file changed',
       'validation.started': 'validation started',
       'validation.completed': 'validation completed',

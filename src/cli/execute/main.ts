@@ -70,7 +70,16 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
     ...(input.homeDir ? { homeDir: input.homeDir } : {}),
     trustWorkspace: options.trustWorkspace === true,
   })
-  for (const warning of loaded.warnings) io.err(`[配置] ${warning}\n`)
+  const startupWarnings = loaded.warnings
+  const interactive =
+    options.print === undefined &&
+    input.promptArgs.length === 0 &&
+    !options.resume &&
+    !options.continue
+  // 交互模式等启动横幅打印完再提示配置警告，避免警告抢在 banner 前面像报错。
+  if (!interactive) {
+    for (const warning of startupWarnings) io.err(`[配置] ${warning}\n`)
+  }
   logStartupStage('信任检查与配置加载')
 
   let settings = loaded.settings
@@ -167,11 +176,6 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   }
 
   const replMode: TaskMode = mode ?? settings.mode ?? 'plan'
-  const interactive =
-    options.print === undefined &&
-    input.promptArgs.length === 0 &&
-    !options.resume &&
-    !options.continue
   const requestedPrompt = (options.print ?? input.promptArgs.join(' ')).trim()
   const continuesExistingTask = Boolean(options.resume || options.continue)
 
@@ -324,6 +328,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
       session,
       io: sessionIo,
       mode: replMode,
+      ...(startupWarnings.length > 0 ? { startupWarnings } : {}),
       ...(tui ? { tui } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
     })

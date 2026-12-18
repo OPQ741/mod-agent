@@ -31,6 +31,8 @@ interface ReplOptions {
   mode: TaskMode
   /** 全屏 TUI；给了就用它更新标题栏状态，没给就是行式 REPL。 */
   tui?: TuiIo
+  /** 配置加载阶段的警告，统一放到启动横幅之后打印。 */
+  startupWarnings?: string[]
   signal?: AbortSignal
 }
 
@@ -341,6 +343,9 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         `📁 ${palette.path(workspace)} · ${statusText} · ${palette.dim('输入任务开始，/help 查看命令')}`,
       )
     }
+  }
+  for (const warning of options.startupWarnings ?? []) {
+    emitErr(`${palette.warn('⚠')} ${palette.dim('配置')} · ${warning}`)
   }
 
   let asked = false

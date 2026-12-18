@@ -49,9 +49,18 @@ export async function* callModel(
       cacheToolBreakpoint: turn.assembled.cacheBreakpoint,
       maxTokens: 8_192,
     }
+    const streaming = rt.deps.gateway.capabilities.streaming === true
+    const requestStartedAt = Date.now()
+    yield await rt.sink.emit('model.requested', {
+      turn: rt.s.turns,
+      model: request.model,
+      messages: request.messages.length,
+      tools: request.tools.length,
+      streaming,
+    })
 
     // 按能力位选择：后端声明了流式就走流式，否则退回 `generate()`。
-    if (rt.deps.gateway.capabilities.streaming) {
+    if (streaming) {
       let pendingText = ''
       let pendingChunks = 0
       let streamed: ModelResponse | undefined
@@ -89,9 +98,29 @@ export async function* callModel(
         )
       }
       response = streamed
+      yield await rt.sink.emit('model.responded', {
+        turn: rt.s.turns,
+        model: response.model,
+        durationMs: Date.now() - requestStartedAt,
+        inputTokens: response.usage.inputTokens,
+        outputTokens: response.usage.outputTokens,
+        toolCalls: response.toolCalls.length,
+        stopReason: response.stopReason,
+        streamed: streaming,
+      })
     } else {
       response = await rt.deps.gateway.generate(request, rt.options.signal, {
         onRetry: (event) => retryBuffer.push(event),
+      })
+      yield await rt.sink.emit('model.responded', {
+        turn: rt.s.turns,
+        model: response.model,
+        durationMs: Date.now() - requestStartedAt,
+        inputTokens: response.usage.inputTokens,
+        outputTokens: response.usage.outputTokens,
+        toolCalls: response.toolCalls.length,
+        stopReason: response.stopReason,
+        streamed: false,
       })
     }
   } catch (err) {
