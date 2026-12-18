@@ -40,7 +40,7 @@ node dist/cli/main.js --provider openai-compat --base-url https://api.deepseek.c
 
 不接真实模型也能跑：`--script <file>` 按文件里的决策序列离线回放，测试全部依赖这条通道，所以 `pnpm test` 不需要网络与 API Key。
 
-`pnpm run eval` 是端到端评测：每个用例在独立临时工作区里真实调用一次 CLI，断言退出码、工作区文件、审批拒绝与 Git 提交结果；`evals/cases.json` 是数据集，`evals/run.mjs` 是 runner，失败时退出码为 1。完整的场景矩阵、真实模型操作步骤和安全验收流程见 [测试指南](./docs/testing-guide.md)。
+`pnpm run eval` 是端到端评测：每个用例在独立临时工作区里真实调用一次 CLI，断言退出码、工作区文件、审批拒绝与 Git 提交结果；`evals/cases/` 是用例注册表（一条用例一个 JSON，可按 `category` / `tags` 筛选），`evals/run.mjs` 是 runner，失败时退出码为 1。完整的场景矩阵、真实模型操作步骤和安全验收流程见 [测试指南](./docs/testing-guide.md)。
 
 ```bash
 pnpm test          # vitest run，离线运行

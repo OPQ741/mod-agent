@@ -1,0 +1,40 @@
+{
+  "name": "edit-json-invalid-rejected",
+  "category": "edit",
+  "tags": ["negative", "json"],
+  "prompt": "Break a JSON file with an edit.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "settings.json": "{\n  \"a\": 1\n}\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "read_json_bad_1",
+      "toolName": "repo.read_file",
+      "args": {
+        "path": "{{root}}/settings.json"
+      }
+    },
+    {
+      "type": "tool_use",
+      "callId": "edit_json_bad_1",
+      "toolName": "repo.edit_file",
+      "args": {
+        "path": "{{root}}/settings.json",
+        "oldString": "\"a\": 1",
+        "newString": "\"a\": }"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "invalid json refused"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "files": {
+      "settings.json": "{\n  \"a\": 1\n}\n"
+    }
+  }
+}

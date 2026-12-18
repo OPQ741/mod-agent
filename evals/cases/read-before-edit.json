@@ -1,0 +1,40 @@
+{
+  "name": "read-before-edit",
+  "category": "edit",
+  "tags": [],
+  "prompt": "Rename the greeting.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "greeting.txt": "hello world\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "read_1",
+      "toolName": "repo.read_file",
+      "args": {
+        "path": "{{root}}/greeting.txt"
+      }
+    },
+    {
+      "type": "tool_use",
+      "callId": "edit_1",
+      "toolName": "repo.edit_file",
+      "args": {
+        "path": "{{root}}/greeting.txt",
+        "oldString": "hello world",
+        "newString": "hello eval"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "edited"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "files": {
+      "greeting.txt": "hello eval\n"
+    }
+  }
+}

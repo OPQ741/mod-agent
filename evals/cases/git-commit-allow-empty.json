@@ -1,0 +1,28 @@
+{
+  "name": "git-commit-allow-empty",
+  "category": "git",
+  "tags": [],
+  "prompt": "Create an explicit empty commit.",
+  "permissionMode": "bypassPermissions",
+  "git": true,
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "commit_empty_ok_1",
+      "toolName": "repo.git_commit",
+      "args": {
+        "path": "{{root}}",
+        "message": "chore: eval empty",
+        "allowEmpty": true
+      }
+    },
+    {
+      "type": "final",
+      "summary": "empty committed"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "lastCommit": "chore: eval empty"
+  }
+}

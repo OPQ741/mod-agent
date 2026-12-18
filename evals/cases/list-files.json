@@ -1,0 +1,30 @@
+{
+  "name": "list-files",
+  "category": "read",
+  "tags": [],
+  "prompt": "List the workspace files.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "a.txt": "a\n",
+    "src/b.ts": "export const b = 1\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "list_1",
+      "toolName": "repo.list_files",
+      "args": {
+        "path": "{{root}}",
+        "maxDepth": 4
+      }
+    },
+    {
+      "type": "final",
+      "summary": "listed"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "resultContains": "listed"
+  }
+}

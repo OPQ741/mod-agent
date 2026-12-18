@@ -1,0 +1,32 @@
+{
+  "name": "edit-without-read-rejected",
+  "category": "edit",
+  "tags": ["negative"],
+  "prompt": "Edit a file without reading it.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "guard.txt": "old\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "edit_noread_1",
+      "toolName": "repo.edit_file",
+      "args": {
+        "path": "{{root}}/guard.txt",
+        "oldString": "old",
+        "newString": "new"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "edit refused"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "files": {
+      "guard.txt": "old\n"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "name": "write-nested-file",
+  "category": "write",
+  "tags": [],
+  "prompt": "Create a nested file.",
+  "permissionMode": "bypassPermissions",
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "write_nested_1",
+      "toolName": "repo.write_file",
+      "args": {
+        "path": "{{root}}/deep/a/b/note.txt",
+        "content": "nested\n"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "nested created"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "files": {
+      "deep/a/b/note.txt": "nested\n"
+    }
+  }
+}

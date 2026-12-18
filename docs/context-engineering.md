@@ -216,7 +216,7 @@ graph TD
 - **Snip 只清 `tool_result` 的正文，保留 `tool_use` 元数据**。模型仍看得到"我之前读过 main.ts"，只是看不到内容，需要时重新读取。保留做过什么，比保留当时看到什么更重要；
 - **Microcompact 用时间触发**是因为前缀缓存有 TTL：空闲超过约 5 分钟后缓存大概率已失效，此时改旧消息不再有击穿缓存的代价，才适合激进清理；
 - **裁剪与前缀缓存是一对矛盾**（详见 [model-gateway.md §5](./model-gateway.md#_5-前缀缓存-prompt-caching)）：动了已缓存的前缀会让其后缓存全部失效。因此 Snip 要先看缓存热度，还热且利用率不高时不动它，等缓存过期；利用率顶到阈值（如 75%）以上时，宁可破一次缓存也得腾窗口；
-- **估算口径与校准**：触发判断按 token 而非字符估算（`src/shared/tokens.ts`），总占用 = 消息 + 本轮下发的工具 schema（`estimateToolSpecsTokens`），再乘用供应商 `usage` 校准出的系数（`createTokenCalibrator`：首样本直接采纳、EWMA 平滑、限幅 0.5–2.0，离谱样本丢弃；实际 prompt 取 `totalTokens - outputTokens`，同时兼容 OpenAI 含缓存与 Anthropic 分列缓存两种口径）。
+- **估算口径与校准**：触发判断按 token 而非字符估算（`src/shared/tokens.ts`），总占用 = 消息 + 本轮下发的工具 schema（`estimateToolSpecsTokens`），再乘用供应商 `usage` 校准出的系数（`createTokenCalibrator`：首样本直接采纳、EWMA 平滑、限幅 0.5–2.0，离谱样本丢弃；实际 prompt 取 `totalTokens - outputTokens`，同时兼容 OpenAI 含缓存与 Anthropic 分列缓存两种口径）。分词能力抽象为 `Tokenizer` 接口——默认 `heuristicTokenizer`（`id: heuristic-v1`），接入精确分词器时实现 `count`（可选 `clip`）注入即可；`clipByTokens` 对启发式实现改为按码点权重单趟线性扫描（O(n)、不额外切片），并按码点推进避免截断代理对。
 
 ### 5.2 触发时机：只能在 turn boundary 压缩
 

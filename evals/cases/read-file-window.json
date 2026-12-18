@@ -1,0 +1,30 @@
+{
+  "name": "read-file-window",
+  "category": "read",
+  "tags": [],
+  "prompt": "Read a window of the file.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "lines.txt": "one\ntwo\nthree\nfour\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "read_window_1",
+      "toolName": "repo.read_file",
+      "args": {
+        "path": "{{root}}/lines.txt",
+        "offset": 1,
+        "limit": 2
+      }
+    },
+    {
+      "type": "final",
+      "summary": "window read"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "resultContains": "window read"
+  }
+}

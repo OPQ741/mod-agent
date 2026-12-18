@@ -1,0 +1,26 @@
+{
+  "name": "git-status-clean",
+  "category": "git",
+  "tags": [],
+  "prompt": "Inspect a clean repository.",
+  "permissionMode": "bypassPermissions",
+  "git": true,
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "git_status_clean_1",
+      "toolName": "repo.git_status",
+      "args": {
+        "path": "{{root}}"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "clean status"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "resultContains": "clean status"
+  }
+}

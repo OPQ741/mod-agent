@@ -22,8 +22,17 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import chalk from 'chalk'
+import { parseArgs } from '../lib/args.mjs'
+import {
+  archiveReport,
+  compareToBaseline,
+  formatComparison,
+  readBaseline,
+  writeBaseline,
+} from '../lib/results.mjs'
 import { startMockServer } from './server.mjs'
 
+const SUITE = 'mock-llm'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(here, '..', '..')
 const cliEntry = path.join(repoRoot, 'dist', 'cli', 'main.js')
@@ -2420,14 +2429,22 @@ async function main() {
     throw new Error('找不到 dist/cli/main.js：请先运行 pnpm run build（pnpm run eval:mock 已包含）')
   }
 
-  const jsonMode = process.argv.includes('--json')
-  const onlyArg = process.argv.find((arg) => arg.startsWith('--only='))
-  const selected = onlyArg
-    ? scenarios.filter((item) => item.name.includes(onlyArg.slice('--only='.length)))
+  const options = parseArgs(process.argv.slice(2), {
+    booleans: ['json', 'update-baseline'],
+    values: ['only', 'concurrency', 'baseline'],
+  })
+  const jsonMode = options.json
+  const selected = options.only
+    ? scenarios.filter((item) => item.name.includes(options.only))
     : scenarios
-  if (selected.length === 0) throw new Error(`没有匹配 ${onlyArg ?? ''} 的场景`)
-  const concurrencyArg = process.argv.find((arg) => arg.startsWith('--concurrency='))
-  const parsedConcurrency = Number(concurrencyArg?.slice('--concurrency='.length) ?? 4)
+  if (selected.length === 0) throw new Error(`没有匹配 ${options.only ?? ''} 的场景`)
+  if (options.updateBaseline && options.only) {
+    throw new Error('--update-baseline 需要跑全部场景，不能与 --only 同用')
+  }
+  if (options.updateBaseline && options.baseline) {
+    throw new Error('--baseline 与 --update-baseline 不能同时使用')
+  }
+  const parsedConcurrency = Number(options.concurrency ?? 4)
   const concurrency =
     Number.isInteger(parsedConcurrency) && parsedConcurrency > 0 ? parsedConcurrency : 4
   fs.rmSync(artifactsDir, { recursive: true, force: true })
@@ -2486,13 +2503,19 @@ async function main() {
   const passed = results.filter((result) => result.passed).length
   const failed = results.length - passed
   const durationMs = Date.now() - startedAt
+  const baseline = await readBaseline(repoRoot, SUITE, options.baseline)
+  const comparison = compareToBaseline(baseline, results, undefined, {
+    fullSuite: !options.only,
+  })
   const report = {
     version: 2,
+    suite: SUITE,
     total: results.length,
     passed,
     failed,
     durationMs,
     artifactsDir,
+    comparison,
     results,
   }
   fs.writeFileSync(
@@ -2500,6 +2523,12 @@ async function main() {
     `${JSON.stringify(report, null, 2)}\n`,
     'utf8',
   )
+  let baselineNote
+  if (options.updateBaseline) {
+    const target = await writeBaseline(repoRoot, SUITE, results)
+    baselineNote = `已更新基线：${path.relative(repoRoot, target).split(path.sep).join('/')}`
+  }
+  const archived = await archiveReport(repoRoot, SUITE, report)
 
   if (jsonMode) {
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
@@ -2509,7 +2538,10 @@ async function main() {
         `  ${failed === 0 ? chalk.green('✔') : chalk.red('✘')} ${chalk.bold(`通过 ${passed}/${results.length}`)}` +
         `${failed > 0 ? ` · ${chalk.red(`失败 ${failed}`)}` : ''}` +
         ` · ${chalk.dim(`用时 ${(durationMs / 1000).toFixed(1)}s`)}\n` +
-        `  ${chalk.dim('详细报告：')}${chalk.cyan(path.relative(repoRoot, path.join(artifactsDir, 'report.json')))}\n\n`,
+        `  ${chalk.dim(formatComparison(comparison))}\n` +
+        `${baselineNote ? `  ${chalk.dim(baselineNote)}\n` : ''}` +
+        `  ${chalk.dim('详细报告：')}${chalk.cyan(path.relative(repoRoot, path.join(artifactsDir, 'report.json')))}\n` +
+        `  ${chalk.dim('历史留档：')}${chalk.cyan(path.relative(repoRoot, archived.archivePath).split(path.sep).join('/'))}\n\n`,
     )
   }
   if (failed > 0) process.exitCode = 1

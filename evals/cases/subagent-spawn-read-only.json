@@ -1,0 +1,35 @@
+{
+  "name": "subagent-spawn-read-only",
+  "category": "subagent",
+  "tags": [],
+  "prompt": "Spawn a read-only subagent.",
+  "permissionMode": "bypassPermissions",
+  "bare": false,
+  "files": {
+    "settings.local.json": "{\"permissions\":{\"allow\":[\"agent.spawn\"]}}\n",
+    "note.txt": "child can read\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "spawn_1",
+      "toolName": "agent.spawn",
+      "args": {
+        "task": "inspect note.txt",
+        "maxRounds": 3
+      }
+    },
+    {
+      "type": "final",
+      "summary": "child inspected"
+    },
+    {
+      "type": "final",
+      "summary": "parent done"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "resultContains": "parent done"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "plan-read-allowed",
+  "category": "plan",
+  "tags": [],
+  "prompt": "Read while plan mode is active.",
+  "mode": "plan",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "plan-read.txt": "readable\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "plan_read_1",
+      "toolName": "repo.read_file",
+      "args": {
+        "path": "{{root}}/plan-read.txt"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "plan read ok"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "resultContains": "plan read ok"
+  }
+}

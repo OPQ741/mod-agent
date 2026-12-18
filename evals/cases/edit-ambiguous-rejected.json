@@ -1,0 +1,40 @@
+{
+  "name": "edit-ambiguous-rejected",
+  "category": "edit",
+  "tags": ["negative"],
+  "prompt": "Make an ambiguous edit.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "ambiguous.txt": "a\na\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "read_amb_1",
+      "toolName": "repo.read_file",
+      "args": {
+        "path": "{{root}}/ambiguous.txt"
+      }
+    },
+    {
+      "type": "tool_use",
+      "callId": "edit_amb_1",
+      "toolName": "repo.edit_file",
+      "args": {
+        "path": "{{root}}/ambiguous.txt",
+        "oldString": "a",
+        "newString": "b"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "ambiguous refused"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "files": {
+      "ambiguous.txt": "a\na\n"
+    }
+  }
+}

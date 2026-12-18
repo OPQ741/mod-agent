@@ -1,0 +1,29 @@
+{
+  "name": "symbols-index",
+  "category": "read",
+  "tags": ["symbols"],
+  "prompt": "Index TypeScript symbols.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "src/user.ts": "export interface User { id: string }\nexport class Repo {\n  findUser(id: string): string { return id }\n}\nexport function loadUser(id: string): User | undefined { return undefined }\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "symbols_1",
+      "toolName": "repo.symbols",
+      "args": {
+        "query": "User",
+        "kind": "interface"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "indexed"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "resultContains": "indexed"
+  }
+}

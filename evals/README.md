@@ -6,9 +6,29 @@
 pnpm run eval
 ```
 
-- `cases.json`：数据集。`steps` 是 `--script` 的决策序列，字符串里的 `{{root}}` 会替换成该用例的临时工作区。
-- `run.mjs`：runner。按 `expect` 断言；stdout 输出 JSON 摘要，stderr 输出人读结果；失败退出码 1。
+- `cases/`：用例注册表，一条用例一个文件 `cases/<name>.json`。每条带 `name`（必须与文件名一致）、`category`、`tags`、`prompt`、`steps` 与断言字段；`steps` 是 `--script` 的决策序列，字符串里的 `{{root}}` 会替换成该用例的临时工作区。重复的 `name`、缺字段或 JSON 语法错误会在加载时报错。
+- `lib/cases.mjs`：读取并校验 `cases/`，提供按 `category` / `tags` / 关键字筛选。
+- `lib/results.mjs`：结果留档与基线对比，两个 runner 共用。
+- `run.mjs`：runner。按 `expect` 断言；stdout 输出 JSON 摘要（含 `selection`、`metrics`、`comparison`），stderr 输出人读结果；失败退出码 1。
+- `baselines/e2e.json`：端到端评测基线（每个用例上次是否通过 + 顶层指标），随仓库提交。
 - `index-baseline.json`：检索基线数据集（20 条查询 + 1 条负控）。每条目标文件都经机器校验包含全部查询词；负控期望 `src/` 零命中，防止检索器虚报。`pnpm run bench:search` 复跑，结果写 `index-baseline-result.json`（本地生成、不入库），口径见 [tech-stack.md §P1](../docs/tech-stack.md#p1)。
+
+## 筛选用例
+
+```bash
+node evals/run.mjs --list                     # 只列出 name / category / tags（不需要先构建）
+node evals/run.mjs --category=git,edit        # category 命中任意一个即可
+node evals/run.mjs --tag=negative             # 必须同时具备列出的全部 tag
+node evals/run.mjs --filter=json              # 对 name / category / tags / prompt 做子串匹配
+```
+
+`category`：`loop`、`read`、`write`、`edit`、`command`、`permission`、`plan`、`git`、`validation`、`subagent`。`--tag` 与 `--filter`、`--category` 可叠加；筛选用例只影响本次运行，不影响基线维护。
+
+## 结果留档与基线对比
+
+- 每次运行都把完整报告写到 `artifacts/eval-history/<suite>/<ISO 时间戳>.json`，并覆盖同目录 `latest.json`，保留最近 30 份（`artifacts/` 已 gitignore）。
+- 默认与 `evals/baselines/<suite>.json` 对比，输出回归（基线通过 → 现在失败）、修复、新增用例、基线已移除用例与顶层指标变化；`--baseline=<file>` 可临时指定别的基线文件（例如从 CI artifact 下载的历史报告）。
+- 行为有意变化后更新基线：`node evals/run.mjs --update-baseline`（只允许全量运行；`node evals/mock-llm/run.mjs --update-baseline` 同理，与 `--only` 互斥）。基线只记录通过状态与指标，不含时间戳，diff 稳定。
 
 新增用例时优先断言磁盘结果与退出码，而不是内部实现细节。用例之间必须彼此独立、可重复。
 
@@ -20,7 +40,10 @@ pnpm run eval
 pnpm run eval:mock                 # 构建后跑 45 个场景；同样离线、不需要真实 API Key
 node evals/mock-llm/run.mjs --only=permission   # dist 已构建时只跑名称匹配的场景
 node evals/mock-llm/run.mjs --concurrency=1     # 串行执行（默认并发 4）
+node evals/mock-llm/run.mjs --update-baseline   # 全量重跑后更新 evals/baselines/mock-llm.json
 ```
+
+`mock-llm/run.mjs` 同样接入结果留档与基线对比：报告在原有 `artifacts/eval-mock/report.json` 之外额外留档到 `artifacts/eval-history/mock-llm/`，并与 `evals/baselines/mock-llm.json` 对比回归；`--baseline=<file>` 可指定其他基线。
 
 - `server.mjs`：Mock 大模型服务，同时兼容 OpenAI（`/v1/chat/completions`）与 Anthropic（`/v1/messages`），支持 SSE 流式、非流式、工具调用分片、鉴权校验（错误 Key 返回 401）与 429 限流注入。默认剧本按请求里已有的 assistant 轮次推进：`repo.read_file` → `repo.edit_file` → 最终文本；也可以用 `scenario`（独立运行为 `--scenario <file>`）传入自定义 turn 数组，逐轮返回 `{"tool":"...","input":{...}}` / `{"text":"..."}` / `{"type":"error","status":429,...}`，`{{root}}` 会替换成工作区绝对路径。支持 `routes` 按请求内容分流（子 Agent、上下文摘要等）：`[{ match(body, { assistantTurns }), scenario|turns, sequential? }]`，`sequential: true` 时按服务端计数推进剧本，适合历史被折叠后 assistant 轮次不再单调递增的场景。
 - `mcp-stdio-server.mjs`：供 MCP 场景使用的轻量 stdio 对端（`initialize` / `tools/list` / `tools/call`，提供 `echo` 工具返回 `ECHO:<text>`），把收发消息记录到 `MCP_PROBE_FILE`，用于断言真实线协议往返。

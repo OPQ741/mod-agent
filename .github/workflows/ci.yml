@@ -181,6 +181,16 @@ jobs:
         # 复用上一步构建好的 dist；真实 HTTP/SSE 对接本地 Mock 服务，不联网、不用真实 Key。
         run: node evals/mock-llm/run.mjs
 
+      - name: Upload eval history
+        # 报告留档（含与基线对比的结果）供下载复查；失败时也要上传，否则最需要看的时候没有。
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-history
+          path: artifacts/eval-history
+          if-no-files-found: ignore
+          retention-days: 14
+
   docs-build:
     name: VitePress Build
     runs-on: ubuntu-latest

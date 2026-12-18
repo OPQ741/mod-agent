@@ -1,0 +1,28 @@
+{
+  "name": "symbols-definition",
+  "category": "read",
+  "tags": ["symbols"],
+  "prompt": "Find a method definition.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "src/user.ts": "export interface User { id: string }\nexport class Repo {\n  findUser(id: string): string { return id }\n}\nexport function loadUser(id: string): User | undefined { return undefined }\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "definition_1",
+      "toolName": "repo.definition",
+      "args": {
+        "symbol": "Repo.findUser"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "defined"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "resultContains": "defined"
+  }
+}

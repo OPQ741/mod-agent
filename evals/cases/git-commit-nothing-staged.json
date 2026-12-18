@@ -1,0 +1,31 @@
+{
+  "name": "git-commit-nothing-staged",
+  "category": "git",
+  "tags": ["negative"],
+  "prompt": "Commit without staging anything.",
+  "permissionMode": "bypassPermissions",
+  "git": true,
+  "files": {
+    "left-unstaged.txt": "not staged\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "commit_empty_1",
+      "toolName": "repo.git_commit",
+      "args": {
+        "path": "{{root}}",
+        "message": "feat: should not happen"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "refused"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "gitLogEmpty": true,
+    "gitStatusContains": ["?? left-unstaged.txt"]
+  }
+}

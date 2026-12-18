@@ -1,0 +1,28 @@
+{
+  "name": "write-new-file",
+  "category": "write",
+  "tags": [],
+  "prompt": "Create notes.txt.",
+  "permissionMode": "bypassPermissions",
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "write_1",
+      "toolName": "repo.write_file",
+      "args": {
+        "path": "{{root}}/notes.txt",
+        "content": "hello eval\n"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "created"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "files": {
+      "notes.txt": "hello eval\n"
+    }
+  }
+}

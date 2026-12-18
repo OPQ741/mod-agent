@@ -1,0 +1,33 @@
+{
+  "name": "command-write-file",
+  "category": "command",
+  "tags": [],
+  "prompt": "Run an allowed command that writes a file.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "scripts/write.js": "require('fs').writeFileSync('cmd.txt','cmd\\n')\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "command_write_1",
+      "toolName": "command.run",
+      "args": {
+        "executable": "node",
+        "args": ["scripts/write.js"],
+        "cwd": "{{root}}",
+        "reason": "eval command write"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "command ran"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "files": {
+      "cmd.txt": "cmd\n"
+    }
+  }
+}

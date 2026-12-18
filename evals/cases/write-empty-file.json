@@ -1,0 +1,29 @@
+{
+  "name": "write-empty-file",
+  "category": "write",
+  "tags": [],
+  "prompt": "Create an empty file.",
+  "permissionMode": "bypassPermissions",
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "write_empty_1",
+      "toolName": "repo.write_file",
+      "args": {
+        "path": "{{root}}/empty.txt",
+        "content": ""
+      }
+    },
+    {
+      "type": "final",
+      "summary": "empty created"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "resultContains": "empty created",
+    "files": {
+      "empty.txt": ""
+    }
+  }
+}

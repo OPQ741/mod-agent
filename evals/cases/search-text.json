@@ -1,0 +1,31 @@
+{
+  "name": "search-text",
+  "category": "read",
+  "tags": ["search"],
+  "prompt": "Find the needle.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "hit.txt": "a needle here\n",
+    "miss.txt": "nothing\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "search_1",
+      "toolName": "repo.search_text",
+      "args": {
+        "pattern": "needle",
+        "path": "{{root}}",
+        "withLines": true
+      }
+    },
+    {
+      "type": "final",
+      "summary": "searched"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "resultContains": "searched"
+  }
+}

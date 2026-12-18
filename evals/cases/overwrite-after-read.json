@@ -1,0 +1,40 @@
+{
+  "name": "overwrite-after-read",
+  "category": "edit",
+  "tags": [],
+  "prompt": "Read then rewrite with overwrite.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "existing.txt": "old\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "read_overwrite_1",
+      "toolName": "repo.read_file",
+      "args": {
+        "path": "{{root}}/existing.txt"
+      }
+    },
+    {
+      "type": "tool_use",
+      "callId": "write_overwrite_1",
+      "toolName": "repo.write_file",
+      "args": {
+        "path": "{{root}}/existing.txt",
+        "content": "new\n",
+        "overwrite": true
+      }
+    },
+    {
+      "type": "final",
+      "summary": "overwritten"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "files": {
+      "existing.txt": "new\n"
+    }
+  }
+}

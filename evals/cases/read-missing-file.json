@@ -1,0 +1,26 @@
+{
+  "name": "read-missing-file",
+  "category": "read",
+  "tags": ["negative"],
+  "prompt": "Read a file that does not exist.",
+  "permissionMode": "bypassPermissions",
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "read_missing_1",
+      "toolName": "repo.read_file",
+      "args": {
+        "path": "{{root}}/missing.txt"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "missing handled"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "resultContains": "missing handled",
+    "absent": ["missing.txt"]
+  }
+}

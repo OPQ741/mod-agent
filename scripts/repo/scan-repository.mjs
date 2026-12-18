@@ -192,14 +192,8 @@ export function scanRepository() {
   const workflowFiles = pick((f) => /^\.github\/workflows\/.+\.ya?ml$/.test(f))
   const scriptFiles = pick((f) => /^scripts\/.+\.mjs$/.test(f))
 
-  // evals/cases.json 的场景数
-  let evalCases = 0
-  try {
-    const parsed = JSON.parse(readFileSync(join(root, 'evals/cases.json'), 'utf8'))
-    if (Array.isArray(parsed.cases)) evalCases = parsed.cases.length
-  } catch {
-    evalCases = 0
-  }
+  // evals/cases/*.json 的场景数（一条用例一个文件）
+  const evalCases = files.filter((f) => /^evals\/cases\/[^/]+\.json$/.test(f)).length
 
   // src/ 顶层目录（以及直接放在 src/ 下的根文件）逐个统计
   const moduleMap = new Map()

@@ -1,0 +1,34 @@
+{
+  "name": "validation-pass-after-write",
+  "category": "validation",
+  "tags": [],
+  "prompt": "Write a file and validate.",
+  "permissionMode": "bypassPermissions",
+  "bare": false,
+  "files": {
+    "package.json": "{\"scripts\":{\"test\":\"node -e \\\"console.log('eval ok')\\\"\"}}\n",
+    "settings.local.json": "{\"permissions\":{\"allow\":[\"test.run(npm run *)\"]}}\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "write_validation_1",
+      "toolName": "repo.write_file",
+      "args": {
+        "path": "{{root}}/covered.txt",
+        "content": "validated\n"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "validated after write"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "validationStatus": "passed",
+    "files": {
+      "covered.txt": "validated\n"
+    }
+  }
+}

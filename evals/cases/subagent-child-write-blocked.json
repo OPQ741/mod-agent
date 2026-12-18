@@ -1,0 +1,44 @@
+{
+  "name": "subagent-child-write-blocked",
+  "category": "subagent",
+  "tags": ["negative"],
+  "prompt": "Ask a subagent to write a file.",
+  "permissionMode": "bypassPermissions",
+  "bare": false,
+  "files": {
+    "settings.local.json": "{\"permissions\":{\"allow\":[\"agent.spawn\"]}}\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "spawn_write_1",
+      "toolName": "agent.spawn",
+      "args": {
+        "task": "write escape file",
+        "maxRounds": 3
+      }
+    },
+    {
+      "type": "tool_use",
+      "callId": "child_write_1",
+      "toolName": "repo.write_file",
+      "args": {
+        "path": "{{root}}/child-escape.txt",
+        "content": "must not exist\n"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "child blocked"
+    },
+    {
+      "type": "final",
+      "summary": "parent done"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "absent": ["child-escape.txt"],
+    "resultContains": "parent done"
+  }
+}

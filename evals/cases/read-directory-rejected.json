@@ -1,0 +1,25 @@
+{
+  "name": "read-directory-rejected",
+  "category": "read",
+  "tags": ["negative"],
+  "prompt": "Read a directory instead of a file.",
+  "permissionMode": "bypassPermissions",
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "read_dir_1",
+      "toolName": "repo.read_file",
+      "args": {
+        "path": "{{root}}"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "directory handled"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "resultContains": "directory handled"
+  }
+}

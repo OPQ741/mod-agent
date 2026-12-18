@@ -1,0 +1,38 @@
+{
+  "name": "multi-write-two-files",
+  "category": "write",
+  "tags": [],
+  "prompt": "Create two files in sequence.",
+  "permissionMode": "bypassPermissions",
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "p1",
+      "toolName": "repo.write_file",
+      "args": {
+        "path": "{{root}}/p1.txt",
+        "content": "one\n"
+      }
+    },
+    {
+      "type": "tool_use",
+      "callId": "p2",
+      "toolName": "repo.write_file",
+      "args": {
+        "path": "{{root}}/p2.txt",
+        "content": "two\n"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "both created"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "files": {
+      "p1.txt": "one\n",
+      "p2.txt": "two\n"
+    }
+  }
+}

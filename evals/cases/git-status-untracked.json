@@ -1,0 +1,29 @@
+{
+  "name": "git-status-untracked",
+  "category": "git",
+  "tags": [],
+  "prompt": "Inspect an untracked file.",
+  "permissionMode": "bypassPermissions",
+  "git": true,
+  "files": {
+    "untracked.txt": "u\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "git_status_untracked_1",
+      "toolName": "repo.git_status",
+      "args": {
+        "path": "{{root}}"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "untracked status"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "resultContains": "untracked status"
+  }
+}

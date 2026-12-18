@@ -93,23 +93,23 @@ flowchart LR
 
 <!-- repo-stats:end -->
 
-| 路径              | 角色                                                                                              | 谁消费                                              |
-| ----------------- | ------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `src/`            | 运行时实现（数量见上方生成块，结构见 [codebase-map](./codebase-map.md)）                          | `scripts/build.mjs`、`tests/`、`evals/`             |
-| `tests/`          | 测试文件（按模块分包，Vitest，离线）                                                              | `pnpm test`、`pnpm run test:coverage`               |
-| `evals/`          | `cases.json`（端到端场景）、`run.mjs`、`mock-llm/`（Mock 模型 E2E）、检索基线数据集               | `pnpm run eval`、`pnpm run eval:mock`、CI eval job  |
-| `docs/`           | VitePress 文档站 + `audit/`（不进构建）+ `public/`                                                | `pnpm run docs`、`pnpm run docs:build`、deploy-docs |
-| `scripts/`        | 构建 / 校验（`verify/`）/ 压测（`bench/`）/ ESLint 边界规则（`eslint/`）/ 仓库地图（`repo/`）脚本 | `package.json` scripts、`.husky`、CI                |
-| `infra/docker/`   | 沙箱镜像 `Dockerfile`（只服务 `sandbox.backend: docker`）                                         | `docker-image.yml`、`pnpm run doctor` 提示          |
-| `.github/`        | workflow + 复合 action + 模板 + release-please 配置 + CODEOWNERS（§5）                            | GitHub Actions、issue / PR 表单                     |
-| `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）、`pre-push`（统计同步）                   | 本地 `git commit` / `git push`                      |
-| `.devcontainer/`  | Codespaces / 容器开发环境（Node 22 + pnpm 12）                                                    | README 的 Codespaces 徽章                           |
-| `.vscode/`        | 团队共享的 `settings.json` / `extensions.json`                                                    | 编辑器                                              |
-| `.mod/`           | 运行时产物（交付报告等）；只有 `.mod/settings.json` 入库                                          | CLI 运行时                                          |
-| `dist/`           | 构建产物（gitignore）                                                                             | `bin` / `main` / `types`、evals、bench、CI 冒烟     |
-| `artifacts/`      | 本地生成产物（覆盖率报告、运行日志等，gitignore）                                                 | `pnpm run test:coverage`、CI 上传 `coverage-lcov`   |
-| `node_modules/`   | pnpm 的虚拟存储与链接（gitignore）                                                                | 所有工具链                                          |
-| `docker-install/` | 本机装 Docker 时留下的日志（`*.log` 被忽略，未入库）                                              | 无（可随时删除）                                    |
+| 路径              | 角色                                                                                                                                                 | 谁消费                                              |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `src/`            | 运行时实现（数量见上方生成块，结构见 [codebase-map](./codebase-map.md)）                                                                             | `scripts/build.mjs`、`tests/`、`evals/`             |
+| `tests/`          | 测试文件（按模块分包，Vitest，离线）                                                                                                                 | `pnpm test`、`pnpm run test:coverage`               |
+| `evals/`          | `cases/`（端到端场景注册表，一条一个 JSON）、`run.mjs`、`lib/`（加载 / 筛选 / 基线对比）、`baselines/`、`mock-llm/`（Mock 模型 E2E）、检索基线数据集 | `pnpm run eval`、`pnpm run eval:mock`、CI eval job  |
+| `docs/`           | VitePress 文档站 + `audit/`（不进构建）+ `public/`                                                                                                   | `pnpm run docs`、`pnpm run docs:build`、deploy-docs |
+| `scripts/`        | 构建 / 校验（`verify/`）/ 压测（`bench/`）/ ESLint 边界规则（`eslint/`）/ 仓库地图（`repo/`）脚本                                                    | `package.json` scripts、`.husky`、CI                |
+| `infra/docker/`   | 沙箱镜像 `Dockerfile`（只服务 `sandbox.backend: docker`）                                                                                            | `docker-image.yml`、`pnpm run doctor` 提示          |
+| `.github/`        | workflow + 复合 action + 模板 + release-please 配置 + CODEOWNERS（§5）                                                                               | GitHub Actions、issue / PR 表单                     |
+| `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）、`pre-push`（统计同步）                                                                      | 本地 `git commit` / `git push`                      |
+| `.devcontainer/`  | Codespaces / 容器开发环境（Node 22 + pnpm 12）                                                                                                       | README 的 Codespaces 徽章                           |
+| `.vscode/`        | 团队共享的 `settings.json` / `extensions.json`                                                                                                       | 编辑器                                              |
+| `.mod/`           | 运行时产物（交付报告等）；只有 `.mod/settings.json` 入库                                                                                             | CLI 运行时                                          |
+| `dist/`           | 构建产物（gitignore）                                                                                                                                | `bin` / `main` / `types`、evals、bench、CI 冒烟     |
+| `artifacts/`      | 本地生成产物（覆盖率报告、运行日志等，gitignore）                                                                                                    | `pnpm run test:coverage`、CI 上传 `coverage-lcov`   |
+| `node_modules/`   | pnpm 的虚拟存储与链接（gitignore）                                                                                                                   | 所有工具链                                          |
+| `docker-install/` | 本机装 Docker 时留下的日志（`*.log` 被忽略，未入库）                                                                                                 | 无（可随时删除）                                    |
 
 ## 3. 根配置文件
 

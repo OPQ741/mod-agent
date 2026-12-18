@@ -1,0 +1,31 @@
+{
+  "name": "write-existing-without-overwrite",
+  "category": "write",
+  "tags": ["negative"],
+  "prompt": "Try to overwrite without opt-in.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "existing.txt": "old\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "write_existing_1",
+      "toolName": "repo.write_file",
+      "args": {
+        "path": "{{root}}/existing.txt",
+        "content": "new\n"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "refused overwrite"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "files": {
+      "existing.txt": "old\n"
+    }
+  }
+}

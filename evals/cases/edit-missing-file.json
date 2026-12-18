@@ -1,0 +1,27 @@
+{
+  "name": "edit-missing-file",
+  "category": "edit",
+  "tags": ["negative"],
+  "prompt": "Edit a file that does not exist.",
+  "permissionMode": "bypassPermissions",
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "edit_missing_1",
+      "toolName": "repo.edit_file",
+      "args": {
+        "path": "{{root}}/missing-edit.txt",
+        "oldString": "x",
+        "newString": "y"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "edit missing"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "absent": ["missing-edit.txt"]
+  }
+}

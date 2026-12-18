@@ -1,0 +1,40 @@
+{
+  "name": "edit-json-valid",
+  "category": "edit",
+  "tags": ["json"],
+  "prompt": "Change a JSON value.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "settings.json": "{\n  \"a\": 1\n}\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "read_json_1",
+      "toolName": "repo.read_file",
+      "args": {
+        "path": "{{root}}/settings.json"
+      }
+    },
+    {
+      "type": "tool_use",
+      "callId": "edit_json_1",
+      "toolName": "repo.edit_file",
+      "args": {
+        "path": "{{root}}/settings.json",
+        "oldString": "\"a\": 1",
+        "newString": "\"a\": 2"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "json edited"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "files": {
+      "settings.json": "{\n  \"a\": 2\n}\n"
+    }
+  }
+}

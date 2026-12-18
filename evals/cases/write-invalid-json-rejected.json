@@ -1,0 +1,26 @@
+{
+  "name": "write-invalid-json-rejected",
+  "category": "write",
+  "tags": ["negative", "json"],
+  "prompt": "Write malformed JSON.",
+  "permissionMode": "bypassPermissions",
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "write_bad_json_1",
+      "toolName": "repo.write_file",
+      "args": {
+        "path": "{{root}}/settings.json",
+        "content": "{\"a\":}\n"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "bad json refused"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "absent": ["settings.json"]
+  }
+}

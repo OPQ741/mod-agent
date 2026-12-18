@@ -1,0 +1,33 @@
+{
+  "name": "git-commit-staged-only",
+  "category": "git",
+  "tags": [],
+  "prompt": "Commit only what is staged.",
+  "permissionMode": "bypassPermissions",
+  "git": true,
+  "files": {
+    "staged.txt": "staged\n",
+    "unstaged.txt": "unstaged\n"
+  },
+  "stage": ["staged.txt"],
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "commit_1",
+      "toolName": "repo.git_commit",
+      "args": {
+        "path": "{{root}}",
+        "message": "feat: eval commit"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "committed"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "lastCommit": "feat: eval commit",
+    "gitStatusContains": ["?? unstaged.txt"]
+  }
+}

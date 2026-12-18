@@ -1,0 +1,31 @@
+{
+  "name": "git-commit-multiline-subject",
+  "category": "git",
+  "tags": [],
+  "prompt": "Commit with a multiline message.",
+  "permissionMode": "bypassPermissions",
+  "git": true,
+  "files": {
+    "staged.txt": "x\n"
+  },
+  "stage": ["staged.txt"],
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "commit_multiline_1",
+      "toolName": "repo.git_commit",
+      "args": {
+        "path": "{{root}}",
+        "message": "feat: multiline\n\nbody text"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "multiline committed"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "lastCommit": "feat: multiline"
+  }
+}

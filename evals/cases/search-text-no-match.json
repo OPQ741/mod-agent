@@ -1,0 +1,29 @@
+{
+  "name": "search-text-no-match",
+  "category": "read",
+  "tags": ["negative", "search"],
+  "prompt": "Search for something absent.",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "a.txt": "hello\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "search_none_1",
+      "toolName": "repo.search_text",
+      "args": {
+        "pattern": "zzz-absent",
+        "path": "{{root}}"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "no match"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "resultContains": "no match"
+  }
+}

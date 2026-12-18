@@ -1,0 +1,27 @@
+{
+  "name": "write-over-max-bytes",
+  "category": "write",
+  "tags": ["negative"],
+  "prompt": "Write a file beyond the size cap.",
+  "permissionMode": "bypassPermissions",
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "write_big_1",
+      "toolName": "repo.write_file",
+      "args": {
+        "path": "{{root}}/big.txt",
+        "content": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "maxBytes": 10
+      }
+    },
+    {
+      "type": "final",
+      "summary": "too big refused"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "absent": ["big.txt"]
+  }
+}

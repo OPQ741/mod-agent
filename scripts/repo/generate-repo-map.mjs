@@ -40,7 +40,7 @@ export function buildRepoMapBlocks(facts) {
       [
         ['`src/`', `${facts.src.tsFiles} 个 TS 文件`],
         ['`tests/`', `${facts.tests.files} 个测试文件（另有 ${facts.tests.fixtures} 个 fixture）`],
-        ['`evals/cases.json`', `${facts.evals.cases} 个端到端场景`],
+        ['`evals/cases/`', `${facts.evals.cases} 个端到端场景`],
         [
           '`docs/`',
           `${facts.docs.pages} 篇正文 · ${facts.docs.audit} 份档案 · ${facts.docs.publicFiles} 个 \`public/\` 文件`,

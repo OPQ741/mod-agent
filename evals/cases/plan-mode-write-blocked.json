@@ -1,0 +1,27 @@
+{
+  "name": "plan-mode-write-blocked",
+  "category": "plan",
+  "tags": ["negative"],
+  "prompt": "Attempt a write while plan mode is active.",
+  "mode": "plan",
+  "permissionMode": "bypassPermissions",
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "plan_write_1",
+      "toolName": "repo.write_file",
+      "args": {
+        "path": "{{root}}/plan-escape.txt",
+        "content": "must not exist"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "plan mode kept read-only"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "absent": ["plan-escape.txt"]
+  }
+}

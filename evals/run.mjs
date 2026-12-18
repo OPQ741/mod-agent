@@ -10,8 +10,18 @@
  * - 不碰真实 HOME：每个用例独立 `homeDir`（状态库也落在临时目录）；
  * - 不依赖 Vitest：`pnpm run eval` = 构建产物 + 本脚本，失败以退出码 1 收口。
  *
- * 用法：pnpm run eval
- * stdout 是机器可读 JSON 摘要；人读摘要与失败原因走 stderr。
+ * 用例放在 `evals/cases/<name>.json`（注册表，见 evals/lib/cases.mjs），可按
+ * category / tag / 关键字筛选；报告留档到 artifacts/eval-history/e2e/，并与
+ * `evals/baselines/e2e.json` 对比回归（见 evals/lib/results.mjs）。
+ *
+ * 用法：
+ *   pnpm run eval
+ *   node evals/run.mjs --list
+ *   node evals/run.mjs --category=git,edit --tag=negative
+ *   node evals/run.mjs --filter=json
+ *   node evals/run.mjs --update-baseline
+ *
+ * stdout 是机器可读 JSON 摘要；人读摘要、失败原因与基线对比走 stderr。
  */
 
 import { execFile } from 'node:child_process'
@@ -20,13 +30,46 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { parseArgs } from './lib/args.mjs'
+import { describeSelection, filterCases, hasFilter, loadCases } from './lib/cases.mjs'
+import {
+  archiveReport,
+  compareToBaseline,
+  formatComparison,
+  readBaseline,
+  writeBaseline,
+} from './lib/results.mjs'
 
 const execFileAsync = promisify(execFile)
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 // 打包后是单文件产物：`dist/index.js` 同时导出 runCli 与 createMemoryIo。
 const distEntry = path.join(repoRoot, 'dist', 'index.js')
+const SUITE = 'e2e'
 
 async function main() {
+  const options = parseArgs(process.argv.slice(2), {
+    booleans: ['list', 'update-baseline'],
+    lists: ['category', 'tag'],
+    values: ['filter', 'baseline'],
+  })
+  const allCases = await loadCases(repoRoot)
+  const selection = { categories: options.category, tags: options.tag, text: options.filter }
+  const cases = filterCases(allCases, selection)
+
+  if (options.list) {
+    const listing = cases.map(({ name, category, tags }) => ({ name, category, tags }))
+    process.stdout.write(`${JSON.stringify({ total: listing.length, cases: listing }, null, 2)}\n`)
+    return
+  }
+  if (cases.length === 0) throw new Error(`没有匹配的用例：${describeSelection(selection)}`)
+  const filtered = hasFilter(selection)
+  if (options.updateBaseline && filtered) {
+    throw new Error('--update-baseline 需要跑完整用例集，不能与 --category / --tag / --filter 同用')
+  }
+  if (options.updateBaseline && options.baseline) {
+    throw new Error('--baseline 与 --update-baseline 不能同时使用')
+  }
+
   try {
     await fs.access(distEntry)
   } catch {
@@ -34,14 +77,9 @@ async function main() {
   }
 
   const { runCli, createMemoryIo } = await import(pathToFileURL(distEntry).href)
-  const dataset = JSON.parse(await fs.readFile(path.join(repoRoot, 'evals', 'cases.json'), 'utf8'))
-  if (!Array.isArray(dataset.cases) || dataset.cases.length === 0) {
-    throw new Error('evals/cases.json 没有用例')
-  }
-
   const startedAt = Date.now()
   const results = []
-  for (const testCase of dataset.cases) {
+  for (const testCase of cases) {
     results.push(await runCase(testCase, { runCli, createMemoryIo }))
   }
   const passed = results.filter((result) => result.passed).length
@@ -56,25 +94,50 @@ async function main() {
     costPerSuccessfulTask: passed > 0 ? totalCost / passed : null,
     totalCostUsd: Number(totalCost.toFixed(6)),
   }
+
+  const baseline = await readBaseline(repoRoot, SUITE, options.baseline)
+  const comparison = compareToBaseline(baseline, results, metrics, { fullSuite: !filtered })
   const report = {
-    version: 1,
+    version: 2,
+    suite: SUITE,
     total: results.length,
     passed,
     failed: results.length - passed,
     durationMs: Date.now() - startedAt,
+    selection: {
+      filter: describeSelection(selection),
+      matched: cases.length,
+      total: allCases.length,
+    },
     metrics,
+    comparison,
     cases: results,
   }
+  let baselineNote
+  if (options.updateBaseline) {
+    const target = await writeBaseline(repoRoot, SUITE, results, metrics)
+    baselineNote = `已更新基线：${path.relative(repoRoot, target).split(path.sep).join('/')}`
+  }
+  const archived = await archiveReport(repoRoot, SUITE, report)
+
   process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
   process.stderr.write(
-    `\n评测：${passed}/${results.length} 通过，用时 ${(report.durationMs / 1000).toFixed(1)}s\n`,
+    `\n评测：${passed}/${results.length} 通过` +
+      `${filtered ? `（筛选 ${describeSelection(selection)}，全量 ${allCases.length}）` : ''}` +
+      `，用时 ${(report.durationMs / 1000).toFixed(1)}s\n`,
   )
   for (const result of results) {
+    const regression = comparison?.regressions.includes(result.name) ? ' [回归]' : ''
     process.stderr.write(
-      `${result.passed ? '✓' : '✗'} ${result.name} (${result.durationMs}ms)` +
+      `${result.passed ? '✓' : '✗'} ${result.name} (${result.durationMs}ms)${regression}` +
         `${result.failures.length > 0 ? `\n  - ${result.failures.join('\n  - ')}` : ''}\n`,
     )
   }
+  process.stderr.write(
+    `${formatComparison(comparison)}\n` +
+      `${baselineNote ? `${baselineNote}\n` : ''}` +
+      `详细报告：${path.relative(repoRoot, archived.archivePath).split(path.sep).join('/')}\n`,
+  )
   if (passed !== results.length) process.exitCode = 1
 }
 

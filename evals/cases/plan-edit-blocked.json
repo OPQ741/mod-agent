@@ -1,0 +1,41 @@
+{
+  "name": "plan-edit-blocked",
+  "category": "plan",
+  "tags": ["negative"],
+  "prompt": "Try to edit while plan mode is active.",
+  "mode": "plan",
+  "permissionMode": "bypassPermissions",
+  "files": {
+    "plan-edit.txt": "old\n"
+  },
+  "steps": [
+    {
+      "type": "tool_use",
+      "callId": "plan_read_edit_1",
+      "toolName": "repo.read_file",
+      "args": {
+        "path": "{{root}}/plan-edit.txt"
+      }
+    },
+    {
+      "type": "tool_use",
+      "callId": "plan_edit_1",
+      "toolName": "repo.edit_file",
+      "args": {
+        "path": "{{root}}/plan-edit.txt",
+        "oldString": "old",
+        "newString": "new"
+      }
+    },
+    {
+      "type": "final",
+      "summary": "plan stayed read-only"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "files": {
+      "plan-edit.txt": "old\n"
+    }
+  }
+}

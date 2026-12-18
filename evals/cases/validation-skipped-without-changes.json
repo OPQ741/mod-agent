@@ -1,0 +1,22 @@
+{
+  "name": "validation-skipped-without-changes",
+  "category": "validation",
+  "tags": ["negative"],
+  "prompt": "Finish without changing files; auto-discovered validation should not run.",
+  "permissionMode": "bypassPermissions",
+  "bare": false,
+  "files": {
+    "package.json": "{\"scripts\":{\"test\":\"node -e \\\"console.log('validation ok')\\\"\"}}\n",
+    "settings.local.json": "{\"permissions\":{\"allow\":[\"test.run(npm run *)\"]}}\n"
+  },
+  "steps": [
+    {
+      "type": "final",
+      "summary": "no changes"
+    }
+  ],
+  "expect": {
+    "exit": 0,
+    "validationSkipped": true
+  }
+}
