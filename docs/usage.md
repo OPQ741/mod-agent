@@ -205,7 +205,7 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 
 带"本文约定"的行是本页第一次把它们写死，实现时若与专题冲突以专题为准。`--print` 与 `--output-format` 的语义依据是：headless 是 ADR-7 定的 CLI-first 一等公民，事件流直接序列化成 `stream-json`，退出码即成败（0 成功、非 0 失败，2 表示被人主动打断，[agent-loop.md §6.3](./agent-loop.md)）。
 
-当前实现已走真流式：声明了 `streaming` 能力的模型后端边生成边输出，`text` 格式把正文直接写 stdout（正文就是结果，状态行仍走 stderr），`stream-json` 则每条 `agent.message_delta` 一行。收尾不会再把整段正文复读一遍；中途取消时已输出的半段保留在原处。
+当前实现已走真流式：声明了 `streaming` 能力的模型后端边生成边输出，`text` 格式把正文直接写 stdout（正文就是结果，状态行仍走 stderr），`stream-json` 则按检查点输出 `agent.message_delta`（整句 / 1s / 512 字符上限），正文增量本身只走内存临时通道。收尾不会再把整段正文复读一遍；中途取消时已输出的半段保留在原处。
 
 `--output-style` 接受 `default`、`proactive`、`concise`、`explanatory`、`learning`，不区分大小写。交互会话中可用 `/output-style` 查看当前值，用 `/output-style concise` 临时切换；该命令只影响当前进程，写入 settings 才能跨会话保留。风格指令属于静态系统提示词，切换后从下一个任务开始生效，也可能改变模型前缀缓存的命中情况。它不会改变 `/mode` 或权限审批规则。
 

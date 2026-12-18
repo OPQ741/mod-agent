@@ -569,14 +569,54 @@ async function workspace(): Promise<TempWorkspace> {
 }
 
 describe('runtime/loop: 流式增量进入事件流', () => {
-  it('增量被合并成 agent.message_delta，最终交付与非流式一致', async () => {
+  it('逐块正文走内存临时通道，落库只在检查点写合并后的 agent.message_delta', async () => {
     const ws = await workspace()
     const longText = 'x'.repeat(500)
     const provider = new ScriptedProvider([final(longText)], {
       streaming: true,
       streamChunkChars: 20,
     })
+    const store = new MemoryStore()
+    const runtime = await AgentRuntime.create({
+      workspaceRoot: ws.root,
+      settings: settingsWith({}),
+      provider,
+      store,
+      logger: noopLogger(),
+      metrics: new Metrics(),
+    })
+    const transientText: string[] = []
 
+    const taskId = await runtime.createTask({ title: 't', userRequest: 'go', mode: 'edit' })
+    const { events, outcome } = await collect(
+      runtime.run(taskId, {
+        validationChecks: [],
+        onTransientEvent: (event) => transientText.push(event.payload.text),
+      }),
+    )
+
+    expect(outcome.status).toBe('completed')
+    expect(outcome.summary).toBe(longText)
+
+    const deltas = events.filter((event) => event.type === 'agent.message_delta')
+    // 500 字符低于 512 上限且没有句末标点，整段只落一条检查点事件；
+    // 逐块正文走临时通道，不会被写成 25 条事件。
+    expect(deltas).toHaveLength(1)
+    expect(transientText.length).toBeGreaterThan(1)
+    expect(transientText.join('')).toBe(longText)
+    const persisted = await store.readAllEvents(taskId)
+    expect(persisted.filter((event) => event.type === 'agent.message_delta')).toHaveLength(1)
+
+    await runtime.close()
+  })
+
+  it('超过单条上限的长段会按检查点拆成多条事件，临时通道仍逐块送达', async () => {
+    const ws = await workspace()
+    const longText = 'y'.repeat(1_200)
+    const provider = new ScriptedProvider([final(longText)], {
+      streaming: true,
+      streamChunkChars: 20,
+    })
     const runtime = await AgentRuntime.create({
       workspaceRoot: ws.root,
       settings: settingsWith({}),
@@ -585,21 +625,27 @@ describe('runtime/loop: 流式增量进入事件流', () => {
       logger: noopLogger(),
       metrics: new Metrics(),
     })
+    const chunks: string[] = []
 
     const taskId = await runtime.createTask({ title: 't', userRequest: 'go', mode: 'edit' })
-    const { events, outcome } = await collect(runtime.run(taskId, { validationChecks: [] }))
+    const { events, outcome } = await collect(
+      runtime.run(taskId, {
+        validationChecks: [],
+        onTransientEvent: (event) => chunks.push(event.payload.text),
+      }),
+    )
 
     expect(outcome.status).toBe('completed')
-    expect(outcome.summary).toBe(longText)
-
     const deltas = events.filter((event) => event.type === 'agent.message_delta')
-    // 500 字符 / 每次最多 64 字符或 4 个 chunk → 必须是合并后的少量事件
     expect(deltas.length).toBeGreaterThan(1)
-    expect(deltas.length).toBeLessThanOrEqual(10)
-    const joined = deltas
-      .map((event) => (event.payload as TaskEventPayload<'agent.message_delta'>).text)
-      .join('')
-    expect(joined).toBe(longText)
+    expect(deltas.length).toBeLessThanOrEqual(4)
+    expect(
+      deltas
+        .map((event) => (event.payload as TaskEventPayload<'agent.message_delta'>).text)
+        .join(''),
+    ).toBe(longText)
+    expect(chunks.length).toBeGreaterThan(10)
+    expect(chunks.join('')).toBe(longText)
 
     await runtime.close()
   })

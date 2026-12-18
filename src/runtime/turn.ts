@@ -397,6 +397,7 @@ export class TaskRunner {
       ...(options.compactionEnabled !== undefined
         ? { compactionEnabled: options.compactionEnabled }
         : {}),
+      ...(options.onTransientEvent ? { onTransientEvent: options.onTransientEvent } : {}),
       ...(repoMap?.text ? { repoMap: repoMap.text } : {}),
     }
 

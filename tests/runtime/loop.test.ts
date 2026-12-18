@@ -1371,6 +1371,46 @@ describe('主循环 · 任务模式', () => {
     await runtime.close()
   })
 
+  it('并行只读组中先完成的工具先发 completed，并带上调用摘要', async () => {
+    const ws = await workspace({ 'b.txt': 'B\n' })
+    const delayGit: HookDefinition = {
+      name: 'delay-git',
+      kind: 'observer',
+      matches: (toolName) => toolName === 'repo.git_status',
+      preToolUse: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 80))
+      },
+    }
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [
+        parallelToolUse(
+          { toolName: 'repo.git_status', args: { path: ws.root } },
+          { toolName: 'repo.read_file', args: { path: ws.abs('b.txt') } },
+        ),
+        final('done'),
+      ],
+      hooks: [delayGit],
+    })
+    const { events, outcome } = await collect(runtime.run(taskId))
+    expect(outcome.status).toBe('completed')
+
+    const started = events.filter((event) => event.type === 'tool.started')
+    const details = started.map(
+      (event) => (event.payload as TaskEventPayload<'tool.started'>).detail,
+    )
+    expect(details).toContain('b.txt')
+
+    const completed = events
+      .filter((event) => event.type === 'tool.completed')
+      .map((event) => (event.payload as TaskEventPayload<'tool.completed'>).tool)
+    // 旧实现等 Promise.allSettled 整组结束，按脚本顺序先报 git_status；
+    // 现在 read_file 先完成就先回报，不用等慢的 git_status。
+    expect(completed[0]).toBe('repo.read_file')
+    expect(completed[1]).toBe('repo.git_status')
+    await runtime.close()
+  })
+
   it('写操作是屏障：前后只读调用不同时跑', async () => {
     const ws = await workspace({ 'a.txt': 'A\n', 'b.txt': 'B\n' })
     let active = 0

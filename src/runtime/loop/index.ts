@@ -23,6 +23,7 @@ import type {
   CommandOutputChunk,
   ExecutionPlan,
   TaskMode,
+  TransientUiEvent,
   ValidationReport,
 } from '../../shared/contracts'
 import {
@@ -115,6 +116,8 @@ export interface LoopOptions {
   validationChecks?: readonly ValidationCheck[]
   /** 是否开启压缩。 */
   compactionEnabled?: boolean
+  /** 仅内存的临时 UI 事件出口：不落库，用于逐块显示流式正文。 */
+  onTransientEvent?: (event: TransientUiEvent) => void
   /**
    * 仓库规则（AGENTS.md / CLAUDE.md 等）的合并文本。由循环拼进种子消息，
    * 调用方不要先写进 store，否则 `isFreshTask`（`messages.length === 0`）

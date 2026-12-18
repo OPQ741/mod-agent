@@ -17,11 +17,14 @@ export const OUTPUT_TRUNCATED_CONTINUE =
   'If the remaining work does not fit in one response, reply with a tool call that splits it.'
 
 /**
- * 流式增量的合并阈值。事件会落库，逐 token 发会让事件表膨胀到上千行，
- * 按字符数或 chunk 数攒一批再发，首屏延迟最多几十毫秒。
+ * 落库检查点：逐 token 的视觉流走内存临时通道（`TransientUiEvent`），
+ * 事件表只在整句、定时（1s）或单条上限（512 字符）时收到一条 `agent.message_delta`。
+ * 这样 SQLite 事件量按句子/秒计，而不是按 token 计。
  */
-export const DELTA_FLUSH_CHARS = 64
-export const DELTA_FLUSH_CHUNKS = 4
+export const DELTA_PERSIST_INTERVAL_MS = 1_000
+export const DELTA_PERSIST_MAX_CHARS = 512
+/** 整句边界：中英文句末标点、分号与换行。英文句点只在后跟空白/结尾时算。 */
+export const DELTA_SENTENCE_BREAK = /[。！？!?；;\n]|\.(?=\s|$)/
 
 /**
  * 断流恢复次数上限（每个任务）。一次用来保住已完成的工具调用，第二次仍断

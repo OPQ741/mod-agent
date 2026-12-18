@@ -13,7 +13,12 @@ import type { RetryEvent } from '../../model/gateway'
 import type { ContentBlock, ModelRequest, ModelResponse } from '../../model/types'
 import { AppError, toAppError } from '../../shared/errors'
 import { readCompletedToolCalls } from './messages'
-import { DELTA_FLUSH_CHARS, DELTA_FLUSH_CHUNKS, MAX_STREAM_RECOVERIES } from './stream'
+import {
+  DELTA_PERSIST_INTERVAL_MS,
+  DELTA_PERSIST_MAX_CHARS,
+  DELTA_SENTENCE_BREAK,
+  MAX_STREAM_RECOVERIES,
+} from './stream'
 import type { LoopRuntime, StageResult } from './state'
 import type { TurnContext } from './context'
 
@@ -36,6 +41,9 @@ export async function* callModel(
   // 这一轮已流式吐给用户的正文。断流恢复要把它写回 assistant 历史，
   // 否则模型下一轮不知道自己说过什么，会从头再讲一遍。
   let streamedText = ''
+  // 流式正文的落库检查点缓冲：逐块先走内存临时通道，整句 / 定时 / 到上限再写一条事件。
+  let pendingText = ''
+  let lastPersistAt = Date.now()
   try {
     const request: ModelRequest = {
       model: rt.deps.settings.model ?? 'default',
@@ -61,8 +69,6 @@ export async function* callModel(
 
     // 按能力位选择：后端声明了流式就走流式，否则退回 `generate()`。
     if (streaming) {
-      let pendingText = ''
-      let pendingChunks = 0
       let streamed: ModelResponse | undefined
 
       for await (const event of rt.deps.gateway.stream(request, rt.options.signal)) {
@@ -79,17 +85,33 @@ export async function* callModel(
 
         streamedText += event.delta.text
         pendingText += event.delta.text
-        pendingChunks += 1
-        if (pendingText.length >= DELTA_FLUSH_CHARS || pendingChunks >= DELTA_FLUSH_CHUNKS) {
+        // 逐块立即送 UI，但只存在内存里，不写 SQLite。
+        try {
+          rt.options.onTransientEvent?.({
+            taskId: rt.options.taskId,
+            type: 'agent.message_delta',
+            timestamp: rt.now().toISOString(),
+            payload: { turn: rt.s.turns, text: event.delta.text },
+          })
+        } catch {
+          // 终端渲染异常不能打断模型流，落库检查点仍会保存完整正文。
+        }
+
+        const reachedCheckpoint =
+          pendingText.length >= DELTA_PERSIST_MAX_CHARS ||
+          DELTA_SENTENCE_BREAK.test(pendingText) ||
+          Date.now() - lastPersistAt >= DELTA_PERSIST_INTERVAL_MS
+        if (reachedCheckpoint) {
           yield await rt.sink.emit('agent.message_delta', { turn: rt.s.turns, text: pendingText })
           pendingText = ''
-          pendingChunks = 0
+          lastPersistAt = Date.now()
         }
       }
 
-      // 结尾残量要发出去，否则用户看到的最后一句是缺的
+      // 结尾残量要落一条，否则恢复/审计算不到最后一句（UI 早已通过临时通道看到）
       if (pendingText.length > 0) {
         yield await rt.sink.emit('agent.message_delta', { turn: rt.s.turns, text: pendingText })
+        pendingText = ''
       }
       if (!streamed) {
         throw new AppError(

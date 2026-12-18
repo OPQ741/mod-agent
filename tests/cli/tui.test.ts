@@ -908,6 +908,75 @@ describe('cli/tui · diff 展示', () => {
 })
 
 describe('cli/tui · 运行中动画与收尾', () => {
+  it('长等待会按心跳追加进度日志，重试退避结束后切回等待模型响应', async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, {
+      workspace: '/w',
+      mode: 'edit',
+      columns: 100,
+      animate: true,
+      spinnerDelayMs: 1,
+      spinnerHeartbeatMs: 25,
+    })
+    tui.event({
+      eventId: 'm1',
+      taskId: 't1',
+      type: 'model.requested',
+      timestamp: new Date().toISOString(),
+      payload: { turn: 1, model: 'claude-opus-5-5', messages: 2, tools: 9, streaming: true },
+    } as never)
+    tui.event({
+      eventId: 'r1',
+      taskId: 't1',
+      type: 'retry.api',
+      timestamp: new Date().toISOString(),
+      payload: { attempt: 1, maxRetries: 2, retryDelayMs: 10, error: 'overloaded' },
+    } as never)
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    tui.close()
+    const output = `${base.stdoutText()}${base.stderrText()}`
+    expect(output).toContain('等待模型响应（重试 1/2）')
+    expect(output).toContain('⋯')
+    expect(output).toContain('已等待')
+  })
+
+  it('工具启动与完成显示调用目标，并区分并行工具仍在执行', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'edit', columns: 100 })
+    const emit = (eventId: string, type: string, payload: Record<string, unknown>) =>
+      tui.event({
+        eventId,
+        taskId: 't1',
+        type,
+        timestamp: new Date().toISOString(),
+        payload,
+      } as never)
+    emit('s1', 'tool.started', {
+      callId: 'c1',
+      tool: 'repo.git_status',
+      risk: 'read',
+      detail: '.',
+    })
+    emit('s2', 'tool.started', {
+      callId: 'c2',
+      tool: 'repo.list_files',
+      risk: 'read',
+      detail: '.',
+    })
+    emit('c2-done', 'tool.completed', {
+      callId: 'c2',
+      tool: 'repo.list_files',
+      status: 'succeeded',
+      durationMs: 8,
+      truncated: false,
+    })
+    tui.close()
+    const output = base.stdoutText()
+    expect(output).toContain('▶ repo.git_status . · 执行中')
+    expect(output).toContain('▶ repo.list_files . · 执行中')
+    expect(output).toContain('✓ repo.list_files . · 完成 · 8ms')
+  })
+
   it('运行中显示加载行，任务失败只打印一次原因，收尾统计不重复错误', async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, {

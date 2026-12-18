@@ -22,6 +22,7 @@ import type {
   TaskEvent,
   TaskEventPayload,
   TaskEventType,
+  TransientUiEvent,
 } from '../shared/contracts'
 import { AppError } from '../shared/errors'
 import { newTaskId } from '../shared/ids'
@@ -130,6 +131,8 @@ export interface RunOptions {
   skipProjectRules?: boolean
   /** 额外工具白名单；子 Agent 用它将能力面收窄到只读工具。 */
   allowedTools?: ReadonlySet<string>
+  /** 仅内存的临时 UI 事件出口；不落库，记录到事件流的是检查点事件。 */
+  onTransientEvent?: (event: TransientUiEvent) => void
   /** 子 Agent 不启动 MCP，避免侦察任务拉起浏览器或远端 server。 */
   skipMcp?: boolean
   /**

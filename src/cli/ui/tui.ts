@@ -43,6 +43,8 @@ interface TuiOptions {
   animate?: boolean
   /** 动画延迟出现，避免极短任务闪一下。 */
   spinnerDelayMs?: number
+  /** 长时间等待时多久追加一条进度日志；默认 10s，测试可调小。 */
+  spinnerHeartbeatMs?: number
 }
 
 export interface TuiFinalInfo {
@@ -101,6 +103,15 @@ const ALT_SCREEN_ON = '\x1b[?1049h'
 const ALT_SCREEN_OFF = '\x1b[?1049l'
 const HIDE_CURSOR = '\x1b[?25l'
 const SHOW_CURSOR = '\x1b[?25h'
+
+/** 运行中耗时：一分钟内保留一位小数，超过后按分秒显示。 */
+function formatElapsed(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0.0s'
+  if (seconds < 60) return `${seconds.toFixed(1)}s`
+  const minutes = Math.floor(seconds / 60)
+  const rest = Math.floor(seconds % 60)
+  return `${minutes}m ${rest}s`
+}
 
 /** 终端窗口 / 标签页标题：短小不截断，用彩色 emoji 当品牌图标；异常时追加状态。 */
 function terminalTitle(mode: string, status: string): string {
@@ -217,13 +228,18 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const spinnerFrames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
   const animate = options.animate ?? (base.isTty && process.stdout.isTTY === true)
   const spinnerDelayMs = options.spinnerDelayMs ?? 180
+  const spinnerHeartbeatMs = options.spinnerHeartbeatMs ?? 10_000
   let spinnerTimer: NodeJS.Timeout | undefined
   let spinnerDelayTimer: NodeJS.Timeout | undefined
+  let spinnerHeartbeatTimer: NodeJS.Timeout | undefined
+  let retryLabelTimer: NodeJS.Timeout | undefined
   let spinnerActive = false
   let spinnerVisible = false
   let spinnerFrameIndex = 0
   let spinnerLabel = '等待模型响应'
   let spinnerStartedAt = 0
+  const activeTools = new Map<string, string>()
+  const toolDetailByCall = new Map<string, string>()
 
   const eraseSpinner = (): void => {
     if (!spinnerVisible) return
@@ -234,25 +250,51 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     if (!spinnerActive || closed || !animate) return
     const elapsed = (Date.now() - spinnerStartedAt) / 1000
     const frame = spinnerFrames[spinnerFrameIndex % spinnerFrames.length] ?? '⠋'
-    const label = `${spinnerLabel}… ${elapsed.toFixed(1)}s`
+    const label = `${spinnerLabel}… ${formatElapsed(elapsed)}`
     base.out(`\r\x1b[2K${palette.accent(frame)} ${palette.dim(label)}`)
     spinnerVisible = true
+  }
+  const clearHeartbeat = (): void => {
+    if (spinnerHeartbeatTimer) clearInterval(spinnerHeartbeatTimer)
+    spinnerHeartbeatTimer = undefined
+  }
+  const scheduleHeartbeat = (): void => {
+    clearHeartbeat()
+    if (!animate || closed || spinnerHeartbeatMs <= 0) return
+    spinnerHeartbeatTimer = setInterval(() => {
+      if (!spinnerActive || closed) return
+      const elapsed = (Date.now() - spinnerStartedAt) / 1000
+      // 长等待不能只刷新同一行：定时把当前阶段写进滚动历史，终端里能看出时间在走。
+      line(
+        `${palette.accent('⋯')} ${palette.dim(`${spinnerLabel} · 已等待 ${formatElapsed(elapsed)}`)}`,
+      )
+    }, spinnerHeartbeatMs)
+    spinnerHeartbeatTimer.unref?.()
   }
   const stopSpinner = (): void => {
     spinnerActive = false
     if (spinnerDelayTimer) clearTimeout(spinnerDelayTimer)
     spinnerDelayTimer = undefined
+    if (retryLabelTimer) clearTimeout(retryLabelTimer)
+    retryLabelTimer = undefined
     if (spinnerTimer) clearInterval(spinnerTimer)
     spinnerTimer = undefined
+    clearHeartbeat()
     eraseSpinner()
   }
   const startSpinner = (label?: string): void => {
     if (label !== undefined) spinnerLabel = label
+    if (retryLabelTimer) clearTimeout(retryLabelTimer)
+    retryLabelTimer = undefined
     if (!animate || closed) return
-    if (spinnerActive) return
-    spinnerActive = true
     spinnerStartedAt = Date.now()
     spinnerFrameIndex = 0
+    scheduleHeartbeat()
+    if (spinnerActive) {
+      if (spinnerVisible) drawSpinner()
+      return
+    }
+    spinnerActive = true
     spinnerDelayTimer = setTimeout(() => {
       spinnerDelayTimer = undefined
       if (!spinnerActive || closed) return
@@ -266,8 +308,16 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     spinnerDelayTimer.unref?.()
   }
   const updateSpinner = (label: string): void => {
+    if (spinnerLabel === label) return
     spinnerLabel = label
+    spinnerStartedAt = Date.now()
+    scheduleHeartbeat()
     if (spinnerActive && spinnerVisible) drawSpinner()
+  }
+  const currentToolSpinnerLabel = (fallback: string): string => {
+    if (activeTools.size === 0) return fallback
+    if (activeTools.size === 1) return `执行 ${activeTools.values().next().value}`
+    return `执行 ${activeTools.size} 个工具`
   }
 
   /** 清掉正在原位刷新的模型半行（尚未收到换行符）。 */
@@ -359,6 +409,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
 
       switch (item.type) {
         case 'model.requested': {
+          activeTools.clear()
           const turn = numberValue('turn') ?? 0
           const model = stringValue('model', '模型')
           const contextCount = numberValue('messages')
@@ -431,8 +482,13 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           const callId = `${item.taskId}:${stringValue('callId', item.eventId)}`
           progressByCall.delete(callId)
           const tool = stringValue('tool', 'tool')
-          line(`${palette.accent('▶')} ${palette.accent(tool)} · ${palette.dim('执行中')}`)
-          startSpinner(`执行 ${tool}`)
+          const detail = stringValue('detail')
+          activeTools.set(callId, tool)
+          if (detail.length > 0) toolDetailByCall.set(callId, detail)
+          line(
+            `${palette.accent('▶')} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''} · ${palette.dim('执行中')}`,
+          )
+          startSpinner(currentToolSpinnerLabel(`执行 ${tool}`))
           return
         }
         case 'tool.progress': {
@@ -444,14 +500,17 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         case 'tool.completed': {
           const callId = `${item.taskId}:${stringValue('callId', item.eventId)}`
           flushProgress(callId)
+          activeTools.delete(callId)
+          const detail = toolDetailByCall.get(callId) ?? ''
+          toolDetailByCall.delete(callId)
           const duration = numberValue('durationMs')
           const failed = stringValue('status') !== 'succeeded'
           const tool = stringValue('tool', 'tool')
           line(
-            `${failed ? palette.error('✗') : palette.success('✓')} ${palette.accent(tool)} · ${failed ? palette.error('失败') : palette.success('完成')}${duration === undefined ? '' : palette.dim(` · ${duration}ms`)}${stringValue('errorCode') ? palette.dim(` · ${stringValue('errorCode')}`) : ''}`,
+            `${failed ? palette.error('✗') : palette.success('✓')} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''} · ${failed ? palette.error('失败') : palette.success('完成')}${duration === undefined ? '' : palette.dim(` · ${duration}ms`)}${stringValue('errorCode') ? palette.dim(` · ${stringValue('errorCode')}`) : ''}`,
             failed,
           )
-          startSpinner('等待模型响应')
+          startSpinner(currentToolSpinnerLabel('等待模型响应'))
           return
         }
         case 'approval.required':
@@ -610,11 +669,24 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         case 'retry.api': {
           const attempt = numberValue('attempt') ?? '?'
           const maxRetries = numberValue('maxRetries') ?? '?'
+          const retryDelayMs = numberValue('retryDelayMs')
+          const retryLabel = `请求失败，等待重试（${attempt}/${maxRetries}）`
           line(
-            `${palette.warn('↻')} API 重试：第 ${attempt}/${maxRetries} 次，等待 ${numberValue('retryDelayMs') ?? '?'}ms`,
+            `${palette.warn('↻')} API 重试：第 ${attempt}/${maxRetries} 次，等待 ${retryDelayMs ?? '?'}ms`,
             true,
           )
-          startSpinner(`请求失败，等待重试（${attempt}/${maxRetries}）`)
+          startSpinner(retryLabel)
+          // 退避结束后切回“等待模型响应”，否则长时间请求会一直显示“等待重试”并计入错误的耗时。
+          if (retryDelayMs !== undefined && retryDelayMs >= 0) {
+            if (retryLabelTimer) clearTimeout(retryLabelTimer)
+            retryLabelTimer = setTimeout(() => {
+              retryLabelTimer = undefined
+              if (spinnerActive && spinnerLabel === retryLabel) {
+                updateSpinner(`等待模型响应（重试 ${attempt}/${maxRetries}）`)
+              }
+            }, retryDelayMs)
+            retryLabelTimer.unref?.()
+          }
           return
         }
         case 'task.warning':
@@ -626,6 +698,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         case 'task.failed':
           stopSpinner()
           closeAssistant()
+          activeTools.clear()
+          toolDetailByCall.clear()
           line(
             `${palette.error('✗ 任务失败')} ${palette.error(stringValue('message', stringValue('code', '未知错误')))}`,
             true,
@@ -634,11 +708,15 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         case 'task.cancelled':
           stopSpinner()
           closeAssistant()
+          activeTools.clear()
+          toolDetailByCall.clear()
           line(palette.warn(`■ 任务已取消：${stringValue('reason', '用户中断')}`))
           return
         case 'task.completed':
           stopSpinner()
           closeAssistant()
+          activeTools.clear()
+          toolDetailByCall.clear()
           line(palette.success('✓ 任务执行完成'))
           return
         default:
@@ -813,30 +891,53 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const spinnerFrames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
   const animate = options.animate ?? (base.isTty && process.stdout.isTTY === true)
   const spinnerDelayMs = options.spinnerDelayMs ?? 180
+  const spinnerHeartbeatMs = options.spinnerHeartbeatMs ?? 10_000
   let spinnerTimer: NodeJS.Timeout | undefined
   let spinnerDelayTimer: NodeJS.Timeout | undefined
+  let spinnerHeartbeatTimer: NodeJS.Timeout | undefined
+  let retryLabelTimer: NodeJS.Timeout | undefined
   let spinnerActive = false
   let spinnerFrameIndex = 0
   let spinnerLabel = '等待模型响应'
   let spinnerStartedAt = 0
 
+  const clearHeartbeat = (): void => {
+    if (spinnerHeartbeatTimer) clearInterval(spinnerHeartbeatTimer)
+    spinnerHeartbeatTimer = undefined
+  }
+  const scheduleHeartbeat = (): void => {
+    clearHeartbeat()
+    if (!animate || closed || spinnerHeartbeatMs <= 0) return
+    spinnerHeartbeatTimer = setInterval(() => {
+      if (!spinnerActive || closed) return
+      const elapsed = (Date.now() - spinnerStartedAt) / 1000
+      append(`⋯ ${spinnerLabel} · 已等待 ${formatElapsed(elapsed)}\n`, 'normal')
+    }, spinnerHeartbeatMs)
+    spinnerHeartbeatTimer.unref?.()
+  }
   const stopSpinner = (): void => {
     spinnerActive = false
     if (spinnerDelayTimer) clearTimeout(spinnerDelayTimer)
     spinnerDelayTimer = undefined
+    if (retryLabelTimer) clearTimeout(retryLabelTimer)
+    retryLabelTimer = undefined
     if (spinnerTimer) clearInterval(spinnerTimer)
     spinnerTimer = undefined
+    clearHeartbeat()
   }
   const startSpinner = (label?: string): void => {
     if (label !== undefined) spinnerLabel = label
+    if (retryLabelTimer) clearTimeout(retryLabelTimer)
+    retryLabelTimer = undefined
     if (!animate || closed) return
+    spinnerStartedAt = Date.now()
+    spinnerFrameIndex = 0
+    scheduleHeartbeat()
     if (spinnerActive) {
       schedule()
       return
     }
     spinnerActive = true
-    spinnerStartedAt = Date.now()
-    spinnerFrameIndex = 0
     spinnerDelayTimer = setTimeout(() => {
       spinnerDelayTimer = undefined
       if (!spinnerActive || closed) return
@@ -850,7 +951,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     spinnerDelayTimer.unref?.()
   }
   const updateSpinner = (label: string): void => {
+    if (spinnerLabel === label) return
     spinnerLabel = label
+    spinnerStartedAt = Date.now()
+    scheduleHeartbeat()
     if (spinnerActive) schedule()
   }
 
@@ -998,11 +1102,25 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       case 'validation.started':
         updateSpinner('运行验证')
         break
-      case 'retry.api':
-        startSpinner(
-          `请求失败，等待重试（${typeof payload.attempt === 'number' ? payload.attempt : '?'}/${typeof payload.maxRetries === 'number' ? payload.maxRetries : '?'}）`,
-        )
+      case 'retry.api': {
+        const attempt = typeof payload.attempt === 'number' ? payload.attempt : '?'
+        const maxRetries = typeof payload.maxRetries === 'number' ? payload.maxRetries : '?'
+        const retryDelayMs =
+          typeof payload.retryDelayMs === 'number' ? payload.retryDelayMs : undefined
+        const retryLabel = `请求失败，等待重试（${attempt}/${maxRetries}）`
+        startSpinner(retryLabel)
+        if (retryDelayMs !== undefined && retryDelayMs >= 0) {
+          if (retryLabelTimer) clearTimeout(retryLabelTimer)
+          retryLabelTimer = setTimeout(() => {
+            retryLabelTimer = undefined
+            if (spinnerActive && spinnerLabel === retryLabel) {
+              updateSpinner(`等待模型响应（重试 ${attempt}/${maxRetries}）`)
+            }
+          }, retryDelayMs)
+          retryLabelTimer.unref?.()
+        }
         break
+      }
       case 'task.completed':
       case 'task.failed':
       case 'task.cancelled':
@@ -1048,13 +1166,14 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             message.status = 'completed'
           }
         }
+        const detail = typeof payload.detail === 'string' ? ` · ${payload.detail}` : ''
         upsertMessage({
           kind: 'message',
           id,
           role: 'tool',
           status: 'running',
           tone: 'normal',
-          text: `tool · ${tool} · running`,
+          text: `tool · ${tool} · running${detail}`,
         })
       } else if (item.type === 'tool.progress') {
         const stream = payload.stream === 'stderr' ? 'stderr' : 'stdout'
@@ -1171,7 +1290,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const bodyRows = rows - 4
     const spinnerFrame = spinnerFrames[spinnerFrameIndex % spinnerFrames.length] ?? '⠋'
     const headerStatus = spinnerActive
-      ? `${spinnerFrame} ${status} · ${spinnerLabel} · ${((Date.now() - spinnerStartedAt) / 1000).toFixed(1)}s`
+      ? `${spinnerFrame} ${status} · ${spinnerLabel} · ${formatElapsed((Date.now() - spinnerStartedAt) / 1000)}`
       : status
     const header = fit(` mod-agent  ${options.workspace} · ${mode} · ${headerStatus} `, columns)
     const divider = '─'.repeat(columns)

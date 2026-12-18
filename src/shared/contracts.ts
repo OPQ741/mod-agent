@@ -426,8 +426,8 @@ export type ToolUseDecision = z.infer<typeof ToolUseDecisionSchema>
  * 事件类型白名单，只列实际会 emit 的类型，列出发不出来的事件等于给消费端一个假接口。
  *
  * `agent.message_delta`：`capabilities.streaming === true` 的后端走 `gateway.stream()`，
- * 主循环把文本增量按阈值合并成该事件（payload `{ turn, text }`）。是合并后的增量，
- * 不是逐 token，逐 token 会撑爆事件表。
+ * 主循环按整句 / 定时检查点把文本增量合并成该事件落库（payload `{ turn, text }`）。
+ * 逐 token 的实时显示走仅内存的 `TransientUiEvent`，不写事件表。
  *
  * `tool.progress` 按 `PROGRESS_TICK_MS` 节流，长命令执行期间每 200ms 最多一条，
  * payload `{ callId, tool, stream, text }`。它是命令正在输出的内容，
@@ -490,6 +490,19 @@ export const TaskEventSchema: z.ZodType<TaskEvent> = z.object({
   payload: z.unknown(),
   parentCallId: z.string().nullable(),
 })
+
+/**
+ * 仅内存的临时 UI 事件：不分配 seq、不落库，用来把流式正文逐块送到终端。
+ *
+ * 与 `TaskEvent` 分开是为了避免消费端误以为它可以审计或重放；持久化仍由
+ * `agent.message_delta` 在整句 / 定时检查点完成。
+ */
+export interface TransientUiEvent {
+  taskId: string
+  type: 'agent.message_delta'
+  timestamp: string
+  payload: TaskEventPayload<'agent.message_delta'>
+}
 
 /**
  * 计划事件的载荷（`task.plan_ready` / `task.plan_updated` 共用）。
@@ -562,7 +575,7 @@ export interface TaskEventPayloads {
   }
   'task.plan_ready': PlanEventPayload
   'task.plan_updated': PlanEventPayload
-  'tool.started': { callId: string; tool: string; risk: ToolRisk }
+  'tool.started': { callId: string; tool: string; risk: ToolRisk; detail?: string }
   'tool.progress': CommandOutputChunk & { callId: string; tool: string }
   'tool.completed': {
     callId: string

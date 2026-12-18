@@ -11,7 +11,13 @@
 import { Logger, Metrics, type LogLevel } from '../observability/logger'
 import { AgentRuntime, type DoctorReport } from '../runtime/runtime'
 import { driveTask, type DriveResult, type ApprovalResolver } from '../runtime/driver'
-import type { Budget, OutputStyle, TaskMode, TaskEvent } from '../shared/contracts'
+import type {
+  Budget,
+  OutputStyle,
+  TaskMode,
+  TaskEvent,
+  TransientUiEvent,
+} from '../shared/contracts'
 import type { ModelProvider } from '../model/types'
 import type { Settings } from '../config/settings'
 import type { CliIo } from './io'
@@ -24,7 +30,6 @@ import {
   type ProviderAuth,
 } from './provider'
 import { AppError } from '../shared/errors'
-import { isRecord, stringField } from '../shared/guards'
 import { formatDoctorReport, styleDoctorReport } from './doctor'
 import type { Palette } from './ui/color'
 import type { TuiIo } from './ui/tui'
@@ -91,6 +96,8 @@ export class CliSession {
    * 中途取消也走这条判断，stdout 已有半句话，不再补完整摘要。
    */
   private streamedText = ''
+  /** 临时 UI 事件的内存序号，只用于 TUI 事件键去重，不写库。 */
+  private transientSeq = 0
 
   private constructor(
     runtime: AgentRuntime,
@@ -303,9 +310,14 @@ export class CliSession {
     options: Omit<RunOnceOptions, 'prompt'>,
   ): Promise<DriveResult> {
     this.streamedText = ''
+    this.transientSeq = 0
     const result = await driveTask(this.runtime, taskId, {
       ...(options.signal ? { signal: options.signal } : {}),
       onEvent: (event) => this.emitEvent(event),
+      // 逐块正文只走内存通道；事件表由 runtime 在整句 / 定时检查点写一条。
+      ...(this.format === 'text'
+        ? { onTransientEvent: (event: TransientUiEvent) => this.emitTransientEvent(event) }
+        : {}),
       // 不传求解器 = 停在审批点（fail-closed）；交互场景由调用方注入
       resolveApproval: options.resolveApproval ?? createDenyResolver(this.io),
       ...(options.noValidation ? { validationChecks: [] } : {}),
@@ -315,28 +327,40 @@ export class CliSession {
     return result
   }
 
+  /** 仅内存的流式正文：不落库，直接给 TUI 或 stdout。 */
+  private emitTransientEvent(event: TransientUiEvent): void {
+    if (event.type !== 'agent.message_delta') return
+    const text = event.payload.text
+    if (text.length === 0) return
+    if (this.io.event) {
+      this.transientSeq += 1
+      this.io.event({
+        eventId: `${event.taskId}:transient:${this.transientSeq}`,
+        taskId: event.taskId,
+        seq: 0,
+        type: event.type,
+        timestamp: event.timestamp,
+        payload: event.payload,
+        parentCallId: null,
+      })
+      return
+    }
+    this.streamedText += text
+    this.io.out(text)
+  }
+
   private emitEvent(event: TaskEvent): void {
     if (this.format === 'stream-json') {
       this.io.out(`${JSON.stringify(event)}\n`)
       return
     }
     if (this.format === 'text') {
+      // 正文增量已经通过内存临时通道实时送出；落库的检查点事件只用于审计/恢复，不再重放给 UI。
+      if (event.type === 'agent.message_delta') return
       // 全屏 TUI 消费结构化事件并维护稳定的 message / tool-call 生命周期；
       // 行式 CLI 没有 event 通道，继续使用原有的人读文本渲染。
       if (this.io.event) {
         this.io.event(event)
-        return
-      }
-      /**
-       * 流式正文写 stdout（它就是结果本身），其余事件写 stderr，
-       * 这样 `mod --print "..." > answer.txt` 得到的是干净的答案。
-       */
-      if (event.type === 'agent.message_delta') {
-        const text = deltaText(event)
-        if (text.length > 0) {
-          this.streamedText += text
-          this.io.out(text)
-        }
         return
       }
       const line = renderEventText(event)
@@ -425,10 +449,4 @@ export class CliSession {
 function titleFromPrompt(prompt: string): string {
   const firstLine = prompt.trim().split(/\r?\n/)[0] ?? prompt
   return firstLine.length > 60 ? `${firstLine.slice(0, 59)}…` : firstLine
-}
-
-/** `agent.message_delta` 的 payload 只有 `{ turn, text }`，缺字段时按空串处理。 */
-function deltaText(event: TaskEvent): string {
-  const payload = event.payload
-  return isRecord(payload) ? (stringField(payload, 'text') ?? '') : ''
 }

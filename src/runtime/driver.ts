@@ -8,7 +8,7 @@
  * 驱动器只转发事件，并在审批点决定批、拒还是不再问。渲染和输出格式属于前端。
  */
 
-import type { BudgetUsage, TaskEvent } from '../shared/contracts'
+import type { BudgetUsage, TaskEvent, TransientUiEvent } from '../shared/contracts'
 import { AppError } from '../shared/errors'
 import { isRecord, stringField } from '../shared/guards'
 import type { MetricSnapshot } from '../observability/logger'
@@ -41,6 +41,8 @@ export type ApprovalResolver = (request: PendingApproval) => Promise<ApprovalRes
 export interface DriveOptions {
   signal?: AbortSignal
   onEvent?: (event: TaskEvent) => void
+  /** 仅内存的临时 UI 事件（逐块正文），不落库、不进审计事件流。 */
+  onTransientEvent?: (event: TransientUiEvent) => void
   /** 审批求解器。不传或返回 denied 都停在审批点（fail-closed），退出码为 2。 */
   resolveApproval?: ApprovalResolver
   /** 连续审批轮次上限，防止反复审批的死循环。到顶后停在当前审批点，退出码为 2。 */
@@ -103,6 +105,7 @@ export async function driveTask(
         ? { compactionEnabled: options.compactionEnabled }
         : {}),
       ...(options.skipProjectRules ? { skipProjectRules: true } : {}),
+      ...(options.onTransientEvent ? { onTransientEvent: options.onTransientEvent } : {}),
     })
     const iterator = generator[Symbol.asyncIterator]()
 

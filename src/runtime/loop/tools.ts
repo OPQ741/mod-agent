@@ -44,6 +44,56 @@ export interface PreparedCall {
   argsParseError?: string
 }
 
+const TOOL_DETAIL_MAX_CHARS = 80
+
+/**
+ * 工具调用摘要：只取命令/路径/搜索词这类能说清“在做什么”的字段，
+ * 不回显文件内容、替换文本、提交信息等可能敏感的正文。
+ */
+function toolCallDetail(args: Record<string, unknown>, workspaceRoot: string): string | undefined {
+  const shorten = (raw: string): string => {
+    const clean = redactSecrets(raw).text.replace(/\s+/gu, ' ').trim()
+    return clean.length > TOOL_DETAIL_MAX_CHARS
+      ? `${clean.slice(0, TOOL_DETAIL_MAX_CHARS - 1)}…`
+      : clean
+  }
+  const relativePath = (raw: string): string => {
+    const root = workspaceRoot.replace(/[\\/]+$/u, '')
+    if (raw === root) return '.'
+    if (raw.startsWith(`${root}/`) || raw.startsWith(`${root}\\`)) return raw.slice(root.length + 1)
+    return raw
+  }
+
+  const executable = stringField(args, 'executable')
+  if (executable) {
+    const rawArgs = args.args
+    const parts = Array.isArray(rawArgs)
+      ? rawArgs.filter((part): part is string => typeof part === 'string')
+      : []
+    return shorten([executable, ...parts].join(' '))
+  }
+  const rawCommand = args.command
+  if (Array.isArray(rawCommand)) {
+    const parts = rawCommand.filter((part): part is string => typeof part === 'string')
+    if (parts.length > 0) return shorten(parts.join(' '))
+  } else if (typeof rawCommand === 'string' && rawCommand.trim().length > 0) {
+    return shorten(rawCommand)
+  }
+
+  const parts: string[] = []
+  const rawPath = stringField(args, 'path')
+  if (rawPath) parts.push(relativePath(rawPath))
+  const pattern = stringField(args, 'pattern')
+  if (pattern) parts.push(pattern)
+  const query = stringField(args, 'query')
+  if (query) parts.push(query)
+  const symbol = stringField(args, 'symbol')
+  if (symbol) parts.push(symbol)
+  if (parts.length === 0) return undefined
+  const detail = shorten(parts.join(' '))
+  return detail.length > 0 ? detail : undefined
+}
+
 export async function* runToolBatch(
   rt: LoopRuntime,
   batch: readonly PreparedCall[],
@@ -139,10 +189,12 @@ export async function* runToolBatch(
       const startedAtByCall = new Map<string, Date>()
       for (const item of parallelGroup) {
         const callId = item.call.callId
+        const detail = toolCallDetail(item.call.args, rt.task.workspaceRoot)
         yield await rt.sink.emit('tool.started', {
           callId,
           tool: item.call.toolName,
           risk: item.tool.risk,
+          ...(detail ? { detail } : {}),
         })
         const startedAt = rt.now()
         startedAtByCall.set(callId, startedAt)
@@ -161,37 +213,85 @@ export async function* runToolBatch(
         })
       }
 
-      const settled = await Promise.allSettled(
-        parallelGroup.map((item) =>
-          rt.deps.executor.execute({
-            toolName: item.call.toolName,
-            args: item.call.args,
-            ctx: buildToolContext(
-              rt.deps,
-              rt.options,
-              item.call.callId,
-              () => {},
-              rt.task.workspaceRoot,
-              undefined,
-            ),
-            decide: async (args) => {
-              const command = item.tool.policyCommand?.(args)
-              return rt.deps.policy.evaluate({
-                toolName: item.call.toolName,
-                risk: item.tool.risk ?? 'read',
-                args,
-                ...(command ? { command: normalizeCommandRequest(command) } : {}),
-                ...(item.tool.policyPaths ? { paths: item.tool.policyPaths(args) } : {}),
-                ...(item.tool.policyDomains ? { domains: item.tool.policyDomains(args) } : {}),
-                permissionMode: rt.options.permissionMode,
-                taskMode: rt.effectiveTaskMode(),
-              })
-            },
-            taskMode: rt.effectiveTaskMode(),
-            permissionMode: rt.options.permissionMode,
-          }),
-        ),
+      // 每个只读调用各自落定；谁先完成就先发谁的 tool.completed，
+      // 不再等整组最慢的那个结束后才一起报完成。
+      type ParallelSettlement = {
+        index: number
+        settled: PromiseSettledResult<ExecutionOutcome>
+      }
+      const pending = new Map<number, Promise<ParallelSettlement>>()
+      parallelGroup.forEach((item, groupIndex) => {
+        const execution = rt.deps.executor.execute({
+          toolName: item.call.toolName,
+          args: item.call.args,
+          ctx: buildToolContext(
+            rt.deps,
+            rt.options,
+            item.call.callId,
+            () => {},
+            rt.task.workspaceRoot,
+            undefined,
+          ),
+          decide: async (args) => {
+            const command = item.tool.policyCommand?.(args)
+            return rt.deps.policy.evaluate({
+              toolName: item.call.toolName,
+              risk: item.tool.risk ?? 'read',
+              args,
+              ...(command ? { command: normalizeCommandRequest(command) } : {}),
+              ...(item.tool.policyPaths ? { paths: item.tool.policyPaths(args) } : {}),
+              ...(item.tool.policyDomains ? { domains: item.tool.policyDomains(args) } : {}),
+              permissionMode: rt.options.permissionMode,
+              taskMode: rt.effectiveTaskMode(),
+            })
+          },
+          taskMode: rt.effectiveTaskMode(),
+          permissionMode: rt.options.permissionMode,
+        })
+        pending.set(
+          groupIndex,
+          execution.then(
+            (value): ParallelSettlement => ({
+              index: groupIndex,
+              settled: { status: 'fulfilled', value },
+            }),
+            (reason: unknown): ParallelSettlement => ({
+              index: groupIndex,
+              settled: { status: 'rejected', reason },
+            }),
+          ),
+        )
+      })
+      const settled = new Array<PromiseSettledResult<ExecutionOutcome> | undefined>(
+        parallelGroup.length,
       )
+      const completedEarly = new Set<number>()
+      while (pending.size > 0) {
+        const finished = await Promise.race(pending.values())
+        pending.delete(finished.index)
+        settled[finished.index] = finished.settled
+        const item = parallelGroup[finished.index]
+        if (!item) continue
+        if (finished.settled.status === 'fulfilled' && finished.settled.value.kind === 'result') {
+          const result = finished.settled.value.result
+          yield await rt.sink.emit('tool.completed', {
+            callId: item.call.callId,
+            tool: result.toolName,
+            status: result.status,
+            durationMs: result.durationMs,
+            ...(result.error ? { errorCode: result.error.code } : {}),
+            truncated: result.truncated,
+          })
+          rt.deps.metrics.recordTiming('tool.duration_ms', result.durationMs)
+          await rt.deps.store.finishToolCall(item.call.callId, {
+            status: toolCallStatusFor(result.status),
+            finishedAt: rt.now().toISOString(),
+            durationMs: result.durationMs,
+            ...(result.error ? { errorCode: result.error.code } : {}),
+          })
+          completedEarly.add(finished.index)
+        }
+      }
 
       type GroupControl =
         | {
@@ -280,21 +380,23 @@ export async function* runToolBatch(
         }
 
         const result = outcome.result
-        yield await rt.sink.emit('tool.completed', {
-          callId,
-          tool: result.toolName,
-          status: result.status,
-          durationMs: result.durationMs,
-          ...(result.error ? { errorCode: result.error.code } : {}),
-          truncated: result.truncated,
-        })
-        rt.deps.metrics.recordTiming('tool.duration_ms', result.durationMs)
-        await rt.deps.store.finishToolCall(callId, {
-          status: toolCallStatusFor(result.status),
-          finishedAt: rt.now().toISOString(),
-          durationMs: result.durationMs,
-          ...(result.error ? { errorCode: result.error.code } : {}),
-        })
+        if (!completedEarly.has(g)) {
+          yield await rt.sink.emit('tool.completed', {
+            callId,
+            tool: result.toolName,
+            status: result.status,
+            durationMs: result.durationMs,
+            ...(result.error ? { errorCode: result.error.code } : {}),
+            truncated: result.truncated,
+          })
+          rt.deps.metrics.recordTiming('tool.duration_ms', result.durationMs)
+          await rt.deps.store.finishToolCall(callId, {
+            status: toolCallStatusFor(result.status),
+            finishedAt: rt.now().toISOString(),
+            durationMs: result.durationMs,
+            ...(result.error ? { errorCode: result.error.code } : {}),
+          })
+        }
         if (result.status === 'succeeded') rt.deps.metrics.increment('tool.succeeded')
         else rt.deps.metrics.increment('tool.failed')
 
@@ -487,10 +589,12 @@ export async function* runToolBatch(
 
     const argsRecord = call.args
 
+    const detail = toolCallDetail(call.args, rt.task.workspaceRoot)
     yield await rt.sink.emit('tool.started', {
       callId,
       tool: call.toolName,
       risk: tool?.risk ?? 'read',
+      ...(detail ? { detail } : {}),
     })
     const startedAt = rt.now()
     rt.deps.metrics.increment(`tool.invoked`)

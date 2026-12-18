@@ -84,7 +84,8 @@ export function renderEventText(event: TaskEvent): string | undefined {
     }
     case 'tool.started': {
       const p = payloadOf(event, 'tool.started')
-      return `[工具] ${p.tool} 开始`
+      const detail = p.detail ? ` ${p.detail}` : ''
+      return `[工具] ${p.tool}${detail} 开始`
     }
     case 'tool.completed': {
       const p = payloadOf(event, 'tool.completed')
