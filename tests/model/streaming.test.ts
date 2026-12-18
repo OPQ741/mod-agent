@@ -593,7 +593,7 @@ describe('runtime/loop: 流式增量进入事件流', () => {
     expect(outcome.summary).toBe(longText)
 
     const deltas = events.filter((event) => event.type === 'agent.message_delta')
-    // 500 字符 / 每次最多 160 字符或 8 个 chunk → 必须是合并后的少量事件
+    // 500 字符 / 每次最多 64 字符或 4 个 chunk → 必须是合并后的少量事件
     expect(deltas.length).toBeGreaterThan(1)
     expect(deltas.length).toBeLessThanOrEqual(10)
     const joined = deltas

@@ -36,8 +36,11 @@ describe('cli/ui/markdown', () => {
     const stream = createMarkdownStream(palette)
 
     expect(stream.push('第一段**加')).toEqual([])
+    expect(stream.partial()).toBe('第一段**加')
     expect(stream.push('粗**结束\n第二行\n')).toEqual(['第一段加粗结束', '第二行'])
+    expect(stream.partial()).toBe('')
     expect(stream.push('末尾不带换行')).toEqual([])
+    expect(stream.partial()).toBe('末尾不带换行')
     expect(stream.flush()).toEqual(['末尾不带换行'])
     expect(stream.flush()).toEqual([])
   })

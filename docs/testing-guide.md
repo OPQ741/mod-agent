@@ -78,7 +78,7 @@ node dist/cli/main.js --version
 pnpm run docs:build
 ```
 
-`pnpm run verify` 包含 TypeScript 类型检查和完整 Vitest 测试；`pnpm run eval` 会先构建项目，再运行 `evals/cases.json` 中的 39 个离线端到端场景。`pnpm run eval:mock` 复用同一份构建产物，对接 `evals/mock-llm/server.mjs` 启动的本地 Mock 大模型服务，覆盖 OpenAI 兼容 / Anthropic 两套协议的流式与非流式、工具调用分片、鉴权失败与 429 重试，并用临时 `~/.mod/settings.json` + `credentials.json` 驱动 35 个场景：mock 档案、权限规则 allow / deny / ask、各权限档位、`--settings` 分层覆盖、计划模式与 `tool_search`、只读 / 读写 / 测试 / Git 工具、预算上限、常用 CLI 子命令与 `--worktree` 隔离；同样不联网、不需要真实 Key，逐场景流式输出彩色进度并把产物落到 `artifacts/eval-mock/`。CI 仍把这些检查拆分为独立 job，并在 Linux / Windows 上运行测试。
+`pnpm run verify` 包含 TypeScript 类型检查和完整 Vitest 测试；`pnpm run eval` 会先构建项目，再运行 `evals/cases.json` 中的 39 个离线端到端场景。`pnpm run eval:mock` 复用同一份构建产物，对接 `evals/mock-llm/server.mjs` 启动的本地 Mock 大模型服务，覆盖 OpenAI 兼容 / Anthropic 两套协议的流式与非流式、工具调用分片、鉴权失败与 429 重试，并用临时 `~/.mod/settings.json` + `credentials.json` 驱动 45 个场景：mock 档案、权限规则 allow / deny / ask、各权限档位、`--settings` 分层覆盖、计划模式与 `tool_search`、只读 / 读写 / 测试 / Git 工具、预算上限与 `--max-cost`、常用 CLI 子命令、`--worktree` 隔离、`--resume` / `--continue`、`agent.spawn` 只读子 Agent、上下文压缩、项目技能、MCP stdio 服务（信任指纹与未信任拒绝）、插件 bundle 与 REPL 非 TTY 退出；同样不联网、不需要真实 Key，逐场景流式输出彩色进度并把产物落到 `artifacts/eval-mock/`。hooks 与真实 TTY REPL / TUI、Docker 沙箱由对应 Vitest 用例覆盖。CI 仍把这些检查拆分为独立 job，并在 Linux / Windows 上运行测试。
 
 单独定位问题时可以只跑相关测试文件：
 

@@ -20,8 +20,8 @@ export const OUTPUT_TRUNCATED_CONTINUE =
  * 流式增量的合并阈值。事件会落库，逐 token 发会让事件表膨胀到上千行，
  * 按字符数或 chunk 数攒一批再发，首屏延迟最多几十毫秒。
  */
-export const DELTA_FLUSH_CHARS = 160
-export const DELTA_FLUSH_CHUNKS = 8
+export const DELTA_FLUSH_CHARS = 64
+export const DELTA_FLUSH_CHUNKS = 4
 
 /**
  * 断流恢复次数上限（每个任务）。一次用来保住已完成的工具调用，第二次仍断

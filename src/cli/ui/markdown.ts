@@ -15,6 +15,8 @@ import { stripAnsi } from '../../shared/sanitize'
 export interface MarkdownStream {
   /** 喂入一段增量文本，返回已经完整的渲染行（不含换行符）。 */
   push(chunk: string): string[]
+  /** 当前还没换行的尾段渲染结果，用于逐字刷新而不破坏 Markdown 语义。 */
+  partial(): string
   /** 收尾：把最后未换行的内容渲染出来。 */
   flush(): string[]
 }
@@ -110,6 +112,11 @@ export function createMarkdownStream(palette: Palette): MarkdownStream {
       const parts = buffer.split('\n')
       buffer = parts.pop() ?? ''
       return parts.map(processLine)
+    },
+    partial(): string {
+      if (buffer.length === 0) return ''
+      // 不完整行也按当前块状态渲染；未闭合的 ** 等标记会原样显示，换行后再转样式。
+      return renderLine(buffer, palette, inCode)
     },
     flush(): string[] {
       if (buffer.length === 0) return []

@@ -58,7 +58,7 @@ const REQUIRED_OPTIONS = [
 const REQUIRED_DIRS = ['src', 'tests', 'evals', 'scripts']
 
 function fail(message) {
-  console.error(`\n✗ ${message}`)
+  console.error(`\n${paint.red('✗')} ${message}`)
   process.exitCode = 1
 }
 
@@ -76,13 +76,13 @@ function collectTsFiles(dir) {
 // ---- 1. 读取并解析 tsconfig（走 TypeScript 自己的解析器，兼容注释与 extends）----
 const readResult = ts.readConfigFile(configPath, ts.sys.readFile)
 if (readResult.error) {
-  console.error(ts.flattenDiagnosticMessageText(readResult.error.messageText, '\n'))
+  console.error(paint.red(ts.flattenDiagnosticMessageText(readResult.error.messageText, '\n')))
   process.exit(1)
 }
 
 const parsed = ts.parseJsonConfigFileContent(readResult.config, ts.sys, root, undefined, configPath)
 for (const diagnostic of parsed.errors) {
-  console.error(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n'))
+  console.error(paint.red(ts.flattenDiagnosticMessageText(diagnostic.messageText, '\n')))
 }
 if (parsed.errors.length > 0) process.exit(1)
 

@@ -24,6 +24,7 @@ import { CliSession } from '../session'
 import { applyWorkspaceSandboxPolicy } from '../../sandbox/index'
 import { runRepl } from '../ui/repl'
 import { createInteractivePrompter } from '../approval'
+import { createPalette, detectColorSupport } from '../ui/color'
 import { loadTrustedSettings } from '../trusted-settings'
 import { createScrollbackTuiIo, createTuiIo, type TuiIo } from '../ui/tui'
 import { runFirstRunSetup } from '../setup'
@@ -57,11 +58,12 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   /** 用户所在的主检出：配置、状态文件、worktree 的基准都以它为准。 */
   const baseWorkspaceRoot = path.resolve(options.cwd ?? input.cwd)
   const format = parseOutputFormat(options.outputFormat)
+  const palette = createPalette(detectColorSupport(io))
   let startupStageAt = Date.now()
   const logStartupStage = (stage: string): void => {
     if (!options.verbose) return
     const now = Date.now()
-    io.err('[启动] ' + stage + ': ' + (now - startupStageAt) + 'ms\n')
+    io.err(`${palette.dim('[启动]')} ${stage}${palette.dim(`: ${now - startupStageAt}ms`)}\n`)
     startupStageAt = now
   }
   const { workspaceTrusted, loaded } = await loadTrustedSettings(io, {
@@ -78,7 +80,9 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
     !options.continue
   // 交互模式等启动横幅打印完再提示配置警告，避免警告抢在 banner 前面像报错。
   if (!interactive) {
-    for (const warning of startupWarnings) io.err(`[配置] ${warning}\n`)
+    for (const warning of startupWarnings) {
+      io.err(`${palette.warn('[配置]')} ${palette.warn(warning)}\n`)
+    }
   }
   logStartupStage('信任检查与配置加载')
 
@@ -89,17 +93,19 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
     ...(options.baseUrl ? { baseUrl: options.baseUrl } : {}),
   })
   if (!modelOverrides.ok) {
-    io.err(`${modelOverrides.error}\n`)
+    io.err(`${palette.error(modelOverrides.error)}\n`)
     return EXIT_ERROR
   }
   settings = applyWorkspaceSandboxPolicy(modelOverrides.settings, workspaceTrusted)
   if (!workspaceTrusted && settings.sandbox.requireIsolationForUntrustedWorkspace) {
-    io.err('[安全] 工作区未信任，已强制启用 Docker 隔离；Docker 不可用将拒绝执行。\n')
+    io.err(
+      `${palette.warn('[安全]')} ${palette.warn('工作区未信任，已强制启用 Docker 隔离；Docker 不可用将拒绝执行。')}\n`,
+    )
   }
   if (options.permissionMode) {
     const parsed = PermissionModeSchema.safeParse(options.permissionMode)
     if (!parsed.success) {
-      io.err(`--permission-mode 非法：${options.permissionMode}\n`)
+      io.err(`${palette.error(`--permission-mode 非法：${options.permissionMode}`)}\n`)
       return EXIT_ERROR
     }
     settings = { ...settings, permissionMode: parsed.data }
@@ -108,7 +114,9 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   if (options.outputStyle) {
     const parsed = OutputStyleSchema.safeParse(options.outputStyle.toLowerCase())
     if (!parsed.success) {
-      io.err(`--output-style 非法：${options.outputStyle}（可选 ${OUTPUT_STYLES.join(' | ')}）\n`)
+      io.err(
+        `${palette.error(`--output-style 非法：${options.outputStyle}（可选 ${OUTPUT_STYLES.join(' | ')}）`)}\n`,
+      )
       return EXIT_ERROR
     }
     settings = { ...settings, outputStyle: parsed.data }
@@ -118,7 +126,9 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   if (options.mode) {
     const parsed = TaskModeSchema.safeParse(options.mode)
     if (!parsed.success) {
-      io.err(`--mode 非法：${options.mode}（可选 ask | plan | edit | autopilot）\n`)
+      io.err(
+        `${palette.error(`--mode 非法：${options.mode}（可选 ask | plan | edit | autopilot）`)}\n`,
+      )
       return EXIT_ERROR
     }
     mode = parsed.data
@@ -143,13 +153,13 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   if (options.resume) {
     const opened = await SqliteStore.open(stateFile)
     if (!opened.store) {
-      io.err(`无法打开状态库：${opened.reason}\n`)
+      io.err(`${palette.error(`无法打开状态库：${opened.reason}`)}\n`)
       return EXIT_ERROR
     }
     try {
       const task = await opened.store.getTask(options.resume)
       if (!task) {
-        io.err(`找不到任务 ${options.resume}（用 --resume 需要同一个状态库）\n`)
+        io.err(`${palette.error(`找不到任务 ${options.resume}（用 --resume 需要同一个状态库）`)}\n`)
         return EXIT_ERROR
       }
       const recorded = path.resolve(task.workspaceRoot)
@@ -157,13 +167,14 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
         await fs.access(recorded)
       } catch {
         io.err(
-          `任务 ${options.resume} 的工作区已不存在：${recorded}\n` +
-            '（worktree 可能已被 clean 删除；请恢复原路径或重新创建任务）\n',
+          palette.error(`任务 ${options.resume} 的工作区已不存在：${recorded}`) +
+            '\n' +
+            `${palette.dim('（worktree 可能已被 clean 删除；请恢复原路径或重新创建任务）')}\n`,
         )
         return EXIT_ERROR
       }
       if (recorded !== path.resolve(baseWorkspaceRoot)) {
-        io.err(`[恢复] 使用任务原工作区：${recorded}\n`)
+        io.err(`${palette.warn('[恢复]')} 使用任务原工作区：${palette.path(recorded)}\n`)
       }
       workspaceRoot = recorded
     } finally {
@@ -172,7 +183,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   }
 
   if (wantWorktree && resuming) {
-    io.err('[恢复] 忽略 --worktree：恢复任务必须使用它原本的工作区。\n')
+    io.err(`${palette.warn('[恢复]')} 忽略 --worktree：恢复任务必须使用它原本的工作区。\n`)
   }
 
   const replMode: TaskMode = mode ?? settings.mode ?? 'plan'
@@ -214,7 +225,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   for (const note of resolution.notes) {
     // 缺必需凭证时，下面会打印完整说明，这里不再重复
     if (missingRequiredCredentials && note.startsWith('缺少模型凭证')) continue
-    io.err(`[模型] ${note}\n`)
+    io.err(`${palette.dim('[模型]')} ${note}\n`)
   }
 
   /**
@@ -228,7 +239,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
     (requestedPrompt.length > 0 || continuesExistingTask) &&
     missingRequiredCredentials
   ) {
-    io.err(`${formatMissingCredentials(resolution)}\n`)
+    io.err(`${palette.error(formatMissingCredentials(resolution))}\n`)
     return EXIT_ERROR
   }
 
@@ -237,12 +248,14 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
     try {
       worktree = await createWorktree({ cwd: baseWorkspaceRoot })
     } catch (err) {
-      io.err(`${err instanceof Error ? err.message : String(err)}\n`)
+      io.err(`${palette.error(err instanceof Error ? err.message : String(err))}\n`)
       return EXIT_ERROR
     }
     workspaceRoot = worktree.path
-    io.err(`[worktree] 独立工作区：${worktree.path}\n`)
-    io.err(`[worktree] 分支 ${worktree.branch}（基于 ${worktree.baseCommit.slice(0, 12)}）\n`)
+    io.err(`${palette.accent('[worktree]')} 独立工作区：${palette.path(worktree.path)}\n`)
+    io.err(
+      `${palette.accent('[worktree]')} 分支 ${palette.accent(worktree.branch)}${palette.dim(`（基于 ${worktree.baseCommit.slice(0, 12)}）`)}\n`,
+    )
   }
 
   /**
@@ -306,10 +319,10 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
     if (options.continue) {
       const taskId = await findResumableTask(session, workspaceRoot)
       if (!taskId) {
-        io.err('没有找到可继续的任务。\n')
+        io.err(`${palette.error('没有找到可继续的任务。')}\n`)
         return EXIT_ERROR
       }
-      io.err(`[恢复] 继续任务 ${taskId}\n`)
+      io.err(`${palette.warn('[恢复]')} 继续任务 ${palette.accent(taskId)}\n`)
       return (await session.resumeTask(taskId, runOptions)).exitCode
     }
 
@@ -318,7 +331,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
 
     if (headless) {
       if (prompt.length === 0) {
-        io.err('缺少需求：用 --print "<需求>" 或直接把需求作为参数传入。\n')
+        io.err(`${palette.error('缺少需求：用 --print "<需求>" 或直接把需求作为参数传入。')}\n`)
         return EXIT_ERROR
       }
       return (await session.runOnce({ prompt, ...runOptions })).exitCode
@@ -335,7 +348,9 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   } finally {
     await session.close()
     if (worktree) {
-      io.err(`[worktree] 改动保留在 ${worktree.path}；用 git -C "${worktree.path}" diff 查看。\n`)
+      io.err(
+        `${palette.accent('[worktree]')} 改动保留在 ${palette.path(worktree.path)}；用 ${palette.accent(`git -C "${worktree.path}" diff`)} 查看。\n`,
+      )
     }
   }
 }

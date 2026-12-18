@@ -27,9 +27,9 @@ import { EXIT_BLOCKED } from '../../runtime/driver'
 import { isRecord } from '../../shared/guards'
 import { createPalette, detectColorSupport, type Palette } from './color'
 import { renderDiffBlock } from './diff'
-import { createMarkdownStream, type MarkdownStream } from './markdown'
+import { createMarkdownStream, renderMarkdown, type MarkdownStream } from './markdown'
 import { formatTokenCount, formatUsageTokens, validationStatusLabel } from './render'
-import { fit, stripAnsi, wrapPlain, displayWidth } from './text'
+import { fit, fitAnsi, stripAnsi, wrapAnsi, wrapPlain, displayWidth } from './text'
 
 interface TuiOptions {
   workspace: string
@@ -141,6 +141,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let titleReady = false
   let assistantOpen = false
   let assistantStream: MarkdownStream | undefined
+  let partialVisible = false
   let sawFileChange = false
   let sawValidation = false
   /** 颜色只在真实终端开启；测试与重定向输出拿到的是恒等函数。 */
@@ -269,8 +270,15 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     if (spinnerActive && spinnerVisible) drawSpinner()
   }
 
+  /** 清掉正在原位刷新的模型半行（尚未收到换行符）。 */
+  const clearPartial = (): void => {
+    if (!partialVisible) return
+    partialVisible = false
+    if (!closed) base.out('\r\x1b[2K')
+  }
   const write = (text: string, error = false): void => {
     if (closed || text.length === 0) return
+    clearPartial()
     eraseSpinner()
     announced = true
     // 保留 SGR：本层自己上的颜色要能活着出去；其余控制序列一律剥掉。
@@ -281,7 +289,20 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const line = (text: string, error = false): void => {
     write(`\n${text}\n`, error)
   }
+  /**
+   * 原位刷新模型半行：用回车覆盖同一行，让正文在换行到达前就能逐段出现，
+   * 而不是一直停在 spinner。内容先过控制序列清洗，只保留本层上的 SGR。
+   */
+  const writePartial = (text: string): void => {
+    if (closed || text.length === 0) return
+    eraseSpinner()
+    announced = true
+    const safe = sanitizeTerminalText(text, { keepSgr: true })
+    base.out(`\r\x1b[2K${safe}`)
+    partialVisible = true
+  }
   const closeAssistant = (): void => {
+    clearPartial()
     if (assistantStream) {
       const rest = assistantStream.flush()
       assistantStream = undefined
@@ -377,17 +398,28 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           if (delta.length === 0) return
           if (!assistantStream) assistantStream = createMarkdownStream(palette)
           const rendered = assistantStream.push(delta)
-          if (rendered.length === 0) {
-            // 流已经开始但还没凑满一整行：保留加载行并换成更准确的状态。
+          if (rendered.length > 0) {
+            clearPartial()
+            stopSpinner()
+            if (!assistantOpen) {
+              line(palette.accent('assistant'))
+              assistantOpen = true
+            }
+            write(rendered.join('\n') + '\n')
+          }
+          const partial = assistantStream.partial()
+          if (partial.length > 0) {
+            stopSpinner()
+            if (!assistantOpen) {
+              line(palette.accent('assistant'))
+              assistantOpen = true
+            }
+            writePartial(partial)
+          } else if (rendered.length === 0) {
             updateSpinner('模型生成中')
-            return
+          } else {
+            startSpinner('模型生成中')
           }
-          stopSpinner()
-          if (!assistantOpen) {
-            line(palette.accent('assistant'))
-            assistantOpen = true
-          }
-          write(rendered.join('\n') + '\n')
           return
         }
         case 'task.status_changed': {
@@ -1144,26 +1176,42 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const header = fit(` mod-agent  ${options.workspace} · ${mode} · ${headerStatus} `, columns)
     const divider = '─'.repeat(columns)
     // 只从尾部收集视口需要的行，渲染成本与可见行数成正比。
-    const visible: Array<{ text: string; tone: LogLine['tone'] }> = []
+    const visible: Array<{ text: string; tone: LogLine['tone']; rich: boolean }> = []
     for (let index = entries.length - 1; index >= 0 && visible.length < bodyRows; index -= 1) {
       const entry = entries[index]
       if (!entry) continue
-      const text =
-        entry.kind === 'message' ? `[${entry.role} · ${entry.status}] ${entry.text}` : entry.text
-      const lines = wrapPlain(text.length === 0 ? ' ' : text, columns)
+      const prefix = entry.kind === 'message' ? `[${entry.role} · ${entry.status}] ` : ''
+      const lines: Array<{ text: string; rich: boolean }> = []
+      if (entry.kind === 'message' && entry.role === 'assistant') {
+        // 助手正文是 Markdown：按行渲染后保留 SGR，再做 ANSI-aware 折行。
+        renderMarkdown(entry.text, palette).forEach((line, lineIndex) => {
+          const text = lineIndex === 0 ? `${prefix}${line}` : line
+          for (const wrapped of wrapAnsi(text, columns)) lines.push({ text: wrapped, rich: true })
+        })
+      } else {
+        const text = entry.kind === 'message' ? `${prefix}${entry.text}` : entry.text
+        for (const wrapped of wrapPlain(text.length === 0 ? ' ' : text, columns)) {
+          lines.push({ text: wrapped, rich: false })
+        }
+      }
       for (
         let lineIndex = lines.length - 1;
         lineIndex >= 0 && visible.length < bodyRows;
         lineIndex -= 1
       ) {
-        visible.push({ text: lines[lineIndex] ?? '', tone: entry.tone })
+        const line = lines[lineIndex]
+        if (line) visible.push({ ...line, tone: entry.tone })
       }
     }
     visible.reverse()
     const body: string[] = new Array<string>(Math.max(0, bodyRows - visible.length)).fill('')
     for (const line of visible) {
-      const fitted = fit(line.text, columns)
-      body.push(line.tone === 'warn' ? palette.warn(fitted) : fitted)
+      if (line.rich) {
+        body.push(fitAnsi(line.text, columns))
+      } else {
+        const fitted = fit(line.text, columns)
+        body.push(line.tone === 'warn' ? palette.warn(fitted) : fitted)
+      }
     }
     // footer 不补齐整行，光标要停在提示符末尾；行尾残留由 `\x1b[J` 擦除。
     const fittedFooter = fit(footerPrompt, columns).trimEnd()

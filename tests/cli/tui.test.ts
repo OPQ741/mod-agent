@@ -430,6 +430,84 @@ describe('cli/tui', () => {
     expect(base.stdoutText()).toContain('Hello world')
   })
 
+  it('全屏 TUI 的助手正文也渲染 Markdown（标题、列表、行内代码）', async () => {
+    const previousForce = process.env.FORCE_COLOR
+    const previousNoColor = process.env.NO_COLOR
+    delete process.env.NO_COLOR
+    process.env.FORCE_COLOR = '1'
+    try {
+      const base = createMemoryIo({ isTty: true })
+      const tui = createTuiIo(base, {
+        workspace: 'C:\\work\\repo',
+        mode: 'plan',
+        columns: 100,
+        rows: 20,
+        attachResize: false,
+      })
+      tui.event({
+        eventId: 'evt-md',
+        taskId: 'task_md',
+        type: 'agent.message_delta',
+        timestamp: '2026-11-30T00:00:00.000Z',
+        payload: {
+          turn: 1,
+          text: '## 计划\n- 使用 `repo.read_file` 读取\n- **只读**模式\n',
+        },
+      } as never)
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      tui.close()
+
+      const raw = base.stdoutText()
+      expect(raw).toContain('\x1b[')
+      const plain = stripAnsi(raw)
+      expect(plain).toContain('▍ 计划')
+      expect(plain).toContain('• 使用 repo.read_file 读取')
+      expect(plain).toContain('• 只读模式')
+      expect(plain).not.toContain('**只读**')
+      expect(plain).not.toContain('`repo.read_file`')
+    } finally {
+      if (previousForce === undefined) delete process.env.FORCE_COLOR
+      else process.env.FORCE_COLOR = previousForce
+      if (previousNoColor === undefined) delete process.env.NO_COLOR
+      else process.env.NO_COLOR = previousNoColor
+    }
+  })
+
+  it('滚动历史界面在换行到达前原位刷新半行，正文不再只停在 spinner', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: '.', mode: 'plan' })
+    const emit = (eventId: string, type: string, payload: Record<string, unknown>) =>
+      tui.event({
+        eventId,
+        taskId: 'task_partial',
+        type,
+        timestamp: '2026-11-30T00:00:00.000Z',
+        payload,
+      } as never)
+
+    emit('m1', 'agent.message_delta', { turn: 1, text: '正在生成第一段' })
+    const mid = base.stdoutText()
+    expect(mid).toContain('\r\x1b[2K')
+    expect(mid).toContain('正在生成第一段')
+    emit('m2', 'agent.message_delta', { turn: 1, text: '，继续。\n下一行\n' })
+    emit('m3', 'model.responded', {
+      turn: 1,
+      model: 'claude-opus-5-5',
+      durationMs: 100,
+      inputTokens: 10,
+      outputTokens: 5,
+      toolCalls: 0,
+      stopReason: 'end_turn',
+      streamed: true,
+    })
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain('正在生成第一段，继续。')
+    expect(output).toContain('下一行')
+    expect((output.match(/模型响应/g) ?? []).length).toBe(1)
+  })
+
   it('按稳定 message id 合并 assistant delta，并维护 tool call 生命周期', async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createTuiIo(base, {
@@ -847,7 +925,15 @@ describe('cli/tui · 运行中动画与收尾', () => {
       version: '0.0.0',
     })
     tui.setStatus('运行中')
-    await new Promise((resolve) => setTimeout(resolve, 40))
+    // 等待首帧加载行；高负载下定时器可能被推迟，不能假设 40ms 内一定画出来。
+    await new Promise<void>((resolve) => {
+      const deadline = Date.now() + 2_000
+      const check = (): void => {
+        if (base.stdoutText().includes('等待模型响应') || Date.now() >= deadline) resolve()
+        else setTimeout(check, 10)
+      }
+      check()
+    })
     tui.event({
       eventId: 'f1',
       taskId: 't1',

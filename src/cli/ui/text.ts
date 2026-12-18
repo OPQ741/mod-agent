@@ -70,6 +70,65 @@ export function fit(text: string, width: number): string {
   return `${out}…${' '.repeat(Math.max(0, width - used - 1))}`
 }
 
+/** 按列宽折行，不补空格，保留调用方上好的 SGR 样式（全屏 TUI 的 Markdown 行用）。 */
+export function wrapAnsi(text: string, width: number): string[] {
+  const lines: string[] = []
+  let current = ''
+  let used = 0
+  const active: string[] = []
+
+  const pushLine = (): void => {
+    lines.push(active.length > 0 ? `${current}\x1b[0m` : current)
+    current = active.join('')
+    used = 0
+  }
+
+  let index = 0
+  while (index < text.length) {
+    if (text.startsWith('\x1b[', index)) {
+      // eslint-disable-next-line no-control-regex
+      const match = /^\x1b\[[0-9;]*m/.exec(text.slice(index))
+      if (match) {
+        const sequence = match[0]
+        const params = sequence
+          .slice(2, -1)
+          .split(';')
+          .filter((part) => part.length > 0)
+          .map(Number)
+        const reset = params.length === 0 || params.includes(0)
+        if (reset) active.length = 0
+        else if (params.some((code) => (code >= 22 && code <= 29) || code === 39 || code === 49)) {
+          active.pop()
+        } else active.push(sequence)
+        current += sequence
+        index += sequence.length
+        continue
+      }
+    }
+    const codePoint = text.codePointAt(index) ?? 0
+    const char = String.fromCodePoint(codePoint)
+    const w = charWidth(char)
+    if (used + w > width && current.length > active.join('').length) {
+      pushLine()
+    }
+    current += char
+    used += w
+    index += char.length
+  }
+  if (current.length > 0 || lines.length === 0) {
+    lines.push(active.length > 0 ? `${current}\x1b[0m` : current)
+  }
+  return lines
+}
+
+/** 折行后把第一行补齐到固定列宽，并保留行内样式（备用屏整帧重绘用）。 */
+export function fitAnsi(text: string, width: number): string {
+  const line = wrapAnsi(text, width)[0] ?? ''
+  const used = displayWidth(line)
+  if (used >= width) return line
+  return `${line}${' '.repeat(width - used)}`
+}
+
 /** 按列宽折行，不补空格（用于从尾部倒着收集视口）。 */
 export function wrapPlain(text: string, width: number): string[] {
   const lines: string[] = []
