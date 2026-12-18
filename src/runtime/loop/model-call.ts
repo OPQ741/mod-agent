@@ -10,8 +10,13 @@
 
 import type { TaskEvent } from '../../shared/contracts'
 import type { RetryEvent } from '../../model/gateway'
-import type { ContentBlock, ModelRequest, ModelResponse } from '../../model/types'
+import type { ContentBlock, ModelRequest, ModelResponse, ModelUsage } from '../../model/types'
 import { AppError, toAppError } from '../../shared/errors'
+import {
+  estimateMessagesTokens,
+  estimateTokens,
+  estimateToolSpecsTokens,
+} from '../../shared/tokens'
 import { readCompletedToolCalls } from './messages'
 import {
   DELTA_PERSIST_INTERVAL_MS,
@@ -58,6 +63,11 @@ export async function* callModel(
       maxTokens: 8_192,
     }
     const streaming = rt.deps.gateway.capabilities.streaming === true
+    // 本次请求的本地估算，用于和供应商返回的 usage 对照校准（不参与计费）。
+    const estimatedInputTokens =
+      estimateTokens(request.system ?? '') +
+      estimateMessagesTokens(request.messages) +
+      estimateToolSpecsTokens(request.tools)
     const requestStartedAt = Date.now()
     yield await rt.sink.emit('model.requested', {
       turn: rt.s.turns,
@@ -145,6 +155,8 @@ export async function* callModel(
         streamed: false,
       })
     }
+    // 用供应商口径的实际 prompt token 校准估算器；下一轮压缩判断按新系数比较窗口。
+    rt.s.tokenCalibrator.observe(estimatedInputTokens, actualPromptTokens(response.usage))
   } catch (err) {
     for (const retry of retryBuffer.splice(0, retryBuffer.length)) {
       yield await rt.sink.emit('retry.api', { ...retry })
@@ -228,4 +240,17 @@ export async function* callModel(
   rt.s.usage.costUsd = Number((rt.s.usage.costUsd + (response.costUsd ?? 0)).toFixed(6))
 
   return { kind: 'response', response }
+}
+
+/**
+ * 供应商口径的实际 prompt token（含缓存读写）。
+ *
+ * 用 `total - output` 而不是 `inputTokens`：OpenAI 兼容的 `prompt_tokens` 已含
+ * 缓存命中，直接相加会重复计算；Anthropic 的 `input_tokens` 不含缓存读写，
+ * 只取它又会在长缓存会话里严重低估。两家的 total 都包含完整 prompt。
+ */
+function actualPromptTokens(usage: ModelUsage): number {
+  const fromTotal = usage.totalTokens - usage.outputTokens
+  if (Number.isFinite(fromTotal) && fromTotal > 0) return fromTotal
+  return usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheCreationTokens ?? 0)
 }

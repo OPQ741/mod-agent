@@ -9,11 +9,10 @@
 import { AppError } from '../shared/errors'
 import type { Decision } from '../shared/contracts'
 import { newCallId } from '../shared/ids'
-import { estimateTokens } from '../shared/tokens'
+import { estimateMessagesTokens, estimateTokens, estimateToolSpecsTokens } from '../shared/tokens'
 import {
   DEFAULT_PRICING,
   estimateCost,
-  messageToText,
   type ModelCapabilities,
   type ModelProvider,
   type ModelRequest,
@@ -179,10 +178,11 @@ export class ScriptedProvider implements ModelProvider {
     decision: Decision | ParallelToolUseStep | RawResponseStep,
     input: ModelRequest,
   ): ModelResponse {
-    const promptTokens = input.messages.reduce(
-      (sum, m) => sum + estimateTokens(messageToText(m)),
-      0,
-    )
+    // 与真实请求口径一致：system + messages + 工具 schema，避免脚本用量低于本地估算。
+    const promptTokens =
+      estimateTokens(input.system ?? '') +
+      estimateMessagesTokens(input.messages) +
+      estimateToolSpecsTokens(input.tools)
     const usage: ModelUsage = {
       inputTokens: promptTokens,
       outputTokens: this.tokensPerStep,

@@ -684,6 +684,27 @@ describe('context/compaction: 只在 turn boundary 压缩且不破坏配对', ()
     ])
     expect(tokens).toBeGreaterThan(0)
   })
+
+  it('overheadTokens 计入总占用：工具 schema 能把小消息推过压缩阈值', () => {
+    const messages: ModelMessage[] = [{ role: 'user', content: 'a'.repeat(360) }] // 约 100 token
+    expect(shouldCompact(messages, { contextWindowTokens: 1_000, threshold: 0.15 })).toBe(false)
+    expect(
+      shouldCompact(messages, {
+        contextWindowTokens: 1_000,
+        threshold: 0.15,
+        overheadTokens: 100,
+      }),
+    ).toBe(true)
+  })
+
+  it('calibrationFactor 放大估算：用来匹配供应商返回的 usage 口径', async () => {
+    const messages: ModelMessage[] = [{ role: 'user', content: 'a'.repeat(360) }] // 约 100 token
+    const options = { contextWindowTokens: 1_000, threshold: 0.15, calibrationFactor: 1.6 }
+    expect(shouldCompact(messages, options)).toBe(true)
+    const result = await compact(messages, options)
+    expect(result.beforeTokens).toBe(160)
+    expect(result.afterTokens).toBe(160)
+  })
 })
 
 describe('context/rules: 真实仓库文件', () => {

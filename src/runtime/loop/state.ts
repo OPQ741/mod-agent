@@ -14,6 +14,7 @@ import type {
   ValidationReport,
 } from '../../shared/contracts'
 import type { TaskStatus } from '../../shared/contracts'
+import type { TokenCalibrator } from '../../shared/tokens'
 import type { ModelMessage } from '../../model/types'
 import type { TaskAnchors } from '../../context/system-prompt'
 import type { LoopDeps, LoopOptions, LoopOutcome } from './index'
@@ -68,6 +69,8 @@ export interface LoopState {
   repositoryCheckRuns: Map<string, number>
   /** 全新任务（没有历史消息）为 true。 */
   isFreshTask: boolean
+  /** 按供应商 usage 校准的 token 估算系数（本任务内逐步收敛）。 */
+  tokenCalibrator: TokenCalibrator
 }
 
 /** 阶段之间共用的运行时能力。 */

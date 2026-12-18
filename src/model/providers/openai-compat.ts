@@ -10,11 +10,14 @@
 
 import { asRecord, numberOr } from '../../shared/casts'
 import { AppError } from '../../shared/errors'
-import { estimateTokens } from '../../shared/tokens'
+import {
+  estimateMessagesTokens,
+  estimateTokens,
+  estimateToolSpecsTokens,
+} from '../../shared/tokens'
 import {
   DEFAULT_PRICING,
   estimateCost,
-  estimateMessagesTokens,
   type ModelCapabilities,
   type ModelProvider,
   type ModelRequest,
@@ -502,7 +505,10 @@ function estimateStreamUsage(
   content: string,
   toolCalls: ReadonlyMap<number, StreamToolCall>,
 ): Record<string, number> {
-  const prompt = estimateTokens(input.system ?? '') + estimateMessagesTokens(input.messages)
+  const prompt =
+    estimateTokens(input.system ?? '') +
+    estimateMessagesTokens(input.messages) +
+    estimateToolSpecsTokens(input.tools)
   let completion = estimateTokens(content)
   for (const call of toolCalls.values()) completion += estimateTokens(call.arguments)
   return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: prompt + completion }

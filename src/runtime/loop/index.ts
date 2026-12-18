@@ -37,7 +37,7 @@ import { newCallId } from '../../shared/ids'
 import { parameterHash } from '../../shared/hash'
 import type { ModelMessage } from '../../model/types'
 import { messageToText } from '../../model/types'
-import { clipByTokens } from '../../shared/tokens'
+import { clipByTokens, createTokenCalibrator } from '../../shared/tokens'
 import { resolveContextWindowTokens } from '../../model/catalog'
 import type { ModelGateway } from '../../model/gateway'
 import type { Store } from '../../store/types'
@@ -220,6 +220,7 @@ export async function* runTask(
     progressGuard: new ProgressGuard({ maxNoProgressRounds: state.budget.maxNoProgressRounds }),
     repositoryCheckRuns: new Map(),
     isFreshTask,
+    tokenCalibrator: createTokenCalibrator(),
   }
   const usage = s.usage
   const changedFiles = s.changedFiles

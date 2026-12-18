@@ -6,6 +6,9 @@
  * 按字符数会让英文仓库裁得过狠，中文仓库仍然超出窗口。
  */
 
+import { messageToText, type ModelMessage } from './message'
+import type { ToolSpec } from './tool-spec'
+
 /** CJK / 全角字符大致一字一 token；其余按 ~3.6 字符一 token。 */
 const CJK_RANGE = /[\u2E80-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60\u3000-\u303F\uAC00-\uD7AF]/
 
@@ -17,6 +20,67 @@ export function estimateTokens(text: string): number {
   }
   const rest = text.length - cjk
   return Math.ceil(cjk + rest / 3.6)
+}
+
+/**
+ * 估算一组消息的 token 数。唯一口径：所有调用方（压缩、流式 usage 兜底、
+ * 校准观测）都走这里，不要再按字符长度另算一份。
+ */
+export function estimateMessagesTokens(messages: readonly ModelMessage[]): number {
+  return messages.reduce((sum, message) => sum + estimateTokens(messageToText(message)), 0)
+}
+
+/** 本轮下发的工具 schema 同样进 prompt，压缩估算必须把它算进去。 */
+export function estimateToolSpecsTokens(specs: readonly ToolSpec[]): number {
+  if (specs.length === 0) return 0
+  return estimateTokens(JSON.stringify(specs))
+}
+
+export interface TokenCalibratorOptions {
+  /** 初始系数，默认 1（未观测前不校正）。 */
+  initial?: number
+  /** EWMA 平滑系数（新样本权重），默认 0.5。 */
+  smoothing?: number
+  /** 系数下限，默认 0.5。 */
+  min?: number
+  /** 系数上限，默认 2。 */
+  max?: number
+}
+
+/**
+ * 用供应商返回的 `usage` 校准启发式估算。
+ *
+ * `estimateTokens` 是纯函数，不持有状态；校正系数由调用方在决策点显式相乘。
+ * 第一个样本直接采纳；之后按 EWMA 平滑；离谱样本（usage 缺失、口径不一致、
+ * 比值不在 [0.25, 4] 内）直接丢弃，避免把门禁带偏。
+ */
+export interface TokenCalibrator {
+  /** 当前系数：估算值 × 系数 ≈ 供应商口径，已限幅。 */
+  factor: () => number
+  /** 记录一次「估算 vs 实际」。无效样本静默忽略。 */
+  observe: (estimated: number, actual: number) => void
+}
+
+export function createTokenCalibrator(options: TokenCalibratorOptions = {}): TokenCalibrator {
+  const min = options.min ?? 0.5
+  const max = options.max ?? 2
+  const smoothing = options.smoothing ?? 0.5
+  const clamp = (value: number): number => Math.min(max, Math.max(min, value))
+  let factor = clamp(options.initial ?? 1)
+  let samples = 0
+
+  return {
+    factor: () => factor,
+    observe(estimated: number, actual: number): void {
+      if (!Number.isFinite(estimated) || !Number.isFinite(actual)) return
+      if (estimated <= 0 || actual <= 0) return
+      const ratio = actual / estimated
+      if (ratio < 0.25 || ratio > 4) return
+      const clamped = clamp(ratio)
+      factor = clamp(samples === 0 ? clamped : factor * (1 - smoothing) + clamped * smoothing)
+      samples += 1
+    },
+  }
 }
 
 interface ClipResult {

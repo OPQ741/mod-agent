@@ -28,7 +28,14 @@ import {
   isRetryableCode,
   toAppError,
 } from '../../src/shared/errors'
-import { clipByTokens, clipLines, estimateTokens } from '../../src/shared/tokens'
+import {
+  clipByTokens,
+  clipLines,
+  createTokenCalibrator,
+  estimateMessagesTokens,
+  estimateTokens,
+  estimateToolSpecsTokens,
+} from '../../src/shared/tokens'
 import {
   DEFAULT_ENV_ALLOWLIST,
   describeSanitize,
@@ -166,6 +173,65 @@ describe('shared/tokens', () => {
     expect(page.lines.length).toBeLessThanOrEqual(5)
     expect(page.omittedBefore).toBe(10)
     expect(page.omittedAfter).toBeGreaterThan(0)
+  })
+
+  it('estimateMessagesTokens 按 token 估算，不按字符长度', () => {
+    // 360 个 ASCII 字符约 100 token；按字符数会错报成 360。
+    const text = 'a'.repeat(360)
+    const tokens = estimateMessagesTokens([{ role: 'user', content: text }])
+    expect(tokens).toBe(estimateTokens(text))
+    expect(tokens).toBe(100)
+  })
+
+  it('estimateToolSpecsTokens 计入工具 schema，空清单为 0', () => {
+    expect(estimateToolSpecsTokens([])).toBe(0)
+    const spec = {
+      name: 'repo.read_file',
+      description: 'Read a file from the workspace.',
+      inputSchema: {
+        type: 'object' as const,
+        properties: { path: { type: 'string' as const } },
+        required: ['path'],
+      },
+    }
+    expect(estimateToolSpecsTokens([spec])).toBe(estimateTokens(JSON.stringify([spec])))
+    expect(estimateToolSpecsTokens([spec])).toBeGreaterThan(10)
+  })
+})
+
+describe('shared/tokens: TokenCalibrator', () => {
+  it('初始系数为 1；首个有效样本直接采纳', () => {
+    const calibrator = createTokenCalibrator()
+    expect(calibrator.factor()).toBe(1)
+    calibrator.observe(1_000, 1_300)
+    expect(calibrator.factor()).toBeCloseTo(1.3)
+  })
+
+  it('后续样本按 EWMA 平滑收敛', () => {
+    const calibrator = createTokenCalibrator({ smoothing: 0.5 })
+    calibrator.observe(1_000, 1_300) // 1.3
+    calibrator.observe(1_000, 1_000) // 1.3*0.5 + 1.0*0.5 = 1.15
+    expect(calibrator.factor()).toBeCloseTo(1.15)
+  })
+
+  it('系数限幅在 [0.5, 2] 内', () => {
+    const high = createTokenCalibrator()
+    high.observe(1_000, 3_000)
+    expect(high.factor()).toBe(2)
+    const low = createTokenCalibrator()
+    low.observe(1_000, 300)
+    expect(low.factor()).toBe(0.5)
+  })
+
+  it('无效或离谱样本被忽略：不改变系数', () => {
+    const calibrator = createTokenCalibrator()
+    calibrator.observe(1_000, 1_200)
+    calibrator.observe(0, 1_200)
+    calibrator.observe(1_000, 0)
+    calibrator.observe(1_000, Number.NaN)
+    calibrator.observe(1_000, 10_000) // ratio 10：usage 口径不一致，丢弃
+    calibrator.observe(1_000, 100) // ratio 0.1：丢弃
+    expect(calibrator.factor()).toBeCloseTo(1.2)
   })
 })
 

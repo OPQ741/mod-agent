@@ -11,6 +11,7 @@ import type { ModelMessage } from '../../model/types'
 import type { ToolRegistry } from '../../tools/registry'
 import { buildAnchorsBlock } from '../../context/system-prompt'
 import { compact, dedupeMessages } from '../../context/compaction'
+import { estimateToolSpecsTokens } from '../../shared/tokens'
 import { resolveContextWindowTokens } from '../../model/catalog'
 import type { LoopRuntime } from './state'
 
@@ -101,6 +102,9 @@ export async function* assembleTurn(
         rt.deps.settings.model,
       ),
       threshold: rt.deps.settings.limits.compactionThreshold,
+      // 本轮下发的工具 schema 不进消息数组，但同样占窗口，必须计入总占用。
+      overheadTokens: estimateToolSpecsTokens(assembled.specs),
+      calibrationFactor: rt.s.tokenCalibrator.factor(),
       summarizer: summarizeMiddle,
     })
     if (compacted.compacted) {

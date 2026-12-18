@@ -5,15 +5,17 @@
  * 工具调用的载体、工具结果回灌方式、结束原因命名）都在适配层处理。
  */
 
-import type { ContentBlock, ModelMessage } from '../shared/message'
+import type { ModelMessage } from '../shared/message'
 import type { ToolSpec } from '../shared/tool-spec'
 
 /**
  * 消息契约与工具声明在 shared/，避免 store、tools 反向依赖 model（architecture-layers.md §4）。
  * 这里 re-export 以保持既有调用点不变。
  */
-export type { ContentBlock, ModelMessage, ToolSpec }
-export { ContentBlockSchema, ModelMessageSchema } from '../shared/message'
+export type { ContentBlock, ModelMessage } from '../shared/message'
+export type { ToolSpec } from '../shared/tool-spec'
+export { ContentBlockSchema, ModelMessageSchema, messageToText } from '../shared/message'
+export { estimateMessagesTokens } from '../shared/tokens'
 
 export interface ModelUsage {
   inputTokens: number
@@ -121,31 +123,6 @@ export function isModelStreamEnd(
   chunk: ModelStreamChunk,
 ): chunk is { type: 'end'; response: ModelResponse } {
   return chunk.type === 'end'
-}
-
-/** 把模型消息压成纯文本（用于 token 估算、压缩与日志摘要）。 */
-export function messageToText(message: ModelMessage): string {
-  if (typeof message.content === 'string') return message.content
-  return message.content
-    .map((block) => {
-      switch (block.type) {
-        case 'text':
-          return block.text
-        case 'thinking':
-          return ''
-        case 'tool_use':
-          return `[tool_use ${block.name}] ${JSON.stringify(block.input)}`
-        case 'tool_result':
-          return `[tool_result ${block.toolUseId}] ${block.content}`
-        default:
-          return ''
-      }
-    })
-    .join('\n')
-}
-
-export function estimateMessagesTokens(messages: readonly ModelMessage[]): number {
-  return messages.reduce((sum, m) => sum + messageToText(m).length, 0)
 }
 
 /** 按 list price 估算成本（每百万 token 单价）。 */

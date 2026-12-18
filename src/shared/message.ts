@@ -54,3 +54,24 @@ export const ModelMessageSchema = z.object({
   toolCallId: z.string().optional(),
   name: z.string().optional(),
 })
+
+/** 把模型消息压成纯文本（用于 token 估算、压缩与日志摘要）。 */
+export function messageToText(message: ModelMessage): string {
+  if (typeof message.content === 'string') return message.content
+  return message.content
+    .map((block) => {
+      switch (block.type) {
+        case 'text':
+          return block.text
+        case 'thinking':
+          return ''
+        case 'tool_use':
+          return `[tool_use ${block.name}] ${JSON.stringify(block.input)}`
+        case 'tool_result':
+          return `[tool_result ${block.toolUseId}] ${block.content}`
+        default:
+          return ''
+      }
+    })
+    .join('\n')
+}

@@ -15,10 +15,12 @@
  * 裁剪历史会改变已缓存的前缀，所以触发阈值做成配置项，由调用方按缓存热度权衡（model-gateway.md §5.2）。
  */
 
-import { estimateTokens } from '../shared/tokens'
-import type { ContentBlock, ModelMessage } from '../model/types'
-import { messageToText } from '../model/types'
+import { estimateMessagesTokens } from '../shared/tokens'
+import type { ContentBlock, ModelMessage } from '../shared/message'
+import { messageToText } from '../shared/message'
 import { buildContinuationPrompt } from './system-prompt'
+
+export { estimateMessagesTokens } from '../shared/tokens'
 
 interface CompactionOptions {
   contextWindowTokens: number
@@ -26,6 +28,16 @@ interface CompactionOptions {
   threshold?: number
   /** 保留最近多少轮不折叠。 */
   keepRecentRounds?: number
+  /**
+   * 消息之外固定占用的 token（本轮下发的工具 schema 等）。
+   * 不进消息数组，但同样占窗口，估算总占用时必须计入。
+   */
+  overheadTokens?: number
+  /**
+   * 估算校正系数（见 `createTokenCalibrator`），默认 1。
+   * 用供应商返回的 usage 校准后，压缩判断按 `估算 × 系数` 比较窗口。
+   */
+  calibrationFactor?: number
   /** 兜底摘要器；不提供时只做规则式压缩，不调用模型。 */
   summarizer?: (messages: readonly ModelMessage[]) => Promise<string>
 }
@@ -45,8 +57,11 @@ interface CompactionResult {
 
 const DEFAULT_KEEP_RECENT = 5
 
-export function estimateMessagesTokens(messages: readonly ModelMessage[]): number {
-  return messages.reduce((sum, m) => sum + estimateTokens(messageToText(m)), 0)
+/** 本轮总占用估算：消息 + 固定开销（工具 schema），再乘校正系数。 */
+function totalTokens(messages: readonly ModelMessage[], options: CompactionOptions): number {
+  const raw = estimateMessagesTokens(messages) + (options.overheadTokens ?? 0)
+  const factor = options.calibrationFactor ?? 1
+  return Math.ceil(raw * factor)
 }
 
 /** 是否应该压缩。 */
@@ -55,7 +70,7 @@ export function shouldCompact(
   options: CompactionOptions,
 ): boolean {
   const threshold = options.threshold ?? 0.8
-  return estimateMessagesTokens(messages) > options.contextWindowTokens * threshold
+  return totalTokens(messages, options) > options.contextWindowTokens * threshold
 }
 
 /**
@@ -71,7 +86,7 @@ export async function compact(
   messages: readonly ModelMessage[],
   options: CompactionOptions,
 ): Promise<CompactionResult> {
-  const beforeTokens = estimateMessagesTokens(messages)
+  const beforeTokens = totalTokens(messages, options)
   const keepRecent = options.keepRecentRounds ?? DEFAULT_KEEP_RECENT
 
   if (!shouldCompact(messages, options)) {
@@ -135,7 +150,7 @@ export async function compact(
   }
 
   let compactedMessages: ModelMessage[] = [...head.messages, ...foldedMiddle, ...tailMessages]
-  let afterTokens = estimateMessagesTokens(compactedMessages)
+  let afterTokens = totalTokens(compactedMessages, options)
   let summary: string | undefined
   let droppedRounds = 0
 
@@ -151,7 +166,7 @@ export async function compact(
         ...tailMessages,
       ]
       droppedRounds = middle.length
-      afterTokens = estimateMessagesTokens(compactedMessages)
+      afterTokens = totalTokens(compactedMessages, options)
     }
   }
 
