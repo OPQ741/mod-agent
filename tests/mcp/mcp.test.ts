@@ -463,6 +463,46 @@ describe('MCP · stdio 客户端', () => {
     }
   })
 
+  it('HTTP 非 2xx：错误信息带状态码、状态文本与响应体片段（空响应体不带冒号）', async () => {
+    const server = createServer((req, res) => {
+      req.resume()
+      req.on('end', () => {
+        if (req.url === '/mcp-full') {
+          res.writeHead(500, 'Internal Server Error', { 'content-type': 'text/plain' })
+          res.end('upstream exploded')
+          return
+        }
+        res.writeHead(503, 'Service Unavailable')
+        res.end()
+      })
+    })
+    server.listen(0, '127.0.0.1')
+    await once(server, 'listening')
+    const port = (server.address() as AddressInfo).port
+    const full = new McpHttpClient('full', {
+      transport: 'http',
+      url: `http://127.0.0.1:${port}/mcp-full`,
+      allowPrivateNetwork: true,
+      timeoutMs: 5_000,
+    })
+    const empty = new McpHttpClient('empty', {
+      transport: 'http',
+      url: `http://127.0.0.1:${port}/mcp-empty`,
+      allowPrivateNetwork: true,
+      timeoutMs: 5_000,
+    })
+    try {
+      await expect(full.connect()).rejects.toThrow(
+        /MCP HTTP 500 Internal Server Error: upstream exploded/,
+      )
+      await expect(empty.connect()).rejects.toThrow(/MCP HTTP 503 Service Unavailable(?:;|\))/)
+    } finally {
+      await full.close()
+      await empty.close()
+      server.close()
+    }
+  })
+
   it('server 起不来时 doctor 仍能返回，并标出连接失败原因', async () => {
     const ws = await createTempWorkspace()
     workspaces.push(ws)

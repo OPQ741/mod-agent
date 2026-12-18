@@ -8,10 +8,10 @@
  * - 正在输入时不能把用户敲的字冲掉：ask 前先把 footer 画好。
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createMemoryIo, type CapturedKey, type CliIo } from '../../src/cli/io'
 import { runRepl } from '../../src/cli/ui/repl'
-import { createScrollbackTuiIo, createTuiIo } from '../../src/cli/ui/tui'
+import { createScrollbackTuiIo, createTuiIo, restoreTerminal } from '../../src/cli/ui/tui'
 import { displayWidth, stripAnsi } from '../../src/cli/ui/text'
 import { readVersion } from '../../src/cli/args'
 import type { CliSession } from '../../src/cli/session'
@@ -1444,5 +1444,125 @@ describe('cli/tui · 任务警告文案', () => {
     const plain = stripAnsi(base.stdoutText())
     expect(plain).toContain('⚠ 上下文已压缩：9000 → 3000 tokens（折叠 12 条）')
     expect(plain).not.toContain('context_compacted')
+  })
+
+  it('滚动历史界面：setMode 在标题就绪后同步终端标题，相同模式不重复写', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'plan' })
+    // 标题尚未就绪（还没 splash）：只改内部模式，不写 OSC
+    tui.setMode('autopilot')
+    expect(base.stdoutText()).not.toContain('\x1b]0;')
+
+    tui.splash?.({
+      workspace: '/w',
+      model: 'claude-sonnet-4-5',
+      mode: 'autopilot',
+      status: '就绪',
+      version: '1.0.0',
+    })
+    expect(base.stdoutText()).toContain('\x1b]0;✳️ mod-agent · autopilot\x07')
+
+    const before = base.stdoutText().length
+    tui.setMode('autopilot')
+    expect(base.stdoutText().slice(before)).toBe('')
+
+    tui.setMode('edit')
+    expect(base.stdoutText().slice(before)).toBe('\x1b]0;✳️ mod-agent · edit\x07')
+    tui.close()
+  })
+
+  it('restoreTerminal 在非 TTY 下不写 stdout，TTY 下恢复光标并退出备用屏', () => {
+    const original = Object.getOwnPropertyDescriptor(process.stdout, 'isTTY')
+    const writes: string[] = []
+    const writeSpy = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation((chunk: string | Uint8Array) => {
+        writes.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'))
+        return true
+      })
+    try {
+      Object.defineProperty(process.stdout, 'isTTY', { value: false, configurable: true })
+      restoreTerminal()
+      expect(writes).toEqual([])
+
+      Object.defineProperty(process.stdout, 'isTTY', { value: true, configurable: true })
+      restoreTerminal()
+      expect(writes.join('')).toBe('\x1b[?25h\x1b[?1049l')
+    } finally {
+      writeSpy.mockRestore()
+      if (original) Object.defineProperty(process.stdout, 'isTTY', original)
+      else Reflect.deleteProperty(process.stdout, 'isTTY')
+    }
+  })
+})
+
+describe('cli/tui · 全屏收尾摘要', () => {
+  it('final 输出修改文件、验证结果、审批中断与用量', async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: 'C:\\work\\repo',
+      mode: 'edit',
+      columns: 100,
+      rows: 30,
+      attachResize: false,
+    })
+    tui.final!({
+      exitCode: 2,
+      durationMs: 1500,
+      usage: {
+        rounds: 3,
+        toolCalls: 5,
+        costUsd: 0.0123,
+        inputTokens: 1200,
+        outputTokens: 300,
+        startedAt: 0,
+        repairRounds: 0,
+      },
+      outcome: {
+        changedFiles: ['src/a.ts'],
+        validation: {
+          status: 'failed',
+          checks: [
+            { id: 'typecheck', status: 'passed' },
+            { id: 'test', status: 'failed', exitCode: 1 },
+          ],
+        },
+      },
+      pendingApproval: { approvalId: 'appr_1', tool: 'shell.exec' },
+    } as never)
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+
+    const plain = stripAnsi(base.stdoutText())
+    expect(plain).toContain('修改文件')
+    expect(plain).toContain('src/a.ts')
+    expect(plain).toContain('验证结果')
+    expect(plain).toContain('未通过')
+    expect(plain).toContain('停在审批：shell.exec')
+    expect(plain).toContain('1.5s')
+    expect(plain).toContain('⚠ 退出 2')
+  })
+
+  it('fullscreen 的 final 路径（非滚动历史）同样渲染收尾摘要', async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: 'C:\\work\\repo',
+      mode: 'edit',
+      columns: 100,
+      rows: 30,
+      attachResize: false,
+    })
+    expect(tui.screen).toBe('fullscreen')
+    tui.final?.({
+      exitCode: 0,
+      durationMs: 200,
+      outcome: { changedFiles: [], validation: { status: 'not_run', checks: [] } },
+    } as never)
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    tui.close()
+
+    const plain = stripAnsi(base.stdoutText())
+    expect(plain).toContain('✓ 任务完成')
+    expect(plain).toContain('未运行验证')
   })
 })

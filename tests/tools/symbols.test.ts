@@ -70,6 +70,32 @@ describe('repo.symbols / repo.definition', () => {
     expect((await service.symbols({ query: 'laterFileSymbol', limit: 10 })).symbols).toHaveLength(1)
   })
 
+  it('符号搜索按精确 > 前缀 > 包含排序', async () => {
+    const ws = await createTempWorkspace()
+    workspaces.push(ws)
+    await ws.write(
+      'src/order.ts',
+      [
+        'export function myMatchHandler(): void {}',
+        'export function matchAllNames(): void {}',
+        'export function match(): void {}',
+      ].join('\n'),
+    )
+    const service = createSymbolIndexService({
+      workspaceRoot: ws.root,
+      pathGuard: {} as never,
+      excludeDirs: [],
+      cacheTtlMs: 1,
+    })
+
+    const result = await service.symbols({ query: 'match', limit: 10 })
+    expect(result.symbols.map((symbol) => symbol.name)).toEqual([
+      'match',
+      'matchAllNames',
+      'myMatchHandler',
+    ])
+  })
+
   it('索引导出声明、类成员与变量，definition 能按 Class.method 定位', async () => {
     const ws = await createTempWorkspace()
     workspaces.push(ws)

@@ -52,4 +52,85 @@ describe('cli/ui/markdown', () => {
     expect(lines[1]).toContain('\u001b[')
     expect(lines.join('\n')).not.toContain('**')
   })
+
+  it('块级语法：引用、分割线、表格分隔行、三级标题与不同列表标记', () => {
+    const palette = createPalette(false)
+    const lines = renderMarkdown(
+      [
+        '### 三级标题 ###',
+        '',
+        '> 一段引用',
+        '',
+        '---',
+        '',
+        '  * 星号列表',
+        '+ 加号列表',
+        '2) 括号编号',
+        '',
+        '| --- | --- |',
+      ].join('\n'),
+      palette,
+    )
+    expect(lines).toContain('› 三级标题')
+    expect(lines).toContain('│ 一段引用')
+    expect(lines).toContain('─'.repeat(36))
+    expect(lines).toContain('  • 星号列表')
+    expect(lines).toContain('• 加号列表')
+    expect(lines).toContain('2) 括号编号')
+    expect(lines).toContain('| --- | --- |')
+  })
+
+  it('行内语法：斜体、下划线加粗、删除线与多段行内代码保留原文本', () => {
+    const palette = createPalette(false)
+    const lines = renderMarkdown(
+      [
+        '前缀 *斜体* 结束',
+        '__下划线加粗__ 与 ~~删除~~',
+        '`first` 和 `second` 与 `third`',
+        '单独 * 星号原样保留',
+        '未闭合 `code',
+      ].join('\n'),
+      palette,
+    )
+    expect(lines[0]).toBe('前缀 斜体 结束')
+    expect(lines[1]).toBe('下划线加粗 与 删除')
+    expect(lines[2]).toBe('first 和 second 与 third')
+    expect(lines[3]).toBe('单独 * 星号原样保留')
+    expect(lines[4]).toBe('未闭合 `code')
+  })
+
+  it('代码围栏支持 ~~~ 与无语言标签，块内空行仍按代码行渲染', () => {
+    const palette = createPalette(false)
+    const lines = renderMarkdown(
+      ['~~~', 'line1', '', 'line2', '~~~', '', '尾部'].join('\n'),
+      palette,
+    )
+    expect(lines).toContain('  ╭─ 代码')
+    expect(lines).toContain('  │ line1')
+    expect(lines).toContain('  │ ')
+    expect(lines).toContain('  │ line2')
+    expect(lines).toContain('  ╰─')
+    expect(lines[lines.length - 1]).toBe('尾部')
+  })
+
+  it('流式：空 chunk 不产出、CRLF 归一、代码块内的 partial 带代码样式，flush 收尾未闭合围栏', () => {
+    const palette = createPalette(false)
+    const stream = createMarkdownStream(palette)
+    expect(stream.push('')).toEqual([])
+    expect(stream.partial()).toBe('')
+    expect(stream.push('```ts\r\ncon')).toEqual(['  ╭─ ts'])
+    expect(stream.partial()).toBe('  │ con')
+    expect(stream.push('st')).toEqual([])
+    expect(stream.partial()).toBe('  │ const')
+    // 未闭合的代码块在 flush 时按代码行吐出，不吞内容
+    expect(stream.flush()).toEqual(['  │ const'])
+    expect(stream.flush()).toEqual([])
+  })
+
+  it('原始输入自带的 ANSI 控制序列会先剥掉，再套 Markdown 样式', () => {
+    const palette = createPalette(false)
+    const lines = renderMarkdown('\x1b[31m# 标题\x1b[0m\n**\x1b[32m重点\x1b[0m**\n', palette)
+    expect(lines[0]).toBe('▍ 标题')
+    expect(lines[1]).toBe('重点')
+  })
 })

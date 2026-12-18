@@ -773,4 +773,73 @@ describe('models · test --probe', () => {
     expect(exitCodes).toEqual([])
     expect(io.stdoutText()).toContain('工具调用探测通过')
   })
+
+  it('anthropic --probe：从 content 的 tool_use 块里取工具名，忽略其它块与坏项', async () => {
+    http.getMcpHttp.mockClear()
+    http.postMcpHttp.mockClear()
+    await run([
+      'models',
+      'add',
+      '--id',
+      'claude',
+      '--provider',
+      'anthropic',
+      '--model',
+      'claude-sonnet-4',
+      '--base-url',
+      'https://api.anthropic.com',
+    ])
+    await run(['models', 'set-key', 'claude'], { isTty: true, answers: ['sk-ant-probe'] })
+    http.getMcpHttp.mockResolvedValueOnce(
+      response(200, JSON.stringify({ data: [{ id: 'claude-sonnet-4' }] })),
+    )
+    http.postMcpHttp.mockResolvedValueOnce(
+      response(
+        200,
+        JSON.stringify({
+          content: [
+            { type: 'text', text: '正在调用工具' },
+            { type: 'tool_use', id: 'tu_1', name: 'ping', input: { value: 'ok' } },
+            { type: 'tool_use', id: 'tu_2', input: {} },
+            null,
+          ],
+        }),
+      ),
+    )
+    const { io, exitCodes } = await run(['models', 'test', 'claude', '--probe'])
+    expect(exitCodes).toEqual([])
+    expect(io.stdoutText()).toContain('工具调用探测通过')
+    expect(io.stdoutText()).toContain('模型正确调用了 ping 工具')
+    expect(http.postMcpHttp).toHaveBeenCalledWith(
+      'https://api.anthropic.com/v1/messages',
+      expect.objectContaining({ 'x-api-key': 'sk-ant-probe' }),
+      expect.stringContaining('"ping"'),
+      expect.any(AbortSignal),
+      false,
+    )
+  })
+
+  it('anthropic --probe：content 不是数组或没有可用 tool_use 时判为未发起工具调用', async () => {
+    http.postMcpHttp.mockClear()
+    await run([
+      'models',
+      'add',
+      '--id',
+      'claude',
+      '--provider',
+      'anthropic',
+      '--model',
+      'claude-sonnet-4',
+      '--base-url',
+      'https://api.anthropic.com',
+    ])
+    await run(['models', 'set-key', 'claude'], { isTty: true, answers: ['sk-ant-probe'] })
+    http.getMcpHttp.mockResolvedValueOnce(
+      response(200, JSON.stringify({ data: [{ id: 'claude-sonnet-4' }] })),
+    )
+    http.postMcpHttp.mockResolvedValueOnce(response(200, JSON.stringify({ content: 'nope' })))
+    const { io, exitCodes } = await run(['models', 'test', 'claude', '--probe'])
+    expect(exitCodes).toEqual([1])
+    expect(io.stdoutText()).toContain('没有发起工具调用')
+  })
 })

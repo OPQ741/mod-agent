@@ -45,6 +45,19 @@ describe('context/repo-map: 引用图排序', () => {
     }
   })
 
+  it('last 初始为 undefined，refresh 后指向最近一次结果', async () => {
+    const ws = await createTempWorkspace('mod-repomap-')
+    try {
+      await seed(ws)
+      const index = new RepoMapIndex(ws.root)
+      expect(index.last).toBeUndefined()
+      const result = await index.refresh({ minFiles: 1 })
+      expect(index.last).toBe(result)
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
   it('解析 tsconfig paths 别名，同时忽略包名与 node: 前缀', async () => {
     const ws = await createTempWorkspace('mod-repomap-')
     try {

@@ -1334,6 +1334,47 @@ describe('主循环 · 检查点与恢复', () => {
     expect(messages).toContain('提交信息用 Conventional Commits')
     expect(messages).toContain('改动必须带测试')
   })
+
+  it('请求点名多个子目录文件时取公共祖先目录的规则；越界路径与不存在的父目录被忽略', async () => {
+    const ws = await workspace({
+      'AGENTS.md': '# 根规则\n\n- ROOT_RULE\n',
+      'packages/AGENTS.md': '# packages 规则\n\n- PACKAGES_RULE\n',
+      'packages/a/AGENTS.md': '# a 规则\n\n- PACKAGES_A_RULE\n',
+      'packages/b/AGENTS.md': '# b 规则\n\n- PACKAGES_B_RULE\n',
+    })
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [final('ok')],
+      userRequest:
+        '请同时修改 packages/a/one.ts 和 packages/b/two.ts，忽略 ../outside.ts 与 ghost/dir/three.ts',
+    })
+    await collect(runtime.run(taskId))
+    const messages = JSON.stringify(await runtime.store.getMessages(taskId))
+    expect(messages).toContain('ROOT_RULE')
+    expect(messages).toContain('PACKAGES_RULE')
+    expect(messages).not.toContain('PACKAGES_A_RULE')
+    expect(messages).not.toContain('PACKAGES_B_RULE')
+  })
+
+  it('请求同时点名不同顶层目录的文件时退回根规则，不加载任一子目录规则', async () => {
+    const ws = await workspace({
+      'AGENTS.md': '# 根规则\n\n- ROOT_RULE\n',
+      'src/AGENTS.md': '# src 规则\n\n- SRC_ONLY_RULE\n',
+      'docs/AGENTS.md': '# docs 规则\n\n- DOCS_ONLY_RULE\n',
+      'src/x.ts': 'export const x = 1\n',
+      'docs/y.md': '# y\n',
+    })
+    const { runtime, taskId } = await boot({
+      ws,
+      script: [final('ok')],
+      userRequest: '请更新 src/x.ts 和 docs/y.md',
+    })
+    await collect(runtime.run(taskId))
+    const messages = JSON.stringify(await runtime.store.getMessages(taskId))
+    expect(messages).toContain('ROOT_RULE')
+    expect(messages).not.toContain('SRC_ONLY_RULE')
+    expect(messages).not.toContain('DOCS_ONLY_RULE')
+  })
 })
 
 /* ------------------------------------------------------------------ *

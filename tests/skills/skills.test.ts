@@ -137,4 +137,30 @@ describe('skills: 工具结果带来源与指纹', () => {
       await ws.cleanup()
     }
   })
+
+  it('无 frontmatter 时 description 取正文首个有效行；缺 description 时回退正文，空正文回退目录名', async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const root = path.join(ws.root, 'a')
+      const writeRaw = async (dirName: string, content: string): Promise<void> => {
+        const target = path.join(root, dirName)
+        await fs.mkdir(target, { recursive: true })
+        await fs.writeFile(path.join(target, 'SKILL.md'), content, 'utf8')
+      }
+      await writeRaw('plain', '\n# 标题行\n\n真正的描述行\n第二行\n')
+      await writeRaw(
+        'with-fm',
+        ['---', 'name: fm-only', '---', '', '## 小标题', '', '正文描述', ''].join('\n'),
+      )
+      await writeRaw('heading-only', '\n# 只有标题\n')
+
+      const discovery = await discoverSkills([{ kind: 'project', label: 'project', path: root }])
+      const byName = new Map(discovery.skills.map((item) => [item.name, item]))
+      expect(byName.get('plain')?.description).toBe('真正的描述行')
+      expect(byName.get('fm-only')?.description).toBe('正文描述')
+      expect(byName.get('heading-only')?.description).toBe('heading-only')
+    } finally {
+      await ws.cleanup()
+    }
+  })
 })

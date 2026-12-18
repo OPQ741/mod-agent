@@ -113,6 +113,53 @@ describe('sandbox/tiered: 组合后端分发', () => {
 
     expect(calls).toEqual(['light:git', 'isolated:npm', 'isolated:git'])
   })
+
+  it('isAvailable 委托给重档后端；describeIsolation 合并重档事实并注明轻档未隔离', async () => {
+    let available = true
+    let probes = 0
+    const isolated: SandboxBackend = {
+      ...fakeBackend('isolated', []),
+      async isAvailable() {
+        probes += 1
+        return available
+      },
+      async describeIsolation() {
+        return {
+          backend: 'isolated',
+          mount: '/host:/workspace:rw',
+          network: 'none',
+          containerUser: { kind: 'uid', uid: 1000, gid: 1000 },
+        }
+      },
+    }
+    const tiered = new TieredSandboxBackend({
+      light: fakeBackend('light', []),
+      isolated,
+    })
+    expect(await tiered.isAvailable()).toBe(true)
+    available = false
+    expect(await tiered.isAvailable()).toBe(false)
+    expect(probes).toBe(2)
+
+    const facts = await tiered.describeIsolation()
+    expect(facts.backend).toBe('tiered-light-isolated')
+    expect(facts.mount).toBe('/host:/workspace:rw')
+    expect(facts.network).toBe('none')
+    expect(facts.note).toContain('只读 Git 检查仍在宿主执行')
+
+    // 重档后端没有自述能力时按能力位补齐事实
+    const bare = new TieredSandboxBackend({
+      light: fakeBackend('light', []),
+      isolated: {
+        ...fakeBackend('isolated', []),
+        capabilities: { networkIsolation: false, filesystemIsolation: false },
+      },
+    })
+    const fallback = await bare.describeIsolation()
+    expect(fallback.backend).toBe('tiered-light-isolated')
+    expect(fallback.mount).toBe('(容器后端未自述)')
+    expect(fallback.network).toBe('inherit')
+  })
 })
 
 describe('sandbox: 打开沙箱后的选择结果', () => {

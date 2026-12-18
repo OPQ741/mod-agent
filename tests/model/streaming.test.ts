@@ -868,6 +868,156 @@ describe('model/anthropic: 断流携带已完成工具调用', () => {
   })
 })
 
+/* ------------------------------------------------------------------ *
+ * OpenAI 兼容协议断流
+ * ------------------------------------------------------------------ */
+
+function failingSseResponse(
+  blocks: readonly string[],
+  error: unknown = new Error('socket hang up'),
+): Response {
+  const encoder = new TextEncoder()
+  let index = 0
+  const stream = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (index < blocks.length) {
+        controller.enqueue(encoder.encode(blocks[index]))
+        index += 1
+        return
+      }
+      controller.error(error)
+    },
+  })
+  return new Response(stream, {
+    status: 200,
+    headers: { 'content-type': 'text/event-stream' },
+  })
+}
+
+function openAiChunk(payload: unknown): string {
+  return `data: ${JSON.stringify({ id: 'chatcmpl-1', model: 'test-model', ...(payload as object) })}\n\n`
+}
+
+function openAiProvider(fetchImpl: typeof fetch): OpenAICompatProvider {
+  return new OpenAICompatProvider({
+    baseUrl: 'https://example.test/v1',
+    apiKey: 'k',
+    fetchImpl,
+  })
+}
+
+describe('model/openai-compat: 断流携带已完成工具调用', () => {
+  it('看到 finish_reason 后断流：抛 MODEL_STREAM_INTERRUPTED，details 里是参数完整的 tool_call', async () => {
+    const provider = openAiProvider(async () =>
+      failingSseResponse([
+        openAiChunk({ choices: [{ index: 0, delta: { role: 'assistant', content: 'Hel' } }] }),
+        openAiChunk({
+          choices: [
+            {
+              index: 0,
+              delta: {
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_1',
+                    type: 'function',
+                    function: { name: 'repo.read_file', arguments: '{"pa' },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        openAiChunk({
+          choices: [
+            {
+              index: 0,
+              delta: { tool_calls: [{ index: 0, function: { arguments: 'th":"/a.ts"}' } }] },
+            },
+          ],
+        }),
+        openAiChunk({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }),
+      ]),
+    )
+
+    let caught: unknown
+    try {
+      for await (const _chunk of provider.generateStream(baseRequest())) {
+        // 驱动请求
+      }
+    } catch (err) {
+      caught = err
+    }
+    expect(caught).toMatchObject({ code: 'MODEL_STREAM_INTERRUPTED' })
+    const details = (caught as AppError).details as {
+      toolCalls: unknown
+      incompleteToolCalls: number
+      upstreamCode: string
+    }
+    expect(details.toolCalls).toEqual([
+      { id: 'call_1', name: 'repo.read_file', input: { path: '/a.ts' } },
+    ])
+    expect(details.incompleteToolCalls).toBe(0)
+    expect(details.upstreamCode).toBe('MODEL_NETWORK')
+  })
+
+  it('一个增量都没吐就断：保持可重试的 MODEL_NETWORK，不变成流中断', async () => {
+    const provider = openAiProvider(async () => failingSseResponse([]))
+    await expect(async () => {
+      for await (const _chunk of provider.generateStream(baseRequest())) {
+        // 驱动请求
+      }
+    }).rejects.toMatchObject({ code: 'MODEL_NETWORK' })
+  })
+
+  it('吐过增量但未见 finish_reason：抛 MODEL_STREAM_INTERRUPTED，不完整的工具调用只计数不交出', async () => {
+    const provider = openAiProvider(async () =>
+      failingSseResponse(
+        [
+          openAiChunk({ choices: [{ index: 0, delta: { content: 'Hel' } }] }),
+          openAiChunk({
+            choices: [
+              {
+                index: 0,
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: 'call_1',
+                      type: 'function',
+                      function: { name: 'repo.read_file', arguments: '{"pa' },
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        ],
+        new AppError('MODEL_TIMEOUT', 'upstream timed out'),
+      ),
+    )
+
+    let caught: unknown
+    try {
+      for await (const _chunk of provider.generateStream(baseRequest())) {
+        // 驱动请求
+      }
+    } catch (err) {
+      caught = err
+    }
+    expect(caught).toMatchObject({ code: 'MODEL_STREAM_INTERRUPTED' })
+    const details = (caught as AppError).details as {
+      toolCalls: unknown
+      incompleteToolCalls: number
+      upstreamCode: string
+    }
+    expect(details.toolCalls).toEqual([])
+    expect(details.incompleteToolCalls).toBe(1)
+    expect(details.upstreamCode).toBe('MODEL_TIMEOUT')
+    expect((caught as Error).message).toContain('upstream timed out')
+  })
+})
+
 /** 第一次断流（带一个完整工具调用），之后正常收尾。 */
 class InterruptThenFinalProvider implements ModelProvider {
   readonly id = 'interrupt-then-final'

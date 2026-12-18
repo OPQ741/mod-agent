@@ -102,6 +102,26 @@ async function withWorkspace<T>(
 }
 
 describe('tools/registry: 三层装配', () => {
+  it('has / originOf / size 报告注册状态与来源', () => {
+    const registry = new ToolRegistry()
+    expect(registry.has('test.echo')).toBe(false)
+    expect(registry.has('missing')).toBe(false)
+    expect(registry.size()).toBe(0)
+    const originOf = registry.originOf
+    expect(originOf('test.echo')).toBeUndefined()
+
+    registry.register(echoTool())
+    registry.register(echoTool({ name: 'test.other' }), 'mcp:demo')
+
+    expect(registry.has('test.echo')).toBe(true)
+    expect(registry.has('test.other')).toBe(true)
+    expect(registry.has('missing')).toBe(false)
+    expect(registry.size()).toBe(2)
+    expect(originOf('test.echo')).toBe('builtin')
+    expect(originOf('test.other')).toBe('mcp:demo')
+    expect(originOf('missing')).toBeUndefined()
+  })
+
   it('重名注册直接抛错 —— 重名会让模型分不清该调哪一个', async () => {
     await withWorkspace(async (ws) => {
       const { registry } = makeToolRuntime({ workspace: ws })
