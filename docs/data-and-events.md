@@ -40,7 +40,7 @@ interface TaskEvent<T = unknown> {
 
 CLI 全屏 TUI 直接消费结构化 `TaskEvent`，不先把事件格式化成不可追踪的字符串：assistant 增量按 `taskId + turn` 合并，工具调用按 `taskId + callId` 维护 `started → progress → completed/failed`，审批按 `taskId + approvalId` 从 `pending → resolved` 更新。助手正文与 scrollback 模式一样走同一套 Markdown 渲染，并保留 SGR 样式做 ANSI-aware 折行。每条消息保留内部稳定 ID、role 与状态；终端显示 role / 状态 / 脱敏后的工具调用摘要（路径、命令或搜索词），不回显文件内容等敏感正文。事件条目与普通日志共用 1,000 条上限，每条消息正文仍限制 16,000 字符，避免结构化生命周期引入新的无界内存增长。重绘时从事件尾部逆向收集当前视口所需的行，不再对完整历史做全量 wrap / flatten；历史数组采用延迟压缩，避免每条新事件都移动整个队列。运行 `pnpm run bench:tui` 可生成 10,000 条混合 assistant/tool 事件并测量事件分发吞吐，使用 `TUI_BENCH_EVENTS` 可调整规模。`stream-json` 和行式 REPL 的输出契约保持不变。
 
-`agent.message_delta` 已随真流式落地：`capabilities.streaming === true` 的后端走 `gateway.stream()`，逐块文本只走内存临时通道（`TransientUiEvent`）供终端实时显示；落库则在整句（中英文句末标点、分号或换行）、定时（1s）或单条上限（512 字符）的检查点写一条 `agent.message_delta`，payload 为 `{ turn, text }`。这样既保留逐词/小段平滑输出，又不会把 SQLite 事件表按 token 级撑大。消费端把持久化的增量拼起来就是本轮正文，与最终 `task.completed` 里的 summary 一致。滚动历史 TUI 在换行到达前会把未完成的当前行原位刷新；请求元数据、模型响应统计、工具启动与输出进度、验证开始、重试退避这些过程信息只在底部单行状态里刷新（超宽截断），不再逐条写进滚动历史。步骤完成时才落关键结果行：工具完成摘要与失败原因、文件修改、验证结果和任务终态；工具运行中的 stdout/stderr 只在失败时保留尾部若干行，成功的中间输出不占历史。
+`agent.message_delta` 已随真流式落地：`capabilities.streaming === true` 的后端走 `gateway.stream()`，逐块文本只走内存临时通道（`TransientUiEvent`）供终端实时显示；落库则在整句（中英文句末标点、分号或换行）、定时（1s）或单条上限（512 字符）的检查点写一条 `agent.message_delta`，payload 为 `{ turn, text }`。这样既保留逐词/小段平滑输出，又不会把 SQLite 事件表按 token 级撑大。消费端把持久化的增量拼起来就是本轮正文，与最终 `task.completed` 里的 summary 一致。滚动历史 TUI 在换行到达前会把未完成的当前行原位刷新；运行中的过程信息固定在底部的多行任务看板里原位刷新（任务标题与耗时、计划或事件推导的阶段步骤、当前活动、命令 `$ ...` 与 `Ctrl-C` 提示），不逐条写进滚动历史。`tool.plan_updated` 只更新看板步骤；`task.plan_ready` 仍完整打印一次供计划模式审阅。内部只读工具（`repo.read_file` / `repo.search_text` / `repo.list_files` 等）成功后不逐条打印，只聚合看板的“检查代码 · 已读取 N 个文件 · 搜索 M 次”；写文件不打印中间 diff，改动文件与 `+N/-M` 汇总进最终摘要；`command.run` / `test.run` 完成时打印 `$ <命令>  ✓/✗`；工具运行中的 stdout/stderr 只在失败时保留尾部若干行，成功的中间输出不占历史。
 
 `tool.progress` 用于长命令（构建、测试）的增量输出：沙箱每来一块 stdout/stderr 就回调一次，主循环按 `PROGRESS_TICK_MS = 200` 合并成一条事件，payload 为 `{ callId, tool, stream, text }`。三条边界：
 
@@ -50,7 +50,7 @@ CLI 全屏 TUI 直接消费结构化 `TaskEvent`，不先把事件格式化成�
 
 `tool.completed` 在失败时可带可选 `errorCode` / `errorMessage`：`errorMessage` 是脱敏、折叠空白并截断到 300 字符的人话原因，只供终端解释失败与给出修复建议，不回灌模型；`approval.required` 可带可选 `detail`（相对路径、命令或搜索词这类调用摘要，不含文件内容），审批提示复用同一条摘要，避免事件流和交互卡片各说一遍。审批等待（`awaiting_approval`）期间任务内已读表与计划模式状态保留，批准后恢复同一任务不会丢失“已读过哪些文件”的进度；但真正写盘前仍会校验 mtime，暂停期间的外部改动会被 `MTIME_CHANGED` 拦住。
 
-`file.changed` 记录"改了什么"：载荷是 `{ path, additions?, deletions?, diff? }`。diff 由 `patch/diff.ts` 从改动前后的内容算出，来源是写文件工具经 `ToolExecutionContext.trackChange` 上报的 before/after。它不走 `tool.output`，因为那里会原样进模型上下文，几百行 diff 会白白消耗 token。写入事件表前再经 `formatUnifiedDiffBounded()` 按 120 行 / 8 KB 双上限截断，超出时末尾显式写 `… 省略 N 行 diff`，避免读者把它当成完整改动。两个落点：交互 TUI 按列宽折叠着色渲染；`--output-format text` 只多一段 `+N/-M` 统计，不打印 diff 正文（否则脚本按行解析会失败）。
+`file.changed` 记录"改了什么"：载荷是 `{ path, additions?, deletions?, diff? }`。diff 由 `patch/diff.ts` 从改动前后的内容算出，来源是写文件工具经 `ToolExecutionContext.trackChange` 上报的 before/after。它不走 `tool.output`，因为那里会原样进模型上下文，几百行 diff 会白白消耗 token。写入事件表前再经 `formatUnifiedDiffBounded()` 按 120 行 / 8 KB 双上限截断，超出时末尾显式写 `… 省略 N 行 diff`，避免读者把它当成完整改动。两个落点：交互 TUI 用它更新看板的改动步骤与最终摘要的文件列表和增删总计，不在运行中逐文件内联 diff（完整 diff 用 `/diff` 查看，`/diff --stat` 只看统计）；`--output-format text` 只多一段 `+N/-M` 统计，不打印 diff 正文（否则脚本按行解析会失败）。`cli/ui/diff.ts` 仍保留终端 diff 渲染工具供后续面板复用。
 
 一次真实任务在流水账上的样子（这几行就是当时发生了什么的全部记录）：
 

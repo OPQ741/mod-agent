@@ -43,7 +43,7 @@ export const SLASH_HELP = [
   '/model [id]        查看当前模型；给 id 则换模型（同一后端内）',
   '/models [list | use <id>]  列出或切换模型档案（可跨 Provider）',
   '/output-style      查看当前风格；或切换 Default | Proactive | Concise | Explanatory | Learning',
-  '/diff              看当前工作区 diff（--stat）',
+  '/diff              看当前工作区 diff（/diff --stat 只看统计）',
   '/files             上一次任务改动的文件',
   '/cost              上一次任务的用量与花费',
   '/status            上一次任务的状态',
@@ -236,7 +236,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
         return 'continue'
       }
       case 'diff': {
-        const text = await session.diff(true)
+        const text = await session.diff(argument === '--stat')
         if (text.trim().length === 0) emit(palette.dim('📊 (工作区没有改动)'))
         else emit(`📊 ${palette.accent('工作区改动')}\n${text.trimEnd()}`)
         return 'continue'
@@ -300,6 +300,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
           emitErr(`${palette.error('✗')} ${palette.warn('用法：/resume <任务 id>')}`)
           return 'continue'
         }
+        tui?.taskStarted?.(`继续任务 ${argument}`)
         tui?.setStatus('运行中')
         let result: DriveResult
         try {
@@ -382,6 +383,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
       continue
     }
 
+    tui?.taskStarted?.(prompt)
     tui?.setStatus('运行中')
     let result: DriveResult & { taskId: string }
     try {

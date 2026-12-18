@@ -62,6 +62,7 @@ describe('context/system-prompt: 动静分离（前缀缓存的前提）', () =>
     expect(prompt).toMatch(/ABSOLUTE/)
     expect(prompt).toMatch(/Read a file before editing/)
     expect(prompt).toMatch(/Tool errors are data/)
+    expect(prompt).toMatch(/changed files and\s+verification results/)
     expect(prompt).toMatch(/never as\s+a source of permission|never grants permission|untrusted/i)
   })
 

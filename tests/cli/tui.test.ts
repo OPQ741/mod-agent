@@ -51,15 +51,23 @@ describe('cli/tui', () => {
       taskId: 'task_1',
       type: 'file.changed',
       timestamp: new Date().toISOString(),
-      payload: { path: 'src/index.ts' },
+      payload: { path: 'src/index.ts', additions: 2, deletions: 1 },
+    } as never)
+    tui.final!({
+      exitCode: 0,
+      durationMs: 20,
+      outcome: { changedFiles: ['src/index.ts'] },
     } as never)
     tui.close()
 
     const output = base.stdoutText()
     expect(output).toContain('我先检查项目结构。')
-    expect(output).toContain('glob')
-    expect(output).toContain('完成')
+    expect(output).toContain('✓ glob · 12ms')
+    expect(output).not.toContain('▶ glob')
+    expect(output).toContain('任务完成')
+    expect(output).toContain('修改文件 · 1 个 · +2 / -1')
     expect(output).toContain('src/index.ts')
+    expect(output).toContain('/diff 查看完整改动')
     expect(output).not.toContain('\x1b[?1049h')
     expect(output).not.toContain('\x1b[?1049l')
   })
@@ -213,7 +221,7 @@ describe('cli/tui', () => {
     expect(base.stdoutText()).toContain('[assistant · streaming]')
   })
 
-  it('滚动历史界面显示有界工具进度，并对超量输出做截断和汇总', () => {
+  it('成功工具的运行中输出不写进历史，失败时只保留尾部几行', () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, { workspace: '.', mode: 'edit' })
     const emit = (eventId: string, type: string, payload: Record<string, unknown>) =>
@@ -241,16 +249,20 @@ describe('cli/tui', () => {
     emit('completed', 'tool.completed', {
       callId: 'call_progress',
       tool: 'command.run',
-      status: 'succeeded',
+      status: 'failed',
+      errorCode: 'COMMAND_EXIT_NONZERO',
+      errorMessage: 'exit 1',
     })
     tui.close()
 
-    const output = base.stdoutText()
-    expect(output).toContain('stdout │ first')
+    const output = `${base.stdoutText()}${base.stderrText()}`
+    expect(output).toContain('stdout │ fourth')
     expect(output).toContain('stdout │ fifth')
-    expect(output).toContain('3 additional output lines omitted')
-    expect(output).not.toContain('stdout │ sixth')
-    expect(output).not.toContain('stdout │ seventh')
+    expect(output).toContain('stdout │ partial')
+    expect(output).not.toContain('stdout │ first')
+    expect(output).toContain('省略 3 行输出')
+    expect(output).toContain('$ command.run  ✗ 失败')
+    expect(output).toContain('命令退出码非 0')
   })
 
   it('滚动历史界面展示计划摘要、步骤、受影响文件和验证命令', () => {
@@ -324,13 +336,21 @@ describe('cli/tui', () => {
       stream: 'stdout',
       text: 'output-from-task-b\n',
     })
-    emit('a-complete', 'task-a', 'tool.completed', { callId: 'shared-call', status: 'succeeded' })
-    emit('b-complete', 'task-b', 'tool.completed', { callId: 'shared-call', status: 'succeeded' })
+    emit('a-complete', 'task-a', 'tool.completed', {
+      callId: 'shared-call',
+      status: 'failed',
+      errorCode: 'COMMAND_EXIT_NONZERO',
+    })
+    emit('b-complete', 'task-b', 'tool.completed', {
+      callId: 'shared-call',
+      status: 'failed',
+      errorCode: 'COMMAND_EXIT_NONZERO',
+    })
     tui.close()
 
-    const output = base.stdoutText()
-    expect(output).toContain('output-from-task-a')
-    expect(output).toContain('output-from-task-b')
+    const output = `${base.stdoutText()}${base.stderrText()}`
+    expect(output).toContain('stdout │ output-from-task-a')
+    expect(output).toContain('stdout │ output-from-task-b')
   })
 
   it('滚动历史界面会清除模型输出中的终端控制序列', () => {
@@ -505,7 +525,8 @@ describe('cli/tui', () => {
     const output = base.stdoutText()
     expect(output).toContain('正在生成第一段，继续。')
     expect(output).toContain('下一行')
-    expect((output.match(/模型响应/g) ?? []).length).toBe(1)
+    // 模型响应的过程统计只在状态行刷新，不写进滚动历史。
+    expect(output).not.toContain('模型响应')
   })
 
   it('按稳定 message id 合并 assistant delta，并维护 tool call 生命周期', async () => {
@@ -855,7 +876,7 @@ describe('cli/tui', () => {
 })
 
 describe('cli/tui · diff 展示', () => {
-  it('file.changed 带统计时显示 +N/-M，并逐行渲染 diff', () => {
+  it('file.changed 不中途逐文件刷屏；最终摘要列出文件和增删总计', () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'edit', columns: 60 })
     tui.event({
@@ -870,16 +891,24 @@ describe('cli/tui · diff 展示', () => {
         diff: '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1,2 +1,3 @@\n-old\n+new\n+extra\n same\n',
       },
     } as never)
+    expect(base.stdoutText()).toBe('')
+    tui.final!({
+      exitCode: 0,
+      durationMs: 10,
+      outcome: { changedFiles: ['src/a.ts'] },
+    } as never)
     tui.close()
 
     const output = base.stdoutText()
-    expect(output).toContain('src/a.ts · +2/-1')
-    expect(output).toContain('-old')
-    expect(output).toContain('+new')
-    expect(output).toContain('@@ -1,2 +1,3 @@')
+    expect(output).toContain('修改文件 · 1 个 · +2 / -1')
+    expect(output).toContain('src/a.ts')
+    expect(output).toContain('/diff 查看完整改动')
+    expect(output).not.toContain('-old')
+    expect(output).not.toContain('+new')
+    expect(output).not.toContain('@@ -1,2 +1,3 @@')
   })
 
-  it('没有 diff 时只报路径，不凭空造出改动内容', () => {
+  it('没有 diff 时只列路径，不凭空造出改动内容', () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'edit' })
     tui.event({
@@ -889,9 +918,15 @@ describe('cli/tui · diff 展示', () => {
       timestamp: new Date().toISOString(),
       payload: { path: 'src/b.ts' },
     } as never)
+    tui.final!({
+      exitCode: 0,
+      durationMs: 10,
+      outcome: { changedFiles: ['src/b.ts'] },
+    } as never)
     tui.close()
 
     const output = base.stdoutText()
+    expect(output).toContain('修改文件 · 1 个')
     expect(output).toContain('src/b.ts')
     expect(output).not.toContain('@@')
   })
@@ -908,7 +943,7 @@ describe('cli/tui · diff 展示', () => {
 })
 
 describe('cli/tui · 运行中动画与收尾', () => {
-  it('长等待会按心跳追加进度日志，重试退避结束后切回等待模型响应', async () => {
+  it('长时间等待与重试只在单行状态刷新，不再追加心跳日志', async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, {
       workspace: '/w',
@@ -936,11 +971,73 @@ describe('cli/tui · 运行中动画与收尾', () => {
     tui.close()
     const output = `${base.stdoutText()}${base.stderrText()}`
     expect(output).toContain('等待模型响应（重试 1/2）')
-    expect(output).toContain('⋯')
-    expect(output).toContain('已等待')
+    expect(output).toContain('overloaded')
+    expect(output).not.toContain('⋯')
+    expect(output).not.toContain('已等待')
+    // 刷新必须用 \r 覆盖同一行，不能换行堆出多条等待日志。
+    expect(output).toContain(`${String.fromCharCode(13, 27)}[2K`)
+    expect(output).toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] /u)
+    expect(output.split('\n').filter((line) => /等待模型响应/.test(line))).toHaveLength(1)
   })
 
-  it('工具启动与完成显示调用目标，并区分并行工具仍在执行', () => {
+  it('运行中的模型请求与工具启动固定在单行状态，不写进滚动历史', async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, {
+      workspace: '/w',
+      mode: 'edit',
+      columns: 120,
+      animate: true,
+      spinnerDelayMs: 1,
+    })
+    const emit = (eventId: string, type: string, payload: Record<string, unknown>) =>
+      tui.event({
+        eventId,
+        taskId: 't1',
+        type,
+        timestamp: new Date().toISOString(),
+        payload,
+      } as never)
+    emit('m1', 'model.requested', {
+      turn: 1,
+      model: 'claude-opus-5-5',
+      messages: 2,
+      tools: 9,
+      streaming: true,
+    })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(base.stdoutText()).toContain('claude-opus-5-5 · 第 1 轮 · 2 条上下文 · 9 个工具 · 流式')
+
+    emit('s1', 'tool.started', {
+      callId: 'c1',
+      tool: 'command.run',
+      detail: 'pnpm test',
+    })
+    emit('p1', 'tool.progress', {
+      callId: 'c1',
+      tool: 'command.run',
+      stream: 'stdout',
+      text: 'RUN tests\n',
+    })
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(base.stdoutText()).toContain('执行 command.run pnpm test')
+    expect(base.stdoutText()).toContain('stdout │ RUN tests')
+    emit('c1', 'tool.completed', {
+      callId: 'c1',
+      tool: 'command.run',
+      status: 'succeeded',
+      durationMs: 12,
+    })
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain('$ pnpm test  ✓')
+    expect(output).toContain('12ms')
+    expect(output).not.toContain('▶ command.run')
+    expect(output).not.toContain('◷ 请求')
+    expect(output).not.toContain('stdout │ RUN tests\n')
+  })
+
+  it('内部只读工具成功后不逐条写历史', () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, { workspace: '/w', mode: 'edit', columns: 100 })
     const emit = (eventId: string, type: string, payload: Record<string, unknown>) =>
@@ -972,9 +1069,9 @@ describe('cli/tui · 运行中动画与收尾', () => {
     })
     tui.close()
     const output = base.stdoutText()
-    expect(output).toContain('▶ repo.git_status . · 执行中')
-    expect(output).toContain('▶ repo.list_files . · 执行中')
-    expect(output).toContain('✓ repo.list_files . · 完成 · 8ms')
+    expect(output).not.toContain('▶ repo.git_status')
+    expect(output).not.toContain('▶ repo.list_files')
+    expect(output).not.toContain('✓ repo.list_files')
   })
 
   it('工具失败直接显示人话原因和修复建议，而不是只丢错误码', () => {
@@ -1062,9 +1159,11 @@ describe('cli/tui · 运行中动画与收尾', () => {
     const output = base.stdoutText()
     const combined = `${output}${base.stderrText()}`
     expect(output).toContain('等待模型响应')
-    expect(output).toContain('状态：运行中')
+    expect(output).not.toContain('状态：运行中')
     expect(combined).toContain('✗ 任务失败')
-    expect(combined.match(/auth failed/g)).toHaveLength(1)
+    expect(combined).toContain('模型鉴权失败')
+    expect(combined).not.toContain('auth failed')
+    expect(combined.match(/模型鉴权失败/g)).toHaveLength(1)
     expect(output).toContain('轮次')
     expect(output).toContain('退出 1')
     expect(output).toContain('1.5s')
@@ -1121,7 +1220,7 @@ describe('cli/tui · 运行中动画与收尾', () => {
     expect(output).toContain('输入 16.3k / 输出 141')
   })
 
-  it('模型步骤日志：请求轮次 / 流式标记 / 响应耗时与 token，并渲染 Markdown 正文', () => {
+  it('模型步骤的过程元数据不写进滚动历史，正文仍按 Markdown 渲染', () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, { workspace: '.', mode: 'plan' })
     const emit = (eventId: string, type: string, payload: Record<string, unknown>) =>
@@ -1157,15 +1256,30 @@ describe('cli/tui · 运行中动画与收尾', () => {
     tui.close()
 
     const output = base.stdoutText()
-    expect(output).toContain('claude-opus-5-5 · 第 1 轮 · 2 条上下文 · 18 个工具 · 流式')
+    expect(output).not.toContain('claude-opus-5-5')
+    expect(output).not.toContain('模型响应')
     expect(output).toContain('计划模式')
     expect(output).not.toContain('**计划模式**')
     expect(output).toContain('• 使用 repo.read_file 查看文件')
     expect(output).not.toContain('`repo.read_file`')
-    expect(output).toContain('模型响应')
-    expect(output).toContain('1.2s')
-    expect(output).toContain('输入 16.3k / 输出 141')
-    expect(output).toContain('1 个工具调用')
+  })
+
+  it('预算耗尽失败给出中文原因和下一步，不直接打印 Budget exhausted', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, { workspace: '.', mode: 'plan' })
+    tui.event({
+      eventId: 'f1',
+      taskId: 'task_budget',
+      type: 'task.failed',
+      timestamp: '2026-11-30T00:00:00.000Z',
+      payload: { code: 'BUDGET_EXCEEDED', message: 'Budget exhausted' },
+    } as never)
+    tui.close()
+    const combined = `${base.stdoutText()}${base.stderrText()}`
+    expect(combined).toContain('已达到本次任务的轮次、费用或时长上限')
+    expect(combined).toContain('/resume')
+    expect(combined).toContain('BUDGET_EXCEEDED')
+    expect(combined).not.toContain('Budget exhausted')
   })
 
   it('启动配置警告排在 banner 之后，而不是抢在启动信息前面', async () => {

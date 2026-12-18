@@ -192,6 +192,27 @@ export function validationStatusLabel(status: ValidationReport['status']): strin
   }
 }
 
+/** 验证检查 id 的人读名称；未知 id 原样返回。 */
+export function validationCheckLabel(id: string): string {
+  const normalized = id.trim().toLowerCase()
+  if (normalized === 'typecheck' || normalized === 'type-check' || normalized === 'types') {
+    return '类型检查'
+  }
+  if (normalized === 'lint' || normalized === 'eslint') return 'Lint'
+  if (
+    normalized === 'test' ||
+    normalized === 'tests' ||
+    normalized === 'unit-test' ||
+    normalized === 'unit-tests' ||
+    normalized === 'unit'
+  ) {
+    return '单元测试'
+  }
+  if (normalized === 'build') return '构建'
+  if (normalized === 'format' || normalized === 'prettier') return '格式检查'
+  return id
+}
+
 export function parseOutputFormat(value: string | undefined): OutputFormat {
   switch (value) {
     case 'json':

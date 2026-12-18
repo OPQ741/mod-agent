@@ -336,6 +336,18 @@ describe('cli/repl · /diff /files /cost /status /doctor', () => {
 
     const clean = await repl(['/diff', '/exit'], fakeSession({ diff: async () => '' }))
     expect(clean.io.stdoutText()).toContain('(工作区没有改动)')
+
+    const calls: boolean[] = []
+    await repl(
+      ['/diff', '/diff --stat', '/exit'],
+      fakeSession({
+        diff: async (statOnly: boolean) => {
+          calls.push(statOnly)
+          return 'a.ts | 2 +\n'
+        },
+      }),
+    )
+    expect(calls).toEqual([false, true])
   })
 
   it('/files 在跑任务前给提示，跑完后列出改动文件', async () => {
