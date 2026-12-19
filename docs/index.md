@@ -68,8 +68,8 @@ flowchart LR
 
 | 文档                                                               | 回答的问题                                                                                 |
 | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| [overview.md](./overview.md)                                       | 目标与边界、设计原则、任务模式、MVP 做 / 不做                                              |
-| [usage.md](./usage.md)                                             | 使用者视角：命令怎么敲、四种模式怎么切、审批与回滚怎么看（当前的使用体验规格）             |
+| [overview.md](./overview.md)                                       | 产品定位、目标任务与验收、任务模式、MVP 范围                                               |
+| [usage.md](./usage.md)                                             | 使用者手册：安装与首次启动、一次任务走查、模式与命令、审批与回滚、常见问题、模型与配置     |
 | [project-memory.md](./project-memory.md)                           | 项目记忆：`.mod/MEMORY.md` 怎么写、装进提示词的哪一层、为什么它不授予权限                  |
 | [research.md](./research.md)                                       | 领域调研：主流产品、评测基准、架构范式、失败模式与安全实证                                 |
 | [coding-agents.md](./coding-agents.md)                             | Coding Agent 全景图鉴：63 个产品 / 框架 / 协议的逐一对标画像，以及对 mod-agent 的设计启示  |
@@ -123,6 +123,25 @@ flowchart LR
     B -. 对标 .-> G["coding-agents.md<br/>63 个产品图鉴"]
 ```
 
+## 事实源矩阵
+
+同一个事实只在一处维护。两份文档说法冲突时，按下表定以谁为准；改了实现或口径，改事实源那一篇，别在两处各写一半。
+
+| 想知道什么                                               | 唯一事实源                                                                                         | 冲突时以谁为准                                                                             |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 层次编号、每层能依赖谁、失败语义                         | [architecture-layers.md](./architecture-layers.md) §1.1                                            | 八层编号以这篇为唯一口径；规则表与条文不一致时改文档并同步 `scripts/eslint/boundaries.mjs` |
+| 为什么这样分层、整体调用关系、设计原则与 ADR             | [architecture.md](./architecture.md) §2                                                            | 以 ADR 表为准；`docs/audit/` 里的旧 ADR 只是历史记录                                       |
+| 今天每个目录放什么、真实依赖、还欠什么                   | [codebase-map.md](./codebase-map.md)                                                               | §3、§5 的统计块由 `pnpm run repo:sync` 生成，不手改                                        |
+| 根配置、脚本、workflow、改它们要跑什么                   | [repo-map.md](./repo-map.md)                                                                       | 统计块同上                                                                                 |
+| 用了什么、为什么、什么条件下重判                         | [tech-stack.md](./tech-stack.md)                                                                   | 其它页面只留与架构形状有关的结论                                                           |
+| 还没做的事、阶段状态、验收标准                           | [roadmap.md](./roadmap.md)                                                                         | 完成史不回改，已归档到 `docs/audit/`                                                       |
+| 改一个工具 / Provider / 事件动哪儿、怎么调试、改完跑什么 | [development-guide.md](./development-guide.md)                                                     | 改动入口与验证矩阵以这篇为准                                                               |
+| 已实现了什么                                             | `src/` 与 `tests/`                                                                                 | 文档与代码冲突时以代码为准，然后修文档                                                     |
+| 命令、斜杠命令、配置字段                                 | `mod --help`、`/help` 与 [AGENTS.md](https://github.com/OPQ741/mod-agent/blob/master/AGENTS.md) §3 | [usage.md](./usage.md) 是带解释的手册，以 `--help` 实际输出为准                            |
+| 安全边界、权限规则、审批判定                             | [security.md](./security.md)                                                                       | —                                                                                          |
+| 事件类型与载荷                                           | `src/shared/contracts.ts`（讲解见 [data-and-events.md](./data-and-events.md)）                     | `tests/shared/event-contract.test.ts` 双向校验                                             |
+| 业界事实、基准与失败模式                                 | [research.md](./research.md)                                                                       | —                                                                                          |
+
 ## 评审存档
 
 `docs/audit/` 存带日期的归档快照：记录当时的结论与命令写法，后续不回改，也不参与本站构建（`config.mts` 的 `srcExclude: ['audit/**']`）。早先的 ADR 与代码审查已在 `c7c814c`（"删除过时的审计ADR文档"）中移出仓库，只保留在 git 历史里；正文提到某条架构决策时，以 [architecture.md](./architecture.md) §2 的 ADR 表为准。
@@ -131,14 +150,3 @@ flowchart LR
 - [已关闭阶段（2026-12-18）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ROADMAP_2026-12-18_CLOSED_PHASES.md)：Phase 0–8 的实现史、建议开发顺序与沙箱证据的实跑记录
 
 引用其中任何数字前，先核对文件头的归档日期；历史页里出现的 `npm run` 是存档写法，当前命令面以 [AGENTS.md](https://github.com/OPQ741/mod-agent/blob/master/AGENTS.md) 与 [repo-map.md](./repo-map.md) 为准。
-
-## 设计原则（速览）
-
-1. 单 Agent 闭环优先：一个 ReAct 主循环加受控子任务派生，不做对等多 Agent 编排。
-2. 接口即能力（ACI）：工具输入输出契约与模型能力同等重要，输出结构化、无歧义、带裁剪。
-3. 验证驱动：生成廉价、验证昂贵，任何修改都要跑测试 / lint / 类型检查，不信模型自述成功。
-4. 上下文当缓存用：按需检索、临近上限压缩、记忆外置，对抗 context rot。
-5. 权限先于执行：工具和命令必须经过独立策略判定；沙箱是否启用及其隔离范围要明确展示，受限子进程不能称为完整隔离。
-6. 状态外置：任务状态、失败历史、检查点持久化，长任务可从中断点恢复。
-
-详见 [overview.md](./overview.md)。

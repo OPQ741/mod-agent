@@ -312,12 +312,12 @@
 - https://code.claude.com/docs/en/agent-sdk/typescript ｜ /python ｜ /permissions ｜ /custom-tools ｜ /cost-tracking ｜ /hosting ｜ /modifying-system-prompts ｜ /migration-guide — `Options` 约 80 字段、`Query` 方法集、`canUseTool` 六步评估顺序与"预批的调用不触发回调"、进程内 MCP 工具、`settingSources` 隔离语义、V2 session API 已 removed、每 agent 1 GiB / 5 GiB / 1 CPU 的托管起步值
 - https://github.com/anthropics/claude-code — `LICENSE.md` 全文一句、`CHANGELOG.md` 421 节（2.0.0 至 2.1.300 特性时间线）、`mods/` 与 `plugins/`（13 个官方插件）、`.claude/commands/` 三个自用命令、仓库自身是 marketplace、`.github/workflows/` 全是 issue 治理流水线、`CLAUDE.md` 里三条 Actions 加固规则
 - **已失效或改名的页面路径**（旧引用一律按右侧改指）：`plan-mode` → `permission-modes`；`model` 与 `thinking` → `model-config`；`context-editing` → `context-window`；`background-tasks` → `agent-view`；`claude-code-workflows` → `workflows`；`sandbox-setup` → `sandboxing`；`monitor-usage` → `monitoring-usage`；`iam-roles` → `authentication`；`cli` → `cli-reference`；`slash-commands` → 与 `skills` 逐字节相同的别名页；`plugins` 与 `plugin-marketplaces` → `plugins/*` 多级路径；`microcompact` 一词在现行文档中不存在
-- https://code.claude.com/docs/en/debug-your-config — `/context` `/doctor` `/hooks` `/mcp` 四件套排查面板、配置漂移的第一入口（本设计文档 `usage.md §4.1` 引用）
+- https://code.claude.com/docs/en/debug-your-config — `/context` `/doctor` `/hooks` `/mcp` 四件套排查面板、配置漂移的第一入口（本设计文档 `usage.md §3.2.1` 引用）
 - https://code.claude.com/docs/en/advisor — Advisor tool：主模型 + 强裁判、独立模型 / key / rate limit、复用主模型 prompt cache、会话内切不击缓存（`model-gateway.md §2.2` 引用）
 - https://code.claude.com/docs/en/fast-mode — Opus 高速档与 effort 正交、首次切击整段缓存、限流自动降级到标准端点（`model-gateway.md §2.2` 引用）
 - https://code.claude.com/docs/en/output-styles — 五个内置 style 与三级作用域、`keep-coding-instructions` 布尔、切 style 击穿缓存、与权限模式正交（`system-prompt.md §6.1` 引用）
 - https://code.claude.com/docs/en/interactive-mode — Enter 排队 vs Ctrl+Enter 打断 vs Esc 保留已完成、`priority: now|next|later` 消息队列、不可见字符剥离提示、`@` 引用文件（`agent-loop.md §2.5/§2.6` 与 `context-engineering.md §6` 引用）
-- https://code.claude.com/docs/en/sessions — `/rename` 命名 + `--resume <name>` 精确匹配直启、`/branch` 从当前 turn 复制到新会话、picker 与 `--continue` / `--from-pr`（`usage.md §4.1` 与 `agent-loop.md §5.2` 引用）
+- https://code.claude.com/docs/en/sessions — `/rename` 命名 + `--resume <name>` 精确匹配直启、`/branch` 从当前 turn 复制到新会话、picker 与 `--continue` / `--from-pr`（`usage.md §3.2.1` 与 `agent-loop.md §5.2` 引用）
 - https://code.claude.com/docs/en/scheduled-tasks — `/loop` 三规则解析、`CronCreate` 会话内 7 天过期、`ScheduleWakeup` 缓存感知、`CLAUDE_CODE_DISABLE_CRON` + `scheduled_tasks.json` 落盘（`autonomy.md §2.4` 引用）
 - https://code.claude.com/docs/en/worktrees — 四条硬拦截、`.worktreeinclude` 跨 worktree 拷贝、`EnterWorktree` / `ExitWorktree` 一等工具、`WorktreeCreate/Remove` hooks 任何非零失败（`code-editing.md §3.3 / §3.5` 引用）
 - https://code.claude.com/docs/en/routines — 云端脱离会话的第三档调度、三种触发（定时 + API + GitHub 事件）、权限按"发起者"而非"部署者"（`autonomy.md §2.5` 引用）

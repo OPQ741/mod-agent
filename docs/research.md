@@ -63,6 +63,19 @@
 5. **协议层基本定型**：MCP 管"agent 接工具"、A2A 管"agent 连 agent"、ACP 管"编辑器挂 CLI agent"、AGENTS.md 管"agent 读项目规则"，四者互补。
 6. **活跃度与许可证是硬约束**：2026 年 Roo Code 停服、Continue 只读、Void 弃用、gpt-engineer 归档、AutoGen 转维护模式、Amazon Q CLI 停更；Crush（FSL）、Claude Code（自定义源码许可）、AutoCodeRover（Sonar 源码可用）、Zed（GPL-3.0）都不是标准宽松许可，选型时必须逐项目核对 LICENSE 与最近提交（见 [references.md](./references.md)）。
 
+### 2.3 mod-agent 设计原则对应的业界事实标准（2026-08 核实）
+
+[architecture.md §2.1](./architecture.md#_2-1-设计原则) 的设计原则里，有六条在主流 coding agent 的官方文档中已核实为事实标准：
+
+| mod-agent 原则                             | 业界事实标准（出处）                                                                                                                                                                       |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 规则文件用 AGENTS.md / CLAUDE.md，就近覆盖 | AGENTS.md 开放标准，6 万+ 项目、Linux 基金会托管（https://agents.md ）；Claude Code 拼接加载 + AGENTS.md 回退（https://code.claude.com/docs/en/memory ）                                   |
+| 自主程度分档（ask / edit / autopilot）     | Codex / Gemini CLI 审批档位（https://google-gemini.github.io/gemini-cli/docs/cli/headless.html ）；Factory 自治等级默认只读逐级放权（https://docs.factory.ai/droid-cli/cli-reference.md ） |
+| 每步可回滚（shadow commit / checkpoint）   | Cline Shadow Git 每工具调用快照（https://docs.cline.bot/core-workflows/checkpoints ）；Aider 改动即 commit（https://aider.chat/docs/git.html ）                                            |
+| 接口即能力（ACI）                          | SWE-agent 明确提出 ACI engineering（https://swe-agent.com/latest/background/aci/ ）                                                                                                        |
+| headless 可机读输出                        | Claude Code `json / stream-json` + 成本（https://code.claude.com/docs/en/headless ）；Gemini `stats` 用量（https://google-gemini.github.io/gemini-cli/docs/cli/headless.html ）            |
+| 沙箱默认关网络、fail-closed                | Devin 沙箱解析失败即拒绝启动 + 域名过滤（https://docs.devin.ai/cli/reference/configuration/config-file ）                                                                                  |
+
 ## 3. 真实能力水平（2025–2026，2026-08 核实）
 
 ### 3.1 SWE-bench Verified：先看「谁跑的」，再看分数

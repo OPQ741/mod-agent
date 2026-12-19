@@ -19,7 +19,7 @@ mod-agent 的目标是提供一个可读、可扩展、可审计的编程智能�
 - [安全边界](https://opq741.github.io/mod-agent/security.html): 威胁模型、沙箱基线、权限判定引擎（`docs/security.md`）
 - [工具与扩展](https://opq741.github.io/mod-agent/tools-and-extensions.html): 工具契约、并行执行、MCP、人工审批（`docs/tools-and-extensions.md`）
 - [模型接入](https://opq741.github.io/mod-agent/model-gateway.html): Provider 适配、模型路由、结构化输出（`docs/model-gateway.md`）
-- [使用说明](https://opq741.github.io/mod-agent/usage.html): 面向使用者的命令、模式、审批与恢复交互规格（设计阶段，`docs/usage.md`）
+- [使用说明](https://opq741.github.io/mod-agent/usage.html): 使用者手册：安装与首次启动、一次任务走查、模式与命令、审批与恢复、常见问题、模型与配置（`docs/usage.md`）
 - [项目记忆](https://opq741.github.io/mod-agent/project-memory.html): `.mod/MEMORY.md` 的写法、加载位置与信任边界（`docs/project-memory.md`）
 - [Coding Agent 图鉴](https://opq741.github.io/mod-agent/coding-agents.html): 主流产品 / 框架 / 协议的逐一对标（`docs/coding-agents.md`）
 - [Claude Code 实战教程](https://opq741.github.io/mod-agent/claude-code-guide.html): 对标产品的逐条实操与机制拆解：权限模式、规则语法、沙箱边界、hooks 事件、子代理上限、skills/plugins/mods、headless 与 Agent SDK，含数值上限与版本演进（`docs/claude-code-guide.md`）

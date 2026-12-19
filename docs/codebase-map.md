@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> `src/` 共 134 个 TS 文件、32,942 行；`tests/` 73 个测试文件（另有 2 个 fixture）、26,627 行。
+> `src/` 共 152 个 TS 文件、33,712 行；`tests/` 82 个测试文件（另有 2 个 fixture）、28,629 行。
 > <!-- repo-stats:end -->
 >
 > 测试运行快照（人工维护、不进自动校验，2026-12-12 实测）：`pnpm run test:coverage` 记录 1,167 通过 / 5 跳过 / 0 失败（共 1,172 条），行覆盖 91.04%。§1–§5 是"地图"，随代码更新；§6–§7 是带日期的快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](https://github.com/OPQ741/mod-agent/blob/51071b0/docs/audit/CURRENT_REVIEW_2026-12-01.md)。
@@ -21,8 +21,8 @@
 
 | 路径     | 文件数 |
 | -------- | ------ |
-| `src/`   | 134    |
-| `tests/` | 76     |
+| `src/`   | 152    |
+| `tests/` | 85     |
 
 <!-- repo-stats:end -->
 
@@ -39,25 +39,25 @@
 
 | 目录                 | TS 文件 | 非空行 | 最大的文件（行）                      |
 | -------------------- | ------- | ------ | ------------------------------------- |
-| `src/cli/`           | 32      | 8,085  | `cli/ui/tui.ts`（1,947）              |
+| `src/cli/`           | 50      | 8,413  | `cli/ui/tui.ts`（1,957）              |
 | `src/config/`        | 2       | 1,157  | `config/settings.ts`（849）           |
-| `src/context/`       | 4       | 1,457  | `context/repo-map.ts`（556）          |
+| `src/context/`       | 4       | 1,477  | `context/repo-map.ts`（556）          |
 | `src/mcp/`           | 4       | 1,559  | `mcp/client.ts`（1,063）              |
-| `src/model/`         | 14      | 2,618  | `model/providers/anthropic.ts`（549） |
+| `src/model/`         | 14      | 2,603  | `model/providers/anthropic.ts`（549） |
 | `src/observability/` | 1       | 157    | `observability/logger.ts`（157）      |
 | `src/patch/`         | 2       | 593    | `patch/edit.ts`（356）                |
 | `src/plugins/`       | 2       | 208    | `plugins/discovery.ts`（182）         |
 | `src/policy/`        | 5       | 1,656  | `policy/engine.ts`（546）             |
-| `src/runtime/`       | 23      | 5,724  | `runtime/loop/tools.ts`（974）        |
+| `src/runtime/`       | 23      | 5,879  | `runtime/loop/tools.ts`（1,047）      |
 | `src/sandbox/`       | 9       | 1,557  | `sandbox/docker.ts`（451）            |
 | `src/sdk/`           | 1       | 112    | `sdk/index.ts`（112）                 |
-| `src/shared/`        | 16      | 1,940  | `shared/contracts.ts`（781）          |
+| `src/shared/`        | 16      | 2,190  | `shared/contracts.ts`（803）          |
 | `src/skills/`        | 1       | 297    | `skills/loader.ts`（297）             |
-| `src/store/`         | 4       | 1,547  | `store/sqlite.ts`（1,028）            |
+| `src/store/`         | 4       | 1,571  | `store/sqlite.ts`（1,029）            |
 | `src/tools/`         | 11      | 3,491  | `tools/builtin/repo.ts`（1,012）      |
 | `src/validation/`    | 1       | 201    | `validation/runner.ts`（201）         |
 | `src/worktree/`      | 1       | 466    | `worktree/index.ts`（466）            |
-| `src/*.ts`           | 1       | 117    | `index.ts`（117）                     |
+| `src/*.ts`           | 1       | 125    | `index.ts`（125）                     |
 
 <!-- repo-stats:end -->
 
@@ -144,9 +144,9 @@ Hook 必须在策略判定之前：钩子能改写入参，先判定后执行会
 | `(root)`        | `cli`, `config`, `context`, `model`, `observability`, `patch`, `policy`, `runtime`, `sandbox`, `sdk`, `shared`, `store`, `tools`, `validation`                | 45         | 0          |
 | `cli`           | `config`, `mcp`, `model`, `observability`, `runtime`, `sandbox`, `shared`, `store`, `worktree`                                                                | 23         | 1          |
 | `config`        | `shared`                                                                                                                                                      | 5          | 7          |
-| `context`       | `model`, `observability`, `shared`                                                                                                                            | 7          | 3          |
+| `context`       | `observability`, `shared`                                                                                                                                     | 7          | 3          |
 | `mcp`           | `sandbox`, `shared`                                                                                                                                           | 6          | 3          |
-| `model`         | `shared`                                                                                                                                                      | 10         | 5          |
+| `model`         | `shared`                                                                                                                                                      | 10         | 4          |
 | `observability` | `shared`                                                                                                                                                      | 3          | 6          |
 | `patch`         | `shared`                                                                                                                                                      | 3          | 3          |
 | `plugins`       | `config`, `mcp`                                                                                                                                               | 2          | 1          |

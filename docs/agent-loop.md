@@ -214,7 +214,7 @@ flowchart TD
 
 对应到 SDK 契约，用户消息带一个 `priority: "now" | "next" | "later"` 三档（出处：https://code.claude.com/docs/en/interactive-mode 、https://code.claude.com/docs/en/agent-sdk/streaming-vs-single-mode ）：`now` 立即打断、`next` 排队到本 turn 结束、`later` 排队到主循环空闲时。TUI 必须给这两个动作分配不同的键位，不能只做一个"中断"按钮。
 
-对 mod-agent：主循环 `runTask` 的伪代码在 §2 只处理"取消 vs 预算撞线"两条退出路径，没写"用户新消息进入"这一支。实现时必须补一条 `pendingUserMessages: Queue<{ text, priority }>`，`priority: now` 走 abort + 重启，其他走 turn 边界注入。审批对话框的 Tab 附加评论（见 [usage.md §5](./usage.md)）也是这条队列的一部分，内容是用户对这次决策的上下文说明，不是新的 prompt。
+对 mod-agent：主循环 `runTask` 的伪代码在 §2 只处理"取消 vs 预算撞线"两条退出路径，没写"用户新消息进入"这一支。实现时必须补一条 `pendingUserMessages: Queue<{ text, priority }>`，`priority: now` 走 abort + 重启，其他走 turn 边界注入。审批对话框的 Tab 附加评论（见 [usage.md §4.1](./usage.md)）也是这条队列的一部分，内容是用户对这次决策的上下文说明，不是新的 prompt。
 
 ### 2.6 Channels：把外部事件推入主循环
 

@@ -215,7 +215,7 @@ managed 那一级单独说一句：它"cannot be excluded by individual settings
 
 ### 3.7 对 mod-agent
 
-[context-engineering.md §2](./context-engineering.md) 的分层拼接与就近优先方向是对的，本文补三个它没定的细节：一是**子目录按需加载**（我们的规则文件目前是逐级预读到工作区根，大仓库会把预算花在没人碰的目录上）；二是"导入不省上下文"这条要在文档里显式写出来，否则用户一定拿拆文件当省钱手段；三是自动记忆与规则文件要分层，能推导的不写、已写的不重复，这一点对应 [data-and-events.md](./data-and-events.md) 的记忆表结构，建议把四类型常量与"索引硬上限 + 超限回报错误"抄进去。至于 `AGENTS.md` 的读取策略，我们已经在 [usage.md §6](./usage.md) 定了"没有 `CLAUDE.md` 时回退读 `AGENTS.md`"，与它的默认策略同构，但**必须一并写下边界**：回退只在工作目录及其上层判、不读 `.agents/` 那类旁支、经回退读入的文件是否要发加载事件得先定死。
+[context-engineering.md §2](./context-engineering.md) 的分层拼接与就近优先方向是对的，本文补三个它没定的细节：一是**子目录按需加载**（我们的规则文件目前是逐级预读到工作区根，大仓库会把预算花在没人碰的目录上）；二是"导入不省上下文"这条要在文档里显式写出来，否则用户一定拿拆文件当省钱手段；三是自动记忆与规则文件要分层，能推导的不写、已写的不重复，这一点对应 [data-and-events.md](./data-and-events.md) 的记忆表结构，建议把四类型常量与"索引硬上限 + 超限回报错误"抄进去。至于 `AGENTS.md` 的读取策略，我们已经在 [usage.md §3.3](./usage.md) 定了"没有 `CLAUDE.md` 时回退读 `AGENTS.md`"，与它的默认策略同构，但**必须一并写下边界**：回退只在工作目录及其上层判、不读 `.agents/` 那类旁支、经回退读入的文件是否要发加载事件得先定死。
 
 ## 4. 上下文、压缩与检查点
 
@@ -363,7 +363,7 @@ managed 文件的落盘路径与 CLAUDE.md 同级目录一致，另有 `managed-
 
 ### 5.7 对 mod-agent
 
-三条直接可抄的。第一，[security.md §4](./security.md) 的合并语义写的是"allow 跨层取并集、deny 与 ask 优先且立即生效"，和它完全一致，这一条可以标注为业界实证并把"specificity 不参与排序"补进判定流程图，因为我们容易顺手写成"更具体的规则赢"，那是错的。第二，路径规则在 allow 与 deny 下深度语义不同这一点，要进 [code-editing.md](./code-editing.md) 的编辑安全校验规格，否则我们的白名单会在 allow 侧静默放宽。第三，"文件修改的一次性批准不落盘、Bash 的一次性批准落盘"这个不对称设计值得在 [usage.md §5](./usage.md) 的审批选项里说明理由：读多写少的命令模式化程度高可以安全记住，写文件的授权按会话收敛才对。至于 root 下拒绝 `bypassPermissions`、`--restricted` 下拒绝绕过、managed 解析失败即拒绝启动这三条，都是 fail-closed 的具体形态，建议进 [security.md §7](./security.md) 的验收清单。
+三条直接可抄的。第一，[security.md §4](./security.md) 的合并语义写的是"allow 跨层取并集、deny 与 ask 优先且立即生效"，和它完全一致，这一条可以标注为业界实证并把"specificity 不参与排序"补进判定流程图，因为我们容易顺手写成"更具体的规则赢"，那是错的。第二，路径规则在 allow 与 deny 下深度语义不同这一点，要进 [code-editing.md](./code-editing.md) 的编辑安全校验规格，否则我们的白名单会在 allow 侧静默放宽。第三，"文件修改的一次性批准不落盘、Bash 的一次性批准落盘"这个不对称设计值得在 [usage.md §4.1](./usage.md) 的审批选项里说明理由：读多写少的命令模式化程度高可以安全记住，写文件的授权按会话收敛才对。至于 root 下拒绝 `bypassPermissions`、`--restricted` 下拒绝绕过、managed 解析失败即拒绝启动这三条，都是 fail-closed 的具体形态，建议进 [security.md §7](./security.md) 的验收清单。
 
 ## 6. 沙箱：拦得住什么、拦不住什么
 
