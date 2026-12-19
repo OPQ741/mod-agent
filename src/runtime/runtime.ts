@@ -307,6 +307,8 @@ export class AgentRuntime {
       getGateway: () => this.gateway,
       getOutputStyle: () => this.outputStyle,
       getProjectSkills: () => this.capabilities.projectSkills,
+      getMcpServers: () => this.capabilities.mcpServerStatus,
+      getPolicyVersion: () => this.policyVersion(),
       assertModelConfigured: () => this.assertModelConfigured(),
       loadProjectSkills: () => this.capabilities.loadProjectSkills(),
       loadMcpServers: () => this.capabilities.loadMcpServers(),

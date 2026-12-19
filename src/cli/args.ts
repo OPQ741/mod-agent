@@ -16,6 +16,7 @@ import { isRecord, stringField } from '../shared/guards'
 import { EXIT_ERROR } from '../runtime/driver'
 import type { CliIo } from './io'
 import { normalizeProviderId } from './provider'
+import { readAgentVersion } from '../shared/version'
 import { createPalette, detectColorSupport } from './ui/color'
 import type { CliSession } from './session'
 
@@ -209,15 +210,9 @@ export function isCommanderError(err: unknown): err is { exitCode: number; code:
 }
 
 /**
- * 版本号由构建期注入（`scripts/build.mjs` 读 `package.json` 的 version）。
- *
- * 不在运行时按 `import.meta.url` 找 package.json：打包后入口层级会变，
- * 路径失效时会静默降级成 `0.0.0-dev`。未注入时退回占位值。
+ * 版本号由构建期注入（`scripts/build.mjs` 读 `package.json` 的 version），
+ * 读取逻辑统一在 `shared/version.ts`（运行时指纹 `task.environment` 也用它）。
  */
-declare const __MOD_AGENT_VERSION__: string
-
 export function readVersion(): string {
-  return typeof __MOD_AGENT_VERSION__ === 'string' && __MOD_AGENT_VERSION__ !== ''
-    ? __MOD_AGENT_VERSION__
-    : '0.0.0-dev'
+  return readAgentVersion()
 }

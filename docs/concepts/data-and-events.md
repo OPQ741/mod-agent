@@ -34,18 +34,21 @@ interface TaskEvent<T = unknown> {
 }
 ```
 
-事件类型：`task.status_changed`、`task.created`、`task.queued`、`task.started`、`task.paused`、`task.plan_ready`、`task.plan_updated`、`tool.started`、`tool.progress`、`tool.completed`、`agent.message_delta`、`approval.required`、`approval.decided`、`file.changed`、`validation.started`、`validation.completed`、`checkpoint.created`、`task.warning`、`task.completed`、`task.failed`、`task.cancelled`、`retry.api`。
+事件类型：`task.status_changed`、`task.created`、`task.queued`、`task.started`、`task.environment`、`task.paused`、`task.plan_ready`、`task.plan_updated`、`tool.started`、`tool.progress`、`tool.completed`、`agent.message_delta`、`approval.required`、`approval.decided`、`file.changed`、`validation.started`、`validation.completed`、`checkpoint.created`、`task.warning`、`task.completed`、`task.failed`、`task.cancelled`、`retry.api`。
 
 统一任务事件协议：CLI / Web / IDE / 移动端等客户端消费任务生命周期时，统一使用下面这组规范事件，与内部事件同表、同流，并和状态迁移在同一事务里落库（创建任务时任务行、`task.created`、`task.queued` 同事务）：
 
-| 事件                                                | 触发时机                                   | 载荷                                                                            |
-| --------------------------------------------------- | ------------------------------------------ | ------------------------------------------------------------------------------- |
-| `task.created`                                      | 任务行创建（seq = 1）                      | `{ title, mode, workspaceRoot }`                                                |
-| `task.queued`                                       | 创建入队或 `resume` 重新入队               | `{ reason: 'created' \| 'resume_requested' \| 'recovered_after_process_exit' }` |
-| `task.started`                                      | 主循环开始或恢复执行（status → executing） | `{ from }`                                                                      |
-| `task.paused`                                       | 暂停生效                                   | `{ from }`                                                                      |
-| `task.completed` / `task.failed` / `task.cancelled` | 任务终态（既有事件）                       | 见下方载荷契约                                                                  |
-| `approval.required`                                 | 需要人工审批                               | 含 `approvalId` / `parameterHash` / `expiresAt`                                 |
+| 事件                                                | 触发时机                                         | 载荷                                                                            |
+| --------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------- |
+| `task.created`                                      | 任务行创建（seq = 1）                            | `{ title, mode, workspaceRoot }`                                                |
+| `task.queued`                                       | 创建入队或 `resume` 重新入队                     | `{ reason: 'created' \| 'resume_requested' \| 'recovered_after_process_exit' }` |
+| `task.started`                                      | 主循环开始或恢复执行（status → executing）       | `{ from }`                                                                      |
+| `task.environment`                                  | 每段 run 启动（紧随 `task.started`，同事务落库） | 运行指纹，字段见下方说明                                                        |
+| `task.paused`                                       | 暂停生效                                         | `{ from }`                                                                      |
+| `task.completed` / `task.failed` / `task.cancelled` | 任务终态（既有事件）                             | 见下方载荷契约                                                                  |
+| `approval.required`                                 | 需要人工审批                                     | 含 `approvalId` / `parameterHash` / `expiresAt`                                 |
+
+`task.environment` 记录这一段 run 实际生效的运行指纹（contracts.ts 的 `TaskEnvironmentPayload`）：`promptVersion` 是静态系统提示词的 sha256 前 16 位，`toolsetFingerprint` 覆盖下发工具规格与延迟工具名单，`configFingerprint` 把全部字段（不含 `promptChars`）稳定序列化后汇总；明细字段包括 `policyVersion`、`agentVersion`、`model`、`provider`、`mode`、`permissionMode`、`outputStyle`、`streaming`、`sandbox`、`tools`、`deferredTools`、`skills`、`rules`、`projectMemorySha256?`、`mcpServers`、`checks`。审批恢复或 `--resume` 续跑会重新记一条；两次 run 的 `configFingerprint` 不同，逐字段比对就能定位是提示词、工具集、规则、技能还是模型配置变了。只落指纹与元数据，不含系统提示词、规则或技能正文；规则路径相对工作区根。`src/observability/trace.ts` 的投影把 `configFingerprint` / `promptVersion` 挂到对应的 run 上。
 
 `task.status_changed` 保留为 14 态状态机的细粒度迁移记录（`planning` / `validating` / `repairing` 等中间态只在这里出现）。消费端用规范事件驱动任务状态展示，需要阶段细节时再读 `task.status_changed`，不要两套各计一次。`task.steered`（执行中调整方向）、`review.comment.created`（审查意见，依赖评审实体）、`goal.progress.updated`（目标进度，当前可由 `task.plan_ready` / `task.plan_updated` 推导）属于后续里程碑，尚未实现，不在当前事件白名单里。
 

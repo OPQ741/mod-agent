@@ -896,6 +896,84 @@ describe('trace · 输入健壮性', () => {
   })
 })
 
+describe('trace · 运行指纹', () => {
+  it('task.environment 指纹挂到所在 run；任务级取最后一个带指纹的 run', () => {
+    const events: TaskEvent[] = [
+      event(1, 'task.started', { from: 'queued' }, 0),
+      event(
+        2,
+        'task.environment',
+        { configFingerprint: 'aaaaaaaaaaaaaaaa', promptVersion: 'bbbbbbbbbbbbbbbb' },
+        0,
+      ),
+      event(3, 'task.status_changed', { from: 'executing', to: 'failed' }, 20),
+      event(4, 'task.started', { from: 'queued' }, 100),
+      event(
+        5,
+        'task.environment',
+        { configFingerprint: 'cccccccccccccccc', promptVersion: 'dddddddddddddddd' },
+        100,
+      ),
+      event(
+        6,
+        'task.completed',
+        {
+          subtype: 'success',
+          summary: 'ok',
+          validationStatus: 'not_run',
+          changedFiles: [],
+          turns: 1,
+          permissionDenials: [],
+        },
+        110,
+      ),
+      event(
+        7,
+        'task.status_changed',
+        { from: 'executing', to: 'completed', subtype: 'success' },
+        111,
+      ),
+    ]
+
+    const trace = buildTaskTrace({ id: 'task-1', status: 'completed' }, events)
+    expect(trace.runs).toHaveLength(2)
+    expect(trace.runs[0]).toMatchObject({
+      status: 'failed',
+      configFingerprint: 'aaaaaaaaaaaaaaaa',
+      promptVersion: 'bbbbbbbbbbbbbbbb',
+    })
+    expect(trace.runs[1]).toMatchObject({
+      status: 'success',
+      configFingerprint: 'cccccccccccccccc',
+      promptVersion: 'dddddddddddddddd',
+    })
+    expect(trace.configFingerprint).toBe('cccccccccccccccc')
+    expect(trace.promptVersion).toBe('dddddddddddddddd')
+  })
+
+  it('旧事件流没有 task.environment：不产生指纹字段；游离或坏载荷被忽略', () => {
+    const legacy = buildTaskTrace({ id: 'task-1', status: 'cancelled' }, [
+      event(1, 'task.started', { from: 'queued' }, 0),
+      event(2, 'task.status_changed', { from: 'executing', to: 'cancelled' }, 10),
+    ])
+    expect(legacy.runs[0]!.configFingerprint).toBeUndefined()
+    expect(legacy.runs[0]!.promptVersion).toBeUndefined()
+    expect(legacy.configFingerprint).toBeUndefined()
+    expect(legacy.promptVersion).toBeUndefined()
+
+    const stray = buildTaskTrace({ id: 'task-1', status: 'cancelled' }, [
+      // run 之外与坏载荷的 environment 都不该凭空造 run 或写入指纹
+      event(1, 'task.environment', { configFingerprint: 'eeeeeeeeeeeeeeee' }, 0),
+      event(2, 'task.started', { from: 'queued' }, 10),
+      event(3, 'task.environment', { configFingerprint: 42, promptVersion: null }, 10),
+      event(4, 'task.status_changed', { from: 'executing', to: 'cancelled' }, 20),
+    ])
+    expect(stray.runs).toHaveLength(1)
+    expect(stray.runs[0]!.configFingerprint).toBeUndefined()
+    expect(stray.configFingerprint).toBeUndefined()
+  })
+})
+
 describe('trace · 真实 runtime 事件流', () => {
   const workspaces: TempWorkspace[] = []
 
@@ -945,6 +1023,12 @@ describe('trace · 真实 runtime 事件流', () => {
       expect(trace.mode).toBe('edit')
       expect(trace.model).not.toBeNull()
       expect(trace.runs.length).toBeGreaterThanOrEqual(2)
+      // 每段 run 启动时都记了运行指纹，trace 直接读到
+      for (const run of trace.runs) {
+        expect(run.configFingerprint).toMatch(/^[0-9a-f]{16}$/)
+        expect(run.promptVersion).toMatch(/^[0-9a-f]{16}$/)
+      }
+      expect(trace.configFingerprint).toBe(trace.runs[trace.runs.length - 1]!.configFingerprint)
 
       const blocked = trace.runs[0]!
       expect(blocked.status).toBe('blocked')

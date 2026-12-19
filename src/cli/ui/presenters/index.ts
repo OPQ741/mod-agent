@@ -65,6 +65,9 @@ function presentKnownEvent(event: TaskEvent, type: TaskEventType): string | unde
       return presentTaskQueued(event)
     case 'task.started':
       return presentTaskStarted(event)
+    case 'task.environment':
+      // 运行指纹是给 trace / 排查用的元数据，不占状态行。
+      return undefined
     case 'task.paused':
       return presentTaskPaused(event)
     case 'model.requested':

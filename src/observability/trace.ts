@@ -175,6 +175,10 @@ export interface AgentTrace {
   taskId: string
   attempt: number
   model: string | null
+  /** 本段 run 启动时的运行指纹（`task.environment.configFingerprint`）；旧事件流没有该字段。 */
+  configFingerprint?: string
+  /** 本段 run 的静态系统提示词指纹（`task.environment.promptVersion`）；旧事件流没有该字段。 */
+  promptVersion?: string
   startedAt: string
   /** 收段时刻；未闭合的 run 没有该字段。 */
   finishedAt?: string
@@ -213,6 +217,9 @@ export interface TaskTrace {
   mode?: TaskMode
   /** 首个出现的模型名；没有模型调用时为 null。 */
   model: string | null
+  /** 最后一个带指纹的 run 的运行指纹与提示词指纹（旧事件流没有）。 */
+  configFingerprint?: string
+  promptVersion?: string
   runs: AgentTrace[]
   totals: TaskTraceTotals
 }
@@ -353,6 +360,8 @@ interface ResultDraft {
 interface RunBuilder {
   attempt: number
   startedAt: string
+  configFingerprint?: string
+  promptVersion?: string
   finishedAt?: string
   closedStatus?: ClosedRunStatus
   /** 被下一次 `task.started` 顶掉（进程中断后恢复）：没有收段事件。 */
@@ -513,6 +522,8 @@ function toAgentTrace(taskId: string, run: RunBuilder, task: TraceTaskInfo): Age
     taskId,
     attempt: run.attempt,
     model: modelStep?.model ?? null,
+    ...(run.configFingerprint !== undefined ? { configFingerprint: run.configFingerprint } : {}),
+    ...(run.promptVersion !== undefined ? { promptVersion: run.promptVersion } : {}),
     startedAt: run.startedAt,
     ...(run.finishedAt !== undefined ? { finishedAt: run.finishedAt } : {}),
     durationMs,
@@ -568,6 +579,17 @@ export function buildTaskTrace(task: TraceTaskInfo, events: readonly TaskEvent[]
         const run = createRunBuilder(runs.length + 1, event.timestamp)
         runs.push(run)
         current = run
+        break
+      }
+
+      case 'task.environment': {
+        // 每段 run 启动时紧跟在 task.started 之后的一条；只取两个短指纹进 trace，
+        // 完整明细留在事件表里按需查。
+        if (current === undefined) break
+        const configFingerprint = stringField(payload, 'configFingerprint')
+        if (configFingerprint !== undefined) current.configFingerprint = configFingerprint
+        const promptVersion = stringField(payload, 'promptVersion')
+        if (promptVersion !== undefined) current.promptVersion = promptVersion
         break
       }
 
@@ -973,12 +995,18 @@ export function buildTaskTrace(task: TraceTaskInfo, events: readonly TaskEvent[]
   const title = task.title ?? createdTitle
   const mode = task.mode ?? createdMode
   const model = agentRuns.find((run) => run.model !== null)?.model ?? null
+  const fingerprinted = [...agentRuns].reverse().find((run) => run.configFingerprint !== undefined)
+  const lastPrompt = [...agentRuns].reverse().find((run) => run.promptVersion !== undefined)
 
   return {
     taskId: task.id,
     ...(title !== undefined ? { title } : {}),
     ...(mode !== undefined ? { mode } : {}),
     model,
+    ...(fingerprinted?.configFingerprint !== undefined
+      ? { configFingerprint: fingerprinted.configFingerprint }
+      : {}),
+    ...(lastPrompt?.promptVersion !== undefined ? { promptVersion: lastPrompt.promptVersion } : {}),
     runs: agentRuns,
     totals,
   }

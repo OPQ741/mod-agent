@@ -29,6 +29,27 @@ const samples: Record<TaskEventType, unknown> = {
   'task.created': { title: '任务', mode: 'edit', workspaceRoot: '/w' },
   'task.queued': { reason: 'created' },
   'task.started': { from: 'queued' },
+  'task.environment': {
+    configFingerprint: '0123456789abcdef',
+    promptVersion: 'fedcba9876543210',
+    toolsetFingerprint: '0011223344556677',
+    policyVersion: 'p',
+    agentVersion: '0.0.0-dev',
+    model: 'm',
+    provider: 'scripted',
+    mode: 'edit',
+    permissionMode: 'default',
+    outputStyle: 'default',
+    streaming: false,
+    sandbox: 'restricted-subprocess',
+    tools: ['repo.read_file'],
+    deferredTools: [],
+    skills: [],
+    rules: [],
+    mcpServers: [],
+    checks: [],
+    promptChars: 1,
+  },
   'task.paused': { from: 'executing' },
   'task.plan_ready': { revision: 1, steps: 1, done: 0, blocked: 0, plan: {}, planFilePath: null },
   'task.plan_updated': { revision: 2, steps: 1, done: 1, blocked: 0, plan: {}, planFilePath: null },
@@ -87,7 +108,12 @@ describe('cli/presenters · 契约内事件全部显式路由', () => {
   it('TASK_EVENT_TYPES 每个类型都能渲染而不落到未知兜底', () => {
     for (const type of TASK_EVENT_TYPES) {
       const line = renderEventText(evt(type, samples[type]))
-      if (type === 'tool.progress' || type === 'agent.message_delta' || type === 'task.completed') {
+      if (
+        type === 'tool.progress' ||
+        type === 'agent.message_delta' ||
+        type === 'task.completed' ||
+        type === 'task.environment'
+      ) {
         expect(line, type).toBeUndefined()
       } else {
         expect(typeof line, type).toBe('string')

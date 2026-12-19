@@ -93,7 +93,18 @@ mod-agent 可以照抄其中三个设计：
 - **隐私口径**：trace 只保留摘要、指纹、长度、耗时与 token；工具 input/output 原文、`file.changed.diff` 与 `tool.progress` 正文不进入。
 - **载荷校验**：事件载荷从 DB 读回按 `unknown` 逐字段收窄，缺字段或类型不对的事件只跳过对应副作用，不打断整条投影。
 
-运行指纹、基于 trace 的离线异常检测与跨版本对比留待后续迭代；事件契约以 [data-and-events.md §1](./data-and-events.md#_1-eventstream-事件模型) 为准，投影不新增事件类型。
+基于 trace 的离线异常检测与跨版本对比留待后续迭代；事件契约见 [data-and-events.md §1](./data-and-events.md#_1-eventstream-事件模型)。
+
+### 1.4 运行指纹（`task.environment`，当前实现）
+
+运行指纹由 `src/observability/fingerprint.ts` 的纯函数 `buildTaskEnvironment(input)` 计算，每段 run 启动时由 `turn.ts` 装配、`loop/index.ts` 与 `task.started` 同事务写成一条 `task.environment` 事件（审批恢复或 `--resume` 续跑会重新记一条）。它回答的是"这次运行到底用的哪版配置"：
+
+- **三个短指纹**：`promptVersion` 是实际装配出的静态系统提示词的 sha256 前 16 位（改系统提示词、输出风格、技能索引都会变）；`toolsetFingerprint` 覆盖下发给模型的工具规格（名称 / 描述 / inputSchema）与延迟工具名单；`configFingerprint` 把全部字段（不含派生的 `promptChars`）稳定序列化后汇总，两次 run 的它不同就说明配置有变。
+- **明细字段**：`policyVersion`、`agentVersion`、`model`、`provider`、`mode`、`permissionMode`、`outputStyle`、`streaming`、`sandbox`、`tools`、`deferredTools`、`skills`（名称 + 正文指纹）、`rules`（相对路径 + 内容 sha256）、`projectMemorySha256?`、`mcpServers`、`checks`。所有数组先排序再参与哈希，入参顺序不影响结果。
+- **归因方式**：同一评测用例或同一任务续跑前后，`promptVersion` 或 `toolsetFingerprint` 变了就对应到提示词 / 工具改动；都不变而 `configFingerprint` 变了，再比对 `rules` / `skills` / `model` / `provider` / `permissionMode` 等明细。
+- **隐私口径**：只落指纹与元数据，系统提示词、规则、技能正文不进事件；规则路径归一化为相对工作区根的 POSIX 路径。
+
+`buildTaskTrace` 会把每段 run 的 `configFingerprint` / `promptVersion` 挂到对应的 `AgentTrace` 上（任务级字段取最后一个带指纹的 run）；旧事件流没有 `task.environment` 时这两个字段省略，投影保持向后兼容。
 
 ## 2. 核心指标
 

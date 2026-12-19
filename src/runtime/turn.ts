@@ -35,7 +35,9 @@ import {
 import { loadRepoMap } from '../context/repo-map'
 import { runTask, type LoopDeps, type LoopOptions, type LoopOutcome } from './loop/index'
 import { redactSecrets } from '../shared/sanitize'
-import type { TaskScopedState } from './capabilities'
+import { readAgentVersion } from '../shared/version'
+import { buildTaskEnvironment } from '../observability/fingerprint'
+import type { McpServerStatus, TaskScopedState } from './capabilities'
 import type { RunOptions } from './runtime'
 
 /** 执行层需要的宿主能力；可变项一律是 getter，避免拿到过期引用。 */
@@ -61,6 +63,10 @@ interface TurnDeps {
   getGateway: () => ModelGateway
   getOutputStyle: () => OutputStyle
   getProjectSkills: () => readonly ProjectSkill[]
+  /** 已加载的 MCP server 状态（运行指纹记录已连接的 server 名）。 */
+  getMcpServers: () => readonly McpServerStatus[]
+  /** 策略版本（权限规则 / permissionMode 的哈希），进运行指纹。 */
+  getPolicyVersion: () => string
   assertModelConfigured: () => void
   loadProjectSkills: () => Promise<void>
   loadMcpServers: () => Promise<void>
@@ -274,23 +280,52 @@ export class TaskRunner {
       ...(options.allowedTools ? { allowTools: options.allowedTools } : {}),
     })
 
+    const outputStyle = this.deps.getOutputStyle()
+    const toolPrompts = assembled.executable
+      .map((name) => this.registry.get(name)?.prompt?.())
+      .filter((p): p is string => typeof p === 'string' && p.length > 0)
+    const projectSkills = this.deps.getProjectSkills()
     const systemPrompt = buildStaticSystemPrompt({
-      outputStyle: this.deps.getOutputStyle(),
+      outputStyle,
       toolNames: assembled.specs.map((spec) => spec.name),
       deferredToolNames: assembled.deferredNames,
-      toolPrompts: assembled.executable
-        .map((name) => this.registry.get(name)?.prompt?.())
-        .filter((p): p is string => typeof p === 'string' && p.length > 0),
-      ...(this.deps.getProjectSkills().length > 0
-        ? {
-            skillIndex: this.deps
-              .getProjectSkills()
-              .map((skill) => `${skill.name}: ${skill.description}`),
-          }
+      toolPrompts,
+      ...(projectSkills.length > 0
+        ? { skillIndex: projectSkills.map((skill) => `${skill.name}: ${skill.description}`) }
         : {}),
     })
 
     const validationChecks = options.validationChecks ?? (await this.deps.autoDiscoverChecks())
+
+    // 运行指纹：记录本段 run 实际生效的提示词 / 工具集 / 技能 / 规则 / 模型配置。
+    // 与 `task.started` 同事务落库（见 loop/index.ts），续跑会重新记一条；
+    // 只放指纹与元数据，系统提示词、规则和技能正文不进事件。
+    const gateway = this.deps.getGateway()
+    const environment = buildTaskEnvironment({
+      agentVersion: readAgentVersion(),
+      model: this.settings.model ?? 'default',
+      provider: gateway.providerId,
+      mode: initialTaskMode,
+      permissionMode: this.settings.permissionMode ?? 'default',
+      outputStyle,
+      streaming: gateway.capabilities.streaming === true,
+      policyVersion: this.deps.getPolicyVersion(),
+      systemPrompt,
+      tools: assembled.specs,
+      deferredTools: assembled.deferredNames,
+      skills: projectSkills.map((skill) => ({ name: skill.name, fingerprint: skill.fingerprint })),
+      rules: rules.files.map((file) => ({
+        path: relativeRulePath(this.workspaceRoot, file.path),
+        sha256: file.sha256,
+      })),
+      ...(rules.memory !== undefined ? { projectMemorySha256: rules.memory.sha256 } : {}),
+      mcpServers: this.deps
+        .getMcpServers()
+        .filter((server) => server.connected)
+        .map((server) => server.name),
+      sandbox: this.sandbox.id,
+      checks: validationChecks.map((check) => check.id),
+    })
 
     // 仓库地图每个任务构建一次。每轮重算会让动态块变化、前缀缓存失效；
     // 中途新增的文件让模型用 `repo.read_file` 看。`loadRepoMap` 内部吞掉扫描失败。
@@ -421,9 +456,21 @@ export class TaskRunner {
         : {}),
       ...(options.onTransientEvent ? { onTransientEvent: options.onTransientEvent } : {}),
       ...(repoMap?.text ? { repoMap: repoMap.text } : {}),
+      environment,
     }
 
     // `return yield*` 透传内层生成器的返回值，消费端 done.value 即 LoopOutcome。
     return yield* runTask(deps, loopOptions)
   }
+}
+
+/**
+ * 规则文件路径归一化为相对工作区根的 POSIX 路径，事件里不带宿主机绝对路径。
+ * 规则发现本身限定在工作区内（见 context/rules.ts）；万一路径在工作区外，只留文件名。
+ */
+function relativeRulePath(workspaceRoot: string, filePath: string): string {
+  const relative = path.relative(workspaceRoot, filePath)
+  if (relative === '') return path.basename(filePath)
+  if (relative.startsWith('..') || path.isAbsolute(relative)) return path.basename(filePath)
+  return relative.split(path.sep).join('/')
 }

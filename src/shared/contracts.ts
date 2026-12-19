@@ -442,6 +442,11 @@ export const TASK_EVENT_TYPES = [
   'task.queued',
   /** 统一任务事件协议：主循环开始或恢复执行（与 status_changed → executing 同事务）。 */
   'task.started',
+  /**
+   * 统一任务事件协议：每段 run 启动时记录实际生效的运行指纹（提示词 / 工具集 / 技能 /
+   * 规则 / 模型配置），紧随 `task.started` 同事务落库。续跑会重新记一条。
+   */
+  'task.environment',
   /** 统一任务事件协议：任务被暂停。 */
   'task.paused',
   'task.plan_ready',
@@ -576,6 +581,51 @@ export interface RetryEventPayload {
 /** `task.queued` 的入队原因；与 resume 的 status_changed reason 共用一套取值。 */
 export type TaskQueuedReason = 'created' | 'resume_requested' | 'recovered_after_process_exit'
 
+/**
+ * `task.environment` 的载荷：本段 run 启动时实际生效的运行指纹。
+ *
+ * 同一任务续跑（审批后恢复 / `--resume`）会重新记一条，反映当时的提示词、工具集、
+ * 技能、规则与模型配置。两次运行的 `configFingerprint` 不同就说明配置有变，
+ * 「哪次 Prompt / 配置改动导致行为变化」才有归因锚点。只含元数据与指纹，不含正文。
+ */
+export interface TaskEnvironmentPayload {
+  /** 汇总指纹：下面除 `promptChars` 外全部字段的稳定序列化 sha256 前 16 位。 */
+  configFingerprint: string
+  /** 静态系统提示词的 sha256 前 16 位；改系统提示词 / 输出风格 / 技能索引都会变。 */
+  promptVersion: string
+  /** 工具集指纹：下发工具规格（名称 / 描述 / inputSchema）与延迟工具名单的 sha256 前 16 位。 */
+  toolsetFingerprint: string
+  /** 策略版本（`AgentRuntime.policyVersion()`）：权限规则或 permissionMode 变化时会变。 */
+  policyVersion: string
+  /** mod-agent 版本（构建期注入；未注入环境回落到 `0.0.0-dev`）。 */
+  agentVersion: string
+  model: string
+  provider: string
+  mode: TaskMode
+  permissionMode: PermissionMode
+  outputStyle: OutputStyle
+  /** 本次是否真的会走流式（`gateway.capabilities.streaming === true`）。 */
+  streaming: boolean
+  /** 沙箱后端 id（`restricted-subprocess` / `docker` / `tiered-light-isolated`）。 */
+  sandbox: string
+  /** 下发给模型的工具名（按名称排序）。 */
+  tools: string[]
+  /** 未激活的延迟工具名（排序）。 */
+  deferredTools: string[]
+  /** 已加载的项目技能与正文指纹（按名称、指纹排序）。 */
+  skills: Array<{ name: string; fingerprint: string }>
+  /** 本任务注入的规则文件与内容 sha256（路径相对工作区根，按路径排序）。 */
+  rules: Array<{ path: string; sha256: string }>
+  /** `.mod/MEMORY.md` 的内容 sha256（没有该文件时省略）。 */
+  projectMemorySha256?: string
+  /** 已连接的 MCP server 名（排序）。 */
+  mcpServers: string[]
+  /** 本任务生效的验证检查 id（排序）。 */
+  checks: string[]
+  /** 静态系统提示词字符数（诊断用，不参与指纹计算）。 */
+  promptChars: number
+}
+
 export interface TaskEventPayloads {
   'task.status_changed': {
     from?: TaskStatus | null
@@ -588,6 +638,7 @@ export interface TaskEventPayloads {
   'task.created': { title: string; mode: TaskMode; workspaceRoot: string }
   'task.queued': { reason: TaskQueuedReason }
   'task.started': { from: TaskStatus }
+  'task.environment': TaskEnvironmentPayload
   'task.paused': { from: TaskStatus }
   'task.plan_ready': PlanEventPayload
   'task.plan_updated': PlanEventPayload

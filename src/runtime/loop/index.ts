@@ -22,6 +22,7 @@ import type {
   TaskEvent,
   CommandOutputChunk,
   ExecutionPlan,
+  TaskEnvironmentPayload,
   TaskMode,
   TransientUiEvent,
   ValidationReport,
@@ -53,7 +54,7 @@ import type { Logger, Metrics } from '../../observability/logger'
 import { assertWithinBudget, budgetPressure } from '../budget'
 import { ProgressGuard } from '../progress'
 import type { ValidationCheck } from '../../validation/runner'
-import { EventSink, nextEventSeq } from './events'
+import { EventSink, nextEventSeq, type EventReserveInput } from './events'
 import { MAX_TRUNCATION_RECOVERIES, OUTPUT_TRUNCATED_CONTINUE } from './stream'
 import { closeDanglingToolUses, seedMessages } from './messages'
 import { assertSafeTransition, saveCheckpoint } from './plumbing'
@@ -136,6 +137,11 @@ export interface LoopOptions {
    * 不会出现，否则每轮都会改变动态块、击穿前缀缓存。看正文走 `repo.read_file`。
    */
   repoMap?: string
+  /**
+   * 本段 run 的运行指纹（`task.environment` 的载荷，由 `turn.ts` 装配后传入）。
+   * 提供时与 `task.started` 同事务落库；直接构造 LoopOptions 的调用方可以省略。
+   */
+  environment?: TaskEnvironmentPayload
 }
 
 export interface LoopOutcome {
@@ -328,11 +334,17 @@ export async function* runTask(
       deps.store,
       options.taskId,
       'executing',
-      (observedFrom) =>
-        sink.reserveMany([
+      (observedFrom) => {
+        const entries: EventReserveInput[] = [
           { type: 'task.status_changed', payload: { from: observedFrom, to: 'executing' } },
           { type: 'task.started', payload: { from: observedFrom } },
-        ]),
+        ]
+        // 运行指纹与 task.started 同事务：有 started 就有对应的 environment，不会只落一半。
+        if (options.environment !== undefined) {
+          entries.push({ type: 'task.environment', payload: options.environment })
+        }
+        return sink.reserveMany(entries)
+      },
       {
         stopIf: (current) => isTerminalStatus(current.status) || current.status === 'cancelling',
         patch: { usage },
