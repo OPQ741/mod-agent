@@ -186,7 +186,15 @@ export function scanRepository() {
   const srcTsFiles = pick((f) => f.startsWith('src/') && f.endsWith('.ts'))
   const testFiles = pick((f) => /^tests\/.*\.test\.ts$/.test(f))
   const fixtureFiles = pick((f) => f.startsWith('tests/fixtures/'))
-  const docsPages = pick((f) => /^docs\/[^/]+\.md$/.test(f))
+  // 正文按目录拆进 guide/ concepts/ development/ reference/，根下另有 index 等页面；audit/ 单算
+  const docsPages = pick(
+    (f) =>
+      f.startsWith('docs/') &&
+      f.endsWith('.md') &&
+      !f.startsWith('docs/audit/') &&
+      !f.startsWith('docs/public/') &&
+      !f.startsWith('docs/.vitepress/'),
+  )
   const auditDocs = pick((f) => /^docs\/audit\/.*\.md$/.test(f))
   const publicFiles = pick((f) => f.startsWith('docs/public/'))
   const workflowFiles = pick((f) => /^\.github\/workflows\/.+\.ya?ml$/.test(f))

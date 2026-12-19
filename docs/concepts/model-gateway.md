@@ -27,7 +27,7 @@ interface ModelProvider {
 
 ### 1.1 配置分层与用量计量（业界实证）
 
-Provider / 权限配置分层（Claude Code settings，出处：https://code.claude.com/docs/en/settings ）：托管策略 > 命令行 `--settings` > 团队项目文件 > 用户文件 > 项目本地 `settings.local.json`；`allow` 列表跨层取并集，`deny` / `ask` 优先且立即生效（详见 [security.md §4.1](./security.md#_4-1-配置优先级与权限规则合并-claude-code-settings-实证-出处-https-code-claude-com-docs-en-settings)）。
+Provider / 权限配置分层（Claude Code settings，出处：https://code.claude.com/docs/en/settings ）：托管策略 > 命令行 `--settings` > 团队项目文件 > 用户文件 > 项目本地 `settings.local.json`；`allow` 列表跨层取并集，`deny` / `ask` 优先且立即生效（详见 [security.md §4.1](../security.md#_4-1-配置优先级与权限规则合并-claude-code-settings-实证-出处-https-code-claude-com-docs-en-settings)）。
 
 用量计量是网关的一等输出：
 
@@ -213,7 +213,7 @@ flowchart LR
 
 路由这一层它给我们的四条可抄事实：
 
-- **对用户暴露别名，不对用户暴露型号**。`opus`、`sonnet`、`haiku`、`fable`、`default`、`best` 加 `[1m]` 变体是一层稳定接口，而别名到具体型号的解析结果**按平台与版本分成四组不同映射**（Anthropic API、Bedrock 与 Agent Platform、Foundry、Claude Platform on AWS 各一套）。任何把某个别名钉死到某个型号的文档都会在下个版本失效，我们的 [usage.md §3.2](./usage.md) 命令表因此只写 `--model <id>` 而不列型号。
+- **对用户暴露别名，不对用户暴露型号**。`opus`、`sonnet`、`haiku`、`fable`、`default`、`best` 加 `[1m]` 变体是一层稳定接口，而别名到具体型号的解析结果**按平台与版本分成四组不同映射**（Anthropic API、Bedrock 与 Agent Platform、Foundry、Claude Platform on AWS 各一套）。任何把某个别名钉死到某个型号的文档都会在下个版本失效，我们的 [usage.md §3.2](../guide/usage.md) 命令表因此只写 `--model <id>` 而不列型号。
 - 推理档位是独立于模型选择的一个轴。它有 `low`、`medium`、`high`、`xhigh`、`max` 五档，每个型号有自己的默认档（新出的 5.5 一代默认 `medium`，上一代普遍默认 `high`，个别型号默认 `xhigh`），给了不支持的档位则降级到不超过请求值的最高可用档，不报错。按能力降档这一做法对网关很实用。
 - 思考预算要显式承认为成本项。新模型的自适应思考已经关不掉（界面直接显示关不掉的状态），且官方明写思考 token 即使被折叠或被脱敏也照常计费。我们的 [observability-evaluation.md §2](./observability-evaluation.md) 指标里应当有 thinking token 的独立计数。
 - 降级链要有长度上限与作用域。过载时 `--fallback-model sonnet,haiku` 给一条链，去重后最多三个型号，且只对当轮生效，不改变会话默认。降级做成临时行为，不持久改配置，可避免"降级后没人改回来"这类运维事故。
@@ -228,7 +228,7 @@ flowchart LR
 - Advisor 复用主模型 prompt cache（官方明确"server tool 复用主模型的 cached prompt"），一次判决调用只付新增部分；
 - 会话内切换 advisor **不击穿缓存**（advisor 走 tool 通道，不动 system 静态块），这一点与切 model 击穿缓存形成对照，见 [§5.2](#_5-2-保持缓存有效的几条硬规则)。
 
-对应 [architecture.md ADR-11](./architecture.md)：mod-agent 把 advisor / evaluator / classifier 三种辅助角色统一封装在网关层，业务侧只调 `gateway.consult(role, prompt, opts)`，避免 autonomy（分类器）、verification（评估器）、workflows（决策裁判）三处各造一套。
+对应 [architecture.md ADR-11](../development/architecture.md)：mod-agent 把 advisor / evaluator / classifier 三种辅助角色统一封装在网关层，业务侧只调 `gateway.consult(role, prompt, opts)`，避免 autonomy（分类器）、verification（评估器）、workflows（决策裁判）三处各造一套。
 
 **② opusplan：按任务阶段切模型的双阶段别名**。规划那一轮用 Opus 想清楚，执行那一轮自动回落 Sonnet。它揭示一个方向：路由不只是"按风险分桶"（§2.1 表），还可以"按任务阶段"分。真实 Claude Code 里 `opusplan` 是一等别名，mod-agent 的 `ModelProvider` 路由层应保留一位 `planPhase` / `executePhase` 的模型分派钩子，让上层 planner 能声明"这两阶段用不同模型"，而不是把整个会话绑死一个。
 
@@ -240,7 +240,7 @@ flowchart LR
 
 对 mod-agent 落地：网关暴露两个正交轴——`effort: low|medium|high|xhigh|max`（模型内部思考预算）与 `speedTier: standard|fast`（后端点选择）——两者组合决定"发给哪个 endpoint 的哪个 model"。用户 UI 上分开展示（避免"我调了 effort 为 max 为什么还这么快"这种误解）。
 
-**④ 企业 allowlist**：真实 Claude Code 提供 `availableModels` 数组作为 managed 层键，限定会话内可切的模型集合。mod-agent 在 [security.md §4](./security.md) 的 managed 键集合里保留一位 `availableModels`，供 Phase 5 团队与企业能力使用（详见 [roadmap.md Phase 5](./roadmap.md)）。
+**④ 企业 allowlist**：真实 Claude Code 提供 `availableModels` 数组作为 managed 层键，限定会话内可切的模型集合。mod-agent 在 [security.md §4](../security.md) 的 managed 键集合里保留一位 `availableModels`，供 Phase 5 团队与企业能力使用（详见 [roadmap.md Phase 5](../roadmap.md)）。
 
 ## 3. 提示词版本管理
 

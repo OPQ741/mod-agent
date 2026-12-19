@@ -1,6 +1,6 @@
 # 结构债快照 · 2026-12-18 归档
 
-> 本文是 codebase-map 原有结构债章节（原 §6 优化空间、§7 动手顺序）的归档副本，对应源码见 <https://github.com/OPQ741/mod-agent/blob/master/docs/codebase-map.md>。内容保持原样、不回改，里面的 `npm run` 与覆盖率数字都是当时的写法与实测值。
+> 本文是 codebase-map 原有结构债章节（原 §6 优化空间、§7 动手顺序）的归档副本，对应源码见 <https://github.com/OPQ741/mod-agent/blob/master/docs/development/codebase-map.md>。内容保持原样、不回改，里面的 `npm run` 与覆盖率数字都是当时的写法与实测值。
 >
 > 归档原因：那份章节只增不改，每条都带完成标记与当时的验收数字，留在正文里会让“今天的结构债”读起来像历史日志。仍然成立、尚未结清的欠账已迁回 codebase-map 的 §6，那张表才是需要继续维护的部分。
 >
@@ -93,7 +93,7 @@
 
 > 环境教训：早期在旧 `node_modules`（vitest 3.2.7，而 lockfile 是 5.1.2）上跑全量时，`worktree-review.test.ts` 有一条会撞 30 s 超时；`npm install` 把依赖对齐 lockfile 后，同一套用例在 vitest 5.1.2 下 0 失败。遇到数字异常，先确认 `npm ls vitest` 与 lockfile 一致，再排查用例。
 
-**8. ✅ 文档与代码的漂移（2026-12-10 已修）。** `docs/architecture.md` §5 原列 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/`，`src/` 下都不存在。现在 §5 是实际结构 + 单列"设计稿里有、代码里没有"（TUI 在 `cli/ui/tui.ts`，计划逻辑在 `tools/builtin/plan.ts` + plan 模式，Skills 在 `.mod/skills`），§4 技术选型逐行改成代码里真在用的值；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。取舍过程记在 [ADR_2026-12-10_TECH_SELECTION.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md)。
+**8. ✅ 文档与代码的漂移（2026-12-10 已修）。** `docs/development/architecture.md` §5 原列 `planner/`、`tui/`、`plugins/`、`infra/`、`.agent/`，`src/` 下都不存在。现在 §5 是实际结构 + 单列"设计稿里有、代码里没有"（TUI 在 `cli/ui/tui.ts`，计划逻辑在 `tools/builtin/plan.ts` + plan 模式，Skills 在 `.mod/skills`），§4 技术选型逐行改成代码里真在用的值；`docs/index.md` 的审计链接从 11-29 更新到 [12-01](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/CURRENT_REVIEW_2026-12-01.md)。取舍过程记在 [ADR_2026-12-10_TECH_SELECTION.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ADR_2026-12-10_TECH_SELECTION.md)。
 
 **10. ✅ 词法检索加探测式 ripgrep（2026-12-10 落地，ADR 决策 2）。** 内置 `walk()` 只按目录名过滤、不读 `.gitignore`、有 10,000 文件上限，大仓库会把预算花在产物目录上。现在 `repo.search_text` 先探 `rg --version`：可用就走 rg（`-c` 取精确计数 + `-n` 取正文，两轮），不可用或输出不可解析就回退内置实现，两条路结果形状一致，响应里用 `engine` 标注走的哪条。逃生阀是 `MOD_AGENT_DISABLE_RIPGREP=1`。回归证据：`tests/tools/repo-search-ripgrep.test.ts` 11 条（fake runner 回放 rg 输出，不依赖机器装没装 rg）。
 

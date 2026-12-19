@@ -232,7 +232,7 @@ flowchart LR
 
 ## 9. 对 mod-agent 的落地
 
-Workflow 是 [roadmap.md](./roadmap.md) 的 Phase 6（多 Agent 后期）能力，**前置依赖未满足前不要做**：
+Workflow 是 [roadmap.md](../roadmap.md) 的 Phase 6（多 Agent 后期）能力，**前置依赖未满足前不要做**：
 
 - 前置：子 agent 派生与权限继承（[verification-and-multiagent.md §5](./verification-and-multiagent.md#_5-多-agent-策略)）、worktree 隔离、后台任务与 task-notification（[background-fleet.md](./background-fleet.md)）、token 预算（[observability-evaluation.md](./observability-evaluation.md)）；
 - 没有这些底座，Workflow 只是"一段会失控的 fan-out 脚本"。

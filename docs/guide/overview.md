@@ -1,6 +1,6 @@
 # Overview · 目标、边界与范围
 
-> 本文只回答四件事：mod-agent 是什么、给谁用、能做什么、不做什么。为什么这样设计（设计原则与 ADR）见 [architecture.md §2](./architecture.md)；命令和交互见 [usage.md](./usage.md)；规划中的能力见 [roadmap.md](./roadmap.md)。
+> 本文只回答四件事：mod-agent 是什么、给谁用、能做什么、不做什么。为什么这样设计（设计原则与 ADR）见 [architecture.md §2](../development/architecture.md)；命令和交互见 [usage.md](./usage.md)；规划中的能力见 [roadmap.md](../roadmap.md)。
 
 ## 先读结论
 
@@ -60,7 +60,7 @@ Agent 完成后提供 diff 和验证记录；是否接受变更由开发者决�
 
 ## 2. 范围边界
 
-设计原则与 ADR 不在本文维护：原则与决策表见 [architecture.md §2](./architecture.md)，原则对应的业界事实标准见 [research.md §2.3](./research.md)。首期范围以 [roadmap.md §3](./roadmap.md) 的 MVP 验收清单为准，下面只列边界。
+设计原则与 ADR 不在本文维护：原则与决策表见 [architecture.md §2](../development/architecture.md)，原则对应的业界事实标准见 [research.md §2.3](../research.md)。首期范围以 [roadmap.md §3](../roadmap.md) 的 MVP 验收清单为准，下面只列边界。
 
 ### 2.1 首期要做
 

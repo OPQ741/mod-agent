@@ -1,6 +1,6 @@
 # Claude Code Guide · 对标产品实战教程
 
-> 本文把 Claude Code 当作一个可核验的对标样本：记录公开能力、操作方式和实现限制，帮助我们做设计判断，而不是复制它的私有实现。[coding-agents.md](./coding-agents.md) 用于横向比较，[usage.md](./usage.md) 描述 mod-agent 的目标交互，各机制专题定义本项目的设计。
+> 本文把 Claude Code 当作一个可核验的对标样本：记录公开能力、操作方式和实现限制，帮助我们做设计判断，而不是复制它的私有实现。[coding-agents.md](./coding-agents.md) 用于横向比较，[usage.md](../guide/usage.md) 描述 mod-agent 的目标交互，各机制专题定义本项目的设计。
 >
 > Claude Code 更新频繁，本文不是替代官方文档的永久手册。涉及版本、数值、权限和命令时，应以文中标注的核验日期和官方链接为准；实现前再确认目标版本。
 
@@ -26,13 +26,13 @@
 
 ### 0.2 与其他文档的分工
 
-| 你想搞清楚                                     | 去读                                                                                                       | 本文给不给                   |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------------------- |
-| 业界有哪些 agent、各自什么形态                 | [coding-agents.md](./coding-agents.md)                                                                     | 只给 Claude Code 一格        |
-| mod-agent 将来怎么用、命令怎么敲               | [usage.md](./usage.md)                                                                                     | 不讲，那是设计规格           |
-| mod-agent 自己的权限引擎、状态机、存储怎么设计 | [security.md](./security.md)、[agent-loop.md](./agent-loop.md)、[data-and-events.md](./data-and-events.md) | 每节末给启示并指回           |
-| Claude Code 的机制为什么值得这么做             | [research.md](./research.md)、[coding-agents.md](./coding-agents.md) §5                                    | 给事实与数值                 |
-| 引用了哪些一手页面                             | [references.md](./references.md) §15                                                                       | 只标页名，URL 集中在参考来源 |
+| 你想搞清楚                                     | 去读                                                                                                                            | 本文给不给                   |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| 业界有哪些 agent、各自什么形态                 | [coding-agents.md](./coding-agents.md)                                                                                          | 只给 Claude Code 一格        |
+| mod-agent 将来怎么用、命令怎么敲               | [usage.md](../guide/usage.md)                                                                                                   | 不讲，那是设计规格           |
+| mod-agent 自己的权限引擎、状态机、存储怎么设计 | [security.md](../security.md)、[agent-loop.md](../concepts/agent-loop.md)、[data-and-events.md](../concepts/data-and-events.md) | 每节末给启示并指回           |
+| Claude Code 的机制为什么值得这么做             | [research.md](../research.md)、[coding-agents.md](./coding-agents.md) §5                                                        | 给事实与数值                 |
+| 引用了哪些一手页面                             | [references.md](./references.md) §15                                                                                            | 只标页名，URL 集中在参考来源 |
 
 ### 0.3 一处合规提醒
 
@@ -92,7 +92,7 @@ npm 这条路要单独说清，因为网上教程和它自己的徽章互相打�
 
 ### 1.5 对 mod-agent
 
-安装面要尽早定死三件事：单一原生二进制、包管理器只做转发、凭据永不进命令行参数。[usage.md §1](./usage.md) 已经定了"凭证只走配置文件或环境变量"，这与它的做法一致，差别在于我们还应该像它那样把"npm 装的是同一个二进制"写进文档，免得将来两边版本语义打起来。版本下限与强制升级策略属于 managed 层能力，见 [security.md §4](./security.md)。
+安装面要尽早定死三件事：单一原生二进制、包管理器只做转发、凭据永不进命令行参数。[usage.md §1](../guide/usage.md) 已经定了"凭证只走配置文件或环境变量"，这与它的做法一致，差别在于我们还应该像它那样把"npm 装的是同一个二进制"写进文档，免得将来两边版本语义打起来。版本下限与强制升级策略属于 managed 层能力，见 [security.md §4](../security.md)。
 
 ## 2. 日常操作面：模式、前缀、键位
 
@@ -158,7 +158,7 @@ thinking 的开关是 `Alt+T`（当次）与 `/config` 里的 thinking 项（写
 
 ### 2.5 对 mod-agent
 
-四档任务模式（`ask`、`plan`、`edit`、`autopilot`，见 [overview.md §1.2](./overview.md)）与它的六模式不是一一对应，差别在它把"沙箱边界"和"要不要问人"拆成了两个轴，而我们目前把两件事压在模式档位上。`dontAsk`（会问的一律拒绝）这个档位我们没有对应物，它其实是无人值守场景里比 `bypassPermissions` 安全得多的默认选择，值得进 [security.md §3](./security.md) 的档位表。另外"某些动作对任何模式都免疫"这份清单必须写成代码里的常量而不是文档条款，[tools-and-extensions.md §5](./tools-and-extensions.md) 的审批表要照这个思路补一列 bypass-immune。
+四档任务模式（`ask`、`plan`、`edit`、`autopilot`，见 [overview.md §1.2](../guide/overview.md)）与它的六模式不是一一对应，差别在它把"沙箱边界"和"要不要问人"拆成了两个轴，而我们目前把两件事压在模式档位上。`dontAsk`（会问的一律拒绝）这个档位我们没有对应物，它其实是无人值守场景里比 `bypassPermissions` 安全得多的默认选择，值得进 [security.md §3](../security.md) 的档位表。另外"某些动作对任何模式都免疫"这份清单必须写成代码里的常量而不是文档条款，[tools-and-extensions.md §5](../concepts/tools-and-extensions.md) 的审批表要照这个思路补一列 bypass-immune。
 
 ## 3. 让它记住你的项目
 
@@ -215,7 +215,7 @@ managed 那一级单独说一句：它"cannot be excluded by individual settings
 
 ### 3.7 对 mod-agent
 
-[context-engineering.md §2](./context-engineering.md) 的分层拼接与就近优先方向是对的，本文补三个它没定的细节：一是**子目录按需加载**（我们的规则文件目前是逐级预读到工作区根，大仓库会把预算花在没人碰的目录上）；二是"导入不省上下文"这条要在文档里显式写出来，否则用户一定拿拆文件当省钱手段；三是自动记忆与规则文件要分层，能推导的不写、已写的不重复，这一点对应 [data-and-events.md](./data-and-events.md) 的记忆表结构，建议把四类型常量与"索引硬上限 + 超限回报错误"抄进去。至于 `AGENTS.md` 的读取策略，我们已经在 [usage.md §3.3](./usage.md) 定了"没有 `CLAUDE.md` 时回退读 `AGENTS.md`"，与它的默认策略同构，但**必须一并写下边界**：回退只在工作目录及其上层判、不读 `.agents/` 那类旁支、经回退读入的文件是否要发加载事件得先定死。
+[context-engineering.md §2](../concepts/context-engineering.md) 的分层拼接与就近优先方向是对的，本文补三个它没定的细节：一是**子目录按需加载**（我们的规则文件目前是逐级预读到工作区根，大仓库会把预算花在没人碰的目录上）；二是"导入不省上下文"这条要在文档里显式写出来，否则用户一定拿拆文件当省钱手段；三是自动记忆与规则文件要分层，能推导的不写、已写的不重复，这一点对应 [data-and-events.md](../concepts/data-and-events.md) 的记忆表结构，建议把四类型常量与"索引硬上限 + 超限回报错误"抄进去。至于 `AGENTS.md` 的读取策略，我们已经在 [usage.md §3.3](../guide/usage.md) 定了"没有 `CLAUDE.md` 时回退读 `AGENTS.md`"，与它的默认策略同构，但**必须一并写下边界**：回退只在工作目录及其上层判、不读 `.agents/` 那类旁支、经回退读入的文件是否要发加载事件得先定死。
 
 ## 4. 上下文、压缩与检查点
 
@@ -274,7 +274,7 @@ MCP 工具定义默认是**延迟加载**的，经 tool search 按需取，所�
 
 ### 4.5 对 mod-agent
 
-我们的上下文分层策略（[context-engineering.md §5](./context-engineering.md)）与压缩后存活清单，是两套必须同时存在的设计：一套决定"什么时候压"，一套决定"压完还剩什么"。建议把上面这张表原样吸收成 [context-engineering.md](./context-engineering.md) 的验收口径，特别是三个数值：重读最多 5 个文件、skill 正文 5,000 与 25,000 的双层配额、thrashing 时停手报错而不是继续压。影子快照那一段（[code-editing.md §3.1](./code-editing.md)）要修正一处默认值差异：我们让 `checkpoint` 默认关闭，而它默认开启，差别在于我们用 worktree 隔离、它用会话内快照兜底，这条要写进文档免得评审时被当成遗漏。至于"hook 注入会随摘要蒸发"，对应 [data-and-events.md](./data-and-events.md) 的事件溯源原则：外部注入内容应当是可重放的事件，而不是一段拼进历史的文本。
+我们的上下文分层策略（[context-engineering.md §5](../concepts/context-engineering.md)）与压缩后存活清单，是两套必须同时存在的设计：一套决定"什么时候压"，一套决定"压完还剩什么"。建议把上面这张表原样吸收成 [context-engineering.md](../concepts/context-engineering.md) 的验收口径，特别是三个数值：重读最多 5 个文件、skill 正文 5,000 与 25,000 的双层配额、thrashing 时停手报错而不是继续压。影子快照那一段（[code-editing.md §3.1](../concepts/code-editing.md)）要修正一处默认值差异：我们让 `checkpoint` 默认关闭，而它默认开启，差别在于我们用 worktree 隔离、它用会话内快照兜底，这条要写进文档免得评审时被当成遗漏。至于"hook 注入会随摘要蒸发"，对应 [data-and-events.md](../concepts/data-and-events.md) 的事件溯源原则：外部注入内容应当是可重放的事件，而不是一段拼进历史的文本。
 
 ## 5. 权限与审批：规则怎么写、谁先判
 
@@ -363,7 +363,7 @@ managed 文件的落盘路径与 CLAUDE.md 同级目录一致，另有 `managed-
 
 ### 5.7 对 mod-agent
 
-三条直接可抄的。第一，[security.md §4](./security.md) 的合并语义写的是"allow 跨层取并集、deny 与 ask 优先且立即生效"，和它完全一致，这一条可以标注为业界实证并把"specificity 不参与排序"补进判定流程图，因为我们容易顺手写成"更具体的规则赢"，那是错的。第二，路径规则在 allow 与 deny 下深度语义不同这一点，要进 [code-editing.md](./code-editing.md) 的编辑安全校验规格，否则我们的白名单会在 allow 侧静默放宽。第三，"文件修改的一次性批准不落盘、Bash 的一次性批准落盘"这个不对称设计值得在 [usage.md §4.1](./usage.md) 的审批选项里说明理由：读多写少的命令模式化程度高可以安全记住，写文件的授权按会话收敛才对。至于 root 下拒绝 `bypassPermissions`、`--restricted` 下拒绝绕过、managed 解析失败即拒绝启动这三条，都是 fail-closed 的具体形态，建议进 [security.md §7](./security.md) 的验收清单。
+三条直接可抄的。第一，[security.md §4](../security.md) 的合并语义写的是"allow 跨层取并集、deny 与 ask 优先且立即生效"，和它完全一致，这一条可以标注为业界实证并把"specificity 不参与排序"补进判定流程图，因为我们容易顺手写成"更具体的规则赢"，那是错的。第二，路径规则在 allow 与 deny 下深度语义不同这一点，要进 [code-editing.md](../concepts/code-editing.md) 的编辑安全校验规格，否则我们的白名单会在 allow 侧静默放宽。第三，"文件修改的一次性批准不落盘、Bash 的一次性批准落盘"这个不对称设计值得在 [usage.md §4.1](../guide/usage.md) 的审批选项里说明理由：读多写少的命令模式化程度高可以安全记住，写文件的授权按会话收敛才对。至于 root 下拒绝 `bypassPermissions`、`--restricted` 下拒绝绕过、managed 解析失败即拒绝启动这三条，都是 fail-closed 的具体形态，建议进 [security.md §7](../security.md) 的验收清单。
 
 ## 6. 沙箱：拦得住什么、拦不住什么
 
@@ -407,7 +407,7 @@ Linux 前置：`sudo apt-get install bubblewrap socat`（或 dnf）。要阻断 
 
 ### 6.4 对 mod-agent
 
-我们的 Docker 加受限子进程降级方案（[security.md §3](./security.md)）面对的是同一个问题，但它的清单说明了一件我们还没写的事：**沙箱覆盖率必须显式声明**。建议在 [security.md](./security.md) 补一节"沙箱不覆盖清单"，把只读工具、扩展执行体、用户手敲命令三类列出来并给出各自的兜底机制（权限规则、信任 workspace、审批），否则读者会以为开了沙箱就等于全隔离。第二件事是 `failIfUnavailable` 默认 `false` 这个选择的后果，与我们"沙箱不可用即拒绝启动高风险任务"的默认取向相反，值得作为一条 ADR 反例写进 [architecture.md](./architecture.md) 的安全决策。第三件是域名 allowlist 与 `WebFetch` 权限规则共用一份数据源，这是消除配置漂移的低成本手段，建议进 [context-engineering.md](./context-engineering.md) 的出站控制。
+我们的 Docker 加受限子进程降级方案（[security.md §3](../security.md)）面对的是同一个问题，但它的清单说明了一件我们还没写的事：**沙箱覆盖率必须显式声明**。建议在 [security.md](../security.md) 补一节"沙箱不覆盖清单"，把只读工具、扩展执行体、用户手敲命令三类列出来并给出各自的兜底机制（权限规则、信任 workspace、审批），否则读者会以为开了沙箱就等于全隔离。第二件事是 `failIfUnavailable` 默认 `false` 这个选择的后果，与我们"沙箱不可用即拒绝启动高风险任务"的默认取向相反，值得作为一条 ADR 反例写进 [architecture.md](../development/architecture.md) 的安全决策。第三件是域名 allowlist 与 `WebFetch` 权限规则共用一份数据源，这是消除配置漂移的低成本手段，建议进 [context-engineering.md](../concepts/context-engineering.md) 的出站控制。
 
 ## 7. Hooks：33 个事件与退出码契约
 
@@ -505,7 +505,7 @@ timeout 单位是秒：`command`、`http`、`mcp_tool` 默认 **600**，`prompt`
 
 ### 7.8 对 mod-agent
 
-[tools-and-extensions.md §4](./tools-and-extensions.md) 目前的钩子口径是"stdin 收事件 JSON、退出码 2 阻断、stderr 回喂模型"，这三条都对，但要补三件它没有的东西：第一，**逐事件的阻断能力表**，"退出码 2 能阻断"并不普适，PostToolUse 与 PermissionRequest 都有专门契约，我们的事件流设计不能笼统承诺；第二，**改写能力三元组**（入参、结果、显示层），尤其"只改显示不改模型输入"这一档，是审计与体验分离的关键设计；第三，**hook 的失败语义分层**（非阻断错误 vs 阻断 vs 超时），以及 managed 级 hook 不可被用户关掉。事件数量上，我们 MVP 不必一次实现 33 个，但事件命名应当预留 `PostToolBatch`、`PermissionRequest`、`InstructionsLoaded` 这三个位，理由见 [agent-loop.md §7](./agent-loop.md)。
+[tools-and-extensions.md §4](../concepts/tools-and-extensions.md) 目前的钩子口径是"stdin 收事件 JSON、退出码 2 阻断、stderr 回喂模型"，这三条都对，但要补三件它没有的东西：第一，**逐事件的阻断能力表**，"退出码 2 能阻断"并不普适，PostToolUse 与 PermissionRequest 都有专门契约，我们的事件流设计不能笼统承诺；第二，**改写能力三元组**（入参、结果、显示层），尤其"只改显示不改模型输入"这一档，是审计与体验分离的关键设计；第三，**hook 的失败语义分层**（非阻断错误 vs 阻断 vs 超时），以及 managed 级 hook 不可被用户关掉。事件数量上，我们 MVP 不必一次实现 33 个，但事件命名应当预留 `PostToolBatch`、`PermissionRequest`、`InstructionsLoaded` 这三个位，理由见 [agent-loop.md §7](../concepts/agent-loop.md)。
 
 ## 8. 内置工具与它们的硬上限
 
@@ -633,7 +633,7 @@ memory: project
 
 ### 9.8 对 mod-agent
 
-我们的单 agent 闭环加受控子任务派生（[architecture.md](./architecture.md) 的设计原则第 1 条）与它的默认形态是同一个取向，本文补三条可直接落规格的细节。第一，**两道工具过滤**是我们完全没有的机制，[verification-and-multiagent.md §4](./verification-and-multiagent.md) 的只读契约应当区分前台与后台两套工具集，而不是一个 `readOnly: true` 布尔；第二，嵌套层数与并发上限要有默认值和可改路径两件套（我们目前只在文档里写"有上限"），并把它做成 settings 键而非编译期常量；第三，"子代理输出回主对话前扫描指令形状"是一条廉价但高价值的注入防线，建议进 [context-engineering.md §6](./context-engineering.md) 的注入防护清单，比只靠 prompt 提醒强一个量级。teams 与 agent view 都在 [agent-teams.md](./agent-teams.md) 与 [background-fleet.md](./background-fleet.md) 里有对应设计，可把上面那张边界表吸收进去当作划界依据。
+我们的单 agent 闭环加受控子任务派生（[architecture.md](../development/architecture.md) 的设计原则第 1 条）与它的默认形态是同一个取向，本文补三条可直接落规格的细节。第一，**两道工具过滤**是我们完全没有的机制，[verification-and-multiagent.md §4](../concepts/verification-and-multiagent.md) 的只读契约应当区分前台与后台两套工具集，而不是一个 `readOnly: true` 布尔；第二，嵌套层数与并发上限要有默认值和可改路径两件套（我们目前只在文档里写"有上限"），并把它做成 settings 键而非编译期常量；第三，"子代理输出回主对话前扫描指令形状"是一条廉价但高价值的注入防线，建议进 [context-engineering.md §6](../concepts/context-engineering.md) 的注入防护清单，比只靠 prompt 提醒强一个量级。teams 与 agent view 都在 [agent-teams.md](../concepts/agent-teams.md) 与 [background-fleet.md](../concepts/background-fleet.md) 里有对应设计，可把上面那张边界表吸收进去当作划界依据。
 
 ## 10. 扩展体系：skills、plugins、mods、MCP
 
@@ -736,7 +736,7 @@ claude mcp get|remove|add-json|add-from-claude-desktop|reset-project-choices|log
 
 ### 10.7 对 mod-agent
 
-[tools-and-extensions.md §6](./tools-and-extensions.md) 已经定了"用 Markdown 加目录约定降低扩展门槛"，方向与 skills 一致，但要看清它为什么在此之上又加了 mods：**声明式扩展能被审计、能被策略管控，但它改不动引擎怎么想**。当你需要"给所有工具调用注入统一校验"或者"改写系统提示的某一节"时，frontmatter 那一层是够不着的。mod-agent 侧的完整设计已经落到 [tools-and-extensions.md §7](./tools-and-extensions.md)：§7.1 Plugin 声明式打包（三种覆写语义 + `mod plugin details` 审计入口 + 无代码签名的四件兜底）、§7.2 Mods 函数级扩展点（`register(on, options)` + `($, e, next)` + 事件分组 + "每个 API 方法同时是同名事件"）、§7.3 两层的信任分级（mods 不受 `disableAllHooks` 影响 + 策略 mod 用户关不掉）。Phase 归属：Plugin 在 Phase 4、远程 marketplace 在 Phase 5、Mods 与策略 mod 在 Phase 6+，见 [roadmap.md](./roadmap.md) 对应段。第二件事是那份预算表：我们的 skill 或工具描述清单也要有"总量随安装数线性膨胀"的问题，1% 窗口预算加"从最少调用的开始丢"是个可落地的策略，已经落到 [tools-and-extensions.md §6.2](./tools-and-extensions.md)。第三是 MCP 工具名 128 字符上限与"超长直接不发模型"这类**静默失败**，我们的工具注册必须有显式的命名长度校验并给出报错而不是静默丢弃，已经落到 [tools-and-extensions.md §1.1](./tools-and-extensions.md)。
+[tools-and-extensions.md §6](../concepts/tools-and-extensions.md) 已经定了"用 Markdown 加目录约定降低扩展门槛"，方向与 skills 一致，但要看清它为什么在此之上又加了 mods：**声明式扩展能被审计、能被策略管控，但它改不动引擎怎么想**。当你需要"给所有工具调用注入统一校验"或者"改写系统提示的某一节"时，frontmatter 那一层是够不着的。mod-agent 侧的完整设计已经落到 [tools-and-extensions.md §7](../concepts/tools-and-extensions.md)：§7.1 Plugin 声明式打包（三种覆写语义 + `mod plugin details` 审计入口 + 无代码签名的四件兜底）、§7.2 Mods 函数级扩展点（`register(on, options)` + `($, e, next)` + 事件分组 + "每个 API 方法同时是同名事件"）、§7.3 两层的信任分级（mods 不受 `disableAllHooks` 影响 + 策略 mod 用户关不掉）。Phase 归属：Plugin 在 Phase 4、远程 marketplace 在 Phase 5、Mods 与策略 mod 在 Phase 6+，见 [roadmap.md](../roadmap.md) 对应段。第二件事是那份预算表：我们的 skill 或工具描述清单也要有"总量随安装数线性膨胀"的问题，1% 窗口预算加"从最少调用的开始丢"是个可落地的策略，已经落到 [tools-and-extensions.md §6.2](../concepts/tools-and-extensions.md)。第三是 MCP 工具名 128 字符上限与"超长直接不发模型"这类**静默失败**，我们的工具注册必须有显式的命名长度校验并给出报错而不是静默丢弃，已经落到 [tools-and-extensions.md §1.1](../concepts/tools-and-extensions.md)。
 
 ## 11. 编排：workflows 与代码审查
 
@@ -799,7 +799,7 @@ API 一共五个：`agent(prompt, opts)` 派生一个子代理、`pipeline(items
 
 ### 11.4 对 mod-agent
 
-[dynamic-workflows.md](./dynamic-workflows.md) 的"确定性脚本编排加结构化返回加三道上限"与它高度同构，本文可以校准三处。第一是可重放约束要写成硬性设计规则而不是约定：禁 `Date.now()`、禁 `Math.random()`、禁动态 `import()`，这三条直接对应我们的重放正确性，建议进 [agent-loop.md §7](./agent-loop.md) 的工作流运行时契约。第二是"失败的那个 agent 及其之后所有 agent 重跑"这个恢复语义，比我见过的多数实现都保守，但它是唯一在纯顺序重放下可解释的选择，[dynamic-workflows.md §6](./dynamic-workflows.md) 的断点续跑应明确采用同一条并写清改顺序的代价。第三是上限的层级设计：并发 16、单次 fan-out 4096、整次运行 1000，三层各挡一种失控（打爆 API、单步爆炸、总成本失控），我们的"三道上限"应当按这三个维度重排而不是按轮次与 token 两道来分。`ultracode` 只在人类输入里生效这条也值得抄，见 [dynamic-workflows.md §8](./dynamic-workflows.md) 的 opt-in 设计。
+[dynamic-workflows.md](../concepts/dynamic-workflows.md) 的"确定性脚本编排加结构化返回加三道上限"与它高度同构，本文可以校准三处。第一是可重放约束要写成硬性设计规则而不是约定：禁 `Date.now()`、禁 `Math.random()`、禁动态 `import()`，这三条直接对应我们的重放正确性，建议进 [agent-loop.md §7](../concepts/agent-loop.md) 的工作流运行时契约。第二是"失败的那个 agent 及其之后所有 agent 重跑"这个恢复语义，比我见过的多数实现都保守，但它是唯一在纯顺序重放下可解释的选择，[dynamic-workflows.md §6](../concepts/dynamic-workflows.md) 的断点续跑应明确采用同一条并写清改顺序的代价。第三是上限的层级设计：并发 16、单次 fan-out 4096、整次运行 1000，三层各挡一种失控（打爆 API、单步爆炸、总成本失控），我们的"三道上限"应当按这三个维度重排而不是按轮次与 token 两道来分。`ultracode` 只在人类输入里生效这条也值得抄，见 [dynamic-workflows.md §8](../concepts/dynamic-workflows.md) 的 opt-in 设计。
 
 ## 12. 无人值守：headless、stream-json 与 CI
 
@@ -859,7 +859,7 @@ inputs 表：`prompt`（纯文本或 skill 调用；省略即监听触发词）�
 
 ### 12.5 对 mod-agent
 
-headless 是 [architecture.md](./architecture.md) ADR-7 定的 CLI-first 一等公民，本文给出两处必须补的规格。第一，**`-p` 默认仍会执行仓库自带 hooks 与 MCP**，这是它的现存风险面而不是我们的；我们的 `--print` 应当从一开始就区分"加载项目扩展"与"不加载"，把 `--bare` 语义作为默认并显式提供开关，同时保留一条 `--project-settings` 之类的 opt-in，理由直接写在 [security.md §3](./security.md) 的不可信输入一节。第二，退出码要出正式契约：0、非 0、以及"被 SIGTERM 打断"这一类必须可区分，否则流水线只能靠 stdout 猜。`stream-json` 的 `parent_tool_use_id` 设计与我们的事件溯源模型天然对齐，建议在 [data-and-events.md §2](./data-and-events.md) 的事件里显式加 `parentCallId` 字段并写清 fork 场景的前缀语义。CI 集成部分，[roadmap.md](./roadmap.md) 的 Phase 4 需要一条"egress 防火墙 runner 加模型与权限模式双约束"的加固要求，这是它拿自己仓库当试验品换来的经验。
+headless 是 [architecture.md](../development/architecture.md) ADR-7 定的 CLI-first 一等公民，本文给出两处必须补的规格。第一，**`-p` 默认仍会执行仓库自带 hooks 与 MCP**，这是它的现存风险面而不是我们的；我们的 `--print` 应当从一开始就区分"加载项目扩展"与"不加载"，把 `--bare` 语义作为默认并显式提供开关，同时保留一条 `--project-settings` 之类的 opt-in，理由直接写在 [security.md §3](../security.md) 的不可信输入一节。第二，退出码要出正式契约：0、非 0、以及"被 SIGTERM 打断"这一类必须可区分，否则流水线只能靠 stdout 猜。`stream-json` 的 `parent_tool_use_id` 设计与我们的事件溯源模型天然对齐，建议在 [data-and-events.md §2](../concepts/data-and-events.md) 的事件里显式加 `parentCallId` 字段并写清 fork 场景的前缀语义。CI 集成部分，[roadmap.md](../roadmap.md) 的 Phase 4 需要一条"egress 防火墙 runner 加模型与权限模式双约束"的加固要求，这是它拿自己仓库当试验品换来的经验。
 
 ## 13. Agent SDK：把它当运行时嵌进自己的产品
 
@@ -951,7 +951,7 @@ MCP 与 skills 在 SDK 侧的配置：`mcpServers` 支持 `stdio`、`sse`、`htt
 
 ### 13.7 对 mod-agent
 
-SDK 这一层正是 mod-agent 的目标形态。下面四点可直接吸收进 [architecture.md](./architecture.md)。第一，**CLI 与 SDK 是同一个 runtime 的两个前端**，SDK 通过子进程复用 CLI 而不是复制逻辑，这解决了"两边行为漂移"这个几乎必然出现的问题；我们的 Model Gateway 与 Runtime 分层已经具备这个条件，应当把"CLI 与编程接口共用一个内核进程"写成 ADR。第二，`Options` 那份 80 字段的分组表是一份现成的公共 API 需求清单，可以按组去核对 [development-guide.md](./development-guide.md) 里的模块接口是否有对应位置。第三，"预批的调用不会触发 `canUseTool`、要门禁就去 `PreToolUse`"这个坑，正是我们[security.md §4](./security.md) 判定引擎必须**只有一个判定点**的反面教材：两套并存的门禁入口一定会出现被静默跳过的路径。第四，`settingSources: []` 与 `excludeDynamicSections` 说明它把"多租户隔离"与"prompt cache 复用"当成一等配置面，建议进 [model-gateway.md §2](./model-gateway.md) 与 [context-engineering.md §3](./context-engineering.md)。
+SDK 这一层正是 mod-agent 的目标形态。下面四点可直接吸收进 [architecture.md](../development/architecture.md)。第一，**CLI 与 SDK 是同一个 runtime 的两个前端**，SDK 通过子进程复用 CLI 而不是复制逻辑，这解决了"两边行为漂移"这个几乎必然出现的问题；我们的 Model Gateway 与 Runtime 分层已经具备这个条件，应当把"CLI 与编程接口共用一个内核进程"写成 ADR。第二，`Options` 那份 80 字段的分组表是一份现成的公共 API 需求清单，可以按组去核对 [development-guide.md](../development/development-guide.md) 里的模块接口是否有对应位置。第三，"预批的调用不会触发 `canUseTool`、要门禁就去 `PreToolUse`"这个坑，正是我们[security.md §4](../security.md) 判定引擎必须**只有一个判定点**的反面教材：两套并存的门禁入口一定会出现被静默跳过的路径。第四，`settingSources: []` 与 `excludeDynamicSections` 说明它把"多租户隔离"与"prompt cache 复用"当成一等配置面，建议进 [model-gateway.md §2](../concepts/model-gateway.md) 与 [context-engineering.md §3](../concepts/context-engineering.md)。
 
 ## 14. 版本演进与容易踩的过时说法
 
@@ -1001,17 +1001,17 @@ v2.1.300 发布于 2026-08-14，CHANGELOG 共 421 个版本节、9,073 行（从
 
 ## 15. 延伸阅读
 
-| 想接着搞清楚                             | 去读                                                                                                                             |
-| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 这些机制分别落到我们哪个模块             | 本文各节末的"对 mod-agent"，以及 [architecture.md](./architecture.md)                                                            |
-| 权限判定引擎与沙箱基线怎么设计           | [security.md](./security.md)                                                                                                     |
-| 主循环、停止与恢复、预算语义             | [agent-loop.md](./agent-loop.md)                                                                                                 |
-| 上下文装配、检索与压缩                   | [context-engineering.md](./context-engineering.md)                                                                               |
-| 工具契约、MCP 与审批策略                 | [tools-and-extensions.md](./tools-and-extensions.md)                                                                             |
-| 子代理与验证循环                         | [verification-and-multiagent.md](./verification-and-multiagent.md)                                                               |
-| 目标追达、循环续跑、自动批准             | [autonomy.md](./autonomy.md)                                                                                                     |
-| 工作流编排与团队、后台舰队               | [dynamic-workflows.md](./dynamic-workflows.md)、[agent-teams.md](./agent-teams.md)、[background-fleet.md](./background-fleet.md) |
-| 横向看别家怎么做同一件事                 | [coding-agents.md](./coding-agents.md)                                                                                           |
-| 本文引用了哪些一手页面、页面路径变更对照 | [references.md](./references.md) §15                                                                                             |
+| 想接着搞清楚                             | 去读                                                                                                                                                           |
+| ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 这些机制分别落到我们哪个模块             | 本文各节末的"对 mod-agent"，以及 [architecture.md](../development/architecture.md)                                                                             |
+| 权限判定引擎与沙箱基线怎么设计           | [security.md](../security.md)                                                                                                                                  |
+| 主循环、停止与恢复、预算语义             | [agent-loop.md](../concepts/agent-loop.md)                                                                                                                     |
+| 上下文装配、检索与压缩                   | [context-engineering.md](../concepts/context-engineering.md)                                                                                                   |
+| 工具契约、MCP 与审批策略                 | [tools-and-extensions.md](../concepts/tools-and-extensions.md)                                                                                                 |
+| 子代理与验证循环                         | [verification-and-multiagent.md](../concepts/verification-and-multiagent.md)                                                                                   |
+| 目标追达、循环续跑、自动批准             | [autonomy.md](../concepts/autonomy.md)                                                                                                                         |
+| 工作流编排与团队、后台舰队               | [dynamic-workflows.md](../concepts/dynamic-workflows.md)、[agent-teams.md](../concepts/agent-teams.md)、[background-fleet.md](../concepts/background-fleet.md) |
+| 横向看别家怎么做同一件事                 | [coding-agents.md](./coding-agents.md)                                                                                                                         |
+| 本文引用了哪些一手页面、页面路径变更对照 | [references.md](./references.md) §15                                                                                                                           |
 
 > 本文所有事实基线是 Claude Code v2.1.300 与 2026-08-15 抓取的官方文档。这个产品每周发版，按本文某条命令敲不出来时，先查版本。

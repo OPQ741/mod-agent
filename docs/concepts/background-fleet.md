@@ -187,7 +187,7 @@ stateDiagram-v2
 
 ## 8. 对 mod-agent 的落地
 
-后台能力是 [roadmap.md](./roadmap.md) 里相对靠后的能力，两层的实现难度差别很大：
+后台能力是 [roadmap.md](../roadmap.md) 里相对靠后的能力，两层的实现难度差别很大：
 
 - **会话内子 agent 后台**（[§6](#_6-同一片版图-子-agent-默认后台)）相对简单，是 Phase 6 多 Agent 的一部分，子 agent 派生 + 一个异步队列 + task-notification 事件即可；
 - **脱终端 daemon 监管**（[§4](#_4-表面之下-一台本地进程舰队监管器)、[§5](#_5-按需起、闲了退、可一键关)）最重，它本质是一台进程主管，跨平台（Windows 服务 / macOS launchd）、有健康检查/重生/孤儿收养，建议放到 Phase 7 或更后，且要先确认真有关掉终端还在跑的需求。
@@ -203,7 +203,7 @@ stateDiagram-v2
 
 - 真有任务要跑超过你愿意开着终端的时间，且你无法用一个常驻服务器/CI 跑它；
 - 只是不想等结果，会话内后台子 agent + 通知就够，不必脱离；
-- 能在 CI / 云端跑的长任务，优先放 CI（[security.md §3](./security.md#_3-沙箱基线) 的 bare 模式），比在本机维护 daemon 更省心。
+- 能在 CI / 云端跑的长任务，优先放 CI（[security.md §3](../security.md#_3-沙箱基线) 的 bare 模式），比在本机维护 daemon 更省心。
 
 ## 9. 设计决策（ADR）
 

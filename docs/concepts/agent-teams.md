@@ -224,7 +224,7 @@ flowchart LR
 
 ## 8. 对 mod-agent 的落地
 
-Agent Teams 是 [roadmap.md](./roadmap.md) 的 Phase 6/7 能力，且对实现质量要求很高，它同时依赖任务系统、子 agent 派生、跨会话记忆同步、以及一套严格的跨会话安全规则。前置不满足前不要做。
+Agent Teams 是 [roadmap.md](../roadmap.md) 的 Phase 6/7 能力，且对实现质量要求很高，它同时依赖任务系统、子 agent 派生、跨会话记忆同步、以及一套严格的跨会话安全规则。前置不满足前不要做。
 
 ### 8.1 前置依赖
 
@@ -247,7 +247,7 @@ Agent Teams 是 [roadmap.md](./roadmap.md) 的 Phase 6/7 能力，且对实现�
 | 6   | 任务状态同步有延迟                                                       | 事件流上给 teammate 一个 `task_state_stale` 事件让上层容忍                                                   |
 | 7   | 关闭流程可能很慢                                                         | 提供 `--force-shutdown` 与硬超时，防止 lead 关不掉                                                           |
 | 8   | 分屏显示需要 tmux 或 iTerm2                                              | TUI 里做原生 pane 布局，不依赖外部终端                                                                       |
-| 9   | spawn 时不能给单个 teammate 设权限模式、spawn 后 model 与 fast mode 固定 | 与 [security.md §4.2](./security.md) 传播规则一致：teammate 继承 lead 权限（`dontAsk` 除外）                 |
+| 9   | spawn 时不能给单个 teammate 设权限模式、spawn 后 model 与 fast mode 固定 | 与 [security.md §4.2](../security.md) 传播规则一致：teammate 继承 lead 权限（`dontAsk` 除外）                |
 
 **成本红线**：官方明说 token 消耗"significantly more tokens"，随人数线性放大。in-process teammate 的 prompt cache 默认持 5 分钟（`subagentPromptCacheTtl` 可调 `1h`）。这三条一起决定了：**没有明确"多角色长期协商"需求的任务，不要上 teams**（见 [§8.3](#_8-3-什么时候才需要团队)）。
 
@@ -256,7 +256,7 @@ Agent Teams 是 [roadmap.md](./roadmap.md) 的 Phase 6/7 能力，且对实现�
 1. **同进程团队（最小）**：先不实现 UDS/bridge 跨会话，只在一个进程里支持，多个 teammate 用队列（不是共享 socket）互发消息，共享一个内存任务列表，通信认名字；mailbox 落盘 + 逐条校验（不合规的报错移出、合规的仍投递，与真实实现一致）；这一步已经能验证对等协作加共享任务的价值；
 2. **跨会话团队（后补）**：再引入 UDS 同机寻址、跨会话消息包裹、以及 [§4](#_4-别的会话不携带你的用户权威) 的权威规则；跨机 bridge 是最后才做、且必须自带 bypass-immune 闸；
 3. **安全规则不分先后、必须随通信一起上**：哪怕只做同进程，跨会话消息不携带用户权威、转发被拒动作即洗白，也要在代码层落地，安全边界不能等功能做完再补；
-4. **事件驱动型协作先不做**：真实 Claude Code 支持队友外的通道把事件推入会话（artifact comment 触发、Channels webhook），我们 MVP 只支持 teammate 内触发，事件驱动（评论、CI 回调、channels）留 Phase 5+（详见 [references.md](./references.md) 与 roadmap Phase 5）。
+4. **事件驱动型协作先不做**：真实 Claude Code 支持队友外的通道把事件推入会话（artifact comment 触发、Channels webhook），我们 MVP 只支持 teammate 内触发，事件驱动（评论、CI 回调、channels）留 Phase 5+（详见 [references.md](../reference/references.md) 与 roadmap Phase 5）。
 
 ### 8.3 什么时候才需要团队
 

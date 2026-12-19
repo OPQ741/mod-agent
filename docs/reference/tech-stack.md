@@ -6,7 +6,7 @@
 - 运行时依赖事实：`package.json` 的 `dependencies` 只有 `commander`、`chalk`、`typescript`、`zod` 四项
 - 判断"某能力是否存在"以 `src/` 与 `tests/` 为准，不以本文为准；本文只做选型裁决与验收口径
 
-本文与 [architecture.md](./architecture.md) §4 的关系：§4 是"现在用什么"的速览表，本文是"为什么用它、换不换、怎么验收"的决策记录。结论变化时两处同时改。
+本文与 [architecture.md](../development/architecture.md) §4 的关系：§4 是"现在用什么"的速览表，本文是"为什么用它、换不换、怎么验收"的决策记录。结论变化时两处同时改。
 
 ## 0. 判定方法
 
@@ -59,7 +59,7 @@
 
 1. 限额只断言了参数，没断言生效：`--memory 2g` / `--cpus 1` / `--pids-limit 256` 写进了 argv，但容器内 cgroup 读数没人核对，镜像或 Docker 版本变化可能让上限落空。
 2. 非 root 只在 Linux 宿主成立：`resolveWorkspaceOwner` 在 `win32` 直接返回 `undefined`，因而没有 `--user`，容器内是 root。这一条在代码注释里写明了，但没有进入用户可见的声明。
-3. 验收项还是空的：[roadmap.md §3](./roadmap.md#_3-mvp-验收清单) 的"沙箱非 root、资源限额、工作区挂载限制与网络策略已验证"一直没勾，因为证据没落到那条上。
+3. 验收项还是空的：[roadmap.md §3](../roadmap.md#_3-mvp-验收清单) 的"沙箱非 root、资源限额、工作区挂载限制与网络策略已验证"一直没勾，因为证据没落到那条上。
 
 动作：集成测试补一条容器内 `/sys/fs/cgroup/memory.max`、`cpu.max`、`pids.max` 读数断言；Windows 宿主启用 Docker 时，在 `doctor` 与交付报告里显式写"容器内 uid=0（宿主无 uid 映射）"；`roadmap.md` §3 该项勾选并注明适用范围。
 

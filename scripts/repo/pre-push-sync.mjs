@@ -7,7 +7,7 @@
  * 1. 先跑一次 repo:sync（与 `pnpm run repo:sync` 等价，进程内直接调用生成器）；
  * 2. 没有变化 → 放行；
  * 3. 有变化且本次只推当前分支 HEAD、工作区里这两份文档没有别的未提交改动 →
- *    `git commit --amend --no-edit --only -- docs/repo-map.md docs/codebase-map.md`
+ *    `git commit --amend --no-edit --only -- docs/development/repo-map.md docs/development/codebase-map.md`
  *    把统计并入最后一次提交，然后中止本次 push 并提示重新 push（原提交 SHA 已经变了）；
  * 4. 其余情况（推送别的分支、同时推多个 ref、正在 merge、文档本来就有未提交改动）不改历史，
  *    只保留同步后的工作区并中止 push，提示人工提交后再推。
@@ -24,7 +24,7 @@ import { syncCodebaseMap } from './generate-codebase-map.mjs'
 import { syncRepoMap } from './generate-repo-map.mjs'
 import { root, scanRepository } from './scan-repository.mjs'
 
-const DOCS = ['docs/repo-map.md', 'docs/codebase-map.md']
+const DOCS = ['docs/development/repo-map.md', 'docs/development/codebase-map.md']
 
 function git(args, { allowFailure = false } = {}) {
   try {

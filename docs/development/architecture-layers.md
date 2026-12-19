@@ -23,7 +23,7 @@
 | L7 持久化     | `store/`                                      | 任务、事件、会话、检查点、审批、产物       | 有（含 1 条借道）                  |
 | L8 质量与观测 | `observability/` `validation/`                | 日志、指标、验证执行与报告归一化           | 有（`validation` 含 1 条借道）     |
 
-`config/` 与 `shared/` 不在这 8 层里。`shared/` 是唯一叶子层：所有层都能 import 它，它只 import 自己。`config/` 是横切的装配输入（分层合并语义见 [security.md §4.1](./security.md)），由 `cli`、`runtime`、`policy`、`model` 各自读取；规则表把它和 `observability`、`patch`、`skills`、`worktree` 归进"只许依赖 shared"一组。
+`config/` 与 `shared/` 不在这 8 层里。`shared/` 是唯一叶子层：所有层都能 import 它，它只 import 自己。`config/` 是横切的装配输入（分层合并语义见 [security.md §4.1](../security.md)），由 `cli`、`runtime`、`policy`、`model` 各自读取；规则表把它和 `observability`、`patch`、`skills`、`worktree` 归进"只许依赖 shared"一组。
 
 ### 1.2 依赖方向
 
@@ -177,14 +177,14 @@ flowchart TD
 
 ## 7. 与既有文档的关系
 
-| 文档                                           | 回答什么                                                   | 什么时候读                 |
-| ---------------------------------------------- | ---------------------------------------------------------- | -------------------------- |
-| 本文                                           | 每层能依赖谁、出错返回什么、发不发事件                     | 动手前确认边界             |
-| [architecture.md](./architecture.md)           | 为什么这样分层、ADR 与业界依据                             | 质疑某个决策时             |
-| [codebase-map.md](./codebase-map.md)           | 每个目录放什么、多少行、结构债                             | 找代码、判断该拆哪个文件时 |
-| [agent-loop.md](./agent-loop.md)               | 14 状态怎么迁移、循环怎么停                                | 改 `runtime/` 时           |
-| [data-and-events.md](./data-and-events.md)     | 事件模型、检查点、一致性规则                               | 改 `store/` 或事件载荷时   |
-| [security.md](./security.md)                   | 威胁模型、权限判定、沙箱基线                               | 改 `policy/` `sandbox/` 时 |
-| [development-guide.md](./development-guide.md) | 改一个工具 / Provider / 事件要动哪儿、怎么调试、改完跑什么 | 动手改代码时               |
+| 文档                                                 | 回答什么                                                   | 什么时候读                 |
+| ---------------------------------------------------- | ---------------------------------------------------------- | -------------------------- |
+| 本文                                                 | 每层能依赖谁、出错返回什么、发不发事件                     | 动手前确认边界             |
+| [architecture.md](./architecture.md)                 | 为什么这样分层、ADR 与业界依据                             | 质疑某个决策时             |
+| [codebase-map.md](./codebase-map.md)                 | 每个目录放什么、多少行、结构债                             | 找代码、判断该拆哪个文件时 |
+| [agent-loop.md](../concepts/agent-loop.md)           | 14 状态怎么迁移、循环怎么停                                | 改 `runtime/` 时           |
+| [data-and-events.md](../concepts/data-and-events.md) | 事件模型、检查点、一致性规则                               | 改 `store/` 或事件载荷时   |
+| [security.md](../security.md)                        | 威胁模型、权限判定、沙箱基线                               | 改 `policy/` `sandbox/` 时 |
+| [development-guide.md](./development-guide.md)       | 改一个工具 / Provider / 事件要动哪儿、怎么调试、改完跑什么 | 动手改代码时               |
 
 一处不一致时的处理：以本文与 `scripts/eslint/boundaries.mjs` 为准；两者冲突说明本文过期，改文档并同步规则表，不要迁就 lint。

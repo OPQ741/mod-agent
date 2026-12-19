@@ -1,7 +1,7 @@
 /**
  * 任务执行：单飞锁 + 一轮或多轮的完整推进（`run` / `runInternal`）。
  *
- * 从 `AgentRuntime` 抽出（docs/architecture-layers.md §2.2）。这一层同时读上下文、
+ * 从 `AgentRuntime` 抽出（docs/development/architecture-layers.md §2.2）。这一层同时读上下文、
  * 调模型、执行工具、落事件。抽出后一次任务执行可以单独构造，
  * 循环相关的测试不必先起完整的 Runtime（store、sandbox、MCP 装配）。
  *

@@ -17,7 +17,7 @@ mod-agent 是一个基于 **TypeScript + Node.js** 的 AI Coding Agent CLI。它
 2. 从 AI 辅助编程（AI-assisted Coding），走向 AI 驱动的软件持续治理（AI-driven Software Maintenance）。
 3. 让 Agent 不只是完成开发任务，还能够主动发现项目问题、分析证据、提出改进、执行验证，并通过 PR 和人工审核形成持续改进闭环。
 
-当前代码已包含 Agent Runtime、工具执行、权限策略、SQLite 持久化、命令执行后端和 CLI。`docs/` 同时记录已实现机制与后续设计；涉及当前行为时，以源码和测试为准。在线文档见 <https://opq741.github.io/mod-agent/>，仓库内入口见 [docs/index.md](./docs/index.md)；想知道每个目录、根配置文件、脚本与 workflow 各自负责什么，看 [仓库地图](./docs/repo-map.md)。
+当前代码已包含 Agent Runtime、工具执行、权限策略、SQLite 持久化、命令执行后端和 CLI。`docs/` 同时记录已实现机制与后续设计；涉及当前行为时，以源码和测试为准。在线文档见 <https://opq741.github.io/mod-agent/>，仓库内入口见 [docs/index.md](./docs/index.md)；想知道每个目录、根配置文件、脚本与 workflow 各自负责什么，看 [仓库地图](./docs/development/repo-map.md)。
 
 ## 从源码运行
 
@@ -40,7 +40,7 @@ node dist/cli/main.js --provider openai-compat --base-url https://api.deepseek.c
 
 不接真实模型也能跑：`--script <file>` 按文件里的决策序列离线回放，测试全部依赖这条通道，所以 `pnpm test` 不需要网络与 API Key。
 
-`pnpm run eval` 是端到端评测：每个用例在独立临时工作区里真实调用一次 CLI，断言退出码、工作区文件、审批拒绝与 Git 提交结果；`evals/cases/` 是用例注册表（一条用例一个 JSON，可按 `category` / `tags` 筛选），`evals/run.mjs` 是 runner，失败时退出码为 1。完整的场景矩阵、真实模型操作步骤和安全验收流程见 [测试指南](./docs/testing-guide.md)。
+`pnpm run eval` 是端到端评测：每个用例在独立临时工作区里真实调用一次 CLI，断言退出码、工作区文件、审批拒绝与 Git 提交结果；`evals/cases/` 是用例注册表（一条用例一个 JSON，可按 `category` / `tags` 筛选），`evals/run.mjs` 是 runner，失败时退出码为 1。完整的场景矩阵、真实模型操作步骤和安全验收流程见 [测试指南](./docs/development/testing-guide.md)。
 
 ```bash
 pnpm test          # vitest run，离线运行
@@ -98,7 +98,7 @@ pnpm run docs:build  # 构建静态产物到 docs/.vitepress/dist
   - `*.{json,jsonc,yml,yaml,css,scss,html,xml}` → `prettier --write`
   - SVG 不在格式化范围内：Prettier 没有 SVG parser，显式传路径会报 `No parser could be inferred`
 - **commit-msg**：commitlint 校验提交信息是否符合 [Conventional Commits](https://www.conventionalcommits.org/)。
-- **pre-push**：推送前运行 `scripts/repo/pre-push-sync.mjs`，把仓库统计同步进 `docs/repo-map.md` / `docs/codebase-map.md` 的生成块；有变化时 amend 进当前提交并中止本次 push，提示重新推送（只推 tag、非当前分支 HEAD、有 merge 进行中或文档本来就有未提交改动时，不改历史，只保留工作区并提示手动提交）。
+- **pre-push**：推送前运行 `scripts/repo/pre-push-sync.mjs`，把仓库统计同步进 `docs/development/repo-map.md` / `docs/development/codebase-map.md` 的生成块；有变化时 amend 进当前提交并中止本次 push，提示重新推送（只推 tag、非当前分支 HEAD、有 merge 进行中或文档本来就有未提交改动时，不改历史，只保留工作区并提示手动提交）。
 
 不要用 `--no-verify` 绕过检查。确有紧急情况需要跳过时，在 PR 描述中说明原因和补充验证方式。
 
@@ -167,15 +167,15 @@ CI 只声明 `contents: read`，写权限由需要写的 workflow 单独申请�
 
 ## 项目治理
 
-| 文件                                       | 作用                                       |
-| ------------------------------------------ | ------------------------------------------ |
-| [AGENTS.md](./AGENTS.md)                   | 给 AI 编码代理看的项目操作手册（跨工具）   |
-| [docs/repo-map.md](./docs/repo-map.md)     | 仓库地图：根配置、脚本、workflow 与门禁    |
-| [CONTRIBUTING.md](./CONTRIBUTING.md)       | 从本地跑起到提交 PR 的完整流程             |
-| [SECURITY.md](./SECURITY.md)               | 安全漏洞私密报告方式与设计边界             |
-| [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) | 社区行为准则                               |
-| [CHANGELOG.md](./CHANGELOG.md)             | 版本变更日志（由 release-please 自动维护） |
-| [.github/CODEOWNERS](./.github/CODEOWNERS) | 路径到 review 责任人的映射                 |
-| [LICENSE](./LICENSE)                       | ISC 许可证                                 |
+| 文件                                                           | 作用                                       |
+| -------------------------------------------------------------- | ------------------------------------------ |
+| [AGENTS.md](./AGENTS.md)                                       | 给 AI 编码代理看的项目操作手册（跨工具）   |
+| [docs/development/repo-map.md](./docs/development/repo-map.md) | 仓库地图：根配置、脚本、workflow 与门禁    |
+| [CONTRIBUTING.md](./CONTRIBUTING.md)                           | 从本地跑起到提交 PR 的完整流程             |
+| [SECURITY.md](./SECURITY.md)                                   | 安全漏洞私密报告方式与设计边界             |
+| [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)                     | 社区行为准则                               |
+| [CHANGELOG.md](./CHANGELOG.md)                                 | 版本变更日志（由 release-please 自动维护） |
+| [.github/CODEOWNERS](./.github/CODEOWNERS)                     | 路径到 review 责任人的映射                 |
+| [LICENSE](./LICENSE)                                           | ISC 许可证                                 |
 
 依赖更新由 `.github/dependabot.yml` 自动开 PR；Issue / PR 模板位于 `.github/`；`.github/copilot-instructions.md` 是给 GitHub Copilot 的项目入口（指向 `AGENTS.md`，不重复内容）。

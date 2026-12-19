@@ -2,7 +2,7 @@
  * 主命令（根命令 `mod [prompt...]`）的执行体。
  *
  * 命令注册在 `../commands/main.ts`；这里负责"参数 → 配置 → session → 执行"，
- * 不碰 commander。拆分原因见 docs/codebase-map.md §3.1。
+ * 不碰 commander。拆分原因见 docs/development/codebase-map.md §3.1。
  */
 
 import path from 'node:path'

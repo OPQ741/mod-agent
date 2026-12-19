@@ -42,7 +42,7 @@ jobs:
           pnpm run lint:ai
 
       - name: Repo docs match actual repository
-        # docs/repo-map.md 与 docs/codebase-map.md 的统计块由 scripts/repo/ 生成；
+        # docs/development/repo-map.md 与 docs/development/codebase-map.md 的统计块由 scripts/repo/ 生成；
         # 代码或目录变了却没同步生成块，这里会直接失败并指出漂移的块名。
         run: pnpm run lint:repo
 

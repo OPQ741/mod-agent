@@ -8,7 +8,7 @@ Agent 会读取仓库文件、网页和工具输出，也会执行命令。这�
 
 需要考虑的攻击入口包括：恶意或误导性的用户输入、藏在 README、issue 或 HTML 注释里的 prompt injection、恶意依赖脚本、工具参数注入、路径穿越、符号链接逃逸、网络访问 / SSRF、密钥泄漏、资源耗尽、被攻陷的 MCP Server、模型生成的危险命令，以及重试造成的重复副作用。
 
-另一个容易忽略的入口是复制粘贴文本中的不可见字符。网页、issue 或聊天内容可能包含零宽字符（U+200B / U+200D）、双向控制符（U+202A–U+202E）或 Unicode Tag 字符（U+E0000 段）；这些字符会影响文本的显示顺序或模型对内容的解析。Claude Code 会在发送输入前移除部分此类字符，并提示用户检查。mod-agent 的输入净化流程见 [context-engineering.md §6](./context-engineering.md#_6-输入注入与不可信内容)。实现时应明确处理范围，并在剥离字符后告知用户；不要把它描述为能够阻止所有 prompt injection。
+另一个容易忽略的入口是复制粘贴文本中的不可见字符。网页、issue 或聊天内容可能包含零宽字符（U+200B / U+200D）、双向控制符（U+202A–U+202E）或 Unicode Tag 字符（U+E0000 段）；这些字符会影响文本的显示顺序或模型对内容的解析。Claude Code 会在发送输入前移除部分此类字符，并提示用户检查。mod-agent 的输入净化流程见 [context-engineering.md §6](./concepts/context-engineering.md#_6-输入注入与不可信内容)。实现时应明确处理范围，并在剥离字符后告知用户；不要把它描述为能够阻止所有 prompt injection。
 
 ## 2. 关键实证（为什么防护必须落框架层）
 
@@ -236,7 +236,7 @@ CLI 默认不加载未信任工作区中的团队与项目配置层（`.mod/sett
 - 未信任工作区的 team/project 配置层整体跳过，其中的 `allow`、`deny`、`ask`、沙箱和 MCP 配置都不会参与合并；
 - 工作区获信任后，`allow` 列表跨层取并集；`deny` / `ask` 优先于 `allow`，且运行时的硬拒绝规则仍不可绕过；
 - 个人例外写 `settings.local.json`，自动加进 git exclude，不污染团队；
-- 合并语义按键类型区分（对应 [architecture.md ADR-9](./architecture.md)）：数组类键（`permissions.allow`、`permissions.deny`、`claudeMdExcludes`、`mcpServers`）跨层取并集；标量类键（`model`、`defaultMode`、`autoCompactWindow`）按"最 specific 层"替换、不做合并。若统一按"整体覆盖"或"整体合并"实现，两类中必有一类方向写错。
+- 合并语义按键类型区分（对应 [architecture.md ADR-9](./development/architecture.md)）：数组类键（`permissions.allow`、`permissions.deny`、`claudeMdExcludes`、`mcpServers`）跨层取并集；标量类键（`model`、`defaultMode`、`autoCompactWindow`）按"最 specific 层"替换、不做合并。若统一按"整体覆盖"或"整体合并"实现，两类中必有一类方向写错。
 
 > 比如，团队在仓库里塞一条"允许跑 npm test"的规则，得你点了信任这个文件夹才作数；但团队绝对写不了一条"帮你把 sudo 也允许了"，因为 `deny` 永远压过 `allow`，且个人能在 `settings.local.json` 里加自己的例外。
 
@@ -278,9 +278,9 @@ flowchart TD
 - 会话白名单：用户在确认框可选择"本会话对相同参数放行"，记录参数 hash，仅在本次会话有效、不写回配置；
 - 拒绝追踪：自动模式下连续被拒（如 3 次）回落到交互式确认，累计拒绝达上限（如 20 次）中止任务，防止模型反复硬闯；
 - 确认竞速：UI 对话框、Pre-Tool Hook、Auto 分类器三者并发时，以首个确定结论生效且人类意图优先，用户一旦操作，分类器结论作废，并设防误触宽限期；
-- 权限随子代理传播：plan / auto 等模式强制被派生的子代理继承，不能借子代理提权（见 [autonomy.md §3.5](./autonomy.md#_3-5-权限必须传播给子代理)、[verification-and-multiagent.md §5.5](./verification-and-multiagent.md#_5-5-子-agent-的实现模式-一个-agent-类-配置不同)）。
+- 权限随子代理传播：plan / auto 等模式强制被派生的子代理继承，不能借子代理提权（见 [autonomy.md §3.5](./concepts/autonomy.md#_3-5-权限必须传播给子代理)、[verification-and-multiagent.md §5.5](./concepts/verification-and-multiagent.md#_5-5-子-agent-的实现模式-一个-agent-类-配置不同)）。
 
-分类器如何脱敏、两段式快慢路径与 fail-closed 细节见 [autonomy.md §3](./autonomy.md#_3-动作自动批准-auto-mode)。
+分类器如何脱敏、两段式快慢路径与 fail-closed 细节见 [autonomy.md §3](./concepts/autonomy.md#_3-动作自动批准-auto-mode)。
 
 ## 5. 网络、密钥与外部数据
 
@@ -340,6 +340,6 @@ MCP Streamable HTTP endpoint 是一次出站网络请求，不应把配置中的
 - [ ] 沙箱辅助二进制自身有完整性校验，不被 agent 覆写；
 - [ ] `bypassPermissions` 在 Linux / macOS 上以 root 或 `sudo` 启动时被拒、以 `--restricted` 启动时被拒（fail-closed，与厂商一致；出处 https://code.claude.com/docs/en/permission-modes ）；
 - [ ] Managed 层配置文件解析失败时拒绝启动，不当作没有策略继续运行；
-- [ ] Worktree 隔离四条硬拦截（[code-editing.md §3.3](./code-editing.md#_3-3-worktree-隔离的四条硬拦截)）默认 bypass-immune，`--dangerously-skip-permissions` 也不豁免；
+- [ ] Worktree 隔离四条硬拦截（[code-editing.md §3.3](./concepts/code-editing.md#_3-3-worktree-隔离的四条硬拦截)）默认 bypass-immune，`--dangerously-skip-permissions` 也不豁免；
 - [ ] 输入净化管线剥离零宽 / 双向 / Unicode Tag 字符，剥离时提示用户 review（[§1](#_1-威胁模型)）；
-- [ ] 权限模式跨 `--resume` 恢复按矩阵重算（[agent-loop.md §5.2](./agent-loop.md#_5-2-权限模式的恢复矩阵)），高危档不静默继承。
+- [ ] 权限模式跨 `--resume` 恢复按矩阵重算（[agent-loop.md §5.2](./concepts/agent-loop.md#_5-2-权限模式的恢复矩阵)），高危档不静默继承。

@@ -43,7 +43,7 @@
 | Cline                    | IDE 内、每步人批                  | Plan/Act 双模式、Shadow Git 每工具调用后快照任意回滚                      |
 | Agentless (UIUC)         | 反 agent 固定三阶段流水线         | 分层定位→生成 patch→多候选跑测试；SWE-bench Lite 32%、单 issue \$0.70     |
 
-> 2026 年的产品版图已经远不止这 9 个。我们对 63 个 coding agent / 框架 / 协议做了逐一对标（每个都实际打开了官方仓库与文档核实），完整画像见 [Coding Agent 全景图鉴](./coding-agents.md)，这里只给分类结论与精简对比。
+> 2026 年的产品版图已经远不止这 9 个。我们对 63 个 coding agent / 框架 / 协议做了逐一对标（每个都实际打开了官方仓库与文档核实），完整画像见 [Coding Agent 全景图鉴](./reference/coding-agents.md)，这里只给分类结论与精简对比。
 
 ### 2.1 四大形态速览
 
@@ -61,11 +61,11 @@
 3. **变更安全是分层的三件套**：Aider 式"改动即 commit"→ Cline/Kilo 式"每步 checkpoint / Shadow Git"→ 云端式"自动分支 + draft PR + 永不推 main + 发起者不可自批 + Actions 默认不跑"。
 4. **学术侧给出两个相反但都成立的答案**：重型 agent 派（OpenHands、SWE-agent）靠 ACI 与事件流堆能力；流水线派（Agentless、AutoCodeRover）证明边界清晰、有测试信号的任务，确定性流水线更便宜更可控。
 5. **协议层基本定型**：MCP 管"agent 接工具"、A2A 管"agent 连 agent"、ACP 管"编辑器挂 CLI agent"、AGENTS.md 管"agent 读项目规则"，四者互补。
-6. **活跃度与许可证是硬约束**：2026 年 Roo Code 停服、Continue 只读、Void 弃用、gpt-engineer 归档、AutoGen 转维护模式、Amazon Q CLI 停更；Crush（FSL）、Claude Code（自定义源码许可）、AutoCodeRover（Sonar 源码可用）、Zed（GPL-3.0）都不是标准宽松许可，选型时必须逐项目核对 LICENSE 与最近提交（见 [references.md](./references.md)）。
+6. **活跃度与许可证是硬约束**：2026 年 Roo Code 停服、Continue 只读、Void 弃用、gpt-engineer 归档、AutoGen 转维护模式、Amazon Q CLI 停更；Crush（FSL）、Claude Code（自定义源码许可）、AutoCodeRover（Sonar 源码可用）、Zed（GPL-3.0）都不是标准宽松许可，选型时必须逐项目核对 LICENSE 与最近提交（见 [references.md](./reference/references.md)）。
 
 ### 2.3 mod-agent 设计原则对应的业界事实标准（2026-08 核实）
 
-[architecture.md §2.1](./architecture.md#_2-1-设计原则) 的设计原则里，有六条在主流 coding agent 的官方文档中已核实为事实标准：
+[architecture.md §2.1](./development/architecture.md#_2-1-设计原则) 的设计原则里，有六条在主流 coding agent 的官方文档中已核实为事实标准：
 
 | mod-agent 原则                             | 业界事实标准（出处）                                                                                                                                                                       |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

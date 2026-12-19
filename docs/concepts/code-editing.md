@@ -152,7 +152,7 @@ flowchart TD
 
 ### 3.3 Worktree 隔离的四条硬拦截
 
-出处：Claude Code `worktrees.md` v2.1.300 实证（https://code.claude.com/docs/en/worktrees ）。给任务开独立 worktree 只完成了"物理隔离"，还差"防回流主检出"。真实 Claude Code 在隔离会话期间强制四条规则，任何一条不满足直接拒绝执行，不弹提示，值得原样落到我们的 `Sandbox/Worktree` 层与 [security.md §4.2](./security.md) 判定管线：
+出处：Claude Code `worktrees.md` v2.1.300 实证（https://code.claude.com/docs/en/worktrees ）。给任务开独立 worktree 只完成了"物理隔离"，还差"防回流主检出"。真实 Claude Code 在隔离会话期间强制四条规则，任何一条不满足直接拒绝执行，不弹提示，值得原样落到我们的 `Sandbox/Worktree` 层与 [security.md §4.2](../security.md) 判定管线：
 
 | 规则                                   | 拦什么                                                                                        | 为什么必须是硬拦截                                                                |
 | -------------------------------------- | --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -163,7 +163,7 @@ flowchart TD
 
 四条一起才凑出"worktree 隔离"这个词的真实含义。少了任何一条，隔离都会漏。附带两条落地要点：
 
-- 这四条属于 **bypass-immune** 类规则，即便会话以 `bypassPermissions` 或 `--dangerously-skip-permissions` 起动也不豁免（[security.md §4.2](./security.md) 判定管线里的最高一档），否则 worktree 隔离就成了摆设；
+- 这四条属于 **bypass-immune** 类规则，即便会话以 `bypassPermissions` 或 `--dangerously-skip-permissions` 起动也不豁免（[security.md §4.2](../security.md) 判定管线里的最高一档），否则 worktree 隔离就成了摆设；
 - worktree 创建时同步落 `.worktreeinclude`（Claude Code 用这个文件指定跨 worktree 拷贝的 gitignored 路径，如 `.env`、本地 lockfile），避免用户在主检出配好环境、切进 worktree 又要重来。这一份"必须跨 worktree 同步"的清单是 worktree 隔离能真的可用的前提。
 
 ### 3.4 影子快照的不覆盖清单
@@ -194,7 +194,7 @@ flowchart TD
 
 两条实现约束：
 
-- **`WorktreeCreate` / `WorktreeRemove` 是 bypass-immune 的**（[claude-code-guide.md §7.4](./claude-code-guide.md) 已列，官方文档明写"任何非零退出都算失败"）。语义是"hook 挂了 → worktree 建立失败 → 整个动作失败"，与普通 hook 的"exit 2 才阻断"不同。这条要写进我们 hook 引擎的事件契约（[tools-and-extensions.md §6.5](./tools-and-extensions.md)），别按通用 hook 的宽容退出处理；
+- **`WorktreeCreate` / `WorktreeRemove` 是 bypass-immune 的**（[claude-code-guide.md §7.4](../reference/claude-code-guide.md) 已列，官方文档明写"任何非零退出都算失败"）。语义是"hook 挂了 → worktree 建立失败 → 整个动作失败"，与普通 hook 的"exit 2 才阻断"不同。这条要写进我们 hook 引擎的事件契约（[tools-and-extensions.md §6.5](./tools-and-extensions.md)），别按通用 hook 的宽容退出处理；
 - **worktree 生命周期要能被审计**。`task_checkpoints.workspace_snapshot_ref` 字段（[data-and-events.md §2](./data-and-events.md)）存的不只是路径，还应存 `worktree_branch` + `base_commit_sha`，这样恢复任务时能重新定位到那一份具体 worktree；孤儿 worktree（用户 rm 掉了目录但库里还在）走 §3.4 那条"外部改动或目录丢失"的 `worktree_resume_refused` 启动失败枚举，不静默重建。
 
 ## 4. 变更规模与范围保护

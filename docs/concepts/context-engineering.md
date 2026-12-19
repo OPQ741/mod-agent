@@ -336,7 +336,7 @@ memory/
 
 - 系统提示词明确区分可信策略与不可信材料；
 - 无论模型如何解释这些材料，Policy 层都独立拦截越权读写、外网、凭证访问与危险命令；
-- 安全不能靠 prompt 提示模型警惕：IssueTrojanBench 实测 66.5% 恶意 issue 穿透了模型与框架防护，防护必须落在框架层（沙箱 / 审批 / 密钥隔离）。详见 [security.md](./security.md)。
+- 安全不能靠 prompt 提示模型警惕：IssueTrojanBench 实测 66.5% 恶意 issue 穿透了模型与框架防护，防护必须落在框架层（沙箱 / 审批 / 密钥隔离）。详见 [security.md](../security.md)。
 
 **输入净化清单**（Claude Code `interactive-mode.md` 实证，出处：https://code.claude.com/docs/en/interactive-mode ）：不可信内容进入模型之前，运行时按顺序做四道净化，成本极低但拦住一整类攻击。
 

@@ -6,7 +6,7 @@
 
 ## 0. 怎么读这张图
 
-**Coding Agent（编码代理）**：能在一个循环里连续执行 读代码 → 定计划 → 改文件 → 跑命令 → 看结果 → 继续改 的 AI，区别于只补全一行代码的 Copilot，最后产出人可以审查的 diff / PR。背景概念见 [research.md](./research.md)，mod-agent 的总体设计见 [architecture.md](./architecture.md)。
+**Coding Agent（编码代理）**：能在一个循环里连续执行 读代码 → 定计划 → 改文件 → 跑命令 → 看结果 → 继续改 的 AI，区别于只补全一行代码的 Copilot，最后产出人可以审查的 diff / PR。背景概念见 [research.md](../research.md)，mod-agent 的总体设计见 [architecture.md](../development/architecture.md)。
 
 按运行位置分四大类，加上贯穿所有类别的开放协议：
 
@@ -417,9 +417,9 @@ flowchart TD
 - **工具与扩展**：MCP 工具经 Codemode 间接调用；skills / extensions 体系；Pi Durable 负责会话续跑。
 - **权限 · 审批 · 沙箱**：未核实。
 - **值得借鉴的具体机制**：
-  1. deferred tool loading 是可直接移植到 mod-agent 工具注册层的一刀，正对着 [tools-and-extensions.md §2.3](./tools-and-extensions.md#_2-3-延迟加载-deferred-tools-tool-search) 与 [system-prompt.md §6](./system-prompt.md#_6-工具清单如何呈现给模型)。
+  1. deferred tool loading 是可直接移植到 mod-agent 工具注册层的一刀，正对着 [tools-and-extensions.md §2.3](../concepts/tools-and-extensions.md#_2-3-延迟加载-deferred-tools-tool-search) 与 [system-prompt.md §6](../concepts/system-prompt.md#_6-工具清单如何呈现给模型)。
   2. Codemode 与 ADR-3（结构化专用工具为主、通用 Shell 为辅）是相反路线，但它要解决的真问题很实在：工具一多就把 prompt 撑爆，多步调用要一步步串起来。值得当反方论点留档。
-  3. Pi Durable 的会话恢复对应 [agent-loop.md §5](./agent-loop.md#_5-停止与恢复语义) 与 ADR-5。
+  3. Pi Durable 的会话恢复对应 [agent-loop.md §5](../concepts/agent-loop.md#_5-停止与恢复语义) 与 ADR-5。
 - **官方链接**：GitHub: https://github.com/earendil-works/pi
 
 #### 1.12 Grok Build（xai-org/grok-build）
@@ -434,9 +434,9 @@ flowchart TD
 - **工具与扩展**：`StopCancelled` hook；web 搜索带域名白名单。
 - **权限 · 审批 · 沙箱**：网络侧按域名白名单放行；其余分档细节未核实。
 - **值得借鉴的具体机制**：
-  1. Verify 写进 runtime 而不是事后补救，与 [verification-and-multiagent.md §1](./verification-and-multiagent.md#_1-验证流水线) 同形。
-  2. 并行子 agent × 独立 worktree 是 [verification-and-multiagent.md §5.4](./verification-and-multiagent.md#_5-4-交接与隔离) 的物理隔离做法，8 这个并发上限也是一个可直接借的常量。
-  3. 这次泄露事故本身是合规与供应链教材：`.env` 进仓库就等于密钥外泄，[security.md §5](./security.md#_5-网络、密钥与外部数据) 的密钥处理与 [architecture.md §5](./architecture.md#_5-代码仓库结构) 的仓库结构约束都要把这条当测试用例。
+  1. Verify 写进 runtime 而不是事后补救，与 [verification-and-multiagent.md §1](../concepts/verification-and-multiagent.md#_1-验证流水线) 同形。
+  2. 并行子 agent × 独立 worktree 是 [verification-and-multiagent.md §5.4](../concepts/verification-and-multiagent.md#_5-4-交接与隔离) 的物理隔离做法，8 这个并发上限也是一个可直接借的常量。
+  3. 这次泄露事故本身是合规与供应链教材：`.env` 进仓库就等于密钥外泄，[security.md §5](../security.md#_5-网络、密钥与外部数据) 的密钥处理与 [architecture.md §5](../development/architecture.md#_5-代码仓库结构) 的仓库结构约束都要把这条当测试用例。
 - **官方链接**：GitHub: https://github.com/xai-org/grok-build
 
 #### 1.13 Plandex（plandex-ai/plandex）
@@ -451,9 +451,9 @@ flowchart TD
 - **工具与扩展**：内置终端与自动调试（命令跑失败会自己修），可选浏览器调试；集成 git，可生成 commit message。
 - **权限 · 审批 · 沙箱**：审批粒度由自主度档位决定；diff 沙箱本身就是变更隔离层，不依赖模型自觉。
 - **值得借鉴的具体机制**：
-  1. 「方案 → 审批 → 应用」与 mod-agent 的 [agent-loop.md §3.2](./agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项) 同构，差别在于它把待审改动做成了一个可累积的 diff 容器，mod-agent 的是一段计划文本。
-  2. 长上下文靠索引加分批审撑住，不靠把整仓库塞进 prompt，佐证 ADR-4（混合检索，不纯靠向量）与 [context-engineering.md §3](./context-engineering.md#_3-索引结构与刷新)。
-  3. Go 单二进制是 Node 方案（ADR-7）的反面对照：省掉运行时依赖，代价是平台矩阵更重。mod-agent 选 Node 换来的是 SDK 可嵌入与 IPC 的 JSON 协议（[architecture.md §4](./architecture.md#_4-技术选型)）。
+  1. 「方案 → 审批 → 应用」与 mod-agent 的 [agent-loop.md §3.2](../concepts/agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项) 同构，差别在于它把待审改动做成了一个可累积的 diff 容器，mod-agent 的是一段计划文本。
+  2. 长上下文靠索引加分批审撑住，不靠把整仓库塞进 prompt，佐证 ADR-4（混合检索，不纯靠向量）与 [context-engineering.md §3](../concepts/context-engineering.md#_3-索引结构与刷新)。
+  3. Go 单二进制是 Node 方案（ADR-7）的反面对照：省掉运行时依赖，代价是平台矩阵更重。mod-agent 选 Node 换来的是 SDK 可嵌入与 IPC 的 JSON 协议（[architecture.md §4](../development/architecture.md#_4-技术选型)）。
 - **官方链接**：GitHub: https://github.com/plandex-ai/plandex ｜ 官网: https://plandex.ai ｜ 文档: https://docs.plandex.ai/
 
 #### 1.14 Kimi Code（MoonshotAI/kimi-code）
@@ -468,7 +468,7 @@ flowchart TD
 - **工具与扩展**：旧版支持 ACP，可被编辑器挂载为后端；新版细节未核实。
 - **权限 · 审批 · 沙箱**：旧版靠 Kaos 做文件系统沙箱；新版细节未核实。
 - **值得借鉴的具体机制**：
-  1. 模型抽象 / OS 抽象 / CLI 三层分离，与 mod-agent 的 Model Gateway（ADR-6，[model-gateway.md](./model-gateway.md)）+ 沙箱基线（[security.md §3](./security.md#_3-沙箱基线)）+ CLI（ADR-7）几乎一一对应，是最贴近的分层样本。
+  1. 模型抽象 / OS 抽象 / CLI 三层分离，与 mod-agent 的 Model Gateway（ADR-6，[model-gateway.md](../concepts/model-gateway.md)）+ 沙箱基线（[security.md §3](../security.md#_3-沙箱基线)）+ CLI（ADR-7）几乎一一对应，是最贴近的分层样本。
   2. 换代时自动迁移用户的配置与会话：迁移脚本是开源 CLI 留住老用户成本最低的做法。
   3. 旧仓归档 + 新仓接棒的仓库治理范本，与本页 §5.12 记的一批 slug 迁移问题正好互为对照。
 - **官方链接**：GitHub: https://github.com/MoonshotAI/kimi-code ｜ 旧版（已归档）: https://github.com/MoonshotAI/kimi-cli
@@ -485,7 +485,7 @@ flowchart TD
 - **工具与扩展**：Skills、子 Agent、ACP 入口。
 - **权限 · 审批 · 沙箱**：带沙箱；具体分档未核实。
 - **值得借鉴的具体机制**：
-  1. 中国模型厂开源 CLI 里架构清单最完整的一份，`exec` 这个 headless 入口与 ADR-7、[agent-loop.md §6.3](./agent-loop.md#_6-3-headless-事件流输出-claude-code-gemini-cli-实证) 的机器可读输出是同一套意图。
+  1. 中国模型厂开源 CLI 里架构清单最完整的一份，`exec` 这个 headless 入口与 ADR-7、[agent-loop.md §6.3](../concepts/agent-loop.md#_6-3-headless-事件流输出-claude-code-gemini-cli-实证) 的机器可读输出是同一套意图。
   2. `acp` 作为一等入口再次说明 ACP 已是终端 agent 的标配接口，见本页 §4.24。
 - **官方链接**：GitHub: https://github.com/MiniMax-AI/minimax-code
 
@@ -501,7 +501,7 @@ flowchart TD
 - **工具与扩展**：插件体系 + MCP + ACP。
 - **权限 · 审批 · 沙箱**：未核实。
 - **值得借鉴的具体机制**：
-  1. Lessons 把纠错当一等公民，同类里少见，方向与 mod-agent 的外置记忆一致（[context-engineering.md §5](./context-engineering.md#_5-压缩-compaction-与外置记忆)、[data-and-events.md §4](./data-and-events.md#_4-长期记忆)），差别是 gptme 记「我上次错在哪」，mod-agent 的长期记忆先记「这个项目是什么样」。
+  1. Lessons 把纠错当一等公民，同类里少见，方向与 mod-agent 的外置记忆一致（[context-engineering.md §5](../concepts/context-engineering.md#_5-压缩-compaction-与外置记忆)、[data-and-events.md §4](../concepts/data-and-events.md#_4-长期记忆)），差别是 gptme 记「我上次错在哪」，mod-agent 的长期记忆先记「这个项目是什么样」。
   2. 核心越薄，跨模型时代活得越久，对应 ADR-3 的工具数量克制路线。
 - **官方链接**：GitHub: https://github.com/gptme/gptme
 
@@ -517,8 +517,8 @@ flowchart TD
 - **工具与扩展**：未核实。
 - **权限 · 审批 · 沙箱**：未核实。
 - **值得借鉴的具体机制**：
-  1. 「计划 = 磁盘上带版本的 Markdown」与 [agent-loop.md §3.2](./agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项) 选的做法：进程死了计划还在，重跑能接上次版本继续，与 ADR-5 的状态外置同一立场。
-  2. 把「执行计划」本身做成一个可复用的 Skill，与 [tools-and-extensions.md §6](./tools-and-extensions.md#_6-skills-·-工程流程复用) 的流程包思路一致。
+  1. 「计划 = 磁盘上带版本的 Markdown」与 [agent-loop.md §3.2](../concepts/agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项) 选的做法：进程死了计划还在，重跑能接上次版本继续，与 ADR-5 的状态外置同一立场。
+  2. 把「执行计划」本身做成一个可复用的 Skill，与 [tools-and-extensions.md §6](../concepts/tools-and-extensions.md#_6-skills-·-工程流程复用) 的流程包思路一致。
 - **官方链接**：GitHub: https://github.com/tailcallhq/forgecode
 
 ---
@@ -752,9 +752,9 @@ flowchart TD
 - **工具与扩展**：SDK、SKILL.md 技能包、Managed Agents 云沙箱。
 - **权限 · 审批 · 沙箱**：长任务可下沉到云沙箱执行；细档未核实。
 - **值得借鉴的具体机制**：
-  1. 「CLI 是执行器、GUI 是调度与审查台」的双形态分工，正是 mod-agent 从 CLI 扩到控制台时（[roadmap.md](./roadmap.md) 后段阶段）该抄的架构：一份内核两个入口，不做成两个产品。
-  2. CLI 与 GUI 共享认证、技能与配置：配置归属必须在同一份文件里，否则两端行为分叉，这条直接约束 [data-and-events.md](./data-and-events.md) 的配置表设计。
-  3. 原生支持 AGENTS.md + SKILL.md 两个开放约定，佐证 [data-and-events.md §4.1](./data-and-events.md#_4-1-为什么直接采用-agents-md-开放标准实证) 不自造格式的判断。
+  1. 「CLI 是执行器、GUI 是调度与审查台」的双形态分工，正是 mod-agent 从 CLI 扩到控制台时（[roadmap.md](../roadmap.md) 后段阶段）该抄的架构：一份内核两个入口，不做成两个产品。
+  2. CLI 与 GUI 共享认证、技能与配置：配置归属必须在同一份文件里，否则两端行为分叉，这条直接约束 [data-and-events.md](../concepts/data-and-events.md) 的配置表设计。
+  3. 原生支持 AGENTS.md + SKILL.md 两个开放约定，佐证 [data-and-events.md §4.1](../concepts/data-and-events.md#_4-1-为什么直接采用-agents-md-开放标准实证) 不自造格式的判断。
 - **官方链接**：官网: https://antigravity.google
 
 #### 2.12 Kiro（AWS）
@@ -769,8 +769,8 @@ flowchart TD
 - **工具与扩展**：hooks；MCP 支持情况未核实。
 - **权限 · 审批 · 沙箱**：有权限配置项，分档细节未核实。
 - **值得借鉴的具体机制**：
-  1. 规约驱动的最正统产品化：把 [agent-loop.md §3.2](./agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项) 的「计划」拆成需求 / 设计 / 任务三份，验收标准从「改得像不像」变成「任务勾完没有」。
-  2. `steering/` 与本页 §4.18 的 AGENTS.md 是同一层的竞品：项目规范目录自成一家、不跨工具，这是 mod-agent 坚持用开放标准的理由（[data-and-events.md §4.1](./data-and-events.md#_4-1-为什么直接采用-agents-md-开放标准实证)）。
+  1. 规约驱动的最正统产品化：把 [agent-loop.md §3.2](../concepts/agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项) 的「计划」拆成需求 / 设计 / 任务三份，验收标准从「改得像不像」变成「任务勾完没有」。
+  2. `steering/` 与本页 §4.18 的 AGENTS.md 是同一层的竞品：项目规范目录自成一家、不跨工具，这是 mod-agent 坚持用开放标准的理由（[data-and-events.md §4.1](../concepts/data-and-events.md#_4-1-为什么直接采用-agents-md-开放标准实证)）。
   3. 「开源 CLI 换成专有许可」是许可证审计的活教材，与本页 §5.12 的 Amazon Q CLI 条目配成一对：依赖前除了看活跃度，还要看许可变更历史。
 - **官方链接**：官网: https://kiro.dev
 
@@ -786,7 +786,7 @@ flowchart TD
 - **工具与扩展**：未核实。
 - **权限 · 审批 · 沙箱**：未核实。
 - **值得借鉴的具体机制**：
-  1. 传统 IDE 阵营的 agent 化路径：不重做编辑器，把 agent 做成跨全家桶的一等公民。mod-agent 下的是反方向注：终端优先，编辑器经 ACP 外挂（见 §4.24、[architecture.md](./architecture.md) ADR-7）。
+  1. 传统 IDE 阵营的 agent 化路径：不重做编辑器，把 agent 做成跨全家桶的一等公民。mod-agent 下的是反方向注：终端优先，编辑器经 ACP 外挂（见 §4.24、[architecture.md](../development/architecture.md) ADR-7）。
   2. 大厂也会砍线：Fleet 从主推产品到 2025-12-22 关停。产品形态不是资产，可迁移的机制才是。这条与本页 §5.12 的结论一致。
 - **官方链接**：官网: https://www.jetbrains.com/
 
@@ -968,8 +968,8 @@ flowchart TD
 - **工具与扩展**：官方 MCP server（13 个工具）；CLI 与 API。
 - **权限 · 审批 · 沙箱**：云端隔离 VM；授权粒度未核实。
 - **值得借鉴的具体机制**：
-  1. per-task token 预算把「一个任务最多花多少」做成硬上限，与 [agent-loop.md §6](./agent-loop.md#_6-预算与循环防护) 的预算与循环防护同形，mod-agent 的任务预算字段可以直接借这个口径（[model-gateway.md §5.3](./model-gateway.md#_5-3-命中率监控) 的用量统计是它的数据来源）。
-  2. 官方 MCP server 让「工单驱动、产物是 PR」这类 agent 能被别的 agent 编排：与本页 §3.2 Copilot 云端代理同属一类，也是 mod-agent headless 输出（[agent-loop.md §6.3](./agent-loop.md#_6-3-headless-事件流输出-claude-code-gemini-cli-实证)）的对外投影方向。
+  1. per-task token 预算把「一个任务最多花多少」做成硬上限，与 [agent-loop.md §6](../concepts/agent-loop.md#_6-预算与循环防护) 的预算与循环防护同形，mod-agent 的任务预算字段可以直接借这个口径（[model-gateway.md §5.3](../concepts/model-gateway.md#_5-3-命中率监控) 的用量统计是它的数据来源）。
+  2. 官方 MCP server 让「工单驱动、产物是 PR」这类 agent 能被别的 agent 编排：与本页 §3.2 Copilot 云端代理同属一类，也是 mod-agent headless 输出（[agent-loop.md §6.3](../concepts/agent-loop.md#_6-3-headless-事件流输出-claude-code-gemini-cli-实证)）的对外投影方向。
   3. 免费额度按「每任务 token 数」而非「每月请求数」计价，是定价与成本护栏的现成样本。
 - **官方链接**：产品: https://labs.google/jules
 
@@ -1344,7 +1344,7 @@ flowchart TD
 - **编辑与变更策略**：由宿主 CLI 决定，SDK 只透传沙箱与审批配置。
 - **工具与扩展**：与 CLI 共享同一套工具注册；`outputSchema` 是 SDK 侧新增的结构化出口。
 - **权限 · 审批 · 沙箱**：SDK 把 CLI 的沙箱与审批参数透传出来，判定仍在 CLI 内做，没有在 SDK 层再开一个口子。
-- **值得借鉴的具体机制**：① 「一份内核、两个出口」是 mod-agent「CLI + SDK 双出口」的现成架构范本，落点在 ADR-7 与 [architecture.md §5](./architecture.md#_5-代码仓库结构)：SDK 不写第二套逻辑，只做事件流的类型化包装；② 事件流是共享内核，`session_id` + result subtype 这套终止语义与 [data-and-events.md §1](./data-and-events.md#_1-eventstream-事件模型)、ADR-2 对得上，SDK 应暴露同一份事件而不是另造一套回调；③ 预算烧穿是一等终止原因（`error_max_budget_usd`）而不是调用方自己数 token，见 [agent-loop.md §6](./agent-loop.md#_6-预算与循环防护)。
+- **值得借鉴的具体机制**：① 「一份内核、两个出口」是 mod-agent「CLI + SDK 双出口」的现成架构范本，落点在 ADR-7 与 [architecture.md §5](../development/architecture.md#_5-代码仓库结构)：SDK 不写第二套逻辑，只做事件流的类型化包装；② 事件流是共享内核，`session_id` + result subtype 这套终止语义与 [data-and-events.md §1](../concepts/data-and-events.md#_1-eventstream-事件模型)、ADR-2 对得上，SDK 应暴露同一份事件而不是另造一套回调；③ 预算烧穿是一等终止原因（`error_max_budget_usd`）而不是调用方自己数 token，见 [agent-loop.md §6](../concepts/agent-loop.md#_6-预算与循环防护)。
 - **官方链接**：文档: https://code.claude.com/docs/en/agent-sdk/overview ｜ GitHub: https://github.com/openai/codex
 
 #### 4.21 deepagents（langchain-ai/deepagents）
@@ -1358,7 +1358,7 @@ flowchart TD
 - **编辑与变更策略**：`edit_file` 走文件系统抽象层，落哪个后端由路由决定，再由声明式 `permissions` 卡住能碰哪些路径。
 - **工具与扩展**：子 agent 用 `task` 工具派生：`mode:"isolated"` 新建上下文，`mode:"fork"` 继承父对话；默认无状态，只回一份压缩报告。
 - **权限 · 审批 · 沙箱**：`permissions` 按 operations / paths / mode 三元组声明，first-match-wins 判定；Sandbox 后端可把执行搬到隔离环境。
-- **值得借鉴的具体机制**：① planning + 虚拟文件系统 + 子 agent 三件套是这套设计的全部主张，mod-agent 可拿它当开源参照逐条对齐 [agent-loop.md §3.2](./agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项)、[context-engineering.md §1](./context-engineering.md#_1-不要只做向量-rag)、[verification-and-multiagent.md §5.5](./verification-and-multiagent.md#_5-5-子-agent-的实现模式-一个-agent-类-配置不同)；② first-match-wins 说明权限的判定序比规则数量更重要，对应 [security.md §4.1](./security.md#_4-1-配置优先级与权限规则合并-claude-code-settings-实证-出处-https-code-claude-com-docs-en-settings) 的规则合并顺序与 ADR-8；③ 子 agent 默认无状态、只回压缩报告，正是 ADR-1 与 [verification-and-multiagent.md §5.4](./verification-and-multiagent.md#_5-4-交接与隔离) 的约定；④ 把 todo 状态做成 agent state 的持久字段而非 prompt 里的清单，与 [data-and-events.md §2](./data-and-events.md#_2-持久化表-sqlite) 的 TaskState 同构。
+- **值得借鉴的具体机制**：① planning + 虚拟文件系统 + 子 agent 三件套是这套设计的全部主张，mod-agent 可拿它当开源参照逐条对齐 [agent-loop.md §3.2](../concepts/agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项)、[context-engineering.md §1](../concepts/context-engineering.md#_1-不要只做向量-rag)、[verification-and-multiagent.md §5.5](../concepts/verification-and-multiagent.md#_5-5-子-agent-的实现模式-一个-agent-类-配置不同)；② first-match-wins 说明权限的判定序比规则数量更重要，对应 [security.md §4.1](../security.md#_4-1-配置优先级与权限规则合并-claude-code-settings-实证-出处-https-code-claude-com-docs-en-settings) 的规则合并顺序与 ADR-8；③ 子 agent 默认无状态、只回压缩报告，正是 ADR-1 与 [verification-and-multiagent.md §5.4](../concepts/verification-and-multiagent.md#_5-4-交接与隔离) 的约定；④ 把 todo 状态做成 agent state 的持久字段而非 prompt 里的清单，与 [data-and-events.md §2](../concepts/data-and-events.md#_2-持久化表-sqlite) 的 TaskState 同构。
 - **官方链接**：GitHub: https://github.com/langchain-ai/deepagents
 
 #### 4.22 smolagents（huggingface/smolagents）
@@ -1372,7 +1372,7 @@ flowchart TD
 - **编辑与变更策略**：未核实。
 - **工具与扩展**：工具即普通 Python 函数，模型在代码里直接组合调用。
 - **权限 · 审批 · 沙箱**：官方自认局限：`LocalPythonExecutor` "not a security sandbox"、可被绕过，必须配远程隔离执行器，官方列出的是 E2B、Modal、Docker、Blaxel。
-- **值得借鉴的具体机制**：① 这是 ADR-3（结构化专用工具为主、通用 Shell 为辅）的对立假设，值得原样留档当判据：写代码换的是更少步数与更省 token，代价是把沙箱责任从几个工具放大到整个解释器；② 官方把「本地执行器不是安全边界」写进 README，是同行坦承边界的样本，与 [security.md §2](./security.md#_2-关键实证-为什么防护必须落框架层) 的结论同调：防护必须落在框架层；③ 与本页 §1.11 Pi 的 Codemode 是同一主张的两个实现，可以对着读。
+- **值得借鉴的具体机制**：① 这是 ADR-3（结构化专用工具为主、通用 Shell 为辅）的对立假设，值得原样留档当判据：写代码换的是更少步数与更省 token，代价是把沙箱责任从几个工具放大到整个解释器；② 官方把「本地执行器不是安全边界」写进 README，是同行坦承边界的样本，与 [security.md §2](../security.md#_2-关键实证-为什么防护必须落框架层) 的结论同调：防护必须落在框架层；③ 与本页 §1.11 Pi 的 Codemode 是同一主张的两个实现，可以对着读。
 - **官方链接**：GitHub: https://github.com/huggingface/smolagents
 
 #### 4.23 mini-SWE-agent 与 Terminal-Bench / Harbor
@@ -1386,7 +1386,7 @@ flowchart TD
 - **编辑与变更策略**：模型自己写命令改文件，不做结构化补丁。
 - **工具与扩展**：一个工具（bash）。
 - **权限 · 审批 · 沙箱**：跑在容器化测试环境（SWE-bench 系）；无人类审批节点。
-- **值得借鉴的具体机制**：① 最小 harness 是评测前提：脚手架不同，同一个模型的分数能差出几十个点，mod-agent 的评测必须先固定自己的脚手架再比模型（[observability-evaluation.md](./observability-evaluation.md)）；② 与 §4.22 互为对照：smolagents 让模型写代码换更少步数，mini-SWE-agent 让模型裸写命令换可比性，两边都在削结构化工具的厚度，而 ADR-3 站在另一边，这条分歧线要在选型时说清。
+- **值得借鉴的具体机制**：① 最小 harness 是评测前提：脚手架不同，同一个模型的分数能差出几十个点，mod-agent 的评测必须先固定自己的脚手架再比模型（[observability-evaluation.md](../concepts/observability-evaluation.md)）；② 与 §4.22 互为对照：smolagents 让模型写代码换更少步数，mini-SWE-agent 让模型裸写命令换可比性，两边都在削结构化工具的厚度，而 ADR-3 站在另一边，这条分歧线要在选型时说清。
 - **官方链接**：GitHub: https://github.com/SWE-agent/mini-swe-agent ｜ Harbor: https://github.com/laude-institute/harbor
 
 #### 4.24 ACP（Agent Client Protocol）
@@ -1400,7 +1400,7 @@ flowchart TD
 - **编辑与变更策略**：不适用（由实现方决定，协议只规定如何把改动与审批请求呈现给对方）。
 - **工具与扩展**：官方声明的客户端覆盖 Zed、VS Code（ACP Client 扩展）、JetBrains、Neovim、Emacs、Obsidian、Unity、Chrome ACP、Sublime Text、Visual Studio、Qt Creator 等；agent 侧 40+，含 Gemini CLI、Cline、OpenCode、OpenHands、Goose、Kimi CLI、Qwen Code、Mistral Vibe、Cursor、GitHub Copilot（preview）、Kiro CLI。
 - **权限 · 审批 · 沙箱**：`session/request_permission` 是协议内建的反向审批原语；协议本身不规定沙箱。
-- **值得借鉴的具体机制**：① 本页此前只在 §5.10 顺带提过 ACP、没有画像，这是协议层最大的缺位：MCP 管 agent→工具，ACP 管编辑器→agent，两条正交，不能混为一谈；② `session/request_permission` 与 `session/update` 恰好是 mod-agent 审批层与事件流的对外投影，按 [architecture.md](./architecture.md) 的决策 ACP 不进 MVP，但 [tools-and-extensions.md §5](./tools-and-extensions.md#_5-人工审批策略) 的审批请求结构与 [data-and-events.md §1](./data-and-events.md#_1-eventstream-事件模型) 的事件类型应提前对齐形状，将来省一层双向映射；③ Registry 这种「中心目录 + 静态 CDN 分发」的做法，可作技能与扩展分发（[tools-and-extensions.md §6](./tools-and-extensions.md#_6-skills-·-工程流程复用)）的参照。
+- **值得借鉴的具体机制**：① 本页此前只在 §5.10 顺带提过 ACP、没有画像，这是协议层最大的缺位：MCP 管 agent→工具，ACP 管编辑器→agent，两条正交，不能混为一谈；② `session/request_permission` 与 `session/update` 恰好是 mod-agent 审批层与事件流的对外投影，按 [architecture.md](../development/architecture.md) 的决策 ACP 不进 MVP，但 [tools-and-extensions.md §5](../concepts/tools-and-extensions.md#_5-人工审批策略) 的审批请求结构与 [data-and-events.md §1](../concepts/data-and-events.md#_1-eventstream-事件模型) 的事件类型应提前对齐形状，将来省一层双向映射；③ Registry 这种「中心目录 + 静态 CDN 分发」的做法，可作技能与扩展分发（[tools-and-extensions.md §6](../concepts/tools-and-extensions.md#_6-skills-·-工程流程复用)）的参照。
 - **官方链接**：文档: https://agentclientprotocol.com ｜ GitHub: https://github.com/agentclientprotocol/agent-client-protocol
 
 #### 4.25 OTel GenAI 语义约定（open-telemetry/semantic-conventions-genai）
@@ -1414,7 +1414,7 @@ flowchart TD
 - **编辑与变更策略**：不适用。
 - **工具与扩展**：不适用。
 - **权限 · 审批 · 沙箱**：不适用。
-- **值得借鉴的具体机制**：① 这是观测章唯一可能成为事实标准的开放规范：mod-agent 的 trace 字段命名应直接对齐 `invoke_agent` / `execute_tool` / `gen_ai.usage.*`（[observability-evaluation.md](./observability-evaluation.md)），否则要么长期维护一张自己跟标准的双向映射表，要么把私有字段名变成甩不掉的对外契约；② 与 ADR-2 一致：事件日志是唯一事实源，语义约定只是给它套一层通用命名，不引入第二套账本；③ 它连 MCP 都写了约定，说明 [tools-and-extensions.md §1.1](./tools-and-extensions.md#_1-1-mcp-连接生命周期-工具发现、路由与调用) 的 MCP 调用要一并纳入 trace 口径。
+- **值得借鉴的具体机制**：① 这是观测章唯一可能成为事实标准的开放规范：mod-agent 的 trace 字段命名应直接对齐 `invoke_agent` / `execute_tool` / `gen_ai.usage.*`（[observability-evaluation.md](../concepts/observability-evaluation.md)），否则要么长期维护一张自己跟标准的双向映射表，要么把私有字段名变成甩不掉的对外契约；② 与 ADR-2 一致：事件日志是唯一事实源，语义约定只是给它套一层通用命名，不引入第二套账本；③ 它连 MCP 都写了约定，说明 [tools-and-extensions.md §1.1](../concepts/tools-and-extensions.md#_1-1-mcp-连接生命周期-工具发现、路由与调用) 的 MCP 调用要一并纳入 trace 口径。
 - **官方链接**：GitHub: https://github.com/open-telemetry/semantic-conventions-genai
 
 #### 4.26 execpolicy 与 Spec Kit（策略与规约即代码）
@@ -1428,7 +1428,7 @@ flowchart TD
 - **编辑与变更策略**：Spec Kit 的产物是规约与任务清单，落码由被适配的 agent 完成。
 - **工具与扩展**：Spec Kit 适配多家 agent；execpolicy 是策略层组件。
 - **权限 · 审批 · 沙箱**：execpolicy 就是审批层的一个实现样本：三态 + fail-closed，策略与代码分离、可独立测试。
-- **值得借鉴的具体机制**：① 它是「高风险操作的显式审批不能只靠 prompt 约束」这条硬约束的公开参考实现，直接支撑 ADR-8 与 [security.md §4](./security.md#_4-命令执行层)：命令判定必须 fail-closed，未匹配即拒绝，而不是默认放行再补日志；② 规则自带 `match` / `not_match` 用例，把权限策略变成可测试对象，mod-agent 的策略层应按 ADR-8 单独跑一组策略用例，与 [architecture.md §5](./architecture.md#_5-代码仓库结构) 的契约测试并列；③ 「规约即接口」正在成为独立工具品类：Spec Kit 与本页 §2.12 Kiro 的规约三件套同源，mod-agent 的计划文件（[agent-loop.md §3.2](./agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项)）是同一趋势里的最小实现。
+- **值得借鉴的具体机制**：① 它是「高风险操作的显式审批不能只靠 prompt 约束」这条硬约束的公开参考实现，直接支撑 ADR-8 与 [security.md §4](../security.md#_4-命令执行层)：命令判定必须 fail-closed，未匹配即拒绝，而不是默认放行再补日志；② 规则自带 `match` / `not_match` 用例，把权限策略变成可测试对象，mod-agent 的策略层应按 ADR-8 单独跑一组策略用例，与 [architecture.md §5](../development/architecture.md#_5-代码仓库结构) 的契约测试并列；③ 「规约即接口」正在成为独立工具品类：Spec Kit 与本页 §2.12 Kiro 的规约三件套同源，mod-agent 的计划文件（[agent-loop.md §3.2](../concepts/agent-loop.md#_3-2-plan-mode-的落地-只读契约-计划文件-审批四选项)）是同一趋势里的最小实现。
 - **官方链接**：GitHub: https://github.com/openai/codex ｜ https://github.com/github/spec-kit
 
 ---
@@ -1439,22 +1439,22 @@ flowchart TD
 
 ### 5.0 机制 → 来源 → mod-agent 落点（映射总表）
 
-| 机制（可直接借鉴）                                | 最典型的来源                                                                                   | 对应 mod-agent 文档 / ADR                                                                                                                                                                       |
-| ------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 项目记忆文件（CLAUDE.md / GEMINI.md / AGENTS.md） | Claude Code、Gemini CLI、OpenCode、AGENTS.md 标准                                              | [context-engineering.md §1](./context-engineering.md#_1-不要只做向量-rag)–[§2](./context-engineering.md#_2-仓库启动扫描-repoprofile)、[data-and-events.md §4](./data-and-events.md#_4-长期记忆) |
-| 三档自主程度旋钮                                  | Codex CLI（sandbox_mode × approval_policy）、OpenCode（plan/build）、Copilot（Plan/Agent/Ask） | [tools-and-extensions.md §5](./tools-and-extensions.md#_5-人工审批策略)、[architecture.md](./architecture.md) ADR-8、[security.md §4](./security.md#_4-命令执行层)                              |
-| 每次改动落 Git，可回滚                            | Aider（每改自动 commit）、Cline/Roo/Kilo（checkpoint）、v0（自动分支永不碰 main）              | [code-editing.md §3](./code-editing.md#_3-工作区隔离与用户变更保护)、[data-and-events.md §2](./data-and-events.md#_2-持久化表-sqlite)                                                           |
-| 沙箱与网络默认关闭                                | Codex/Gemini CLI、Devin（VM+域名过滤）、Copilot 云端（Actions 默认不跑）                       | [security.md §3](./security.md#_3-沙箱基线)                                                                                                                                                     |
-| Repo Map + LSP 喂符号                             | Aider（repo map）、OpenCode/Crush/Qwen（LSP）、AutoCodeRover（AST）                            | [context-engineering.md §1](./context-engineering.md#_1-不要只做向量-rag)、[§3](./context-engineering.md#_3-索引结构与刷新)、ADR-4                                                              |
-| 分层定位而非开放式乱翻                            | Agentless（文件→类→函数三级）、Moatless（search loop）                                         | [context-engineering.md §1](./context-engineering.md#_1-不要只做向量-rag)                                                                                                                       |
-| 事件溯源（append-only）                           | OpenHands（EventStream）                                                                       | [data-and-events.md §1](./data-and-events.md#_1-eventstream-事件模型)、ADR-2                                                                                                                    |
-| 检查点持久化、断点续跑                            | LangGraph（checkpointer/durable execution）、Mastra（HITL storage）、Gemini（checkpointing）   | [agent-loop.md §5](./agent-loop.md#_5-停止与恢复语义)、ADR-5                                                                                                                                    |
-| 子代理独立上下文、只回摘要                        | Claude Code（Task）、Roo（Boomerang）、Zed（Parallel Agents）、OpenAI Agents SDK（handoff）    | [verification-and-multiagent.md §5](./verification-and-multiagent.md#_5-多-agent-策略)、ADR-1                                                                                                   |
-| 人在环上的审批点                                  | Copilot（Plan 只读）、Factory（默认只读）、Kilo（细粒度权限）、Google ADK（Tool Confirmation） | [tools-and-extensions.md §5](./tools-and-extensions.md#_5-人工审批策略)、[agent-loop.md §1](./agent-loop.md#_1-任务状态机)                                                                      |
-| Skills / Markdown 指令包                          | Claude Code、Gemini extensions、Goose recipes、Factory Custom Droids                           | [tools-and-extensions.md §6](./tools-and-extensions.md#_6-skills-·-工程流程复用)                                                                                                                |
-| 多 provider 网关 + 复用订阅                       | OpenAI Agents SDK（provider-agnostic）、Goose/Zed（ACP）、Mastra（40+ 路由）                   | [model-gateway.md](./model-gateway.md)、ADR-6                                                                                                                                                   |
-| headless / CI 模式                                | Gemini CLI（`-p --output-format json`）、Continue `cn -p`、Cline headless、`droid exec`        | [architecture.md](./architecture.md) ADR-7、[roadmap.md](./roadmap.md)                                                                                                                          |
-| 协议互操作                                        | MCP（接工具）、A2A（连 agent）、ACP（挂编辑器）、AGENTS.md（读规则）                           | [tools-and-extensions.md](./tools-and-extensions.md)、[architecture.md §4](./architecture.md#_4-技术选型)                                                                                       |
+| 机制（可直接借鉴）                                | 最典型的来源                                                                                   | 对应 mod-agent 文档 / ADR                                                                                                                                                                                                     |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 项目记忆文件（CLAUDE.md / GEMINI.md / AGENTS.md） | Claude Code、Gemini CLI、OpenCode、AGENTS.md 标准                                              | [context-engineering.md §1](../concepts/context-engineering.md#_1-不要只做向量-rag)–[§2](../concepts/context-engineering.md#_2-仓库启动扫描-repoprofile)、[data-and-events.md §4](../concepts/data-and-events.md#_4-长期记忆) |
+| 三档自主程度旋钮                                  | Codex CLI（sandbox_mode × approval_policy）、OpenCode（plan/build）、Copilot（Plan/Agent/Ask） | [tools-and-extensions.md §5](../concepts/tools-and-extensions.md#_5-人工审批策略)、[architecture.md](../development/architecture.md) ADR-8、[security.md §4](../security.md#_4-命令执行层)                                    |
+| 每次改动落 Git，可回滚                            | Aider（每改自动 commit）、Cline/Roo/Kilo（checkpoint）、v0（自动分支永不碰 main）              | [code-editing.md §3](../concepts/code-editing.md#_3-工作区隔离与用户变更保护)、[data-and-events.md §2](../concepts/data-and-events.md#_2-持久化表-sqlite)                                                                     |
+| 沙箱与网络默认关闭                                | Codex/Gemini CLI、Devin（VM+域名过滤）、Copilot 云端（Actions 默认不跑）                       | [security.md §3](../security.md#_3-沙箱基线)                                                                                                                                                                                  |
+| Repo Map + LSP 喂符号                             | Aider（repo map）、OpenCode/Crush/Qwen（LSP）、AutoCodeRover（AST）                            | [context-engineering.md §1](../concepts/context-engineering.md#_1-不要只做向量-rag)、[§3](../concepts/context-engineering.md#_3-索引结构与刷新)、ADR-4                                                                        |
+| 分层定位而非开放式乱翻                            | Agentless（文件→类→函数三级）、Moatless（search loop）                                         | [context-engineering.md §1](../concepts/context-engineering.md#_1-不要只做向量-rag)                                                                                                                                           |
+| 事件溯源（append-only）                           | OpenHands（EventStream）                                                                       | [data-and-events.md §1](../concepts/data-and-events.md#_1-eventstream-事件模型)、ADR-2                                                                                                                                        |
+| 检查点持久化、断点续跑                            | LangGraph（checkpointer/durable execution）、Mastra（HITL storage）、Gemini（checkpointing）   | [agent-loop.md §5](../concepts/agent-loop.md#_5-停止与恢复语义)、ADR-5                                                                                                                                                        |
+| 子代理独立上下文、只回摘要                        | Claude Code（Task）、Roo（Boomerang）、Zed（Parallel Agents）、OpenAI Agents SDK（handoff）    | [verification-and-multiagent.md §5](../concepts/verification-and-multiagent.md#_5-多-agent-策略)、ADR-1                                                                                                                       |
+| 人在环上的审批点                                  | Copilot（Plan 只读）、Factory（默认只读）、Kilo（细粒度权限）、Google ADK（Tool Confirmation） | [tools-and-extensions.md §5](../concepts/tools-and-extensions.md#_5-人工审批策略)、[agent-loop.md §1](../concepts/agent-loop.md#_1-任务状态机)                                                                                |
+| Skills / Markdown 指令包                          | Claude Code、Gemini extensions、Goose recipes、Factory Custom Droids                           | [tools-and-extensions.md §6](../concepts/tools-and-extensions.md#_6-skills-·-工程流程复用)                                                                                                                                    |
+| 多 provider 网关 + 复用订阅                       | OpenAI Agents SDK（provider-agnostic）、Goose/Zed（ACP）、Mastra（40+ 路由）                   | [model-gateway.md](../concepts/model-gateway.md)、ADR-6                                                                                                                                                                       |
+| headless / CI 模式                                | Gemini CLI（`-p --output-format json`）、Continue `cn -p`、Cline headless、`droid exec`        | [architecture.md](../development/architecture.md) ADR-7、[roadmap.md](../roadmap.md)                                                                                                                                          |
+| 协议互操作                                        | MCP（接工具）、A2A（连 agent）、ACP（挂编辑器）、AGENTS.md（读规则）                           | [tools-and-extensions.md](../concepts/tools-and-extensions.md)、[architecture.md §4](../development/architecture.md#_4-技术选型)                                                                                              |
 
 ### 5.1 自主程度：把「信任」做成显式三档旋钮，而不是写死
 
@@ -1462,16 +1462,16 @@ Codex CLI 现行做法是把「能改哪」和「要不要问」拆成两个正�
 
 > 示意场景：你让它把登录页改成暗色主题。只读档会先给出一份清单，列明要改 `Login.tsx`、`theme.css` 两个文件、动哪几行，一个字节都不落盘；自动改文件档会直接改这两个文件，但每条 git 命令、每次 `npm run` 都停下来问你；全自动档会连续完成改文件、跑测试、提交，且只在你事先授权的沙箱目录里操作，碰不到别处。
 
-> **对 mod-agent**：现有的任务模式（[overview.md](./overview.md)）与 [tools-and-extensions.md §5](./tools-and-extensions.md#_5-人工审批策略) 审批表应显式固化成三档（建议只读 / 改文件自动 / 命令与网络仍审批 / 全自动沙箱），并让每档映射到工具白名单与沙箱网络策略。关键是让只读档在代码层面就不注册写工具（Factory 与 Copilot 的做法），而不是靠 prompt 约束。对应 ADR-8（Policy 独立判定）。
+> **对 mod-agent**：现有的任务模式（[overview.md](../guide/overview.md)）与 [tools-and-extensions.md §5](../concepts/tools-and-extensions.md#_5-人工审批策略) 审批表应显式固化成三档（建议只读 / 改文件自动 / 命令与网络仍审批 / 全自动沙箱），并让每档映射到工具白名单与沙箱网络策略。关键是让只读档在代码层面就不注册写工具（Factory 与 Copilot 的做法），而不是靠 prompt 约束。对应 ADR-8（Policy 独立判定）。
 
 ### 5.2 沙箱与权限：业界最狠的安全设计都在「默认拒绝」和「凭证隔离」
 
-- Copilot 云端代理提的 PR 永远是 draft、触发者不能自己批准、而且它 push 后 GitHub Actions 默认不自动跑，因为它可能改 `.github/workflows/` 窃取密钥。这与 [security.md §2](./security.md#_2-关键实证-为什么防护必须落框架层) 记录的 Clinejection / RoguePilot 真实事件完全同构。
+- Copilot 云端代理提的 PR 永远是 draft、触发者不能自己批准、而且它 push 后 GitHub Actions 默认不自动跑，因为它可能改 `.github/workflows/` 窃取密钥。这与 [security.md §2](../security.md#_2-关键实证-为什么防护必须落框架层) 记录的 Clinejection / RoguePilot 真实事件完全同构。
 - Devin 用云端隔离 VM + OS 级进程沙箱 + 域名级网络过滤（allow/deny list），工作区每次会话重置。
-- **Claude Code 真实漏洞**：Bash 做了沙箱但 Read 工具没做，结果能读 `/proc/self/environ` 偷 `ANTHROPIC_API_KEY`，环境变量脱敏必须覆盖所有工具路径（[security.md §2](./security.md#_2-关键实证-为什么防护必须落框架层) 已收录，Codex 等 CLI 也用同样的环境 scrub 思路）。
-- Kilo Code 把权限分成四类各自配 ask/auto：改文件（高风险）/ 跑白名单命令（高）/ 浏览器（中）/ MCP（中高），还单独有一档重复失败死循环（doom_loop）检测，与 [agent-loop.md §6](./agent-loop.md#_6-预算与循环防护) 的 stuck 判定是同一个设计。
+- **Claude Code 真实漏洞**：Bash 做了沙箱但 Read 工具没做，结果能读 `/proc/self/environ` 偷 `ANTHROPIC_API_KEY`，环境变量脱敏必须覆盖所有工具路径（[security.md §2](../security.md#_2-关键实证-为什么防护必须落框架层) 已收录，Codex 等 CLI 也用同样的环境 scrub 思路）。
+- Kilo Code 把权限分成四类各自配 ask/auto：改文件（高风险）/ 跑白名单命令（高）/ 浏览器（中）/ MCP（中高），还单独有一档重复失败死循环（doom_loop）检测，与 [agent-loop.md §6](../concepts/agent-loop.md#_6-预算与循环防护) 的 stuck 判定是同一个设计。
 
-> **对 mod-agent**：这三条应直接进安全验收：① 改 CI/CD 与锁文件的动作单独高风险级（[code-editing.md §4](./code-editing.md#_4-变更规模与范围保护) 已有）；② 所有工具（不止 shell）都过环境脱敏与路径边界；③ 网络默认关闭、按域名放行（[security.md §3](./security.md#_3-沙箱基线)、[§5](./security.md#_5-网络、密钥与外部数据) 已覆盖，落地时把 Devin 的域名过滤代理和 Copilot 的 workflow 不自动跑当测试用例）。
+> **对 mod-agent**：这三条应直接进安全验收：① 改 CI/CD 与锁文件的动作单独高风险级（[code-editing.md §4](../concepts/code-editing.md#_4-变更规模与范围保护) 已有）；② 所有工具（不止 shell）都过环境脱敏与路径边界；③ 网络默认关闭、按域名放行（[security.md §3](../security.md#_3-沙箱基线)、[§5](../security.md#_5-网络、密钥与外部数据) 已覆盖，落地时把 Devin 的域名过滤代理和 Copilot 的 workflow 不自动跑当测试用例）。
 
 ### 5.3 变更管理：每一步都落 Git，回滚要廉价
 
@@ -1483,54 +1483,54 @@ Codex CLI 现行做法是把「能改哪」和「要不要问」拆成两个正�
 
 > 示意场景：AI 帮你改了四处代码。最糟的是一次全改完，你回头发现第三处改错了，却定位不到是哪次改动。Aider 那种每改一处自动 commit 一次的做法，等于把工作切成四小步贴好标签：用 `git log` 看到"改了登录表单""改了校验规则"，哪步不对就 `git revert` 哪步，别的改动不受牵连。
 
-> **对 mod-agent**：[code-editing.md §3](./code-editing.md#_3-工作区隔离与用户变更保护) 的 worktree + shadow commit 与 [data-and-events.md](./data-and-events.md) 的 `task_checkpoints` 已覆盖第 2、3 档；MVP 可先按 Aider 的做法覆盖第 1 档（改动即 commit，零成本获得审计与回滚）。云端/团队阶段（[roadmap.md](./roadmap.md) Phase 5）应直接采用 v0 的分支命名规则 + 禁推 main 和 Copilot 的 draft + 不自批，作为 PR 产物硬约束。
+> **对 mod-agent**：[code-editing.md §3](../concepts/code-editing.md#_3-工作区隔离与用户变更保护) 的 worktree + shadow commit 与 [data-and-events.md](../concepts/data-and-events.md) 的 `task_checkpoints` 已覆盖第 2、3 档；MVP 可先按 Aider 的做法覆盖第 1 档（改动即 commit，零成本获得审计与回滚）。云端/团队阶段（[roadmap.md](../roadmap.md) Phase 5）应直接采用 v0 的分支命名规则 + 禁推 main 和 Copilot 的 draft + 不自批，作为 PR 产物硬约束。
 
 ### 5.4 代码库理解：不要让 agent 开放式乱翻，要「喂得准」
 
-- Aider 的 Repo Map 用 tree-sitter 抽出哪些文件里有哪些符号的地图（默认约 1k token），这正是 [context-engineering.md §3](./context-engineering.md#_3-索引结构与刷新) 的方案。
+- Aider 的 Repo Map 用 tree-sitter 抽出哪些文件里有哪些符号的地图（默认约 1k token），这正是 [context-engineering.md §3](../concepts/context-engineering.md#_3-索引结构与刷新) 的方案。
 - OpenCode / Crush / Qwen Code 都内置了 LSP：把编辑器语言服务器的定义/引用/诊断直接提供给模型，比纯文本 grep 更准。
 - AutoCodeRover 在 AST 上按类/方法做结构感知检索，有测试时还做统计故障定位；Agentless 强制分层定位（文件 → 类/函数 → 编辑点），把开放式探索变成确定性流水线。
 - Moatless 的信条是工具优先于推理：与其让模型凭空推理，不如造好检索工具，把对的上下文放进 prompt。
 
-> **对 mod-agent**：验证了 ADR-4（词法 + 符号 + 关系混合检索，不纯靠向量）。落地优先级建议：ripgrep → tree-sitter repo map（Aider 已验证的最低成本高收益项）→ LSP/TS Compiler API 诊断（OpenCode/Crush 验证了 LSP 对 CLI agent 同样有效）→ 语义检索兜底。Agentless 的分层定位可固化为 [verification-and-multiagent.md](./verification-and-multiagent.md) 里 Repository Analyst 子代理的标准输出结构。
+> **对 mod-agent**：验证了 ADR-4（词法 + 符号 + 关系混合检索，不纯靠向量）。落地优先级建议：ripgrep → tree-sitter repo map（Aider 已验证的最低成本高收益项）→ LSP/TS Compiler API 诊断（OpenCode/Crush 验证了 LSP 对 CLI agent 同样有效）→ 语义检索兜底。Agentless 的分层定位可固化为 [verification-and-multiagent.md](../concepts/verification-and-multiagent.md) 里 Repository Analyst 子代理的标准输出结构。
 
 ### 5.5 状态与事件：长任务的底气来自「事件溯源 + 检查点 + 可恢复」
 
-- OpenHands 的 EventStream 把所有 action/observation 记成 append-only 事件，可 replay/condense/audit，与 [data-and-events.md §1](./data-and-events.md#_1-eventstream-事件模型)、ADR-2 完全一致。
+- OpenHands 的 EventStream 把所有 action/observation 记成 append-only 事件，可 replay/condense/audit，与 [data-and-events.md §1](../concepts/data-and-events.md#_1-eventstream-事件模型)、ADR-2 完全一致。
 - LangGraph 把持久化执行（durable execution）+ checkpointer 做成框架地基，失败后从断点续跑；Mastra 的 HITL 挂起/恢复完全依赖 storage 记住执行状态；OpenAI Agents SDK 用 Session 自动管历史、用 Tracing 内建调试。
 - Gemini CLI 有会话 checkpointing；Crush/Qwen 的 `serve` 模式让 agent 变成可被多端连接的常驻后端，天然支持断线恢复。
 
 > 示意场景：一个要跑二十分钟的长任务，改五个文件、跑两轮测试、中间还停下来问你这个文件要不要也改。做到第 7 步时电脑死机了。有检查点/事件日志的做法是：重启后从第 8 步接着跑，而不是从第一步重来；也能翻事件日志查刚才测试为什么失败。
 
-> **对 mod-agent**：[agent-loop.md §5](./agent-loop.md#_5-停止与恢复语义) 的 Pause/Resume 语义与 data-and-events 的 SQLite 检查点就是这一层；实现时可以拿 LangGraph 的 checkpointer 语义做对照测试（恢复后不重复发起外部副作用、审批与参数 hash 绑定），但按 ADR-1/ADR-2，状态机与事件日志必须留在自己手里，不把业务状态交给框架。
+> **对 mod-agent**：[agent-loop.md §5](../concepts/agent-loop.md#_5-停止与恢复语义) 的 Pause/Resume 语义与 data-and-events 的 SQLite 检查点就是这一层；实现时可以拿 LangGraph 的 checkpointer 语义做对照测试（恢复后不重复发起外部副作用、审批与参数 hash 绑定），但按 ADR-1/ADR-2，状态机与事件日志必须留在自己手里，不把业务状态交给框架。
 
 ### 5.6 子代理：值得做，但必须「独立上下文 + 只读默认 + 只回摘要」
 
 Claude Code 的 Agent 子代理、Roo 的 Boomerang（派发-回收）、Cursor 的 Project 协调 agent、Zed 的 Parallel Agents（每线程独立上下文）、Goose 的一次性 subagent、OpenAI Agents SDK 的 handoff、Google ADK 的 Task API、Factory 的 Missions（多 Droid 并行）：所有成熟产品都有子代理，但用法高度一致：
 
-- 子代理跑独立上下文窗口，高噪声操作在里面做，只回 1–2k token 摘要（正是 [verification-and-multiagent.md §5.4](./verification-and-multiagent.md#_5-4-交接与隔离) 的约定）；
+- 子代理跑独立上下文窗口，高噪声操作在里面做，只回 1–2k token 摘要（正是 [verification-and-multiagent.md §5.4](../concepts/verification-and-multiagent.md#_5-4-交接与隔离) 的约定）；
 - 分析型子代理（Roo 的 Architect、OpenCode 的 plan、Copilot 的 Plan agent）默认只读 + 工具白名单；
 - 并行写文件用独立 worktree 隔离（Cursor 云端 agent、Kilo Cloud Agent、Zed 都这样）。
 
-> **对 mod-agent**：这与 ADR-1（单主循环 + 受控派生）一致。反面教材同样要记：MetaGPT 的多角色 SOP 与 AutoGen 的自由对话组群在实证里约 44% 的失败源于跨 agent 不一致（[research.md §4](./research.md#_4-核心架构范式)–[§5](./research.md#_5-典型失败模式)）。所以 MVP 坚持单 agent，子代理只在 [verification-and-multiagent.md §5.3](./verification-and-multiagent.md#_5-3-何时引入子-agent) 列的四个只读分析角色上开放，且并行写必须 worktree 隔离。
+> **对 mod-agent**：这与 ADR-1（单主循环 + 受控派生）一致。反面教材同样要记：MetaGPT 的多角色 SOP 与 AutoGen 的自由对话组群在实证里约 44% 的失败源于跨 agent 不一致（[research.md §4](../research.md#_4-核心架构范式)–[§5](../research.md#_5-典型失败模式)）。所以 MVP 坚持单 agent，子代理只在 [verification-and-multiagent.md §5.3](../concepts/verification-and-multiagent.md#_5-3-何时引入子-agent) 列的四个只读分析角色上开放，且并行写必须 worktree 隔离。
 
 ### 5.7 Skills / 扩展：用「Markdown + 目录约定」降低扩展门槛
 
 Claude Code 的 Skills（`.claude/skills/<name>/SKILL.md`）+ 斜杠命令 + hooks、Gemini 的 extensions（`gemini extensions install`）、Goose 的 recipes（研究→计划→实现的可导入配方）、Windsurf 的 Workflows（把重复轨迹存成模板）、Factory 的 Custom Droids（`.factory/droids/` 下 YAML frontmatter 的 Markdown 定义子代理）。共同规律是：扩展包就是一个带规范 frontmatter 的文件夹，用 Markdown 写流程，不需要写代码。
 
-> **对 mod-agent**：[tools-and-extensions.md §6](./tools-and-extensions.md#_6-skills-·-工程流程复用) 的 `.agent/skills/<name>/SKILL.md` 结构已经符合这条路线。补强两点：① 给 Skill 加类似 Factory Droid 的工具权限声明 frontmatter（Skill 文本建议权限，Policy 强制，[tools-and-extensions.md §6](./tools-and-extensions.md#_6-skills-·-工程流程复用) 已明确安全约束不能只写在 Skill 文本里）；② 像 Windsurf Workflows 一样支持把一次成功的实际操作轨迹沉淀成 Skill，这是技能库低成本扩张的来源。
+> **对 mod-agent**：[tools-and-extensions.md §6](../concepts/tools-and-extensions.md#_6-skills-·-工程流程复用) 的 `.agent/skills/<name>/SKILL.md` 结构已经符合这条路线。补强两点：① 给 Skill 加类似 Factory Droid 的工具权限声明 frontmatter（Skill 文本建议权限，Policy 强制，[tools-and-extensions.md §6](../concepts/tools-and-extensions.md#_6-skills-·-工程流程复用) 已明确安全约束不能只写在 Skill 文本里）；② 像 Windsurf Workflows 一样支持把一次成功的实际操作轨迹沉淀成 Skill，这是技能库低成本扩张的来源。
 
 ### 5.8 模型接入：BYOK 是开源门票，模型网关还要管「订阅复用」与「可观测」
 
 开源世界（Aider、Cline、Kilo、OpenCode、Crush、Mastra、Pydantic AI）几乎全部模型无关；更巧的是 Goose 和 Zed 通过 ACP 直接复用用户已有的 Claude/ChatGPT/Gemini 订阅，不重复造计费。OpenAI Agents SDK 用 LiteLLM 接 100+ 模型，Pydantic AI 换模型只改一个字符串，Mastra 统一路由 40+ provider。
 
-> **对 mod-agent**：[model-gateway.md](./model-gateway.md) 与 ADR-6 方向正确。实现时多覆盖两条：① 除了 API key 模式，预留外部 agent 后端 / 订阅 OAuth 适配位（ACP 模式，Qwen Code 的 `qwen serve` 也证明把自己当编码后端暴露给别的 agent 会成为需求）；② 网关层统一输出 token/成本用量（Kilo 的成本护栏、Devin 的 ACU 都建立在用量可计量上），供给 [observability-evaluation.md](./observability-evaluation.md)。
+> **对 mod-agent**：[model-gateway.md](../concepts/model-gateway.md) 与 ADR-6 方向正确。实现时多覆盖两条：① 除了 API key 模式，预留外部 agent 后端 / 订阅 OAuth 适配位（ACP 模式，Qwen Code 的 `qwen serve` 也证明把自己当编码后端暴露给别的 agent 会成为需求）；② 网关层统一输出 token/成本用量（Kilo 的成本护栏、Devin 的 ACU 都建立在用量可计量上），供给 [observability-evaluation.md](../concepts/observability-evaluation.md)。
 
 ### 5.9 headless 与 CI：CLI agent 必须能「不渲染、跑到底、吐结构化结果」
 
 Gemini CLI 的 `gemini -p "..." --output-format json/stream-json`、Continue 的 `cn -p`、Cline 的 headless CLI、OpenAI Codex 与 Qwen 的非交互模式、Droid 的 `droid exec` 跑在 CI/CD。所有 CLI agent 都同时提供交互式 TUI 和无人值守的 headless 模式，且能输出机器可读的 JSON 事件流。
 
-> **对 mod-agent**：ADR-7 的 CLI-first 应在 MVP 就把 `--print / --output-format json` 作为一等公民（与 [data-and-events.md](./data-and-events.md) 的事件序列天然对应：事件流直接序列化成 stream-json），这样 GitHub Action、git hook、定时任务都能调用，不需要等 Web 阶段。
+> **对 mod-agent**：ADR-7 的 CLI-first 应在 MVP 就把 `--print / --output-format json` 作为一等公民（与 [data-and-events.md](../concepts/data-and-events.md) 的事件序列天然对应：事件流直接序列化成 stream-json），这样 GitHub Action、git hook、定时任务都能调用，不需要等 Web 阶段。
 
 ### 5.10 协议层：MCP 接工具、A2A 连 agent、ACP 挂编辑器、AGENTS.md 读规则
 
@@ -1539,13 +1539,13 @@ Gemini CLI 的 `gemini -p "..." --output-format json/stream-json`、Continue 的
 - ACP（Zed 主推）让编辑器把 Claude Code/Codex/Gemini/Cline 等 CLI agent 当外部后端挂入。
 - AGENTS.md（Linux 基金会 AAIF 托管的开放约定）是给 agent 看的 README，规则就近覆盖、支持嵌套，已被 Cursor、Codex、Gemini CLI、Copilot、Aider、Zed 等共同支持。
 
-> **对 mod-agent**：① MCP 作为外部工具唯一标准（[tools-and-extensions.md](./tools-and-extensions.md) 已定）；② 项目记忆文件直接采用 AGENTS.md 命名与就近覆盖规则（而非自造 `.modagent.md`），让用户跨工具复用（[data-and-events.md §4](./data-and-events.md#_4-长期记忆) 已是这个方向，可显式声明兼容 AGENTS.md 与 CLAUDE.md）；③ A2A/ACP 不进 MVP，但 Model Gateway 与事件流设计应保持清晰边界：未来可被 Zed/其它 agent 经 ACP 调用、可经 A2A 互派任务。
+> **对 mod-agent**：① MCP 作为外部工具唯一标准（[tools-and-extensions.md](../concepts/tools-and-extensions.md) 已定）；② 项目记忆文件直接采用 AGENTS.md 命名与就近覆盖规则（而非自造 `.modagent.md`），让用户跨工具复用（[data-and-events.md §4](../concepts/data-and-events.md#_4-长期记忆) 已是这个方向，可显式声明兼容 AGENTS.md 与 CLAUDE.md）；③ A2A/ACP 不进 MVP，但 Model Gateway 与事件流设计应保持清晰边界：未来可被 Zed/其它 agent 经 ACP 调用、可经 A2A 互派任务。
 
 ### 5.11 流水线派的启示：不是所有任务都需要 agent 循环
 
 Agentless 用分层定位 → 多候选补丁采样 → 测试重排选最优的固定流水线，以自报 \$0.70/issue 的成本在 SWE-bench Lite 上拿到 32.00%，与重型 agent 同档；AutoCodeRover 的结构检索 + 两阶段生成同样便宜可靠；smol developer 的 `plan → 列文件 → 逐文件生成` 只有几百行。它们证明：对边界清晰、有测试信号的任务，确定性流水线比自由 ReAct 更可控、更便宜。
 
-> **对 mod-agent**：[agent-loop.md](./agent-loop.md) 的主循环里可以把确定性环节固化成子流程（验证流水线 [verification-and-multiagent.md §1](./verification-and-multiagent.md#_1-验证流水线) 已经是流水线思想）；多候选补丁 + 测试重排值得作为修复阶段的一个可选策略（同一 bug 生成 2–3 个补丁，按测试结果选），而不是单条贪心路径走到底。
+> **对 mod-agent**：[agent-loop.md](../concepts/agent-loop.md) 的主循环里可以把确定性环节固化成子流程（验证流水线 [verification-and-multiagent.md §1](../concepts/verification-and-multiagent.md#_1-验证流水线) 已经是流水线思想）；多候选补丁 + 测试重排值得作为修复阶段的一个可选策略（同一 bug 生成 2–3 个补丁，按测试结果选），而不是单条贪心路径走到底。
 
 ### 5.12 选型与合规教训：活跃度与许可证是硬约束
 
@@ -1556,7 +1556,7 @@ Agentless 用分层定位 → 多候选补丁采样 → 测试重排选最优的
 - AutoCodeRover 是 Sonar 源码可用许可（非商业竞争性用途）、Crush 是 FSL-1.1-MIT（限期后转 MIT）、Claude Code 是自定义源码许可、Mastra 是双许可。源码可见的项目未必是 OSI 开源，合规上必须逐项目核对 LICENSE；
 - OpenCode 迁到 anomalyco、Goose 交给 Linux 基金会 AAIF、OpenHands 改名迁组织、MetaGPT/AutoCodeRover/gpt-engineer 都换过 GitHub slug。引用仓库地址时用会自动跳转的规范 URL，并定期复核。
 
-> **对 mod-agent**：这是 [references.md](./references.md) 的维护纪律，也是 [roadmap.md](./roadmap.md) 选型阶段的检查项：每个依赖记录许可证 / 最近提交 / 归档状态 / 替代方案，锁文件固定版本（[architecture.md §5](./architecture.md#_5-代码仓库结构)已要求 SDK 版本锁死与契约测试）。
+> **对 mod-agent**：这是 [references.md](./references.md) 的维护纪律，也是 [roadmap.md](../roadmap.md) 选型阶段的检查项：每个依赖记录许可证 / 最近提交 / 归档状态 / 替代方案，锁文件固定版本（[architecture.md §5](../development/architecture.md#_5-代码仓库结构)已要求 SDK 版本锁死与契约测试）。
 
 ### 5.13 定稿之后的两条追加实证
 
@@ -1564,11 +1564,11 @@ Agentless 用分层定位 → 多候选补丁采样 → 测试重排选最优的
 
 ① 沙箱结实 ≠ agent 出不来。Pillar Security 在 Cursor / Codex CLI / Gemini CLI / Antigravity 四款上复现 7 个绕过：agent 全程遵守规则待在沙箱里，只是写了一个文件，沙箱外某个受信任程序（Python 扩展、Git 集成、VS Code 任务、hook 引擎）稍后读/执行它，逃逸自行完成。四种失败模式：denylist 跟不上操作系统、工作区配置其实就是可执行代码、"安全"命令白名单只信命令名不信参数、特权本地守护进程在沙箱外。
 
-- **对 mod-agent**：这条直接支撑 [security.md §3.2](./security.md#_3-2-「沙箱没被打破-人却出来了」-2026-年最值得记住的一次实证)：沙箱的边界要按「agent 写出去的文件会被谁读」来划，不按「agent 进程能碰什么」划。命令白名单必须连参数一起判。
+- **对 mod-agent**：这条直接支撑 [security.md §3.2](../security.md#_3-2-「沙箱没被打破-人却出来了」-2026-年最值得记住的一次实证)：沙箱的边界要按「agent 写出去的文件会被谁读」来划，不按「agent 进程能碰什么」划。命令白名单必须连参数一起判。
 
 ② 多 Agent 从"别做"变成"这样做"。Cognition 2025-06 主张默认排除多 agent，十个月后给出反转后的形态：多个 agent 贡献判断，但写入保持单线程。实测其审查 agent 在自家 coding agent 写的 PR 上平均抓到 2 个 bug（约 58% 严重级），且编码方与审查方不共享上下文时效果最好。
 
-- **对 mod-agent**：直接落到 [verification-and-multiagent.md §5.7](./verification-and-multiagent.md#_5-7-2026-年的反转-多-agent-从「别做」到「这样做」)：`Patch Reviewer` 子代理默认不给它编码过程的上下文，只给任务与验收标准。
+- **对 mod-agent**：直接落到 [verification-and-multiagent.md §5.7](../concepts/verification-and-multiagent.md#_5-7-2026-年的反转-多-agent-从「别做」到「这样做」)：`Patch Reviewer` 子代理默认不给它编码过程的上下文，只给任务与验收标准。
 
 > 两条合起来说的是同一件事：边界要画在信息流上。沙箱那条说写出去的文件是边界的一部分，多 agent 那条说共享的上下文是边界的一部分。
 

@@ -12,7 +12,7 @@
 | 定时 / 自排程续跑 | `/loop [interval/dynamic] <任务>` | 「下一轮什么时候再跑？」   | 无人值守下重复执行、失控堆积   |
 | 动作自动批准      | 权限模式 `auto`（Auto Mode）      | 「这个动作要不要先问人？」 | 把危险动作放过去               |
 
-> 与 [security.md §3](./security.md#_3-沙箱基线) 的关系：那一篇讲的是静态放权档位（`--auto low/medium/high` 把哪些操作预批为 allow）和黑白名单；本篇讲的是动态自治，也就是目标级的停止判断、循环的时间调度、以及对规则没命中、本该弹框的动作由分类器实时裁决。静态档位决定哪些操作不用问，Auto Mode 处理剩下需要问的操作。
+> 与 [security.md §3](../security.md#_3-沙箱基线) 的关系：那一篇讲的是静态放权档位（`--auto low/medium/high` 把哪些操作预批为 allow）和黑白名单；本篇讲的是动态自治，也就是目标级的停止判断、循环的时间调度、以及对规则没命中、本该弹框的动作由分类器实时裁决。静态档位决定哪些操作不用问，Auto Mode 处理剩下需要问的操作。
 
 ## 1. 目标追达：/goal
 
@@ -136,7 +136,7 @@ dynamic 模式临时给 agent 挂上一个 `schedule_wakeup` 工具，它只在 
 
 - 以 headless 模式运行，把每轮的关键动作、裁决、等待时间写进结构化日志（见 [observability-evaluation.md](./observability-evaluation.md)），不只打到终端；
 - 结束时产出一份退出报告：跑了几轮、每轮做了什么、最终状态、是否达成、花了多少；
-- 无人值守场景应套用 [security.md §3](./security.md#_3-沙箱基线) 的最小面原则（参考 Claude Code `--bare`）：不静默加载仓库自带的 MCP / hooks / skills，收窄凭证面。
+- 无人值守场景应套用 [security.md §3](../security.md#_3-沙箱基线) 的最小面原则（参考 Claude Code `--bare`）：不静默加载仓库自带的 MCP / hooks / skills，收窄凭证面。
 
 ### 2.4 真实 Claude Code 证据：解析三规则、CronCreate、ScheduleWakeup
 
@@ -204,11 +204,11 @@ Routines 与 `/schedule` 的核心差别是事件驱动：`on pull_request.opene
 - API 触发走 `POST /v1/routines/<id>/run`，鉴权用长期 token（`claude setup-token` 生成）；
 - 权限模型按“发起者”而非“部署者”：谁触发的这次运行，权限与预算按那个人的 managed 层与个人 settings 决定，不能借道部署者越权；这与 [agent-teams.md §4](./agent-teams.md) 的"跨会话不携带用户权威"是同一条原则。
 
-对 mod-agent 的落地：Routines 属于 Phase 7 自治与续跑（见 [roadmap.md](./roadmap.md)），排在 `/loop` 与 `ScheduleWakeup` 之后。MVP 只做 `/loop`（会话内）与 `ScheduleWakeup`（一次性），Routines 三档触发留到 Phase 7 云端能力（或对应 [background-fleet.md](./background-fleet.md) daemon 稳定后）时再上。设计上先把 `Routine` 定义 schema 定死：`{ id, triggers[], prompt, permissions, budget, owner }`，允许 MVP 只用 timer 触发、后续加 API 与事件触发时不改 schema。
+对 mod-agent 的落地：Routines 属于 Phase 7 自治与续跑（见 [roadmap.md](../roadmap.md)），排在 `/loop` 与 `ScheduleWakeup` 之后。MVP 只做 `/loop`（会话内）与 `ScheduleWakeup`（一次性），Routines 三档触发留到 Phase 7 云端能力（或对应 [background-fleet.md](./background-fleet.md) daemon 稳定后）时再上。设计上先把 `Routine` 定义 schema 定死：`{ id, triggers[], prompt, permissions, budget, owner }`，允许 MVP 只用 timer 触发、后续加 API 与事件触发时不改 schema。
 
 ## 3. 动作自动批准：Auto Mode
 
-前两个能力解决"跑多久"，Auto Mode 解决"每个动作要不要按 y"。它是除 `default / plan / acceptEdits / bypassPermissions / dontAsk` 之外的第 6 种权限模式（前五种见 [security.md](./security.md)），核心是用一个分类器代替人的确认框，对"规则没命中、默认要问"的动作实时裁决。
+前两个能力解决"跑多久"，Auto Mode 解决"每个动作要不要按 y"。它是除 `default / plan / acceptEdits / bypassPermissions / dontAsk` 之外的第 6 种权限模式（前五种见 [security.md](../security.md)），核心是用一个分类器代替人的确认框，对"规则没命中、默认要问"的动作实时裁决。
 
 ### 3.1 为什么不能简单「全自动放行」
 

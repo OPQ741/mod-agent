@@ -178,7 +178,7 @@ flowchart LR
 | `DISABLE_AUTOUPDATER=1`           | 后台自动升级                                                          |
 | `DISABLE_UPDATES=1`               | 版本检查与升级提示（不影响手动 `claude update`）                      |
 
-各类流量可以分层控制：企业可以只关非必要流量（`DISABLE_NON_ESSENTIAL_TRAFFIC=1`）、保留指标（IT 部门还要看用量），也可以全部关闭（HIPAA 就绪环境）。mod-agent 落地时对应四条：`MOD_DISABLE_TELEMETRY` / `MOD_DISABLE_ERROR_REPORTING` / `MOD_DISABLE_FEEDBACK` / `MOD_DISABLE_NON_ESSENTIAL_TRAFFIC`（后者批量 set 前三条 + 版本检查），全部在 managed settings 层可下发（[security.md §4.1](./security.md) 的 managed 键集合），且只有当全部四个变量都是 false 时才允许向厂商 endpoint 发任何非必要 HTTP。这样可避免用户首次启动就被静默上报匿名事件，也方便按合规要求全部关闭。
+各类流量可以分层控制：企业可以只关非必要流量（`DISABLE_NON_ESSENTIAL_TRAFFIC=1`）、保留指标（IT 部门还要看用量），也可以全部关闭（HIPAA 就绪环境）。mod-agent 落地时对应四条：`MOD_DISABLE_TELEMETRY` / `MOD_DISABLE_ERROR_REPORTING` / `MOD_DISABLE_FEEDBACK` / `MOD_DISABLE_NON_ESSENTIAL_TRAFFIC`（后者批量 set 前三条 + 版本检查），全部在 managed settings 层可下发（[security.md §4.1](../security.md) 的 managed 键集合），且只有当全部四个变量都是 false 时才允许向厂商 endpoint 发任何非必要 HTTP。这样可避免用户首次启动就被静默上报匿名事件，也方便按合规要求全部关闭。
 
 日志内容默认不落遥测（§2.1），加上这里的分层开关，构成默认保守、按需 opt-in 的可观测性基线。
 

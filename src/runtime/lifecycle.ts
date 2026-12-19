@@ -1,7 +1,7 @@
 /**
  * 任务生命周期：创建、暂停、取消、恢复、审批决策。
  *
- * 从 `AgentRuntime` 抽出（docs/architecture-layers.md §2.2）。这一层只改任务状态
+ * 从 `AgentRuntime` 抽出（docs/development/architecture-layers.md §2.2）。这一层只改任务状态
  * 与事件，不推进循环；拿租约、跑循环由 `run()` 负责。
  * 事件写入和模型配置校验仍由 runtime 提供，`appendEvent` 是 L7 唯一的事件写入口。
  */

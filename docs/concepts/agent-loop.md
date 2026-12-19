@@ -214,7 +214,7 @@ flowchart TD
 
 对应到 SDK 契约，用户消息带一个 `priority: "now" | "next" | "later"` 三档（出处：https://code.claude.com/docs/en/interactive-mode 、https://code.claude.com/docs/en/agent-sdk/streaming-vs-single-mode ）：`now` 立即打断、`next` 排队到本 turn 结束、`later` 排队到主循环空闲时。TUI 必须给这两个动作分配不同的键位，不能只做一个"中断"按钮。
 
-对 mod-agent：主循环 `runTask` 的伪代码在 §2 只处理"取消 vs 预算撞线"两条退出路径，没写"用户新消息进入"这一支。实现时必须补一条 `pendingUserMessages: Queue<{ text, priority }>`，`priority: now` 走 abort + 重启，其他走 turn 边界注入。审批对话框的 Tab 附加评论（见 [usage.md §4.1](./usage.md)）也是这条队列的一部分，内容是用户对这次决策的上下文说明，不是新的 prompt。
+对 mod-agent：主循环 `runTask` 的伪代码在 §2 只处理"取消 vs 预算撞线"两条退出路径，没写"用户新消息进入"这一支。实现时必须补一条 `pendingUserMessages: Queue<{ text, priority }>`，`priority: now` 走 abort + 重启，其他走 turn 边界注入。审批对话框的 Tab 附加评论（见 [usage.md §4.1](../guide/usage.md)）也是这条队列的一部分，内容是用户对这次决策的上下文说明，不是新的 prompt。
 
 ### 2.6 Channels：把外部事件推入主循环
 
@@ -259,7 +259,7 @@ Phase 归属：MVP 只做 `user-message` + `task-notification` + `cron-fire` 三
 
 1. 一对进入 / 退出工具：`enter_plan_mode`、`exit_plan_mode`。这两个工具不常用，做延迟加载（平时不占 schema，需要时再激活，见 [tools-and-extensions.md](./tools-and-extensions.md)）；
 2. 只读契约：进入规划模式后，权限层对所有写 / 编辑 / shell 工具一律返回 `deny`，模型只能读、搜索、分析；
-3. 唯一可写的计划文件：进入时生成一个计划文件（如 `plans/plan-<sessionId>.md`），它是规划模式下唯一被加入写白名单的路径。模型把计划写进这个文件，不直接改源码。这复用了 [security.md](./security.md) 的权限判定：规划模式的硬拦截在规则之后、放行之前，优先级高于普通 allow；
+3. 唯一可写的计划文件：进入时生成一个计划文件（如 `plans/plan-<sessionId>.md`），它是规划模式下唯一被加入写白名单的路径。模型把计划写进这个文件，不直接改源码。这复用了 [security.md](../security.md) 的权限判定：规划模式的硬拦截在规则之后、放行之前，优先级高于普通 allow；
 4. 退出时的审批四选项。模型调用 `exit_plan_mode` 提交计划后，由用户决定：
 
 | 选项           | 含义                             | 之后的动作               |
@@ -336,7 +336,7 @@ sequenceDiagram
 | `dontAsk`           | 保持                        | 保持                | 保持                                                                             | 保持              |
 | `bypassPermissions` | 视 managed 与 root 判定重算 | 视 VS Code 独立开关 | 视 CLI 是否传了 `--dangerously-skip-permissions`                                 | 视同终端          |
 
-三条硬规则必须写进我们 `resume` 的判定管线：deny 掉的动作模式跨恢复不还原（如上次会话被 `permissions.deny: ["ExitPlanMode"]` 拦下，`plan` 档不会自动续跑）；高危档不静默继承（`bypassPermissions` 恢复前必须重新过 root / sudo / `--restricted` / managed kill switch 判定，见 [security.md §4.2](./security.md#_4-2-单次动作的判定管线-fail-closed)）；auto 分类器与主模型解耦（分类器是独立模型、独立 API key 池、独立 rate limit，恢复会话时若分类器不可用，回落到 `default` 而不是直接放行）。
+三条硬规则必须写进我们 `resume` 的判定管线：deny 掉的动作模式跨恢复不还原（如上次会话被 `permissions.deny: ["ExitPlanMode"]` 拦下，`plan` 档不会自动续跑）；高危档不静默继承（`bypassPermissions` 恢复前必须重新过 root / sudo / `--restricted` / managed kill switch 判定，见 [security.md §4.2](../security.md#_4-2-单次动作的判定管线-fail-closed)）；auto 分类器与主模型解耦（分类器是独立模型、独立 API key 池、独立 rate limit，恢复会话时若分类器不可用，回落到 `default` 而不是直接放行）。
 
 ## 6. 预算与循环防护
 

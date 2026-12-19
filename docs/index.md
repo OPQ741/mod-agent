@@ -2,19 +2,19 @@
 
 mod-agent 是一个基于 TypeScript + Node.js 的 AI Coding Agent CLI。它读取仓库代码和项目约定，根据任务执行分析、计划、文件修改与验证，并提供 diff 供开发者审阅。
 
-架构决策只保留在正文的 ADR 表（[architecture.md](./architecture.md) §2）；`docs/audit/` 存带日期的归档快照，见文末「评审存档」。想知道 `src/` 每个目录放什么、真实依赖怎么走、哪里还欠账，看 [codebase-map.md](./codebase-map.md)；想知道根配置文件、脚本、workflow 各自负责什么，看 [repo-map.md](./repo-map.md)。
+架构决策只保留在正文的 ADR 表（[architecture.md](./development/architecture.md) §2）；`docs/audit/` 存带日期的归档快照，见文末「评审存档」。想知道 `src/` 每个目录放什么、真实依赖怎么走、哪里还欠账，看 [codebase-map.md](./development/codebase-map.md)；想知道根配置文件、脚本、workflow 各自负责什么，看 [repo-map.md](./development/repo-map.md)。
 
 > 项目处于持续开发阶段。`src/` 和 `tests/` 反映当前实现；`docs/` 同时包含架构决策、目标设计和开发说明。文档中的规划能力不代表已经上线。描述当前行为时，以源码和测试为准；实现发生变化时，同步更新对应文档。
 
-> 文档分两层。本站（`docs/*.md`）是随代码同步维护的正文；`docs/audit/` 是仓库档案，存带日期的评审快照（结构债、已关闭阶段、未来的 ADR），记录当时的结论，不随代码回改。档案不参与本站构建，正文里引用它们一律指向 GitHub。
+> 文档分两层。本站正文（`docs/` 下 `guide/`、`concepts/`、`development/`、`reference/` 四个目录，以及根下 `research.md`、`security.md`、`roadmap.md`）随代码同步维护；`docs/audit/` 是仓库档案，存带日期的评审快照（结构债、已关闭阶段、未来的 ADR），记录当时的结论，不随代码回改。档案不参与本站构建，正文里引用它们一律指向 GitHub。
 
 ## 先从这里开始
 
 第一次阅读时，按下面的顺序了解项目；查具体实现时，再从专题文档进入。
 
-1. 读 [overview.md](./overview.md)，了解产品边界、任务模式和 MVP。
-2. 读 [usage.md](./usage.md)，用一个完整任务理解计划、审批、验证与交付会怎样发生。
-3. 读 [architecture.md](./architecture.md) 和 [development-guide.md](./development-guide.md)，确认模块边界与改动入口。
+1. 读 [overview.md](./guide/overview.md)，了解产品边界、任务模式和 MVP。
+2. 读 [usage.md](./guide/usage.md)，用一个完整任务理解计划、审批、验证与交付会怎样发生。
+3. 读 [architecture.md](./development/architecture.md) 和 [development-guide.md](./development/development-guide.md)，确认模块边界与改动入口。
 4. 遇到具体问题时，再按下表进入安全、工具、上下文或验证专题。
 
 ## 设计目标
@@ -47,11 +47,11 @@ flowchart LR
     style E fill:#d4edda
 ```
 
-中间的 ④↔⑤ 可以反复执行：验证失败后，Agent 根据日志回到修改阶段。这个循环必须有轮次与成本上限（见 [agent-loop.md](./agent-loop.md)）。最终是否接受 diff 仍由人决定。
+中间的 ④↔⑤ 可以反复执行：验证失败后，Agent 根据日志回到修改阶段。这个循环必须有轮次与成本上限（见 [agent-loop.md](./concepts/agent-loop.md)）。最终是否接受 diff 仍由人决定。
 
 ## 技术栈
 
-只列四条与“能不能跑起来”直接相关的；完整选型与每项的裁决过程只在 [tech-stack.md](./tech-stack.md) 维护，本文不复制。
+只列四条与“能不能跑起来”直接相关的；完整选型与每项的裁决过程只在 [tech-stack.md](./reference/tech-stack.md) 维护，本文不复制。
 
 | 层次          | 当前实现                    | 说明                                                               |
 | ------------- | --------------------------- | ------------------------------------------------------------------ |
@@ -64,52 +64,82 @@ flowchart LR
 
 ## 文档导航
 
-按"为什么 → 是什么 → 怎么做"组织：
+正文按"读者要做什么"分四个目录，根下只留首页与三篇跨类文档：
 
-| 文档                                                               | 回答的问题                                                                                 |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| [overview.md](./overview.md)                                       | 产品定位、目标任务与验收、任务模式、MVP 范围                                               |
-| [usage.md](./usage.md)                                             | 使用者手册：安装与首次启动、一次任务走查、模式与命令、审批与回滚、常见问题、模型与配置     |
-| [project-memory.md](./project-memory.md)                           | 项目记忆：`.mod/MEMORY.md` 怎么写、装进提示词的哪一层、为什么它不授予权限                  |
-| [research.md](./research.md)                                       | 领域调研：主流产品、评测基准、架构范式、失败模式与安全实证                                 |
-| [coding-agents.md](./coding-agents.md)                             | Coding Agent 全景图鉴：63 个产品 / 框架 / 协议的逐一对标画像，以及对 mod-agent 的设计启示  |
-| [claude-code-guide.md](./claude-code-guide.md)                     | 对标产品实战教程：Claude Code 今天怎么用、内部发生什么、每一处限制的数值是多少（逐页核实） |
-| [architecture.md](./architecture.md)                               | 为什么这样分层、架构决策记录（ADR）与业界依据、模块边界约束                                |
-| [architecture-layers.md](./architecture-layers.md)                 | 8 层契约：每层能依赖谁、出错返回什么、发不发事件，以及已知借道与未落地能力                 |
-| [tech-stack.md](./tech-stack.md)                                   | 技术栈逐项裁决：哪些已在用、哪些不做、哪些有缺口，P0/P1/P2 的验收清单                      |
-| [codebase-map.md](./codebase-map.md)                               | 代码库地图：`src/` 每个目录放什么、真实依赖怎么走、未结清的结构债                          |
-| [repo-map.md](./repo-map.md)                                       | 仓库地图：根配置文件、脚本、workflow、文档集与生成物各自是什么，改它要跑哪些门禁           |
-| [agent-loop.md](./agent-loop.md)                                   | Agent Runtime：任务状态机、核心循环、停止/恢复/预算语义                                    |
-| [context-engineering.md](./context-engineering.md)                 | 代码库理解、分层检索、上下文装配与压缩、注入防护                                           |
-| [system-prompt.md](./system-prompt.md)                             | 系统提示词分层（静态/动态）、提示词写法、规则注入、缓存边界                                |
-| [tools-and-extensions.md](./tools-and-extensions.md)               | 工具契约、统一执行结果、延迟加载、并行执行、MCP、Skills、人工审批策略                      |
-| [code-editing.md](./code-editing.md)                               | 文件读取与编辑策略、编辑安全校验、Worktree 隔离、用户变更保护、Diff 审核                   |
-| [verification-and-multiagent.md](./verification-and-multiagent.md) | 验证流水线、错误分类、Repair Loop、子 Agent 协作模式与隔离                                 |
-| [autonomy.md](./autonomy.md)                                       | 自治与续跑：目标追达（/goal）、定时/自排程（/loop）、动作自动批准（Auto Mode）             |
-| [dynamic-workflows.md](./dynamic-workflows.md)                     | 动态工作流：确定性脚本编排、pipeline/parallel、结构化返回、三道上限、断点续跑              |
-| [agent-teams.md](./agent-teams.md)                                 | Agent 团队：对等组队、共享任务/记忆/产出、跨会话安全（用户权威不转移）                     |
-| [background-fleet.md](./background-fleet.md)                       | 后台舰队：脱终端常驻、daemon 监管、子 agent 后台化、commit/push/draft PR 收尾              |
-| [security.md](./security.md)                                       | 威胁模型、沙箱基线、权限判定引擎、命令执行层、密钥/网络、安全验收                          |
-| [data-and-events.md](./data-and-events.md)                         | EventStream 事件模型、SQLite 持久化、检查点、一致性规则                                    |
-| [model-gateway.md](./model-gateway.md)                             | Provider 适配、模型路由、提示词版本管理、结构化输出                                        |
-| [observability-evaluation.md](./observability-evaluation.md)       | Trace/指标/日志/成本，以及评测体系与发布门禁                                               |
-| [roadmap.md](./roadmap.md)                                         | 未完成事项与验收标准、阶段状态、MVP 验收清单                                               |
-| [development-guide.md](./development-guide.md)                     | 改动现有代码的手册：入口在哪、加工具 / Provider / 事件、怎么调试、改完跑什么               |
-| [references.md](./references.md)                                   | 参考来源汇总                                                                               |
-| [testing-guide.md](./testing-guide.md)                             | 自动化测试矩阵、真实模型验收、安全与稳定性测试步骤                                         |
+| 目录           | 职责                                                 | 篇数 |
+| -------------- | ---------------------------------------------------- | ---- |
+| `guide/`       | 使用者指南：产品边界、怎么用、项目记忆               | 3    |
+| `concepts/`    | 原理与设计：一个机制一篇                             | 13   |
+| `development/` | 开发者指南：架构、分层契约、改动手册、测试与两份地图 | 6    |
+| `reference/`   | 技术参考：选型裁决、来源、对标产品图鉴与教程         | 4    |
+| 根下           | 本页、`research.md`、`security.md`、`roadmap.md`     | 4    |
+
+### `guide/` · 使用者指南
+
+| 文档                                           | 回答的问题                                                                             |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------- |
+| [overview.md](./guide/overview.md)             | 产品定位、目标任务与验收、任务模式、MVP 范围                                           |
+| [usage.md](./guide/usage.md)                   | 使用者手册：安装与首次启动、一次任务走查、模式与命令、审批与回滚、常见问题、模型与配置 |
+| [project-memory.md](./guide/project-memory.md) | 项目记忆：`.mod/MEMORY.md` 怎么写、装进提示词的哪一层、为什么它不授予权限              |
+
+### `concepts/` · 原理与设计
+
+| 文档                                                                        | 回答的问题                                                                     |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| [agent-loop.md](./concepts/agent-loop.md)                                   | Agent Runtime：任务状态机、核心循环、停止/恢复/预算语义                        |
+| [context-engineering.md](./concepts/context-engineering.md)                 | 代码库理解、分层检索、上下文装配与压缩、注入防护                               |
+| [system-prompt.md](./concepts/system-prompt.md)                             | 系统提示词分层（静态/动态）、提示词写法、规则注入、缓存边界                    |
+| [tools-and-extensions.md](./concepts/tools-and-extensions.md)               | 工具契约、统一执行结果、延迟加载、并行执行、MCP、Skills、人工审批策略          |
+| [code-editing.md](./concepts/code-editing.md)                               | 文件读取与编辑策略、编辑安全校验、Worktree 隔离、用户变更保护、Diff 审核       |
+| [verification-and-multiagent.md](./concepts/verification-and-multiagent.md) | 验证流水线、错误分类、Repair Loop、子 Agent 协作模式与隔离                     |
+| [autonomy.md](./concepts/autonomy.md)                                       | 自治与续跑：目标追达（/goal）、定时/自排程（/loop）、动作自动批准（Auto Mode） |
+| [dynamic-workflows.md](./concepts/dynamic-workflows.md)                     | 动态工作流：确定性脚本编排、pipeline/parallel、结构化返回、三道上限、断点续跑  |
+| [agent-teams.md](./concepts/agent-teams.md)                                 | Agent 团队：对等组队、共享任务/记忆/产出、跨会话安全（用户权威不转移）         |
+| [background-fleet.md](./concepts/background-fleet.md)                       | 后台舰队：脱终端常驻、daemon 监管、子 agent 后台化、commit/push/draft PR 收尾  |
+| [data-and-events.md](./concepts/data-and-events.md)                         | EventStream 事件模型、SQLite 持久化、检查点、一致性规则                        |
+| [model-gateway.md](./concepts/model-gateway.md)                             | Provider 适配、模型路由、提示词版本管理、结构化输出                            |
+| [observability-evaluation.md](./concepts/observability-evaluation.md)       | Trace/指标/日志/成本，以及评测体系与发布门禁                                   |
+
+### `development/` · 开发者指南
+
+| 文档                                                           | 回答的问题                                                                       |
+| -------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| [architecture.md](./development/architecture.md)               | 为什么这样分层、架构决策记录（ADR）与业界依据、模块边界约束                      |
+| [architecture-layers.md](./development/architecture-layers.md) | 8 层契约：每层能依赖谁、出错返回什么、发不发事件，以及已知借道与未落地能力       |
+| [development-guide.md](./development/development-guide.md)     | 改动现有代码的手册：入口在哪、加工具 / Provider / 事件、怎么调试、改完跑什么     |
+| [testing-guide.md](./development/testing-guide.md)             | 自动化测试矩阵、真实模型验收、安全与稳定性测试步骤                               |
+| [codebase-map.md](./development/codebase-map.md)               | 代码库地图：`src/` 每个目录放什么、真实依赖怎么走、未结清的结构债                |
+| [repo-map.md](./development/repo-map.md)                       | 仓库地图：根配置文件、脚本、workflow、文档集与生成物各自是什么，改它要跑哪些门禁 |
+
+### `reference/` · 技术参考
+
+| 文档                                                     | 回答的问题                                                                                 |
+| -------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [tech-stack.md](./reference/tech-stack.md)               | 技术栈逐项裁决：哪些已在用、哪些不做、哪些有缺口，P0/P1/P2 的验收清单                      |
+| [references.md](./reference/references.md)               | 参考来源汇总                                                                               |
+| [coding-agents.md](./reference/coding-agents.md)         | Coding Agent 全景图鉴：63 个产品 / 框架 / 协议的逐一对标画像，以及对 mod-agent 的设计启示  |
+| [claude-code-guide.md](./reference/claude-code-guide.md) | 对标产品实战教程：Claude Code 今天怎么用、内部发生什么、每一处限制的数值是多少（逐页核实） |
+
+### 根下 · 跨类文档
+
+| 文档                         | 回答的问题                                                        |
+| ---------------------------- | ----------------------------------------------------------------- |
+| [research.md](./research.md) | 领域调研：主流产品、评测基准、架构范式、失败模式与安全实证        |
+| [security.md](./security.md) | 威胁模型、沙箱基线、权限判定引擎、命令执行层、密钥/网络、安全验收 |
+| [roadmap.md](./roadmap.md)   | 未完成事项与验收标准、阶段状态、MVP 验收清单                      |
 
 ### 从哪篇开始读
 
 不需要从头读到尾；按你的目标选择入口：
 
-| 你是谁                 | 建议先读                                                                                                           | 目的                                            |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
-| 第一次来、只想快速了解 | [overview.md](./overview.md) → [research.md](./research.md) 前两节                                                 | 5 分钟知道它做什么、不做什么                    |
-| 想知道将来怎么用       | [usage.md](./usage.md) → [overview.md](./overview.md)                                                              | 看命令、模式与审批交互长什么样                  |
-| 要参与开发             | [architecture.md](./architecture.md) → [development-guide.md](./development-guide.md) → [roadmap.md](./roadmap.md) | 先看分层，再看怎么动手与开发顺序                |
-| 想判断设计靠不靠谱     | [research.md](./research.md) → [security.md](./security.md) → [coding-agents.md](./coding-agents.md)               | 看业界事实依据、安全边界与对标图鉴              |
-| 想吃透对标产品         | [claude-code-guide.md](./claude-code-guide.md) → 它每节末指回的机制专题                                            | 先看清它怎么做对的，再定我们怎么做              |
-| 想系统测试与验收       | [testing-guide.md](./testing-guide.md)                                                                             | 按自动化、离线 eval、真实模型和压力测试逐层验证 |
+| 你是谁                 | 建议先读                                                                                                                                   | 目的                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------- |
+| 第一次来、只想快速了解 | [overview.md](./guide/overview.md) → [research.md](./research.md) 前两节                                                                   | 5 分钟知道它做什么、不做什么                    |
+| 想知道将来怎么用       | [usage.md](./guide/usage.md) → [overview.md](./guide/overview.md)                                                                          | 看命令、模式与审批交互长什么样                  |
+| 要参与开发             | [architecture.md](./development/architecture.md) → [development-guide.md](./development/development-guide.md) → [roadmap.md](./roadmap.md) | 先看分层，再看怎么动手与开发顺序                |
+| 想判断设计靠不靠谱     | [research.md](./research.md) → [security.md](./security.md) → [coding-agents.md](./reference/coding-agents.md)                             | 看业界事实依据、安全边界与对标图鉴              |
+| 想吃透对标产品         | [claude-code-guide.md](./reference/claude-code-guide.md) → 它每节末指回的机制专题                                                          | 先看清它怎么做对的，再定我们怎么做              |
+| 想系统测试与验收       | [testing-guide.md](./development/testing-guide.md)                                                                                         | 按自动化、离线 eval、真实模型和压力测试逐层验证 |
 
 下图是这份文档集的阅读主线（箭头表示"先读哪篇再读哪篇"）：
 
@@ -129,24 +159,24 @@ flowchart LR
 
 | 想知道什么                                               | 唯一事实源                                                                                         | 冲突时以谁为准                                                                             |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 层次编号、每层能依赖谁、失败语义                         | [architecture-layers.md](./architecture-layers.md) §1.1                                            | 八层编号以这篇为唯一口径；规则表与条文不一致时改文档并同步 `scripts/eslint/boundaries.mjs` |
-| 为什么这样分层、整体调用关系、设计原则与 ADR             | [architecture.md](./architecture.md) §2                                                            | 以 ADR 表为准；`docs/audit/` 里的旧 ADR 只是历史记录                                       |
-| 今天每个目录放什么、真实依赖、还欠什么                   | [codebase-map.md](./codebase-map.md)                                                               | §3、§5 的统计块由 `pnpm run repo:sync` 生成，不手改                                        |
-| 根配置、脚本、workflow、改它们要跑什么                   | [repo-map.md](./repo-map.md)                                                                       | 统计块同上                                                                                 |
-| 用了什么、为什么、什么条件下重判                         | [tech-stack.md](./tech-stack.md)                                                                   | 其它页面只留与架构形状有关的结论                                                           |
+| 层次编号、每层能依赖谁、失败语义                         | [architecture-layers.md](./development/architecture-layers.md) §1.1                                | 八层编号以这篇为唯一口径；规则表与条文不一致时改文档并同步 `scripts/eslint/boundaries.mjs` |
+| 为什么这样分层、整体调用关系、设计原则与 ADR             | [architecture.md](./development/architecture.md) §2                                                | 以 ADR 表为准；`docs/audit/` 里的旧 ADR 只是历史记录                                       |
+| 今天每个目录放什么、真实依赖、还欠什么                   | [codebase-map.md](./development/codebase-map.md)                                                   | §3、§5 的统计块由 `pnpm run repo:sync` 生成，不手改                                        |
+| 根配置、脚本、workflow、改它们要跑什么                   | [repo-map.md](./development/repo-map.md)                                                           | 统计块同上                                                                                 |
+| 用了什么、为什么、什么条件下重判                         | [tech-stack.md](./reference/tech-stack.md)                                                         | 其它页面只留与架构形状有关的结论                                                           |
 | 还没做的事、阶段状态、验收标准                           | [roadmap.md](./roadmap.md)                                                                         | 完成史不回改，已归档到 `docs/audit/`                                                       |
-| 改一个工具 / Provider / 事件动哪儿、怎么调试、改完跑什么 | [development-guide.md](./development-guide.md)                                                     | 改动入口与验证矩阵以这篇为准                                                               |
+| 改一个工具 / Provider / 事件动哪儿、怎么调试、改完跑什么 | [development-guide.md](./development/development-guide.md)                                         | 改动入口与验证矩阵以这篇为准                                                               |
 | 已实现了什么                                             | `src/` 与 `tests/`                                                                                 | 文档与代码冲突时以代码为准，然后修文档                                                     |
-| 命令、斜杠命令、配置字段                                 | `mod --help`、`/help` 与 [AGENTS.md](https://github.com/OPQ741/mod-agent/blob/master/AGENTS.md) §3 | [usage.md](./usage.md) 是带解释的手册，以 `--help` 实际输出为准                            |
+| 命令、斜杠命令、配置字段                                 | `mod --help`、`/help` 与 [AGENTS.md](https://github.com/OPQ741/mod-agent/blob/master/AGENTS.md) §3 | [usage.md](./guide/usage.md) 是带解释的手册，以 `--help` 实际输出为准                      |
 | 安全边界、权限规则、审批判定                             | [security.md](./security.md)                                                                       | —                                                                                          |
-| 事件类型与载荷                                           | `src/shared/contracts.ts`（讲解见 [data-and-events.md](./data-and-events.md)）                     | `tests/shared/event-contract.test.ts` 双向校验                                             |
+| 事件类型与载荷                                           | `src/shared/contracts.ts`（讲解见 [data-and-events.md](./concepts/data-and-events.md)）            | `tests/shared/event-contract.test.ts` 双向校验                                             |
 | 业界事实、基准与失败模式                                 | [research.md](./research.md)                                                                       | —                                                                                          |
 
 ## 评审存档
 
-`docs/audit/` 存带日期的归档快照：记录当时的结论与命令写法，后续不回改，也不参与本站构建（`config.mts` 的 `srcExclude: ['audit/**']`）。早先的 ADR 与代码审查已在 `c7c814c`（"删除过时的审计ADR文档"）中移出仓库，只保留在 git 历史里；正文提到某条架构决策时，以 [architecture.md](./architecture.md) §2 的 ADR 表为准。
+`docs/audit/` 存带日期的归档快照：记录当时的结论与命令写法，后续不回改，也不参与本站构建（`config.mts` 的 `srcExclude: ['audit/**']`）。早先的 ADR 与代码审查已在 `c7c814c`（"删除过时的审计ADR文档"）中移出仓库，只保留在 git 历史里；正文提到某条架构决策时，以 [architecture.md](./development/architecture.md) §2 的 ADR 表为准。
 
 - [结构债快照（2026-12-18）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/REVIEW_2026-12-18_STRUCTURE_DEBT.md)：原 `codebase-map` 的结构债章节，含覆盖率 ratchet 过程与当时的数字
 - [已关闭阶段（2026-12-18）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ROADMAP_2026-12-18_CLOSED_PHASES.md)：Phase 0–8 的实现史、建议开发顺序与沙箱证据的实跑记录
 
-引用其中任何数字前，先核对文件头的归档日期；历史页里出现的 `npm run` 是存档写法，当前命令面以 [AGENTS.md](https://github.com/OPQ741/mod-agent/blob/master/AGENTS.md) 与 [repo-map.md](./repo-map.md) 为准。
+引用其中任何数字前，先核对文件头的归档日期；历史页里出现的 `npm run` 是存档写法，当前命令面以 [AGENTS.md](https://github.com/OPQ741/mod-agent/blob/master/AGENTS.md) 与 [repo-map.md](./development/repo-map.md) 为准。

@@ -192,7 +192,7 @@ flowchart LR
 1. **工具查找**：按名解析，找不到就回 `Unknown tool` 作为工具结果（不抛异常）；
 2. **输入验证（两阶段）**：先做低成本的 Zod schema 校验（字段类型），再做业务校验（如 `edit_file` 的待替换串是否唯一、配置文件改完是否仍是合法 JSON）。先做便宜的检查，减少无谓磁盘 I/O；
 3. **并行启动**：Pre-Tool Hook 与命令安全分类器同时启动，各耗时几十到几百毫秒，并行化压低权限判定总延迟；
-4. **权限检查**：Hook → 工具自带 `checkPermissions` → 规则引擎 → 分类器 → 交互式确认，顺序裁决（见 [§5](#_5-人工审批策略) 与 [security.md](./security.md)）；
+4. **权限检查**：Hook → 工具自带 `checkPermissions` → 规则引擎 → 分类器 → 交互式确认，顺序裁决（见 [§5](#_5-人工审批策略) 与 [security.md](../security.md)）；
 5. **执行**：在沙箱内运行，支持流式进度回调（长命令、多文件任务可回报进度）；
 6. **结果处理**：标准化、裁剪；超过 `maxResultSizeChars` 的大结果落盘，模型只收到路径 + 短预览 + 用 read 取回全文的指示（与 [context-engineering.md §5](./context-engineering.md#_5-压缩-compaction-与外置记忆) 的分层裁剪衔接）；
 7. **Post-Tool Hook**：可向上下文追加事实或替换输出（如把 stdout 里的密钥打码）；
@@ -270,8 +270,8 @@ Claude Code 的做法是把 artifact 定为一等公民（出处：https://code.
 对 mod-agent 的落地：
 
 - artifact 不只是"落盘 + 路径"。`TaskArtifact` 表（见 [data-and-events.md §2](./data-and-events.md)）已经有 `sha256` 与 `uri`，再加三个字段：`kind`（受控枚举，不用自由字符串）、`visibility`（同上四态）、`share_token`（可空，撤销即置空）；
-- 产物类型走白名单。当前 MVP 支持 `diff` / `markdown` / `screenshot` 三类（都是本仓库现有能力的自然产物），`html` 与 `chart` 留到 Phase 5 团队与 Web 控制台阶段（见 [roadmap.md](./roadmap.md)）；
-- HTML 类必须 iframe 沙箱隔离。真实 Claude Code 的 artifact 页跑在 claude.ai 域下的独立沙箱 iframe，不给同源 cookie。我们如果 Phase 5 上 `kind: "html"`，也必须走独立子域 + CSP `sandbox` 属性，禁止 `allow-same-origin`。这一条与 [security.md §3](./security.md) 的沙箱基线同源，只是从"命令子进程"扩到"用户可打开的产物页"；
+- 产物类型走白名单。当前 MVP 支持 `diff` / `markdown` / `screenshot` 三类（都是本仓库现有能力的自然产物），`html` 与 `chart` 留到 Phase 5 团队与 Web 控制台阶段（见 [roadmap.md](../roadmap.md)）；
+- HTML 类必须 iframe 沙箱隔离。真实 Claude Code 的 artifact 页跑在 claude.ai 域下的独立沙箱 iframe，不给同源 cookie。我们如果 Phase 5 上 `kind: "html"`，也必须走独立子域 + CSP `sandbox` 属性，禁止 `allow-same-origin`。这一条与 [security.md §3](../security.md) 的沙箱基线同源，只是从"命令子进程"扩到"用户可打开的产物页"；
 - 回灌通道复用消息队列。`&lt;artifact-reply&gt;` 事件与 [agent-loop.md §2.6](./agent-loop.md) Channels 事件走同一条 `pendingExternalEvents` 队列，同样受"跨来源不携带用户权威"约束（[agent-teams.md §4](./agent-teams.md)）。
 
 Phase 归属：MVP 只做本地产物 + `TaskArtifact` 表落盘，`visibility` 强制 `private`；公开分享与交互回灌留到 Phase 5 团队与企业能力。
@@ -516,7 +516,7 @@ fork 的安全约束：工具集受 frontmatter `allowed-tools` 白名单限制�
 - MVP 先做上表 6 个事件 + 阻断/追加/替换三类决策，覆盖 90% 场景；其余事件按真实需求再补，但 `PostToolBatch`、`PermissionRequest`、`InstructionsLoaded` 三个事件名要一次性预留，它们分别对应并行批次收敛、规则未命中时的决策外移、规则加载可观测，事后补名会牵动事件流；
 - Hook 是确定性扩展：比让模型临场改行为可靠，也让用户/组织在不写代码的前提下，把确定性逻辑插进主循环；
 - Hook 与 Auto Mode 的 Stop hook 是同一套引擎：`/goal` 封装了一个会话级 Stop hook（见 [autonomy.md §1.5](./autonomy.md#_1-5-真实-claude-code-证据-goal-其实是-stop-hook-的封装)）；
-- CI/无人值守默认不自动加载仓库自带 hooks（`--bare`，见 [security.md §3](./security.md#_3-沙箱基线)），防止恶意仓库借 hook 执行任意代码。
+- CI/无人值守默认不自动加载仓库自带 hooks（`--bare`，见 [security.md §3](../security.md#_3-沙箱基线)），防止恶意仓库借 hook 执行任意代码。
 
 ## 7. Plugins 与 Mods：扩展的打包与函数级扩展点
 
@@ -553,7 +553,7 @@ my-plugin/
 1. **保留 marketplace 名 + 源域校验**（同 Claude Code 逻辑），其他 marketplace 明确标注为"第三方"，并在安装界面展示来源；
 2. **`archive` 与 `github` 类源要求 sha / ref 锁定**，防止"上游 force-push 之后我这边悄悄换代码"；
 3. **审计入口 `mod plugin details <name>`** 输出 Component inventory，列出该 plugin 提供的 Skill、Hook、MCP Server 和 Agent，以及各自的权限范围，供用户安装前审查；
-4. **企业 managed 层两把闸**：`blockedMarketplaces`（明确禁止的 marketplace）与 `strictKnownMarketplaces`（只允许列出的 marketplace），后者是"组织白名单"，与 `allowManagedMcpServersOnly`（[security.md §4.1](./security.md)）同级。
+4. **企业 managed 层两把闸**：`blockedMarketplaces`（明确禁止的 marketplace）与 `strictKnownMarketplaces`（只允许列出的 marketplace），后者是"组织白名单"，与 `allowManagedMcpServersOnly`（[security.md §4.1](../security.md)）同级。
 
 ### 7.2 Mods：函数级扩展点，能改写别的扩展
 
@@ -592,4 +592,4 @@ Mods 与 skills / plugins 的关键差别在于能改写别的扩展点向模型
 - **Phase 6+（引擎事件总线稳定之后）**：Mods 函数级扩展点。前提是 §6.5 的事件清单已经收敛、子代理与 team 事件也已经稳定，否则改一次事件名就要重跑一遍 mod 兼容性；策略 mod（"用户关不掉的那一个"）与 mods 同期上，不留裸奔窗口；
 - **反 sprawl 边界**：`themes/`（配色）、`monitors/`（进程外监控）、语音输入、屏幕阅读器适配、状态栏自定义、终端配置等都属"用户体验层"的扩展，本设计文档不预留结构，Phase 6 后按需再加。
 
-> 与 §6 Skills / §1 MCP / §6.5 Hooks 的关系：它们都是组件类型，Plugin 是它们的打包与分发单位，Mods 是一个新组件类型（函数级、能改写别的组件）。四者共同构成 mod-agent 的扩展体系，全景对照见 [claude-code-guide.md §10.6](./claude-code-guide.md#_10-6-扩展点全景对照)。
+> 与 §6 Skills / §1 MCP / §6.5 Hooks 的关系：它们都是组件类型，Plugin 是它们的打包与分发单位，Mods 是一个新组件类型（函数级、能改写别的组件）。四者共同构成 mod-agent 的扩展体系，全景对照见 [claude-code-guide.md §10.6](../reference/claude-code-guide.md#_10-6-扩展点全景对照)。

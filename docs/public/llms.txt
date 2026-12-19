@@ -8,33 +8,48 @@ mod-agent 的目标是提供一个可读、可扩展、可审计的编程智能�
 
 ## 主要文档
 
-下列链接是可直接抓取的在线页面；仓库内源文件路径标在括号里，供已 clone 仓库的读者对照。
+下列链接是可直接抓取的在线页面；仓库内源文件路径标在括号里，供已 clone 仓库的读者对照。正文按职责分四个目录：`guide/`（使用指南）、`concepts/`（原理与设计）、`development/`（开发者指南）、`reference/`（技术参考）；根下留 `index.md`、`research.md`、`security.md`、`roadmap.md`。
 
-- [文档首页](https://opq741.github.io/mod-agent/): 设计目标、一次任务的六个阶段、技术栈与阅读主线（`docs/index.md`）
-- [总体架构](https://opq741.github.io/mod-agent/architecture.html): 分层动机与调用关系、架构决策记录（ADR）、模块边界约束（`docs/architecture.md`）
-- [分层契约](https://opq741.github.io/mod-agent/architecture-layers.html): 8 层各自的对外接口、禁止依赖、失败语义与可观测事件，含已知借道与未落地能力（`docs/architecture-layers.md`）
-- [Agent 主循环](https://opq741.github.io/mod-agent/agent-loop.html): 任务状态机、核心循环、停止 / 恢复 / 预算语义（`docs/agent-loop.md`）
-- [上下文工程](https://opq741.github.io/mod-agent/context-engineering.html): 代码库理解、分层检索、上下文压缩与注入防护（`docs/context-engineering.md`）
-- [系统提示词](https://opq741.github.io/mod-agent/system-prompt.html): 提示词分层、规则注入、缓存边界（`docs/system-prompt.md`）
+使用（`docs/guide/`）：
+
+- [目标与边界](https://opq741.github.io/mod-agent/guide/overview.html): 产品定位、任务模式与范围边界（`docs/guide/overview.md`）
+- [使用说明](https://opq741.github.io/mod-agent/guide/usage.html): 使用者手册：安装与首次启动、一次任务走查、模式与命令、审批与恢复、常见问题、模型与配置（`docs/guide/usage.md`）
+- [项目记忆](https://opq741.github.io/mod-agent/guide/project-memory.html): `.mod/MEMORY.md` 的写法、加载位置与信任边界（`docs/guide/project-memory.md`）
+
+原理与设计（`docs/concepts/`，安全边界在根下）：
+
+- [Agent 主循环](https://opq741.github.io/mod-agent/concepts/agent-loop.html): 任务状态机、核心循环、停止 / 恢复 / 预算语义（`docs/concepts/agent-loop.md`）
+- [上下文工程](https://opq741.github.io/mod-agent/concepts/context-engineering.html): 代码库理解、分层检索、上下文压缩与注入防护（`docs/concepts/context-engineering.md`）
+- [系统提示词](https://opq741.github.io/mod-agent/concepts/system-prompt.html): 提示词分层、规则注入、缓存边界（`docs/concepts/system-prompt.md`）
+- [工具与扩展](https://opq741.github.io/mod-agent/concepts/tools-and-extensions.html): 工具契约、并行执行、MCP、人工审批（`docs/concepts/tools-and-extensions.md`）
+- [模型接入](https://opq741.github.io/mod-agent/concepts/model-gateway.html): Provider 适配、模型路由、结构化输出（`docs/concepts/model-gateway.md`）
 - [安全边界](https://opq741.github.io/mod-agent/security.html): 威胁模型、沙箱基线、权限判定引擎（`docs/security.md`）
-- [工具与扩展](https://opq741.github.io/mod-agent/tools-and-extensions.html): 工具契约、并行执行、MCP、人工审批（`docs/tools-and-extensions.md`）
-- [模型接入](https://opq741.github.io/mod-agent/model-gateway.html): Provider 适配、模型路由、结构化输出（`docs/model-gateway.md`）
-- [使用说明](https://opq741.github.io/mod-agent/usage.html): 使用者手册：安装与首次启动、一次任务走查、模式与命令、审批与恢复、常见问题、模型与配置（`docs/usage.md`）
-- [项目记忆](https://opq741.github.io/mod-agent/project-memory.html): `.mod/MEMORY.md` 的写法、加载位置与信任边界（`docs/project-memory.md`）
-- [Coding Agent 图鉴](https://opq741.github.io/mod-agent/coding-agents.html): 主流产品 / 框架 / 协议的逐一对标（`docs/coding-agents.md`）
-- [Claude Code 实战教程](https://opq741.github.io/mod-agent/claude-code-guide.html): 对标产品的逐条实操与机制拆解：权限模式、规则语法、沙箱边界、hooks 事件、子代理上限、skills/plugins/mods、headless 与 Agent SDK，含数值上限与版本演进（`docs/claude-code-guide.md`）
-- [路线图](https://opq741.github.io/mod-agent/roadmap.html): 未完成事项与验收标准、阶段状态、MVP 验收清单（`docs/roadmap.md`）
-- [开发实现指南](https://opq741.github.io/mod-agent/development-guide.html): 改动现有代码的手册：入口链路、加工具 / Provider / 事件、调试与验证矩阵、各模块自测口径（`docs/development-guide.md`）
-- [仓库地图](https://opq741.github.io/mod-agent/repo-map.html): 根配置文件、脚本、workflow、文档集与"改动 → 门禁"关系（`docs/repo-map.md`）
 
-全部 30 篇章节的索引见文档首页。
+开发者指南（`docs/development/`）：
+
+- [总体架构](https://opq741.github.io/mod-agent/development/architecture.html): 分层动机与调用关系、架构决策记录（ADR）、模块边界约束（`docs/development/architecture.md`）
+- [分层契约](https://opq741.github.io/mod-agent/development/architecture-layers.html): 8 层各自的对外接口、禁止依赖、失败语义与可观测事件，含已知借道与未落地能力（`docs/development/architecture-layers.md`）
+- [开发实现指南](https://opq741.github.io/mod-agent/development/development-guide.html): 改动现有代码的手册：入口链路、加工具 / Provider / 事件、调试与验证矩阵、各模块自测口径（`docs/development/development-guide.md`）
+- [仓库地图](https://opq741.github.io/mod-agent/development/repo-map.html): 根配置文件、脚本、workflow、文档集与"改动 → 门禁"关系（`docs/development/repo-map.md`）
+
+技术参考（`docs/reference/`）：
+
+- [Coding Agent 图鉴](https://opq741.github.io/mod-agent/reference/coding-agents.html): 主流产品 / 框架 / 协议的逐一对标（`docs/reference/coding-agents.md`）
+- [Claude Code 实战教程](https://opq741.github.io/mod-agent/reference/claude-code-guide.html): 对标产品的逐条实操与机制拆解：权限模式、规则语法、沙箱边界、hooks 事件、子代理上限、skills/plugins/mods、headless 与 Agent SDK，含数值上限与版本演进（`docs/reference/claude-code-guide.md`）
+
+规划与调研（根下）：
+
+- [路线图](https://opq741.github.io/mod-agent/roadmap.html): 未完成事项与验收标准、阶段状态、MVP 验收清单（`docs/roadmap.md`）
+- [领域调研](https://opq741.github.io/mod-agent/research.html): 主流产品、评测基准、架构范式、失败模式与安全实证（`docs/research.md`）
+
+全部 30 篇章节的索引见[文档首页](https://opq741.github.io/mod-agent/)（`docs/index.md`）。
 
 ## 开发命令
 
 - `pnpm run docs` — 本地预览文档站（http://localhost:5173）
 - `pnpm run docs:build` — 构建静态产物到 `docs/.vitepress/dist`
 - `pnpm run lint` — 本地全量校验：ESLint / markdownlint / 文档链接 / AGENTS 命令 / 包与类型契约 / Prettier（不含生成统计块检查）
-- `pnpm run lint:repo` — 校验仓库地图（`docs/repo-map.md`、`docs/codebase-map.md`）的统计块与仓库实际一致（CI / 手动维护时运行）
+- `pnpm run lint:repo` — 校验仓库地图（`docs/development/repo-map.md`、`docs/development/codebase-map.md`）的统计块与仓库实际一致（CI / 手动维护时运行）
 - `pnpm run repo:sync` — 重新扫描仓库并更新两份仓库地图里的统计块
 - `pnpm run typecheck` — TypeScript 严格模式类型检查
 - `make check` — 一次性跑 lint + typecheck
@@ -43,7 +58,7 @@ mod-agent 的目标是提供一个可读、可扩展、可审计的编程智能�
 
 - 阅读根目录 `AGENTS.md`，它是对所有 AI 编码代理（Codex、Copilot、Cursor、Windsurf、Amp、Devin、Claude Code）统一的仓库操作手册。
 - 各工具入口都只是指针：`CLAUDE.md`（Claude Code，一行 `@AGENTS.md`）、`.github/copilot-instructions.md`（Copilot）；团队技能正文在 `.agents/skills/`，`.claude/skills/` 下只有短指针。改这些文件后跑 `pnpm run lint:ai`。
-- 编辑 `docs/*.md` 前必读 `AGENTS.md` §2 §5：标题文字逐字不动，技术并列里的 `/` 保留原样。
+- 编辑 `docs/` 下的正文前必读 `AGENTS.md` §2 §5：标题文字逐字不动，技术并列里的 `/` 保留原样。
 - 提交信息遵循 Conventional Commits；分支默认 `master`；只允许 squash 合并。
 
 ## 环境要求

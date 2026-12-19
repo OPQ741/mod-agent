@@ -1,7 +1,7 @@
 /**
  * 能力装配：内置工具、计划工具、技能、插件 bundle 与 MCP server。
  *
- * 从 `AgentRuntime` 抽出（docs/architecture-layers.md §2.2）：runtime 推进任务，
+ * 从 `AgentRuntime` 抽出（docs/development/architecture-layers.md §2.2）：runtime 推进任务，
  * 这一层装配能力面。依赖单向：装配会回调 runtime 的任务级状态与子代理派生，
  * runtime 不依赖装配的内部实现。
  *

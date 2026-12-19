@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 生成 docs/repo-map.md 里的 repo-stats 标记块。
+ * 生成 docs/development/repo-map.md 里的 repo-stats 标记块。
  *
  * 只改标记块内的数据（文件数、脚本清单、workflow 清单、文档集计数），
  * 块外的人工说明不动。块缺失或出现未知块时直接报错，避免静默产出半成品。
@@ -22,7 +22,7 @@ import {
 import { ok } from '../lib/term.mjs'
 import { root, scanRepository } from './scan-repository.mjs'
 
-export const REPO_MAP_PATH = join(root, 'docs', 'repo-map.md')
+export const REPO_MAP_PATH = join(root, 'docs', 'development', 'repo-map.md')
 
 /** 返回 Map<块名, 不含引用前缀的 markdown 内容>。 */
 export function buildRepoMapBlocks(facts) {
@@ -66,13 +66,13 @@ export function buildRepoMapBlocks(facts) {
 
   blocks.set(
     'docs-inventory',
-    `\`docs/*.md\` 正文 ${facts.docs.pages} 篇 · \`docs/audit/*.md\` 档案 ${facts.docs.audit} 份 · \`docs/public/\` 文件 ${facts.docs.publicFiles} 个。`,
+    `\`docs/**/*.md\` 正文 ${facts.docs.pages} 篇 · \`docs/audit/*.md\` 档案 ${facts.docs.audit} 份 · \`docs/public/\` 文件 ${facts.docs.publicFiles} 个。`,
   )
 
   return blocks
 }
 
-/** 生成并写回 docs/repo-map.md；返回是否有改动。 */
+/** 生成并写回 docs/development/repo-map.md；返回是否有改动。 */
 export async function syncRepoMap(facts = scanRepository()) {
   const options = await resolveMarkdownOptions(REPO_MAP_PATH)
   const text = readFileSync(REPO_MAP_PATH, 'utf8')
@@ -84,5 +84,7 @@ export async function syncRepoMap(facts = scanRepository()) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const changed = await syncRepoMap()
-  console.log(ok(changed ? 'docs/repo-map.md 已更新' : 'docs/repo-map.md 已是最新'))
+  console.log(
+    ok(changed ? 'docs/development/repo-map.md 已更新' : 'docs/development/repo-map.md 已是最新'),
+  )
 }

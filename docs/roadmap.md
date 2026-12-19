@@ -2,7 +2,7 @@
 
 > 本文只维护还没做的事：每项给所属阶段、验收标准与今天的现状。已完成阶段的实现史、当时的实跑记录与验收数字已归档，见 <https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ROADMAP_2026-12-18_CLOSED_PHASES.md>。
 >
-> 分工：能力缺口看本文；`src/` 内部的结构债看 [codebase-map.md](./codebase-map.md) §6；某层“该有但还没有的契约”看 [architecture-layers.md](./architecture-layers.md) §5。Phase 表示依赖顺序，不是发布日期；单条能力的机制设计在对应专题文档，本文不重复。
+> 分工：能力缺口看本文；`src/` 内部的结构债看 [codebase-map.md](./development/codebase-map.md) §6；某层“该有但还没有的契约”看 [architecture-layers.md](./development/architecture-layers.md) §5。Phase 表示依赖顺序，不是发布日期；单条能力的机制设计在对应专题文档，本文不重复。
 
 ```mermaid
 flowchart TB

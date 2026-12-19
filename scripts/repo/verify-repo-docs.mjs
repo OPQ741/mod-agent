@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 校验 docs/repo-map.md 与 docs/codebase-map.md 的「当前态」没有偏离仓库实际。
+ * 校验 docs/development/repo-map.md 与 docs/development/codebase-map.md 的「当前态」没有偏离仓库实际。
  *
  * 检查项：
  * 1. 生成块与重新扫描仓库得到的结果逐字一致（表格列宽走同一套 Prettier 格式化）；

@@ -2,7 +2,7 @@
 
 > 本文面向要改 `src/` 的人：入口在哪、加一个能力要动哪几个文件、改完跑什么。它不是"从零写一个 agent"的教程——Runtime、Policy、Store、工具层都已经在跑。
 >
-> 分工：为什么这样分层读 [architecture.md](./architecture.md)；每层能依赖谁读 [architecture-layers.md](./architecture-layers.md)；每个目录放什么、还欠什么读 [codebase-map.md](./codebase-map.md)；还没做的事读 [roadmap.md](./roadmap.md)。
+> 分工：为什么这样分层读 [architecture.md](./architecture.md)；每层能依赖谁读 [architecture-layers.md](./architecture-layers.md)；每个目录放什么、还欠什么读 [codebase-map.md](./codebase-map.md)；还没做的事读 [roadmap.md](../roadmap.md)。
 
 ## 0. 一次任务经过谁
 
@@ -83,12 +83,12 @@ mod <prompt>                  cli/main.ts → cli/index.ts（runCli：装配 + �
 
 六条都是"实现不难、难想到"，完整论证在括号里的文档。
 
-1. **`tool_use` 与 `tool_result` 的配对**：Anthropic 靠 `tool_use_id` 放在 user 消息里，OpenAI 靠独立的 `role: "tool"` 消息，格式不同、顺序要求相同（[model-gateway.md](./model-gateway.md) §1）。
-2. **工具异常不要向上抛**：抛出去循环就断了，正确做法是转成 `is_error` 的 `tool_result` 回喂，让模型自己改（[agent-loop.md](./agent-loop.md) §2）。
+1. **`tool_use` 与 `tool_result` 的配对**：Anthropic 靠 `tool_use_id` 放在 user 消息里，OpenAI 靠独立的 `role: "tool"` 消息，格式不同、顺序要求相同（[model-gateway.md](../concepts/model-gateway.md) §1）。
+2. **工具异常不要向上抛**：抛出去循环就断了，正确做法是转成 `is_error` 的 `tool_result` 回喂，让模型自己改（[agent-loop.md](../concepts/agent-loop.md) §2）。
 3. **流式没结束不要执行写操作**：只读工具可以提前起跑，写文件和命令必须等响应完整、权限确认之后再执行。
-4. **路径判定用 realpath**：目标不存在时也要解析最近存在的祖先，否则符号链接父目录就是写路径逃逸（[security.md](./security.md) §3）。
+4. **路径判定用 realpath**：目标不存在时也要解析最近存在的祖先，否则符号链接父目录就是写路径逃逸（[security.md](../security.md) §3）。
 5. **裁剪按 token 不按字符**：英文约三字符一 token、中文接近一字符一 token，用字符数会同时犯两种错；超阈值先落盘留路径，再谈截断——不可逆的是截断，不是落盘。
-6. **空输出要给固定文案**：空字符串是歧义的，模型分不清"成功无输出 / 工具崩了 / 权限被拒"三种情况（[tools-and-extensions.md](./tools-and-extensions.md) §2）。
+6. **空输出要给固定文案**：空字符串是歧义的，模型分不清"成功无输出 / 工具崩了 / 权限被拒"三种情况（[tools-and-extensions.md](../concepts/tools-and-extensions.md) §2）。
 
 ## 7. 改完之后跑什么
 
@@ -128,16 +128,16 @@ mod <prompt>                  cli/main.ts → cli/index.ts（runCli：装配 + �
 
 ## 9. 延伸阅读
 
-| 想搞清楚什么                              | 去读                                                         |
-| ----------------------------------------- | ------------------------------------------------------------ |
-| 模块划分、边界约束、ADR 的完整理由        | [architecture.md](./architecture.md)                         |
-| 每层能依赖谁、失败返回什么、发不发事件    | [architecture-layers.md](./architecture-layers.md)           |
-| 状态机全量、继续原因、停止与恢复语义      | [agent-loop.md](./agent-loop.md)                             |
-| 工具生命周期、延迟加载、并行、MCP、Skills | [tools-and-extensions.md](./tools-and-extensions.md)         |
-| 事件类型、表结构、一致性规则              | [data-and-events.md](./data-and-events.md)                   |
-| 权限规则合并、判定管线、沙箱基线          | [security.md](./security.md)                                 |
-| read-before-edit、mtime、编辑策略的取舍   | [code-editing.md](./code-editing.md)                         |
-| 分层检索、上下文预算、压缩流水线          | [context-engineering.md](./context-engineering.md)           |
-| Provider 契约、双后端流式差异、前缀缓存   | [model-gateway.md](./model-gateway.md)                       |
-| 观测四层、评测与发布门禁                  | [observability-evaluation.md](./observability-evaluation.md) |
-| 阶段目标、未完成事项与验收标准            | [roadmap.md](./roadmap.md)                                   |
+| 想搞清楚什么                              | 去读                                                                   |
+| ----------------------------------------- | ---------------------------------------------------------------------- |
+| 模块划分、边界约束、ADR 的完整理由        | [architecture.md](./architecture.md)                                   |
+| 每层能依赖谁、失败返回什么、发不发事件    | [architecture-layers.md](./architecture-layers.md)                     |
+| 状态机全量、继续原因、停止与恢复语义      | [agent-loop.md](../concepts/agent-loop.md)                             |
+| 工具生命周期、延迟加载、并行、MCP、Skills | [tools-and-extensions.md](../concepts/tools-and-extensions.md)         |
+| 事件类型、表结构、一致性规则              | [data-and-events.md](../concepts/data-and-events.md)                   |
+| 权限规则合并、判定管线、沙箱基线          | [security.md](../security.md)                                          |
+| read-before-edit、mtime、编辑策略的取舍   | [code-editing.md](../concepts/code-editing.md)                         |
+| 分层检索、上下文预算、压缩流水线          | [context-engineering.md](../concepts/context-engineering.md)           |
+| Provider 契约、双后端流式差异、前缀缓存   | [model-gateway.md](../concepts/model-gateway.md)                       |
+| 观测四层、评测与发布门禁                  | [observability-evaluation.md](../concepts/observability-evaluation.md) |
+| 阶段目标、未完成事项与验收标准            | [roadmap.md](../roadmap.md)                                            |

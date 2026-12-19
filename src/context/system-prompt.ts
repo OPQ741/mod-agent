@@ -58,7 +58,7 @@ export function buildStaticSystemPrompt(options: StaticPromptOptions): string {
       '   `pnpm exec prettier <file> --write`, `pnpm run typecheck`). Run repository-wide checks',
       '   (`pnpm run lint`, `pnpm test`, `pnpm run eval`) once at the end after all edits are complete, not after',
       '   every small edit. Never run `pnpm run repo:sync` or hand-edit generated `repo-stats` blocks in',
-      '   docs/codebase-map.md or docs/repo-map.md; repository hooks own those generated statistics.',
+      '   docs/development/codebase-map.md or docs/development/repo-map.md; repository hooks own those generated statistics.',
     ].join('\n'),
   )
 

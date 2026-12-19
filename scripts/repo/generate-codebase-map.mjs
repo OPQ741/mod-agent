@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * 生成 docs/codebase-map.md 里的 repo-stats 标记块。
+ * 生成 docs/development/codebase-map.md 里的 repo-stats 标记块。
  *
  * 覆盖：头部统计行、§2 顶层目录计数、§3 src/ 各模块计数、§5 层间依赖表与环检测。
  * 块外的人工说明（职责描述、结构债快照、结论）不动。
@@ -22,7 +22,7 @@ import {
 import { ok } from '../lib/term.mjs'
 import { root, scanRepository } from './scan-repository.mjs'
 
-export const CODEBASE_MAP_PATH = join(root, 'docs', 'codebase-map.md')
+export const CODEBASE_MAP_PATH = join(root, 'docs', 'development', 'codebase-map.md')
 
 /** 返回 Map<块名, 不含引用前缀的 markdown 内容>。 */
 export function buildCodebaseMapBlocks(facts) {
@@ -81,7 +81,7 @@ export function buildCodebaseMapBlocks(facts) {
   return blocks
 }
 
-/** 生成并写回 docs/codebase-map.md；返回是否有改动。 */
+/** 生成并写回 docs/development/codebase-map.md；返回是否有改动。 */
 export async function syncCodebaseMap(facts = scanRepository()) {
   const options = await resolveMarkdownOptions(CODEBASE_MAP_PATH)
   const text = readFileSync(CODEBASE_MAP_PATH, 'utf8')
@@ -93,5 +93,11 @@ export async function syncCodebaseMap(facts = scanRepository()) {
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const changed = await syncCodebaseMap()
-  console.log(ok(changed ? 'docs/codebase-map.md 已更新' : 'docs/codebase-map.md 已是最新'))
+  console.log(
+    ok(
+      changed
+        ? 'docs/development/codebase-map.md 已更新'
+        : 'docs/development/codebase-map.md 已是最新',
+    ),
+  )
 }
