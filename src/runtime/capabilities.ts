@@ -17,7 +17,9 @@ import type { PathGuard } from '../policy/pathguard'
 import type { ToolRegistry } from '../tools/registry'
 import type { Logger } from '../observability/logger'
 import { createCommandRunTool, createTestRunTool } from '../tools/builtin/command'
+import { createRepoDependenciesTool } from '../tools/builtin/dependencies'
 import { createEditFileTool, createWriteFileTool } from '../tools/builtin/edit'
+import { createApplyPatchTool } from '../tools/builtin/patch'
 import {
   createProjectSkillTool,
   discoverSkills,
@@ -153,6 +155,12 @@ export class CapabilityAssembler {
         excludeDirs: this.settings.excludeDirs,
       }),
     )
+    this.registry.register(
+      createRepoDependenciesTool({
+        pathGuard: this.pathGuard,
+        excludeDirs: this.settings.excludeDirs,
+      }),
+    )
     this.registry.register(createGitStatusTool(repoCtx))
     this.registry.register(createReadDiffTool(repoCtx))
     this.registry.register(createGitStageTool(repoCtx))
@@ -165,6 +173,7 @@ export class CapabilityAssembler {
     }
     this.registry.register(createEditFileTool(editDeps))
     this.registry.register(createWriteFileTool(editDeps))
+    this.registry.register(createApplyPatchTool(editDeps))
 
     this.registry.register(
       createCommandRunTool({

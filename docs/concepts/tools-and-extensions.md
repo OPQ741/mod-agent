@@ -8,11 +8,13 @@
 
 **A. 内部核心工具（由 Node 进程直接执行，高可信）**
 
-- `repo.list_files` / `repo.read_file` / `repo.search_text` / `repo.impact`
-- `repo.find_symbol` / `repo.find_references`
-- `repo.git_status` / `repo.read_diff` / `repo.git_stage` / `repo.git_commit` / `repo.apply_patch`
+- `repo.list_files` / `repo.read_file` / `repo.search_text` / `repo.symbols` / `repo.definition` / `repo.impact` / `repo.dependencies`
+- `repo.git_status` / `repo.read_diff` / `repo.git_stage` / `repo.git_commit`
+- `repo.edit_file` / `repo.write_file` / `repo.apply_patch`
 - `command.run` / `test.run`
-- `browser.open_page` / `browser.screenshot`（后期）
+- `plan.enter_plan_mode` / `plan.exit_plan_mode` / `agent.spawn` / `tool_search`
+
+浏览器操作**不在**内置工具表里：需要时启用 MCP 预设 `browser`（`mcpPresets: ['browser']`，以 stdio 启动 `npx -y @playwright/mcp@latest --headless`），工具按 `mcp__browser__<tool>` 注册，走外部副作用审批。
 
 **B. MCP 外部能力**
 
@@ -120,6 +122,10 @@ Client 侧兼容清单（落到实现）：
 - 子预算独立：默认 8 轮、40 次工具调用、0.25 美元、5 分钟；父层取消会向下传递。
 
 **`repo.symbols` / `repo.definition`（P4-4 MVP）**：用 TypeScript AST 在授权工作区内建符号索引，支持按名称/种类搜索声明，以及按 `Class.method` 查定义。索引是进程内短时缓存（2 秒 TTL），最多 2000 文件 / 2000 符号；TypeScript 是可选运行时能力，缺失时返回 `SYMBOL_INDEX_UNAVAILABLE`，不影响其余工具。两个工具都是 `read` 风险、只读、可并发。\n\n**`repo.impact`**：在 Repo Map 上反向遍历两层边——导入边（谁 import 了变更文件）与调用边（谁在文件里调用了变更模块绑定进来的符号，标识符 / 命名空间成员 / 具名对象方法）。每个受影响文件带 `invoked` 标记：`true` 表示真的调用了变更模块，`false` 表示只是 import / 引用；默认最多 3 层、30 个结果。v1 不做实例类型解析，`this.method`、原型方法不在调用边里；`import type` 不产生依赖边（纯类型使用者不被波及）。不存在或未纳入索引的路径会放在 `missingPaths` 中；绝对路径和 `..` 路径穿越会被拒绝。工具是 `read` 风险、只读、可并发。
+
+**`repo.dependencies`**：单包依赖静态分析。读取 package.json 的 `dependencies` / `devDependencies` / `peerDependencies` / `optionalDependencies`，扫描工作区 JS/TS 源码里的静态导入、动态 `import()` 与 `require`，把裸说明符归并成包名（`@scope/pkg/sub` → `@scope/pkg`，排除 Node 内置模块、`node:` 协议、相对路径与非包名别名），对比给出 `used`（被导入的已声明包及其引用文件）、`unused`（声明但源码从未导入）与 `missing`（导入了但任何一节都没声明）。正则是扫描而非 AST：注释 / 字符串里的 `from "x"` 可能误报；devDependencies 里的工具（eslint、typescript、vitest 等）通常通过 CLI / 配置文件使用，`unused.devDependencies` 只作线索。工具是 `read` 风险、只读、可并发。
+
+**`repo.apply_patch`**：补丁生成与应用，入参二选一：`patch` 为标准 unified diff 文本（路径相对工作区根，拒绝绝对路径与 `..`，不支持重命名 / 二进制 / 删除文件，`--- /dev/null` 新建文件）；`edits` 为精确 search-and-replace 列表（与 `repo.edit_file` 同规则）。`dryRun: true` 只校验并返回生成的 unified diff，不写盘；真实应用前已存在文件必须先 `repo.read_file` 读过且 mtime 未变，所有目标文件在内存里全部算完并通过 JSON/JSONC 结构校验后才统一写盘——任一 hunk 或文件失败都不落盘。`workspace_write` 风险、非只读、不可并发。
 
 ## 2. 工具描述契约（ACI）
 

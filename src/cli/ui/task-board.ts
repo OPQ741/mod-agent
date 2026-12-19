@@ -55,12 +55,13 @@ const READ_TOOLS = new Set([
   'repo.symbols',
   'repo.definition',
   'repo.impact',
+  'repo.dependencies',
   'repo.git_status',
   'repo.read_diff',
   'tool_search',
 ])
 
-const EDIT_TOOLS = new Set(['repo.edit_file', 'repo.write_file'])
+const EDIT_TOOLS = new Set(['repo.edit_file', 'repo.write_file', 'repo.apply_patch'])
 const COMMAND_TOOLS = new Set(['command.run', 'test.run'])
 
 export function classifyTool(tool: string): ToolDisplayClass {
