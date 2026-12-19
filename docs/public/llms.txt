@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-mod-agent 的目标是提供一个可读、可扩展、可审计的编程智能体运行时：读入自然语言编程需求，自主完成「读代码 → 改文件 → 跑测试 → 迭代修复」的闭环，最终产出人可审查的 diff。文档以 30 篇正文组织，覆盖使用说明、项目记忆、架构、主循环、上下文工程、权限自治、安全边界、模型网关、工具与扩展、观测与评估、开发实现指南、Coding Agent 参考与对标产品实战教程等主题。带日期的 ADR 与评审存于仓库 `docs/audit/`，属于历史档案、不发布为网页。
+mod-agent 的目标是提供一个可读、可扩展、可审计的编程智能体运行时：读入自然语言编程需求，自主完成「读代码 → 改文件 → 跑测试 → 迭代修复」的闭环，最终产出人可审查的 diff。文档以 31 篇正文组织，覆盖使用说明、项目记忆、架构、主循环、上下文工程、权限自治、安全边界、模型网关、工具与扩展、观测与评估、CLI 输出设计规范、开发实现指南、Coding Agent 参考与对标产品实战教程等主题。带日期的 ADR 与评审存于仓库 `docs/audit/`，属于历史档案、不发布为网页。
 
 ## 主要文档
 
@@ -29,6 +29,7 @@ mod-agent 的目标是提供一个可读、可扩展、可审计的编程智能�
 
 - [总体架构](https://opq741.github.io/mod-agent/development/architecture.html): 分层动机与调用关系、架构决策记录（ADR）、模块边界约束（`docs/development/architecture.md`）
 - [分层契约](https://opq741.github.io/mod-agent/development/architecture-layers.html): 8 层各自的对外接口、禁止依赖、失败语义与可观测事件，含已知借道与未落地能力（`docs/development/architecture-layers.md`）
+- [CLI 输出设计规范](https://opq741.github.io/mod-agent/development/cli-output-spec.html): 通道矩阵、显示项契约、26 类事件的映射、背压、终端清理与验收矩阵（`docs/development/cli-output-spec.md`）
 - [开发实现指南](https://opq741.github.io/mod-agent/development/development-guide.html): 改动现有代码的手册：入口链路、加工具 / Provider / 事件、调试与验证矩阵、各模块自测口径（`docs/development/development-guide.md`）
 - [仓库地图](https://opq741.github.io/mod-agent/development/repo-map.html): 根配置文件、脚本、workflow、文档集与"改动 → 门禁"关系（`docs/development/repo-map.md`）
 
@@ -42,7 +43,7 @@ mod-agent 的目标是提供一个可读、可扩展、可审计的编程智能�
 - [路线图](https://opq741.github.io/mod-agent/roadmap.html): 未完成事项与验收标准、阶段状态、MVP 验收清单（`docs/roadmap.md`）
 - [领域调研](https://opq741.github.io/mod-agent/research.html): 主流产品、评测基准、架构范式、失败模式与安全实证（`docs/research.md`）
 
-全部 30 篇章节的索引见[文档首页](https://opq741.github.io/mod-agent/)（`docs/index.md`）。
+全部 31 篇章节的索引见[文档首页](https://opq741.github.io/mod-agent/)（`docs/index.md`）。
 
 ## 开发命令
 

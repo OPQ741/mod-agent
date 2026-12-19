@@ -66,13 +66,13 @@ flowchart LR
 
 正文按"读者要做什么"分四个目录，根下只留首页与三篇跨类文档：
 
-| 目录           | 职责                                                 | 篇数 |
-| -------------- | ---------------------------------------------------- | ---- |
-| `guide/`       | 使用者指南：产品边界、怎么用、项目记忆               | 3    |
-| `concepts/`    | 原理与设计：一个机制一篇                             | 13   |
-| `development/` | 开发者指南：架构、分层契约、改动手册、测试与两份地图 | 6    |
-| `reference/`   | 技术参考：选型裁决、来源、对标产品图鉴与教程         | 4    |
-| 根下           | 本页、`research.md`、`security.md`、`roadmap.md`     | 4    |
+| 目录           | 职责                                                           | 篇数 |
+| -------------- | -------------------------------------------------------------- | ---- |
+| `guide/`       | 使用者指南：产品边界、怎么用、项目记忆                         | 3    |
+| `concepts/`    | 原理与设计：一个机制一篇                                       | 13   |
+| `development/` | 开发者指南：架构、分层契约、输出规范、改动手册、测试与两份地图 | 7    |
+| `reference/`   | 技术参考：选型裁决、来源、对标产品图鉴与教程                   | 4    |
+| 根下           | 本页、`research.md`、`security.md`、`roadmap.md`               | 4    |
 
 ### `guide/` · 使用者指南
 
@@ -106,6 +106,7 @@ flowchart LR
 | -------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | [architecture.md](./development/architecture.md)               | 为什么这样分层、架构决策记录（ADR）与业界依据、模块边界约束                      |
 | [architecture-layers.md](./development/architecture-layers.md) | 8 层契约：每层能依赖谁、出错返回什么、发不发事件，以及已知借道与未落地能力       |
+| [cli-output-spec.md](./development/cli-output-spec.md)         | CLI 输出设计规范：通道矩阵、显示项契约、事件映射、背压、终端清理与验收矩阵       |
 | [development-guide.md](./development/development-guide.md)     | 改动现有代码的手册：入口在哪、加工具 / Provider / 事件、怎么调试、改完跑什么     |
 | [testing-guide.md](./development/testing-guide.md)             | 自动化测试矩阵、真实模型验收、安全与稳定性测试步骤                               |
 | [codebase-map.md](./development/codebase-map.md)               | 代码库地图：`src/` 每个目录放什么、真实依赖怎么走、未结清的结构债                |
@@ -157,20 +158,21 @@ flowchart LR
 
 同一个事实只在一处维护。两份文档说法冲突时，按下表定以谁为准；改了实现或口径，改事实源那一篇，别在两处各写一半。
 
-| 想知道什么                                               | 唯一事实源                                                                                         | 冲突时以谁为准                                                                             |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 层次编号、每层能依赖谁、失败语义                         | [architecture-layers.md](./development/architecture-layers.md) §1.1                                | 八层编号以这篇为唯一口径；规则表与条文不一致时改文档并同步 `scripts/eslint/boundaries.mjs` |
-| 为什么这样分层、整体调用关系、设计原则与 ADR             | [architecture.md](./development/architecture.md) §2                                                | 以 ADR 表为准；`docs/audit/` 里的旧 ADR 只是历史记录                                       |
-| 今天每个目录放什么、真实依赖、还欠什么                   | [codebase-map.md](./development/codebase-map.md)                                                   | §3、§5 的统计块由 `pnpm run repo:sync` 生成，不手改                                        |
-| 根配置、脚本、workflow、改它们要跑什么                   | [repo-map.md](./development/repo-map.md)                                                           | 统计块同上                                                                                 |
-| 用了什么、为什么、什么条件下重判                         | [tech-stack.md](./reference/tech-stack.md)                                                         | 其它页面只留与架构形状有关的结论                                                           |
-| 还没做的事、阶段状态、验收标准                           | [roadmap.md](./roadmap.md)                                                                         | 完成史不回改，已归档到 `docs/audit/`                                                       |
-| 改一个工具 / Provider / 事件动哪儿、怎么调试、改完跑什么 | [development-guide.md](./development/development-guide.md)                                         | 改动入口与验证矩阵以这篇为准                                                               |
-| 已实现了什么                                             | `src/` 与 `tests/`                                                                                 | 文档与代码冲突时以代码为准，然后修文档                                                     |
-| 命令、斜杠命令、配置字段                                 | `mod --help`、`/help` 与 [AGENTS.md](https://github.com/OPQ741/mod-agent/blob/master/AGENTS.md) §3 | [usage.md](./guide/usage.md) 是带解释的手册，以 `--help` 实际输出为准                      |
-| 安全边界、权限规则、审批判定                             | [security.md](./security.md)                                                                       | —                                                                                          |
-| 事件类型与载荷                                           | `src/shared/contracts.ts`（讲解见 [data-and-events.md](./concepts/data-and-events.md)）            | `tests/shared/event-contract.test.ts` 双向校验                                             |
-| 业界事实、基准与失败模式                                 | [research.md](./research.md)                                                                       | —                                                                                          |
+| 想知道什么                                               | 唯一事实源                                                                                         | 冲突时以谁为准                                                                               |
+| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 层次编号、每层能依赖谁、失败语义                         | [architecture-layers.md](./development/architecture-layers.md) §1.1                                | 八层编号以这篇为唯一口径；规则表与条文不一致时改文档并同步 `scripts/eslint/boundaries.mjs`   |
+| 为什么这样分层、整体调用关系、设计原则与 ADR             | [architecture.md](./development/architecture.md) §2                                                | 以 ADR 表为准；`docs/audit/` 里的旧 ADR 只是历史记录                                         |
+| 今天每个目录放什么、真实依赖、还欠什么                   | [codebase-map.md](./development/codebase-map.md)                                                   | §3、§5 的统计块由 `pnpm run repo:sync` 生成，不手改                                          |
+| 根配置、脚本、workflow、改它们要跑什么                   | [repo-map.md](./development/repo-map.md)                                                           | 统计块同上                                                                                   |
+| 用了什么、为什么、什么条件下重判                         | [tech-stack.md](./reference/tech-stack.md)                                                         | 其它页面只留与架构形状有关的结论                                                             |
+| 还没做的事、阶段状态、验收标准                           | [roadmap.md](./roadmap.md)                                                                         | 完成史不回改，已归档到 `docs/audit/`                                                         |
+| 改一个工具 / Provider / 事件动哪儿、怎么调试、改完跑什么 | [development-guide.md](./development/development-guide.md)                                         | 改动入口与验证矩阵以这篇为准                                                                 |
+| 已实现了什么                                             | `src/` 与 `tests/`                                                                                 | 文档与代码冲突时以代码为准，然后修文档                                                       |
+| 命令、斜杠命令、配置字段                                 | `mod --help`、`/help` 与 [AGENTS.md](https://github.com/OPQ741/mod-agent/blob/master/AGENTS.md) §3 | [usage.md](./guide/usage.md) 是带解释的手册，以 `--help` 实际输出为准                        |
+| 安全边界、权限规则、审批判定                             | [security.md](./security.md)                                                                       | —                                                                                            |
+| 事件类型与载荷                                           | `src/shared/contracts.ts`（讲解见 [data-and-events.md](./concepts/data-and-events.md)）            | `tests/shared/event-contract.test.ts` 双向校验                                               |
+| CLI 输出通道、词表、显示项与事件映射                     | [cli-output-spec.md](./development/cli-output-spec.md)                                             | 机器格式以 `renderers/json-renderer.ts`、`stream-json-renderer.ts` 与 `buildJsonResult` 为准 |
+| 业界事实、基准与失败模式                                 | [research.md](./research.md)                                                                       | —                                                                                            |
 
 ## 评审存档
 

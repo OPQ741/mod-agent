@@ -44,7 +44,7 @@ export default defineConfig({
     docFooter: { prev: '上一篇', next: '下一篇' },
     returnToTopLabel: '返回顶部',
     // 正文按职责分四个目录（guide/ concepts/ development/ reference/），根下留首页、调研、安全、路线图。
-    // 编号全站连续 01–30；改组或改名时同步 docs/index.md 与 docs/public/llms.txt。
+    // 编号全站连续 01–31；改组或改名时同步 docs/index.md 与 docs/public/llms.txt。
     sidebar: [
       {
         text: '入门',
@@ -79,26 +79,27 @@ export default defineConfig({
         items: [
           { text: '19 · 总体架构', link: '/development/architecture' },
           { text: '20 · 分层契约', link: '/development/architecture-layers' },
-          { text: '21 · 开发实现指南', link: '/development/development-guide' },
-          { text: '22 · 测试指南', link: '/development/testing-guide' },
-          { text: '23 · 代码库地图', link: '/development/codebase-map' },
-          { text: '24 · 仓库地图', link: '/development/repo-map' },
+          { text: '21 · CLI 输出设计规范', link: '/development/cli-output-spec' },
+          { text: '22 · 开发实现指南', link: '/development/development-guide' },
+          { text: '23 · 测试指南', link: '/development/testing-guide' },
+          { text: '24 · 代码库地图', link: '/development/codebase-map' },
+          { text: '25 · 仓库地图', link: '/development/repo-map' },
         ],
       },
       {
         text: '技术参考',
         items: [
-          { text: '25 · 技术栈选型', link: '/reference/tech-stack' },
-          { text: '26 · 参考来源', link: '/reference/references' },
-          { text: '27 · Coding Agent 全景图鉴', link: '/reference/coding-agents' },
-          { text: '28 · Claude Code 实战教程', link: '/reference/claude-code-guide' },
+          { text: '26 · 技术栈选型', link: '/reference/tech-stack' },
+          { text: '27 · 参考来源', link: '/reference/references' },
+          { text: '28 · Coding Agent 全景图鉴', link: '/reference/coding-agents' },
+          { text: '29 · Claude Code 实战教程', link: '/reference/claude-code-guide' },
         ],
       },
       {
         text: '规划与调研',
         items: [
-          { text: '29 · 领域调研', link: '/research' },
-          { text: '30 · 路线图', link: '/roadmap' },
+          { text: '30 · 领域调研', link: '/research' },
+          { text: '31 · 路线图', link: '/roadmap' },
         ],
       },
     ],
