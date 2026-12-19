@@ -87,6 +87,8 @@ export interface ToolStep {
   tool: string
   risk?: ToolRisk
   detail?: string
+  /** 入参短指纹（`tool.started.argsHash`）；旧事件流没有该字段。 */
+  argsHash?: string
   startedAt: string
   durationMs: number
   status: ToolStepStatus
@@ -698,6 +700,7 @@ export function buildTaskTrace(task: TraceTaskInfo, events: readonly TaskEvent[]
         if (callId === undefined) break
         const risk = readToolRisk(stringField(payload, 'risk'))
         const detail = stringField(payload, 'detail')
+        const argsHash = stringField(payload, 'argsHash')
         const step: ToolStep = {
           type: 'tool',
           index: run.steps.length,
@@ -709,6 +712,7 @@ export function buildTaskTrace(task: TraceTaskInfo, events: readonly TaskEvent[]
           progressChunks: 0,
           ...(risk !== undefined ? { risk } : {}),
           ...(detail !== undefined ? { detail } : {}),
+          ...(argsHash !== undefined ? { argsHash } : {}),
         }
         run.steps.push(step)
         run.pendingTools.set(callId, step)

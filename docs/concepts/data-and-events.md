@@ -66,6 +66,8 @@ CLI 全屏 TUI 直接消费结构化 `TaskEvent`，不先把事件格式化成�
 
 `tool.completed` 在失败时可带可选 `errorCode` / `errorMessage`：`errorMessage` 是脱敏、折叠空白并截断到 300 字符的人话原因，只供终端解释失败与给出修复建议，不回灌模型。载荷还可带 `detail`（与 `tool.started` 一致的路径/命令/搜索词摘要，供看板聚合读取与搜索）、`command`（命令类工具实际执行的命令，含 `test.run` 自动发现后的命令）与 `resultSummary`（命令成功时的短摘要，如 `42 tests passed`，不携带完整输出）；看板据此更新读取计数，终端据此显示 `$ <命令>  ✓ <结果摘要>`。`approval.required` 可带可选 `detail`（相对路径、命令或搜索词这类调用摘要，不含文件内容）与必填 `expiresAt`（与 `approvals.expires_at` 一致的 ISO 8601 时刻，供客户端展示倒计时、判定过期），审批提示复用同一条摘要，避免事件流和交互卡片各说一遍。审批等待（`awaiting_approval`）期间任务内已读表与计划模式状态保留，批准后恢复同一任务不会丢失“已读过哪些文件”的进度；但真正写盘前仍会校验 mtime，暂停期间的外部改动会被 `MTIME_CHANGED` 拦住。
 
+`tool.started` 可带 `argsHash`（`sha256(stableStringify(args))` 前 16 位，入参非法 JSON 或旧事件流没有该字段）：只用于事后异常检测判定「相同参数重复调用」，不回显参数原文，也不进提示或终端摘要。
+
 `file.changed` 记录"改了什么"：载荷是 `{ path, additions?, deletions?, diff? }`。diff 由 `patch/diff.ts` 从改动前后的内容算出，来源是写文件工具经 `ToolExecutionContext.trackChange` 上报的 before/after。它不走 `tool.output`，因为那里会原样进模型上下文，几百行 diff 会白白消耗 token。写入事件表前再经 `formatUnifiedDiffBounded()` 按 120 行 / 8 KB 双上限截断，超出时末尾显式写 `… 省略 N 行 diff`，避免读者把它当成完整改动。两个落点：交互 TUI 用它更新看板的改动步骤与最终摘要的文件列表和增删总计，不在运行中逐文件内联 diff（完整 diff 用 `/diff` 查看，`/diff --stat` 只看统计）；`--output-format text` 只多一段 `+N/-M` 统计，不打印 diff 正文（否则脚本按行解析会失败）。`cli/ui/diff.ts` 仍保留终端 diff 渲染工具供后续面板复用。
 
 一次真实任务在流水账上的样子（这几行就是当时发生了什么的全部记录）：

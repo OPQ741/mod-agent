@@ -45,12 +45,12 @@ export async function readBaseline(repoRoot, suite, overridePath) {
   if (
     parsed === null ||
     typeof parsed !== 'object' ||
-    parsed.version !== 1 ||
+    (parsed.version !== 1 && parsed.version !== 2) ||
     parsed.cases === null ||
     typeof parsed.cases !== 'object' ||
     Array.isArray(parsed.cases)
   ) {
-    throw new Error(`基线格式不对（需要 { version: 1, suite, cases }）：${label}`)
+    throw new Error(`基线格式不对（需要 { version: 1|2, suite, cases }）：${label}`)
   }
   if (parsed.suite !== suite) {
     throw new Error(`基线 suite 不匹配：期望 ${suite}，实际 ${String(parsed.suite)}（${label}）`)
@@ -62,22 +62,71 @@ export async function readBaseline(repoRoot, suite, overridePath) {
   return { path: target, label, cases: parsed.cases, metrics }
 }
 
+/** 基线用例条目的两种形态：v1 布尔 / v2 `{ passed, behavior? }`。 */
+function normalizeCaseEntry(entry) {
+  if (typeof entry === 'boolean') return { passed: entry }
+  if (
+    entry &&
+    typeof entry === 'object' &&
+    !Array.isArray(entry) &&
+    typeof entry.passed === 'boolean'
+  ) {
+    return entry
+  }
+  return null
+}
+
+/** 参与「行为漂移」对比的字段；指纹字段只存档，不算漂移（改 Prompt 必然变）。 */
+const BEHAVIOR_DRIFT_FIELDS = [
+  'steps',
+  'modelCalls',
+  'toolCalls',
+  'toolFailures',
+  'inputTokens',
+  'outputTokens',
+  'anomalies',
+]
+
+function behaviorChanges(beforeBehavior, afterBehavior) {
+  if (!beforeBehavior || !afterBehavior) return []
+  if (typeof beforeBehavior !== 'object' || typeof afterBehavior !== 'object') return []
+  const changes = []
+  for (const field of BEHAVIOR_DRIFT_FIELDS) {
+    const before = beforeBehavior[field]
+    const after = afterBehavior[field]
+    if (before === undefined || after === undefined) continue
+    if (JSON.stringify(before) !== JSON.stringify(after)) {
+      changes.push({ field, before, after })
+    }
+  }
+  return changes
+}
+
+function formatBehaviorValue(value) {
+  return typeof value === 'number' ? String(value) : JSON.stringify(value)
+}
+
 export function compareToBaseline(baseline, results, metrics, { fullSuite }) {
   if (!baseline) return null
   const regressions = []
   const fixed = []
   const added = []
+  const behaviorDrift = []
   const seen = new Set()
   for (const result of results) {
     seen.add(result.name)
-    const before = baseline.cases[result.name]
-    if (before === undefined) {
+    const before = normalizeCaseEntry(baseline.cases[result.name])
+    if (before === null) {
       added.push(result.name)
-    } else if (before === true && !result.passed) {
+      continue
+    }
+    if (before.passed && !result.passed) {
       regressions.push(result.name)
-    } else if (before === false && result.passed) {
+    } else if (!before.passed && result.passed) {
       fixed.push(result.name)
     }
+    const changes = behaviorChanges(before.behavior, result.behavior)
+    if (changes.length > 0) behaviorDrift.push({ name: result.name, changes })
   }
   const removed = fullSuite
     ? Object.keys(baseline.cases)
@@ -100,6 +149,7 @@ export function compareToBaseline(baseline, results, metrics, { fullSuite }) {
     fixed: fixed.sort(),
     added: added.sort(),
     removed,
+    behaviorDrift: behaviorDrift.sort((a, b) => a.name.localeCompare(b.name)),
     metrics: metricsDelta,
   }
 }
@@ -108,16 +158,27 @@ export function formatComparison(comparison) {
   if (!comparison) {
     return '未找到基线（首次可加 --update-baseline 生成 evals/baselines/<suite>.json）'
   }
+  const driftCount = comparison.behaviorDrift?.length ?? 0
   const counts =
     `回归 ${comparison.regressions.length} · 修复 ${comparison.fixed.length}` +
     ` · 新增 ${comparison.added.length}` +
-    `${comparison.removed.length > 0 ? ` · 基线已移除 ${comparison.removed.length}` : ''}`
+    `${comparison.removed.length > 0 ? ` · 基线已移除 ${comparison.removed.length}` : ''}` +
+    `${driftCount > 0 ? ` · 行为漂移 ${driftCount}` : ''}`
   const lines = [`结果对比（基线 ${comparison.baseline}）：${counts}`]
   if (comparison.regressions.length > 0) {
     lines.push(`  回归：${comparison.regressions.join(', ')}`)
   }
   if (comparison.removed.length > 0) {
     lines.push(`  基线中已不存在：${comparison.removed.join(', ')}`)
+  }
+  for (const drift of comparison.behaviorDrift ?? []) {
+    const detail = drift.changes
+      .map(
+        (change) =>
+          `${change.field} ${formatBehaviorValue(change.before)} → ${formatBehaviorValue(change.after)}`,
+      )
+      .join(' · ')
+    lines.push(`  行为漂移：${drift.name}（${detail}）`)
   }
   const metricKeys = Object.keys(comparison.metrics)
   if (metricKeys.length > 0) {
@@ -134,9 +195,24 @@ export function formatComparison(comparison) {
 export async function writeBaseline(repoRoot, suite, results, metrics) {
   const cases = {}
   for (const result of [...results].sort((a, b) => a.name.localeCompare(b.name))) {
-    cases[result.name] = result.passed
+    const entry = { passed: result.passed }
+    if (result.behavior && typeof result.behavior === 'object') {
+      const behavior = result.behavior
+      entry.behavior = {
+        steps: behavior.steps,
+        modelCalls: behavior.modelCalls,
+        toolCalls: behavior.toolCalls,
+        toolFailures: behavior.toolFailures,
+        inputTokens: behavior.inputTokens,
+        outputTokens: behavior.outputTokens,
+        anomalies: Array.isArray(behavior.anomalies) ? [...behavior.anomalies].sort() : [],
+        configFingerprint: behavior.configFingerprint ?? null,
+        promptVersion: behavior.promptVersion ?? null,
+      }
+    }
+    cases[result.name] = entry
   }
-  const doc = { version: 1, suite, cases }
+  const doc = { version: 2, suite, cases }
   if (metrics && Object.keys(metrics).length > 0) doc.metrics = metrics
   const target = baselineFilePath(repoRoot, suite)
   await fs.mkdir(path.dirname(target), { recursive: true })

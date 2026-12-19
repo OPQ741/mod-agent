@@ -9,8 +9,8 @@ pnpm run eval
 - `cases/`：用例注册表，一条用例一个文件 `cases/<name>.json`。每条带 `name`（必须与文件名一致）、`category`、`tags`、`prompt`、`steps` 与断言字段；`steps` 是 `--script` 的决策序列，字符串里的 `{{root}}` 会替换成该用例的临时工作区。重复的 `name`、缺字段或 JSON 语法错误会在加载时报错。
 - `lib/cases.mjs`：读取并校验 `cases/`，提供按 `category` / `tags` / 关键字筛选。
 - `lib/results.mjs`：结果留档与基线对比，两个 runner 共用。
-- `run.mjs`：runner。按 `expect` 断言；stdout 输出 JSON 摘要（含 `selection`、`metrics`、`comparison`），stderr 输出人读结果；失败退出码 1。
-- `baselines/e2e.json`：端到端评测基线（每个用例上次是否通过 + 顶层指标），随仓库提交。
+- `run.mjs`：runner。按 `expect` 断言；每个用例额外调用一次 `mod trace <taskId> --json`，把行为摘要（`steps` / `modelCalls` / `toolCalls` / `toolFailures` / `inputTokens` / `outputTokens` / `anomalies` 与 `configFingerprint` / `promptVersion`）写进用例结果的 `behavior`；stdout 输出 JSON 摘要（含 `selection`、`metrics`、`comparison`），stderr 输出人读结果；失败退出码 1。
+- `baselines/e2e.json`：端到端评测基线（`version: 2`：每个用例上次是否通过 + `behavior` 行为摘要 + 顶层指标，兼容读取 v1 的布尔条目），随仓库提交。
 - `index-baseline.json`：检索基线数据集（20 条查询 + 1 条负控）。每条目标文件都经机器校验包含全部查询词；负控期望 `src/` 零命中，防止检索器虚报。`pnpm run bench:search` 复跑，结果写 `index-baseline-result.json`（本地生成、不入库），口径见 [tech-stack.md §P1](../docs/tech-stack.md#p1)。
 
 ## 筛选用例
@@ -27,8 +27,9 @@ node evals/run.mjs --filter=json              # 对 name / category / tags / pro
 ## 结果留档与基线对比
 
 - 每次运行都把完整报告写到 `artifacts/eval-history/<suite>/<ISO 时间戳>.json`，并覆盖同目录 `latest.json`，保留最近 30 份（`artifacts/` 已 gitignore）。
-- 默认与 `evals/baselines/<suite>.json` 对比，输出回归（基线通过 → 现在失败）、修复、新增用例、基线已移除用例与顶层指标变化；`--baseline=<file>` 可临时指定别的基线文件（例如从 CI artifact 下载的历史报告）。
-- 行为有意变化后更新基线：`node evals/run.mjs --update-baseline`（只允许全量运行；`node evals/mock-llm/run.mjs --update-baseline` 同理，与 `--only` 互斥）。基线只记录通过状态与指标，不含时间戳，diff 稳定。
+- 默认与 `evals/baselines/<suite>.json` 对比，输出回归（基线通过 → 现在失败）、修复、新增用例、基线已移除用例、行为漂移与顶层指标变化；`--baseline=<file>` 可临时指定别的基线文件（例如从 CI artifact 下载的历史报告）。
+- 行为漂移（`behaviorDrift`）：同一用例在通过状态不变的情况下，`steps` / `modelCalls` / `toolCalls` / `toolFailures` / `inputTokens` / `outputTokens` / `anomalies` 任一变化都会列出「行为漂移：`<case>`（字段 旧值 → 新值）」。`configFingerprint` / `promptVersion` 只入基线存档用于归因，不单独算漂移（改 Prompt 必然变）。e2e 顶层指标因此新增 `traceSteps` / `traceToolCalls` / `traceInputTokens` / `anomalyCount`。
+- 行为有意变化后更新基线：`node evals/run.mjs --update-baseline`（只允许全量运行；`node evals/mock-llm/run.mjs --update-baseline` 同理，与 `--only` 互斥）。基线只记录通过状态、行为摘要与指标，不含时间戳，diff 稳定。
 
 新增用例时优先断言磁盘结果与退出码，而不是内部实现细节。用例之间必须彼此独立、可重复。
 

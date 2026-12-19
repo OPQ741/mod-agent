@@ -642,7 +642,17 @@ export interface TaskEventPayloads {
   'task.paused': { from: TaskStatus }
   'task.plan_ready': PlanEventPayload
   'task.plan_updated': PlanEventPayload
-  'tool.started': { callId: string; tool: string; risk: ToolRisk; detail?: string }
+  'tool.started': {
+    callId: string
+    tool: string
+    risk: ToolRisk
+    detail?: string
+    /**
+     * 入参的短指纹（`sha256(stableStringify(args))` 前 16 位）。
+     * 只用于事后检测「相同参数重复调用」，不回显参数原文；旧事件流没有该字段。
+     */
+    argsHash?: string
+  }
   'tool.progress': CommandOutputChunk & { callId: string; tool: string }
   'tool.completed': {
     callId: string

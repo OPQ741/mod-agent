@@ -18,6 +18,7 @@ import type { CommandDeps } from './commands/deps'
 import { registerConfigCommands } from './commands/config'
 import { registerDoctorCommand } from './commands/doctor'
 import { registerMainCommand } from './commands/main'
+import { registerTraceCommands } from './commands/trace'
 import { registerTrustCommands } from './commands/trust'
 import { registerWorktreeCommands } from './commands/worktree'
 import { registerModelCommands } from './models-command'
@@ -65,6 +66,7 @@ export async function runCli(argv: string[], context: CliContext = {}): Promise<
     setExitCode: deps.setExitCode,
   })
   registerWorktreeCommands(program, deps)
+  registerTraceCommands(program, deps)
 
   try {
     await program.parseAsync(argv, { from: 'user' })

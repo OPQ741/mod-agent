@@ -93,7 +93,7 @@ mod-agent 可以照抄其中三个设计：
 - **隐私口径**：trace 只保留摘要、指纹、长度、耗时与 token；工具 input/output 原文、`file.changed.diff` 与 `tool.progress` 正文不进入。
 - **载荷校验**：事件载荷从 DB 读回按 `unknown` 逐字段收窄，缺字段或类型不对的事件只跳过对应副作用，不打断整条投影。
 
-基于 trace 的离线异常检测与跨版本对比留待后续迭代；事件契约见 [data-and-events.md §1](./data-and-events.md#_1-eventstream-事件模型)。
+事件契约见 [data-and-events.md §1](./data-and-events.md#_1-eventstream-事件模型)。
 
 ### 1.4 运行指纹（`task.environment`，当前实现）
 
@@ -105,6 +105,31 @@ mod-agent 可以照抄其中三个设计：
 - **隐私口径**：只落指纹与元数据，系统提示词、规则、技能正文不进事件；规则路径归一化为相对工作区根的 POSIX 路径。
 
 `buildTaskTrace` 会把每段 run 的 `configFingerprint` / `promptVersion` 挂到对应的 `AgentTrace` 上（任务级字段取最后一个带指纹的 run）；旧事件流没有 `task.environment` 时这两个字段省略，投影保持向后兼容。
+
+### 1.5 离线异常检测（当前实现）
+
+`src/observability/anomalies.ts` 的纯函数 `detectAnomalies(trace, thresholds?)` 在 `buildTaskTrace` 的投影上跑六条确定性规则，返回按 `attempt → stepIndex → 规则顺序` 排序的 `Anomaly[]`；每条带 `code`、`runId`、`attempt`、`stepIndex`（`run.steps` 下标）、一句 `message` 与结构化 `evidence`。阈值在 `DEFAULT_ANOMALY_THRESHOLDS`，可按次覆盖；只读元数据与短指纹，不写 `task_events`，也不改在线 `ProgressGuard` 的拦停行为。
+
+| code            | 判定                                                                                                         | 默认阈值  |
+| --------------- | ------------------------------------------------------------------------------------------------------------ | --------- |
+| `repeat_call`   | 连续的工具调用里同一工具 + 相同入参指纹（`tool.started.argsHash`，`sha256(stableStringify(args))` 前 16 位） | 3 次      |
+| `search_storm`  | 同一搜索/浏览类工具（名称含 search / grep / find / glob / symbols / list）在单段 run 内的调用次数            | 6 次      |
+| `error_loop`    | 同一 `errorCode` 在单段 run 的工具失败里重复出现                                                             | 3 次      |
+| `context_bloat` | `inputTokens` 在无文件变更、无验证通过的期间连续上涨                                                         | 连续 4 次 |
+| `no_progress`   | 连续步骤既没有文件变更也没有验证通过（审批等待与 `result` 不计入）                                           | 6 步      |
+| `budget_burn`   | 单段 run 的输入 + 输出 token 总量                                                                            | 200,000   |
+
+旧事件流没有 `tool.started.argsHash` 时只跳过 `repeat_call`，其余规则照常。`mod trace <taskId>` 与 `mod runs` 展示异常列表与异常数；评测里 `anomalies` 的 code 列表进入基线（见 §1.6）。
+
+### 1.6 排查工具与跨版本回归（当前实现）
+
+三条只读命令（不需要模型凭证，直接读 `~/.mod/state.sqlite`；库不存在时 `runs` 输出空列表、`trace` 报错退出 1）：
+
+- `mod runs [--limit N] [--all] [--json]`：列出最近任务的运行摘要——状态、运行段数、步数、模型/工具调用、token、耗时、`configFingerprint` 与异常数（含异常 code）；默认只看 `-C/--cwd` 当前工作区，`--all` 跨工作区。
+- `mod trace <taskId> [--json]`：渲染某个任务的 Agent Trace——任务头（模型、`configFingerprint`、`promptVersion`）、合计指标、按 run 分组的逐步时间线（model / tool / approval / validation / result）、告警与异常列表；`taskId` 支持唯一前缀，`--json` 返回 `{ task, trace, anomalies }`。
+- `mod trace diff <a> <b> [--json]`：对比两次运行（`<a>` 为基线、`<b>` 为当前）——配置与提示词指纹是否变化、11 项指标增减、工具调用序列的首个分歧与逐工具计数差、异常集合的新增与消失；核心 diff 由 `src/observability/diff.ts` 的纯函数 `diffTaskTraces` 计算，`--json` 返回 `{ diff, anomalies: { before, after } }`。
+
+跨版本回归在评测层落地：`evals/run.mjs` 对每个用例额外调用一次 `mod trace <taskId> --json`，把 `steps` / `modelCalls` / `toolCalls` / `toolFailures` / `inputTokens` / `outputTokens` / `anomalies` 与 `configFingerprint` / `promptVersion` 写进用例结果的 `behavior` 与基线（基线 `version: 2`，兼容读 v1 布尔条目）；顶层指标新增 `traceSteps` / `traceToolCalls` / `traceInputTokens` / `anomalyCount`。基线对比除了通过/失败回归，还会列出 `behaviorDrift`——行为指标或异常集合变化会打印「行为漂移：`<case>`（steps 4 → 5 · anomalies [] → [...]）」。指纹字段只存档用于归因，不算漂移；行为有意变化后用 `node evals/run.mjs --update-baseline` 更新基线。
 
 ## 2. 核心指标
 

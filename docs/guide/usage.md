@@ -279,6 +279,22 @@ mod worktree review <task>
 
 当前版本提供安全的单 Hunk 拒绝和交互式审查，但尚未提供撤销历史（undo history）、接受/拒绝状态持久化或与任务步骤的关联；审查结果不会自动合并回主工作区。
 
+#### 排查一次运行（runs / trace / trace diff）
+
+任务失败或行为不对劲时，不只有日志：每个任务的运行片段（run）、步骤耗时、token、运行指纹与异常都可以事后回看。三条命令都只读 `~/.mod/state.sqlite`，不需要模型凭证：
+
+```bash
+mod runs                                  # 最近 10 个任务：状态 · 步数 · token · 配置指纹 · 异常数（当前工作区；--all 看全部）
+mod trace <taskId>                        # 一个任务的时间线：每段 run 的 model / tool / approval / validation / result、告警与异常
+mod trace diff <a> <b>                    # 对比两次运行（a 为基线）：指纹是否变化、指标增减、工具序列首个分歧、异常增删
+mod trace <taskId> --json                 # 结构化输出 { task, trace, anomalies }，供脚本消费
+mod trace diff <a> <b> --json             # 结构化对比 { diff, anomalies: { before, after } }
+```
+
+`taskId` 支持唯一前缀。异常检测（`src/observability/anomalies.ts`）识别六类现象：`repeat_call`（同一工具 + 相同入参指纹连续重复）、`search_storm`（同一搜索类工具调用过多）、`error_loop`（同一错误码反复出现）、`context_bloat`（无进展时上下文连续上涨）、`no_progress`（连续多步既无文件变更也无验证通过）、`budget_burn`（单段 token 消耗超预警阈值）。异常是离线分析结论，不写回任务事件，也不会拦停任务；阈值与口径见 [observability-evaluation.md §1.5](../concepts/observability-evaluation.md#_1-5-离线异常检测-当前实现)。
+
+离线评测也接入了这套信息：每个用例的 `trace` 摘要（步数 / 工具调用 / token / 异常 / 运行指纹）会写入基线，行为漂移会单独列出，详见 [evals/README.md](https://github.com/OPQ741/mod-agent/blob/master/evals/README.md)。
+
 ### 3.5 管住成本
 
 结论：agent 烧钱的大头是重复发送的输入上下文，输出占比小，而一个跑到底的长任务往往占掉总成本的大半（成因见 [research.md §3.3](../research.md)，路由账见 [model-gateway.md §2.1](../concepts/model-gateway.md)）。所以省钱先要摸清情况再放开写，换便宜模型排在后面。

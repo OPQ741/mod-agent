@@ -21,7 +21,7 @@ import type {
 import type { ContentBlock } from '../../model/types'
 import type { ExecutionOutcome } from '../../tools/executor'
 import { ToolRegistry } from '../../tools/registry'
-import { parameterHash, sha256, stableStringify } from '../../shared/hash'
+import { parameterHash, sha256, shortHash, stableStringify } from '../../shared/hash'
 import { normalizeCommandRequest } from '../../shared/contracts'
 import { ExecutionPlanSchema } from '../../shared/contracts'
 import { isRecord, numberField, stringField } from '../../shared/guards'
@@ -321,6 +321,7 @@ export async function* runToolBatch(
           tool: item.call.toolName,
           risk: item.tool.risk,
           ...(detail ? { detail } : {}),
+          argsHash: shortHash(stableStringify(item.call.args), 16),
         })
         const startedAt = rt.now()
         startedAtByCall.set(callId, startedAt)
@@ -729,6 +730,7 @@ export async function* runToolBatch(
       tool: call.toolName,
       risk: tool?.risk ?? 'read',
       ...(detail ? { detail } : {}),
+      argsHash: shortHash(stableStringify(argsRecord), 16),
     })
     const startedAt = rt.now()
     rt.deps.metrics.increment(`tool.invoked`)

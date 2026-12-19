@@ -1,51 +1,562 @@
 {
-  "version": 1,
+  "version": 2,
   "suite": "e2e",
   "cases": {
-    "approval-blocked-headless": true,
-    "command-write-file": true,
-    "edit-allow-multiple": true,
-    "edit-ambiguous-rejected": true,
-    "edit-json-invalid-rejected": true,
-    "edit-json-valid": true,
-    "edit-missing-file": true,
-    "edit-without-read-rejected": true,
-    "final-only": true,
-    "git-commit-allow-empty": true,
-    "git-commit-multiline-subject": true,
-    "git-commit-nothing-staged": true,
-    "git-commit-staged-only": true,
-    "git-status-clean": true,
-    "git-status-untracked": true,
-    "list-files": true,
-    "multi-write-two-files": true,
-    "overwrite-after-read": true,
-    "plan-edit-blocked": true,
-    "plan-mode-write-blocked": true,
-    "plan-read-allowed": true,
-    "read-before-edit": true,
-    "read-directory-rejected": true,
-    "read-file-window": true,
-    "read-missing-file": true,
-    "search-text": true,
-    "search-text-no-match": true,
-    "subagent-child-write-blocked": true,
-    "subagent-spawn-read-only": true,
-    "symbols-definition": true,
-    "symbols-index": true,
-    "validation-pass-after-write": true,
-    "validation-skipped-without-changes": true,
-    "write-empty-file": true,
-    "write-existing-without-overwrite": true,
-    "write-invalid-json-rejected": true,
-    "write-nested-file": true,
-    "write-new-file": true,
-    "write-over-max-bytes": true
+    "approval-blocked-headless": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 1,
+        "inputTokens": 9184,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "248105e9335983ab",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "command-write-file": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9114,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "edit-allow-multiple": {
+      "passed": true,
+      "behavior": {
+        "steps": 6,
+        "modelCalls": 3,
+        "toolCalls": 2,
+        "toolFailures": 0,
+        "inputTokens": 13919,
+        "outputTokens": 192,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "edit-ambiguous-rejected": {
+      "passed": true,
+      "behavior": {
+        "steps": 6,
+        "modelCalls": 3,
+        "toolCalls": 2,
+        "toolFailures": 1,
+        "inputTokens": 13858,
+        "outputTokens": 192,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "edit-json-invalid-rejected": {
+      "passed": true,
+      "behavior": {
+        "steps": 6,
+        "modelCalls": 3,
+        "toolCalls": 2,
+        "toolFailures": 1,
+        "inputTokens": 13871,
+        "outputTokens": 192,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "edit-json-valid": {
+      "passed": true,
+      "behavior": {
+        "steps": 6,
+        "modelCalls": 3,
+        "toolCalls": 2,
+        "toolFailures": 0,
+        "inputTokens": 13927,
+        "outputTokens": 192,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "edit-missing-file": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 1,
+        "inputTokens": 9050,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "edit-without-read-rejected": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 1,
+        "inputTokens": 9056,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "final-only": {
+      "passed": true,
+      "behavior": {
+        "steps": 2,
+        "modelCalls": 1,
+        "toolCalls": 0,
+        "toolFailures": 0,
+        "inputTokens": 4478,
+        "outputTokens": 64,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "git-commit-allow-empty": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9070,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "git-commit-multiline-subject": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9089,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "git-commit-nothing-staged": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 1,
+        "inputTokens": 9042,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "git-commit-staged-only": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9075,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "git-status-clean": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9044,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "git-status-untracked": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9041,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "list-files": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9059,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "multi-write-two-files": {
+      "passed": true,
+      "behavior": {
+        "steps": 6,
+        "modelCalls": 3,
+        "toolCalls": 2,
+        "toolFailures": 0,
+        "inputTokens": 13827,
+        "outputTokens": 192,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "overwrite-after-read": {
+      "passed": true,
+      "behavior": {
+        "steps": 6,
+        "modelCalls": 3,
+        "toolCalls": 2,
+        "toolFailures": 0,
+        "inputTokens": 13883,
+        "outputTokens": 192,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "plan-edit-blocked": {
+      "passed": true,
+      "behavior": {
+        "steps": 5,
+        "modelCalls": 3,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 8453,
+        "outputTokens": 192,
+        "anomalies": [],
+        "configFingerprint": "83701cd2af419c84",
+        "promptVersion": "c7e4029e2d70de0d"
+      }
+    },
+    "plan-mode-write-blocked": {
+      "passed": true,
+      "behavior": {
+        "steps": 3,
+        "modelCalls": 2,
+        "toolCalls": 0,
+        "toolFailures": 0,
+        "inputTokens": 5455,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "83701cd2af419c84",
+        "promptVersion": "c7e4029e2d70de0d"
+      }
+    },
+    "plan-read-allowed": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 5497,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "83701cd2af419c84",
+        "promptVersion": "c7e4029e2d70de0d"
+      }
+    },
+    "read-before-edit": {
+      "passed": true,
+      "behavior": {
+        "steps": 6,
+        "modelCalls": 3,
+        "toolCalls": 2,
+        "toolFailures": 0,
+        "inputTokens": 13906,
+        "outputTokens": 192,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "read-directory-rejected": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 1,
+        "inputTokens": 9029,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "read-file-window": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9128,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "read-missing-file": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 1,
+        "inputTokens": 9029,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "search-text": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9060,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "search-text-no-match": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9049,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "subagent-child-write-blocked": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9039,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "a37a71ba75f3320e",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "subagent-spawn-read-only": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9033,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "a37a71ba75f3320e",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "symbols-definition": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9054,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "symbols-index": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9047,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "validation-pass-after-write": {
+      "passed": true,
+      "behavior": {
+        "steps": 5,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9093,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "f1ef56b77c747766",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "validation-skipped-without-changes": {
+      "passed": true,
+      "behavior": {
+        "steps": 2,
+        "modelCalls": 1,
+        "toolCalls": 0,
+        "toolFailures": 0,
+        "inputTokens": 4498,
+        "outputTokens": 64,
+        "anomalies": [],
+        "configFingerprint": "f1ef56b77c747766",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "write-empty-file": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9081,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "write-existing-without-overwrite": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 1,
+        "inputTokens": 9054,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "write-invalid-json-rejected": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 1,
+        "inputTokens": 9029,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "write-nested-file": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9094,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "write-new-file": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 0,
+        "inputTokens": 9079,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    },
+    "write-over-max-bytes": {
+      "passed": true,
+      "behavior": {
+        "steps": 4,
+        "modelCalls": 2,
+        "toolCalls": 1,
+        "toolFailures": 1,
+        "inputTokens": 9056,
+        "outputTokens": 128,
+        "anomalies": [],
+        "configFingerprint": "18be95c45f812f5f",
+        "promptVersion": "9366442a3f9a8191"
+      }
+    }
   },
   "metrics": {
     "taskSuccessRate": 1,
     "firstPassValidationRate": 1,
-    "costPerSuccessfulTask": 0.025463384615384624,
-    "totalCostUsd": 0.993072
+    "costPerSuccessfulTask": 0.030556153846153854,
+    "totalCostUsd": 1.19169,
+    "traceSteps": 167,
+    "traceToolCalls": 43,
+    "traceInputTokens": 370350,
+    "anomalyCount": 0
   }
 }

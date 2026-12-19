@@ -88,11 +88,17 @@ async function main() {
   const firstPass = validated.filter(
     (result) => result.validationStatus === 'passed' && result.repairRounds === 0,
   )
+  const withBehavior = results.filter((result) => result.behavior !== undefined)
+  const sumBehavior = (pick) => withBehavior.reduce((sum, result) => sum + pick(result.behavior), 0)
   const metrics = {
     taskSuccessRate: results.length > 0 ? passed / results.length : 0,
     firstPassValidationRate: validated.length > 0 ? firstPass.length / validated.length : null,
     costPerSuccessfulTask: passed > 0 ? totalCost / passed : null,
     totalCostUsd: Number(totalCost.toFixed(6)),
+    traceSteps: sumBehavior((behavior) => behavior.steps),
+    traceToolCalls: sumBehavior((behavior) => behavior.toolCalls),
+    traceInputTokens: sumBehavior((behavior) => behavior.inputTokens),
+    anomalyCount: sumBehavior((behavior) => behavior.anomalies.length),
   }
 
   const baseline = await readBaseline(repoRoot, SUITE, options.baseline)
@@ -281,6 +287,17 @@ async function runCase(testCase, deps) {
       }
     }
 
+    // Trace 摘要（P3）：通过数之外再看行为——步数、工具调用、token、异常与运行指纹
+    let behavior
+    if (typeof parsed?.task_id === 'string' && parsed.task_id.length > 0) {
+      behavior = await readTraceBehavior(deps, {
+        workspace,
+        homeDir,
+        taskId: parsed.task_id,
+        failures,
+      })
+    }
+
     return {
       name: testCase.name,
       passed: failures.length === 0,
@@ -290,6 +307,7 @@ async function runCase(testCase, deps) {
       costUsd: parsed?.total_cost_usd,
       validationStatus: parsed?.validation?.status,
       repairRounds: parsed?.usage?.repairRounds,
+      ...(behavior !== undefined ? { behavior } : {}),
       ...(failures.length > 0 ? { stderrTail: io.stderrText().slice(-1_000) } : {}),
       failures,
     }
@@ -306,6 +324,54 @@ async function runCase(testCase, deps) {
     }
   } finally {
     await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+  }
+}
+
+/**
+ * 用 `mod trace <taskId> --json` 读回本用例的 Trace 摘要（P3 跨版本回归）。
+ *
+ * 返回的字段写进用例结果与基线：`steps` / `modelCalls` / `toolCalls` / `toolFailures` /
+ * `inputTokens` / `outputTokens` / `anomalies` 的漂移由 results.mjs 对比；
+ * `configFingerprint` / `promptVersion` 只入库存档，用来说明是哪版配置跑出来的。
+ */
+async function readTraceBehavior(deps, { workspace, homeDir, taskId, failures }) {
+  const io = deps.createMemoryIo()
+  let exit
+  try {
+    exit = await deps.runCli(['trace', taskId, '--json'], {
+      cwd: workspace,
+      homeDir,
+      env: {},
+      io,
+    })
+  } catch (err) {
+    failures.push(`trace 汇总抛错：${err instanceof Error ? err.message : String(err)}`)
+    return undefined
+  }
+  if (exit !== 0) {
+    failures.push(`trace 汇总失败（退出码 ${exit}）：${io.stderrText().slice(0, 200)}`)
+    return undefined
+  }
+  let doc
+  try {
+    doc = JSON.parse(io.stdoutText())
+  } catch (err) {
+    failures.push(`trace 输出不是合法 JSON：${err instanceof Error ? err.message : String(err)}`)
+    return undefined
+  }
+  const trace = doc?.trace ?? {}
+  const totals = trace.totals ?? {}
+  const anomalies = Array.isArray(doc?.anomalies) ? doc.anomalies : []
+  return {
+    steps: totals.steps ?? 0,
+    modelCalls: totals.modelCalls ?? 0,
+    toolCalls: totals.toolCalls ?? 0,
+    toolFailures: totals.toolFailures ?? 0,
+    inputTokens: totals.inputTokens ?? 0,
+    outputTokens: totals.outputTokens ?? 0,
+    anomalies: anomalies.map((item) => String(item?.code)).sort(),
+    configFingerprint: trace.configFingerprint ?? null,
+    promptVersion: trace.promptVersion ?? null,
   }
 }
 
