@@ -84,6 +84,17 @@ mod-agent 可以照抄其中三个设计：
 - 用户 prompt、助手回复、工具参数/输入输出、原始 API 体分别由 `OTEL_LOG_USER_PROMPTS` / `OTEL_LOG_ASSISTANT_RESPONSES` / `OTEL_LOG_TOOL_DETAILS` / `OTEL_LOG_TOOL_CONTENT` / `OTEL_LOG_RAW_API_BODIES` 逐个开关，默认打码或不导出；
 - 代码和文件内容**永不进指标或事件**；模型思考原文外部永不导出。
 
+### 1.3 Agent Trace 投影（当前实现）
+
+`src/observability/trace.ts` 的 `buildTaskTrace(task, events)` 把 `task_events` 投影成按 run 切分的步骤时间线。它是纯函数：只吃任务基本信息与事件数组，不依赖 `store` / `runtime`，不写库、不发事件。事件表仍是唯一事实源，trace 是按需计算的派生视图，不新建平行存储。
+
+- **run 的边界**：一次任务可能因等待审批、`--resume` 跑多段。每段以 `task.started` 开始，以 `task.status_changed` 落到终态 / `awaiting_approval` / `paused` 收段；被下一次 `task.started` 顶掉却没有收段事件的段记 `incomplete`，事件末尾仍开着的段按任务状态区分 `running` 与 `incomplete`。`runId` 为 `${taskId}:run-${attempt}`。
+- **步骤配对**：`model.requested` ↔ `model.responded` 配成 `model` 步（耗时、token、工具调用数、`retry.api` 次数、正文增量字符数）；`tool.started` ↔ `tool.completed` 按 `callId` 配成 `tool` 步（并行乱序完成也不串步），`file.changed` 按 `parentCallId` 挂到对应调用，`tool.progress` 只计条数不保留正文；`approval.required` ↔ `approval.decided` / `approval.expired` 配成 `approval` 步（决定发生在两段 run 之间也回填到发起它的那一步，等待墙钟时间计入汇总）；`validation.started` ↔ `validation.completed` 配成 `validation` 步；每个收段的 run 以一条 `result` 步收尾。`task.warning` 作为告警挂在产生它时最近的一步上。
+- **隐私口径**：trace 只保留摘要、指纹、长度、耗时与 token；工具 input/output 原文、`file.changed.diff` 与 `tool.progress` 正文不进入。
+- **载荷校验**：事件载荷从 DB 读回按 `unknown` 逐字段收窄，缺字段或类型不对的事件只跳过对应副作用，不打断整条投影。
+
+运行指纹、基于 trace 的离线异常检测与跨版本对比留待后续迭代；事件契约以 [data-and-events.md §1](./data-and-events.md#_1-eventstream-事件模型) 为准，投影不新增事件类型。
+
 ## 2. 核心指标
 
 产品效果看有没有用，代码质量看改得对不对，可靠性看稳不稳，安全性看有没有闯祸，经济性看值不值。

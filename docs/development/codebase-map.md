@@ -105,7 +105,7 @@
 | `store/`         | `Store` 接口、SQLite 实现（含内建 schema migration）、驱动隔离层、内存实现 |
 | `config/`        | 分层配置合并（数组并集 / 标量取最 specific）、Zod schema、读写             |
 | `shared/`        | 契约与 Zod schema、错误码、哈希、ID、token 估算、脱敏与注入检测            |
-| `observability/` | 结构化日志、指标快照                                                       |
+| `observability/` | 结构化日志、指标快照、事件流 → Agent Trace 投影                            |
 
 `store/types.ts` 定义 30 余个方法（任务、事件、消息、检查点、审批、工具调用、产物、租约），SQLite 实现 928 行靠内建的 `MIGRATIONS` 数组演进，不需要外部迁移工具。`store/driver.ts`（56 行）是唯一 `import("node:sqlite")` 的地方，换驱动只改它。
 

@@ -114,7 +114,7 @@ flowchart TD
 
 ### 2.8 L8 · 质量与观测（`observability/` `validation/`）
 
-- **对外接口**：`Logger`、`Metrics`、`noopLogger`；`runChecks`、`mapAcceptance`、`summarizeReport`。
+- **对外接口**：`Logger`、`Metrics`、`noopLogger`、`buildTaskTrace`（事件流 → Agent Trace 投影，纯函数）；`runChecks`、`mapAcceptance`、`summarizeReport`。
 - **禁止依赖**：`observability` 只许 `shared`；`validation` 许 `shared` + `tools`（借道，见 §4）。
 - **失败语义**：检查失败映射为 `TYPECHECK_FAILED` / `LINT_FAILED` / `TEST_FAILED` / `BUILD_FAILED`；被策略拦下的检查记 `blocked` 并把整体判为 `partial`——"没跑"不算"通过"，这条在交付报告里必须显式写出。
 - **可观测事件**：不 emit。`validation.started` / `validation.completed` 由 loop 发。
