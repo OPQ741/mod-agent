@@ -36,6 +36,17 @@ export interface CliIo {
   out(text: string): void
   /** stderr：人机提示、警告、日志。 */
   err(text: string): void
+  /**
+   * 可选背压写入：返回 false 表示底层流已饱和，调用方应等 `onOutputEvent` 的 `drain` 再继续。
+   * 不提供时按“已接收”处理（内存 io 与测试替身），行式 writer 据此保持同步输出。
+   */
+  writeOut?(text: string): boolean
+  writeErr?(text: string): boolean
+  /**
+   * 可选：订阅底层输出流的 `drain` / `error` / `close`；返回取消订阅函数。
+   * 行式 writer 用它等待背压解除与 EPIPE 降级（规范 OUT-FLOW-3/4）。
+   */
+  onOutputEvent?(stream: CliOutputStream, event: CliOutputEvent, listener: () => void): () => void
   /** 可选结构化事件通道；全屏 TUI 用它维护消息 / 工具调用生命周期。 */
   event?(event: TaskEvent): void
   /**
@@ -65,9 +76,14 @@ export interface CliIo {
   close(): void
 }
 
+export type CliOutputStream = 'stdout' | 'stderr'
+
+export type CliOutputEvent = 'drain' | 'error' | 'close'
+
 interface ProcessIoOptions {
-  stdout?: (text: string) => void
-  stderr?: (text: string) => void
+  /** 返回值仅用于背压判定：严格等于 `false` 视为流已饱和；其余（void / 长度等）按已接收处理。 */
+  stdout?: (text: string) => unknown
+  stderr?: (text: string) => unknown
   input?: NodeJS.ReadableStream
   isTty?: boolean
   /** 是否让 readline 自己回显输入；默认跟随 stdout 是否真的终端。 */
@@ -163,8 +179,21 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
 
   return {
     isTty,
-    out: (text) => writeOut(text),
-    err: (text) => writeErr(text),
+    out: (text) => {
+      writeOut(text)
+    },
+    err: (text) => {
+      writeErr(text)
+    },
+    writeOut: (text) => writeOut(text) !== false,
+    writeErr: (text) => writeErr(text) !== false,
+    onOutputEvent: (stream, event, listener) => {
+      const target = stream === 'stdout' ? process.stdout : process.stderr
+      target.on(event, listener)
+      return () => {
+        target.off(event, listener)
+      }
+    },
     async ask(question: string): Promise<string | null> {
       // 非交互或 stdin 已关闭（Ctrl-D）：返回 null，由调用方据此退出
       if (!isTty || closed) return null

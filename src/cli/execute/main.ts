@@ -59,6 +59,14 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   const baseWorkspaceRoot = path.resolve(options.cwd ?? input.cwd)
   const format = parseOutputFormat(options.outputFormat)
   const palette = createPalette(detectColorSupport(io))
+  /**
+   * json / stream-json 的 stderr 默认静默：只留致命错误与非 TTY 拒绝提示，
+   * 诊断信息（配置警告、worktree / 恢复说明、模型解析 notes）要 `--verbose` 才出现（OUT-CHANNEL-3）。
+   */
+  const quietDiagnostics = format !== 'text' && !options.verbose
+  const diag = (text: string): void => {
+    if (!quietDiagnostics) io.err(text)
+  }
   let startupStageAt = Date.now()
   const logStartupStage = (stage: string): void => {
     if (!options.verbose) return
@@ -81,7 +89,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   // 交互模式等启动横幅打印完再提示配置警告，避免警告抢在 banner 前面像报错。
   if (!interactive) {
     for (const warning of startupWarnings) {
-      io.err(`${palette.warn('[配置]')} ${palette.warn(warning)}\n`)
+      diag(`${palette.warn('[配置]')} ${palette.warn(warning)}\n`)
     }
   }
   logStartupStage('信任检查与配置加载')
@@ -98,7 +106,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   }
   settings = applyWorkspaceSandboxPolicy(modelOverrides.settings, workspaceTrusted)
   if (!workspaceTrusted && settings.sandbox.requireIsolationForUntrustedWorkspace) {
-    io.err(
+    diag(
       `${palette.warn('[安全]')} ${palette.warn('工作区未信任，已强制启用 Docker 隔离；Docker 不可用将拒绝执行。')}\n`,
     )
   }
@@ -174,7 +182,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
         return EXIT_ERROR
       }
       if (recorded !== path.resolve(baseWorkspaceRoot)) {
-        io.err(`${palette.warn('[恢复]')} 使用任务原工作区：${palette.path(recorded)}\n`)
+        diag(`${palette.warn('[恢复]')} 使用任务原工作区：${palette.path(recorded)}\n`)
       }
       workspaceRoot = recorded
     } finally {
@@ -183,7 +191,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   }
 
   if (wantWorktree && resuming) {
-    io.err(`${palette.warn('[恢复]')} 忽略 --worktree：恢复任务必须使用它原本的工作区。\n`)
+    diag(`${palette.warn('[恢复]')} 忽略 --worktree：恢复任务必须使用它原本的工作区。\n`)
   }
 
   const replMode: TaskMode = mode ?? settings.mode ?? 'plan'
@@ -225,7 +233,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   for (const note of resolution.notes) {
     // 缺必需凭证时，下面会打印完整说明，这里不再重复
     if (missingRequiredCredentials && note.startsWith('缺少模型凭证')) continue
-    io.err(`${palette.dim('[模型]')} ${note}\n`)
+    diag(`${palette.dim('[模型]')} ${note}\n`)
   }
 
   /**
@@ -252,8 +260,8 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
       return EXIT_ERROR
     }
     workspaceRoot = worktree.path
-    io.err(`${palette.accent('[worktree]')} 独立工作区：${palette.path(worktree.path)}\n`)
-    io.err(
+    diag(`${palette.accent('[worktree]')} 独立工作区：${palette.path(worktree.path)}\n`)
+    diag(
       `${palette.accent('[worktree]')} 分支 ${palette.accent(worktree.branch)}${palette.dim(`（基于 ${worktree.baseCommit.slice(0, 12)}）`)}\n`,
     )
   }
@@ -288,6 +296,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
       settingsPath: userSettingsPath(input.homeDir),
       ...(input.homeDir ? { homeDir: input.homeDir } : {}),
       logLevel: options.verbose ? 'debug' : 'warn',
+      quietLogs: quietDiagnostics,
       hasTty: io.isTty,
       ...(options.stream === false ? { streaming: false } : {}),
       ...(input.now ? { now: input.now } : {}),
@@ -322,7 +331,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
         io.err(`${palette.error('没有找到可继续的任务。')}\n`)
         return EXIT_ERROR
       }
-      io.err(`${palette.warn('[恢复]')} 继续任务 ${palette.accent(taskId)}\n`)
+      diag(`${palette.warn('[恢复]')} 继续任务 ${palette.accent(taskId)}\n`)
       return (await session.resumeTask(taskId, runOptions)).exitCode
     }
 
@@ -348,7 +357,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   } finally {
     await session.close()
     if (worktree) {
-      io.err(
+      diag(
         `${palette.accent('[worktree]')} 改动保留在 ${palette.path(worktree.path)}；用 ${palette.accent(`git -C "${worktree.path}" diff`)} 查看。\n`,
       )
     }

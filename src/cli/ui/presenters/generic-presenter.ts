@@ -1,11 +1,13 @@
 /**
- * 契约外未知事件的兜底文案：事件契约新增类型但 presenter 还没定制时，
- * 不吞掉事件，仍输出 `[type] payload` 一行。
+ * 契约外未知事件的兜底文案——过渡期导出。
+ *
+ * P2 起投影层统一产出 `generic` 项（`[type] payload`），这里只保留旧签名；
+ * P7 删除。
  */
 
 import type { TaskEvent } from '../../../shared/contracts'
-import { safeJson } from '../formatters/json'
+import { presentSingleEventText } from './line'
 
 export function presentGenericEvent(event: TaskEvent): string {
-  return `[${event.type}] ${safeJson(event.payload)}`
+  return presentSingleEventText(event) ?? ''
 }

@@ -13,4 +13,15 @@ import { main } from './index'
 
 process.setSourceMapsEnabled(true)
 
+/**
+ * `node:sqlite` 首次加载会向 stderr 打 ExperimentalWarning，污染 json / stream-json
+ * 默认要求的“静默 stderr”（OUT-CHANNEL-3）。只过滤这一条，其它告警照常输出。
+ */
+const originalEmitWarning = process.emitWarning.bind(process)
+process.emitWarning = ((warning: string | Error, ...rest: unknown[]): void => {
+  const text = typeof warning === 'string' ? warning : warning.message
+  if (text.includes('SQLite is an experimental feature')) return
+  ;(originalEmitWarning as (...args: unknown[]) => void)(warning, ...rest)
+}) as typeof process.emitWarning
+
 await main()

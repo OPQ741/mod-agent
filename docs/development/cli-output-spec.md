@@ -60,20 +60,20 @@ flowchart LR
 
 ### 2.3 文件落点
 
-| 文件                                                                               | 变化                 | 职责                                                                              |
-| ---------------------------------------------------------------------------------- | -------------------- | --------------------------------------------------------------------------------- |
-| `src/cli/ui/presenters/types.ts`                                                   | 新增                 | `DisplayItem`、`TaskPresentationState`、`ProjectionContext` 等类型                |
-| `src/cli/ui/presenters/vocabulary.ts`                                              | 新增                 | 阶段/工具/模式中文标签，耗时、token、金额、截断与符号表                           |
-| `src/cli/ui/presenters/project.ts`                                                 | 新增                 | `initialPresentationState`、`projectEvent`、`projectTransient`、`projectFinal`    |
-| `src/cli/ui/presenters/line.ts`                                                    | 新增                 | `formatDisplayItem` 与终态结果块/脚注的行格式化                                   |
-| `src/cli/ui/output.ts`                                                             | 新增                 | 每任务 lane、队列分级、writer（drain / EPIPE / 通道路由）、心跳                   |
-| `src/cli/ui/renderers/text-renderer.ts`                                            | 改写为薄适配器       | 把 `onEvent` / `onTransient` / `final` / `flush` 转给 controller                  |
-| `src/cli/ui/renderers/json-renderer.ts`                                            | 不动                 | 终态输出缩进 JSON                                                                 |
-| `src/cli/ui/renderers/stream-json-renderer.ts`                                     | 不动                 | 每事件一行 JSON + 终态 result 行                                                  |
-| `src/cli/ui/presenters/{task,tool,model,approval,validation,generic}-presenter.ts` | P3–P7 逐块变薄并删除 | 过渡期保留旧导出，内部委托投影                                                    |
-| `src/cli/ui/presenters/result-presenter.ts`                                        | 拆分（P3）           | `buildJsonResult` 保持不动；`renderFinalText` 拆为结果块与脚注                    |
-| `src/cli/ui/tui.ts`                                                                | P8–P9 改事件入口     | 两个 TUI 各持 per-task 投影状态，消费 `DisplayItem`；保留去重、看板、帧调度与清理 |
-| `src/cli/ui/render.ts`                                                             | 保持导出             | 门面；`renderEventText`、`presentTextEvent` 签名不变                              |
+| 文件                                                                               | 变化                 | 职责                                                                                                                                  |
+| ---------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/cli/ui/presenters/types.ts`                                                   | 新增                 | `DisplayItem`、`TaskPresentationState`、`ProjectionContext` 等类型                                                                    |
+| `src/cli/ui/presenters/vocabulary.ts`                                              | 新增                 | 阶段/工具/模式中文标签，耗时、token、金额、截断与符号表                                                                               |
+| `src/cli/ui/presenters/project.ts`                                                 | 新增                 | `initialPresentationState`、`projectEvent`、`projectTransient`、`projectFinal`                                                        |
+| `src/cli/ui/presenters/line.ts`                                                    | 新增                 | `formatDisplayItem` 与终态结果块/脚注的行格式化                                                                                       |
+| `src/cli/ui/output.ts`                                                             | 新增                 | 每任务 lane、队列分级、writer（drain / EPIPE / 通道路由）、心跳                                                                       |
+| `src/cli/ui/renderers/text-renderer.ts`                                            | 改写为薄适配器       | 把 `onEvent` / `onTransient` / `final` / `flush` 转给 controller                                                                      |
+| `src/cli/ui/renderers/json-renderer.ts`                                            | 不动                 | 终态输出缩进 JSON                                                                                                                     |
+| `src/cli/ui/renderers/stream-json-renderer.ts`                                     | 不动                 | 每事件一行 JSON + 终态 result 行                                                                                                      |
+| `src/cli/ui/presenters/{task,tool,model,approval,validation,generic}-presenter.ts` | P3–P7 逐块变薄并删除 | 过渡期保留旧导出，内部委托投影                                                                                                        |
+| `src/cli/ui/presenters/result-presenter.ts`                                        | 拆分（P2/P3）        | `buildJsonResult` 保持不动；`formatUsageSummary` 移到 `formatters/usage.ts`，终态行格式化在 `line.ts`（`renderFinalText` 只保留委托） |
+| `src/cli/ui/tui.ts`                                                                | P8–P9 改事件入口     | 两个 TUI 各持 per-task 投影状态，消费 `DisplayItem`；保留去重、看板、帧调度与清理                                                     |
+| `src/cli/ui/render.ts`                                                             | 保持导出             | 门面；`renderEventText`、`presentTextEvent` 签名不变                                                                                  |
 
 ## 3. 通道与退出码契约
 
@@ -186,6 +186,7 @@ export type DisplayItem = DisplayItemBase &
         inputTokens: number
         outputTokens: number
         toolCalls: number
+        stopReason: string
       }
     | {
         kind: 'tool-started'
@@ -209,7 +210,8 @@ export type DisplayItem = DisplayItemBase &
         displayName: string
         detail?: string
         category: ToolDisplayClass
-        status: 'ok' | 'failed' | 'timed_out' | 'cancelled'
+        /** 契约原值透传（`succeeded` / `failed` / `timed_out` / `cancelled`）；色调由视图映射。 */
+        status: 'succeeded' | 'failed' | 'timed_out' | 'cancelled'
         durationMs: number
         command?: string
         resultSummary?: string
@@ -223,6 +225,8 @@ export type DisplayItem = DisplayItemBase &
         updated: boolean
         revision: number
         summary?: string
+        /** 载荷里的步骤总数（`payload.steps`）；`steps` 只包含能解析出结构的明细。 */
+        stepCount: number
         steps: readonly PlanStepView[]
         done: number
         blocked: number
@@ -243,6 +247,8 @@ export type DisplayItem = DisplayItemBase &
         approvalId: string
         tool: string
         displayName: string
+        decision: string
+        by: string
         allowed: boolean
       }
     | {
@@ -265,7 +271,7 @@ export type DisplayItem = DisplayItemBase &
       }
     | { kind: 'retry'; attempt: number; maxRetries: number; delayMs: number; errorText: string }
     | { kind: 'warning'; text: string }
-    | { kind: 'failure'; code: string; text: string }
+    | { kind: 'failure'; code: string; message: string; text: string }
     | { kind: 'cancelled'; reasonText: string; checkpointVersion?: number }
     | { kind: 'final'; view: FinalSummaryView }
     | { kind: 'generic'; eventType: string; payloadText: string }
@@ -283,6 +289,8 @@ export interface TaskPresentationState {
   lastPlanRevision: number
   /** 已记录的改动文件（去重，终态兜底）。 */
   changedFiles: ReadonlyMap<string, { additions?: number; deletions?: number }>
+  /** 下一个显示序号；投影自己递增，保证同任务内 `displaySeq` 从 0 连续（OUT-ORDER-3）。 */
+  nextDisplaySeq: number
 }
 
 export interface ProjectionContext {
@@ -331,7 +339,7 @@ export function projectFinal(
 | kind                                                                                                                                        | channel                         | 行式 text 去向                              |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- | ------------------------------------------- |
 | `assistant-delta`                                                                                                                           | `body`                          | stdout                                      |
-| `assistant-closed`                                                                                                                          | —（无输出）                     | 无；仅 TUI 视图用来闭合流式消息             |
+| `assistant-closed`                                                                                                                          | `body`（无输出）                | 无；仅 TUI 视图用来闭合流式消息             |
 | `plan`                                                                                                                                      | `result`（plan 模式）/ `status` | plan 模式 stdout（结果块）；其他模式 stderr |
 | `final`                                                                                                                                     | `result`                        | stdout 结果块 + stderr 脚注                 |
 | `status-line`、`model-round`、`tool-*`、`file-changed`、`approval-*`、`validation-*`、`retry`、`warning`、`failure`、`cancelled`、`generic` | `status`                        | stderr（`tool-progress` 无行）              |
@@ -346,7 +354,7 @@ export function projectFinal(
 
 ### 4.5 并发任务隔离
 
-- **OUT-ISO-1**：controller 以 `Map<taskId, Lane>` 管理；lane 持有 `{ state, queue, pendingDelta, pendingProgress, displaySeq, closed }`；lane 之间不共享任何可变状态。
+- **OUT-ISO-1**：controller 以 `Map<taskId, Lane>` 管理；lane 持有 `{ state, queue, closed }`（delta 合并与 progress 覆盖体现在队尾条目上）；lane 之间不共享任何可变状态。
 - **OUT-ISO-2**：TUI 的 `activeTools`、`toolDetailByCall`、`progressByCall` 键保持 `${taskId}:${callId}`；去重窗口键保持 `${taskId}:${eventId}`（transient 合成键 `${taskId}:transient:${n}`）。
 - **OUT-ISO-3**：子代理事件与主任务同 `taskId`（`parentCallId` 非空），不另开 lane；显示层可据 `parentCallId` 折叠，但不得改变顺序与归属。
 - **OUT-ISO-4**：同一 `taskId` 不并行两个 lane；`session.drive` 结束后 `final + flush` 完成即释放 lane。
@@ -488,17 +496,17 @@ text 行式的终态结果块（stdout）按以下顺序输出；TUI 的 `final`
 - **OUT-FLOW-1**：`onEvent` / `onTransient` 入队即返回：不做任何 IO 等待，不在回调里读文件、拼大字符串或 `await`。runtime 生成器的拉式背压保持不变——消费端仍在 `driveTask` 的循环里逐条 `iterator.next()`，终端慢不阻塞主循环，也不丢事件。
 - **OUT-FLOW-2**：队列分三级，同一 lane 内按到达顺序保序合并：
 
-  | 级别     | 范围                           | 策略                                                                                                  |
-  | -------- | ------------------------------ | ----------------------------------------------------------------------------------------------------- |
-  | fact     | 除下面两级外的全部项与 `final` | 不丢弃、不合并；按序派发                                                                              |
-  | delta    | `assistant-delta`              | 每 lane 一个待写文本缓冲；在“下一条非 delta 项入队前 / 距首次未刷 delta ≥ 50ms / `flush()`”时一次写出 |
-  | progress | `tool-progress`                | 每 lane 按 `callId` 只保留最新一条，覆盖旧值；下一条 fact 或 `flush()` 前只写最新                     |
+  | 级别     | 范围                           | 策略                                                                                                                                                                                              |
+  | -------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | fact     | 除下面两级外的全部项与 `final` | 不丢弃、不合并；按序派发                                                                                                                                                                          |
+  | delta    | `assistant-delta`              | 合并到队尾相邻 delta 条目；窗口由 `deltaFlushMs` 控制（默认 50ms），在“下一条非 delta 项入队前 / 窗口到期 / `flush()`”时写出。P2 行式适配器显式传 0（入队即写）以保持用户可见零变化，P4 切回 50ms |
+  | progress | `tool-progress`                | 每 lane 按 `callId` 只保留最新一条，覆盖旧值；下一条 fact 或 `flush()` 前只写最新                                                                                                                 |
 
 - **OUT-FLOW-3**：写端（writer）向 `io.out` / `io.err` 写入；底层流 `write` 返回 `false` 时置 `paused` 并等待 `drain` 事件恢复，期间队列继续接收，不忙等、不轮询、不丢 fact。
 - **OUT-FLOW-4**：写端监听流 `error`（含 `EPIPE`）；命中后置 `degraded`，停止派发并丢弃后续显示输出，不抛异常、不终止任务；`DriveResult`、事件表与退出码不受影响。
 - **OUT-FLOW-5**：内存边界——fact 队列与任务事件数同阶，不设硬丢弃；delta 为 O(1)/任务；progress 为 O(1)/callId；TUI 历史保留 `MAX_TUI_ENTRIES = 1000` 与单条 `MAX_LOG_LINE_CHARS = 16000`；全屏整帧重绘保持 40ms 节流。
 - **OUT-FLOW-6**：排空协议——`final` 入队后 lane 置 `closed`；`renderer.flush()` 在该 lane 全部项已交给目标流且 writer 不在 `paused`（或已 `degraded`）时 resolve；`session.drive` 在 `final()` 后 `await renderer.flush?.()` 再返回。`flush` 只等流排空，不接入信号处理；二次 Ctrl-C 的强制退出不依赖它。
-- **OUT-FLOW-7**：心跳（仅行式 text）——`model.requested` 入队后启动计时器：等待 5s 输出第一条 `… 等待模型响应（已 5s，Ctrl-C 取消）`，此后每 10s 一条；`model.responded`、`retry.api`、`tool.started`、终态、`flush` 时清除。计时器 `unref()`，回调只入队一行，不触碰 runtime。
+- **OUT-FLOW-7**：心跳（仅行式 text）——`model.requested` 入队后启动计时器：等待 5s 输出第一条 `… 等待模型响应（已 5s，Ctrl-C 取消）`，此后每 10s 一条；`model.responded`、`retry.api`、`tool.started`、终态、`flush` 时清除。计时器 `unref()`，回调只入队一行，不触碰 runtime。控制器 P2 已实现并有 fake timers 测试（OUT-TEST-11），行式适配器在 P4 才接线开启。
 
 ## 8. 终端、resize 与退出清理
 

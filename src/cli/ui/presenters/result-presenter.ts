@@ -9,28 +9,13 @@ import type { BudgetUsage, TaskEvent } from '../../../shared/contracts'
 import type { MetricSnapshot } from '../../../observability/logger'
 import type { LoopOutcome } from '../../../runtime/loop/index'
 import type { PendingApproval } from '../../../runtime/driver'
-import { payloadOf } from '../event-view'
-import { formatUsageTokens } from '../formatters/tokens'
-import { validationStatusLabel } from '../formatters/validation'
+import { presentSingleEventText, renderFinalLines } from './line'
+
+export { formatUsageSummary, type UsageSummaryStyle } from '../formatters/usage'
 
 export function presentFileChanged(event: TaskEvent): string {
-  const p = payloadOf(event, 'file.changed')
-  // 只输出统计，不带 diff 正文，保持一事件一行；diff 在交互式 TUI 里看。
-  const stat = p.additions === undefined ? '' : ` · +${p.additions}/-${p.deletions ?? 0}`
-  return `[改动] ${p.path}${stat}`
-}
-
-/** 用量摘要的着色钩子；行式输出不传，交互式 REPL 传 palette 方法。 */
-export interface UsageSummaryStyle {
-  accent(text: string): string
-  success(text: string): string
-}
-
-/** 用量一行文案（不含 emoji）：`/cost` 与终态摘要共用同一套字段与格式。 */
-export function formatUsageSummary(usage: BudgetUsage, style?: UsageSummaryStyle): string {
-  const accent = (text: string): string => (style ? style.accent(text) : text)
-  const success = (text: string): string => (style ? style.success(text) : text)
-  return `轮次 ${accent(String(usage.rounds))} · 工具调用 ${accent(String(usage.toolCalls))} · tokens ${accent(formatUsageTokens(usage.inputTokens, usage.outputTokens))} · ${success(`$${usage.costUsd.toFixed(4)}`)}`
+  // 过渡期委托投影层（P2）；P7 删除旧域 presenter 时一并移除。
+  return presentSingleEventText(event) ?? ''
 }
 
 /** 改动文件清单的着色钩子；行式输出不传。 */
@@ -111,33 +96,15 @@ export function renderFinalText(input: {
   /** 正文已流式输出时置 true，不再重复打印 summary。 */
   omitSummary?: boolean
 }): string {
-  const lines: string[] = []
   const { outcome } = input
-  if (outcome?.summary && !input.omitSummary) lines.push(outcome.summary)
-  if (outcome?.changedFiles.length) {
-    lines.push(`改动 ${outcome.changedFiles.length} 个文件：`)
-    for (const file of outcome.changedFiles) lines.push(`  - ${file}`)
-  }
-  if (outcome?.validation) {
-    lines.push(`验证：${validationStatusLabel(outcome.validation.status)}`)
-    for (const check of outcome.validation.checks) {
-      lines.push(
-        `  - ${check.id}: ${check.status}${check.exitCode !== undefined ? ` (exit ${check.exitCode})` : ''}`,
-      )
-    }
-  }
-  if (outcome?.permissionDenials.length) {
-    lines.push('被拒绝的动作：')
-    for (const denial of outcome.permissionDenials)
-      lines.push(`  - ${denial.toolName}: ${denial.reason}`)
-  }
-  if (input.pendingApproval) {
-    lines.push(`停在审批：${input.pendingApproval.tool}（${input.pendingApproval.approvalId}）`)
-    lines.push('用 --resume <task-id> 在交互环境下批准后继续。')
-  }
-  const usage = input.usage
-  if (usage) {
-    lines.push(`${formatUsageSummary(usage)} · ${input.durationMs}ms`)
-  }
-  return lines.join('\n')
+  return renderFinalLines({
+    ...(outcome?.summary !== undefined ? { summary: outcome.summary } : {}),
+    omitSummary: input.omitSummary === true,
+    changedFiles: outcome?.changedFiles ?? [],
+    ...(outcome?.validation ? { validation: outcome.validation } : {}),
+    permissionDenials: outcome?.permissionDenials ?? [],
+    ...(input.pendingApproval ? { pendingApproval: input.pendingApproval } : {}),
+    ...(input.usage ? { usage: input.usage } : {}),
+    durationMs: input.durationMs,
+  })
 }

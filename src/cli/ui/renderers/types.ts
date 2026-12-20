@@ -17,4 +17,9 @@ export interface OutputRenderer {
   onTransient?(event: TransientUiEvent): void
   /** 任务终态：json 系输出 result 对象，text 输出人读摘要或交给 TUI 排版。 */
   final(taskId: string, result: DriveResult): void
+  /**
+   * 等本任务的显示队列排空（底层流背压解除或已降级）后再返回（OUT-PIPE-4、OUT-FLOW-6）。
+   * 事件回调本身不得 await；json 系不需要 flush。
+   */
+  flush?(): Promise<void>
 }

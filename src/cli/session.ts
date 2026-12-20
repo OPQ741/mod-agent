@@ -52,6 +52,8 @@ interface SessionOptions {
   /** 存储文件；不给则用内存 store（进程一退就没了）。 */
   sqliteFile?: string
   logLevel?: LogLevel
+  /** json / stream-json 默认不输出诊断日志（OUT-CHANNEL-3）；--verbose 时关闭本项。 */
+  quietLogs?: boolean
   hasTty?: boolean
   /** `--no-stream`：本次运行不走流式（回放、排查兼容端点时用）。 */
   streaming?: boolean
@@ -82,6 +84,8 @@ export class CliSession {
   private readonly homeDir: string | undefined
   /** 用户级 settings.json 的绝对路径；缺模型提示里展示给用户。 */
   private readonly settingsPath: string | undefined
+  /** `--verbose`：投影上下文用；P2 行式文案尚不随它变化。 */
+  private readonly verbose: boolean
   /** 正在执行的任务 id；运行中 `/status` 用它读取实时状态。 */
   private runningTaskId: string | undefined
 
@@ -95,6 +99,7 @@ export class CliSession {
     env: NodeJS.ProcessEnv,
     homeDir: string | undefined,
     settingsPath: string | undefined,
+    verbose: boolean,
   ) {
     this.runtime = runtime
     this.metrics = metrics
@@ -105,6 +110,7 @@ export class CliSession {
     this.env = env
     this.homeDir = homeDir
     this.settingsPath = settingsPath
+    this.verbose = verbose
   }
 
   /** 当前会话使用的输出风格。 */
@@ -239,9 +245,10 @@ export class CliSession {
 
   static async open(options: SessionOptions): Promise<CliSession> {
     const metrics = new Metrics()
+    const logLevel: LogLevel = options.logLevel ?? 'warn'
     const logger = new Logger({
-      level: options.logLevel ?? 'warn',
-      sink: (line: string) => options.io.err(line),
+      level: logLevel,
+      sink: options.quietLogs ? () => {} : (line: string) => options.io.err(line),
     })
     const runtime = await AgentRuntime.create({
       workspaceRoot: options.workspaceRoot,
@@ -268,6 +275,7 @@ export class CliSession {
       options.env ?? process.env,
       options.homeDir,
       options.settingsPath,
+      logLevel === 'debug',
     )
   }
 
@@ -302,7 +310,10 @@ export class CliSession {
   ): Promise<DriveResult> {
     this.runningTaskId = taskId
     // 渲染器每次任务新建：流式正文累计与 TUI 临时事件序号都只属于本次任务。
-    const renderer = createRenderer(this.format, this.io)
+    const renderer = createRenderer(this.format, this.io, {
+      mode: options.mode ?? this.settings.mode ?? 'plan',
+      verbose: this.verbose,
+    })
     try {
       const result = await driveTask(this.runtime, taskId, {
         ...(options.signal ? { signal: options.signal } : {}),
@@ -317,6 +328,8 @@ export class CliSession {
         ...(options.skipProjectRules ? { skipProjectRules: true } : {}),
       })
       renderer.final(taskId, result)
+      // 等显示队列排空（底层流背压解除或已降级）再返回；不接入信号处理（OUT-FLOW-6）。
+      await renderer.flush?.()
       return result
     } finally {
       if (this.runningTaskId === taskId) this.runningTaskId = undefined

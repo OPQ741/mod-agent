@@ -9,7 +9,15 @@
 
 import { describe, expect, it } from 'vitest'
 
+import {
+  initialPresentationState,
+  projectEvent,
+  projectFinal,
+  projectTransient,
+} from '../../src/cli/ui/presenters/project'
+import type { DisplayItem, ProjectionContext } from '../../src/cli/ui/presenters/types'
 import { renderEventText } from '../../src/cli/ui/render'
+import type { DriveResult } from '../../src/runtime/driver'
 import { TASK_EVENT_TYPES, type TaskEvent, type TaskEventType } from '../../src/shared/contracts'
 
 function evt(type: string, payload: unknown): TaskEvent {
@@ -176,5 +184,64 @@ describe('cli/presenters · 契约内事件全部显式路由', () => {
     expect(renderEventText(evt('mcp.server.notice', { server: 'fs' }))).toBe(
       '[mcp.server.notice] {"server":"fs"}',
     )
+  })
+})
+
+describe('cli/presenters · 助手段闭合与显示顺序（OUT-TEST-4）', () => {
+  it('delta → 持久 delta → responded → tool.started → completed → delta → failed 的项顺序与到达一致', () => {
+    const ctx: ProjectionContext = { mode: 'edit', verbose: false }
+    const transient = (text: string) => ({
+      taskId: 'task_1',
+      type: 'agent.message_delta' as const,
+      timestamp: '2026-12-18T00:00:01.000Z',
+      payload: { turn: 1, text },
+    })
+    const result: DriveResult = {
+      exitCode: 1,
+      durationMs: 5,
+      metrics: { counters: {}, timings: {} },
+    }
+
+    let state = initialPresentationState('task_1')
+    const items: DisplayItem[] = []
+    const run = (projected: ReturnType<typeof projectEvent>): void => {
+      state = projected.state
+      items.push(...projected.items)
+    }
+
+    run(projectTransient(state, transient('第一段'), ctx))
+    run(projectEvent(state, evt('agent.message_delta', { turn: 1, text: '第一段' }), ctx))
+    run(projectEvent(state, evt('model.responded', samples['model.responded']), ctx))
+    run(projectEvent(state, evt('tool.started', samples['tool.started']), ctx))
+    run(projectEvent(state, evt('tool.completed', samples['tool.completed']), ctx))
+    run(projectTransient(state, transient('第二段'), ctx))
+    run(projectEvent(state, evt('task.failed', samples['task.failed']), ctx))
+    run(projectFinal(state, result, ctx))
+
+    const kinds = items.map((item) => item.kind)
+    expect(kinds).toEqual([
+      'assistant-delta',
+      'assistant-closed',
+      'model-round',
+      'tool-started',
+      'tool-finished',
+      'assistant-delta',
+      'assistant-closed',
+      'failure',
+      'final',
+    ])
+    expect(items.map((item) => item.displaySeq)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8])
+    // 持久 delta 不重放：第一段 assistant-delta 只出现一次。
+    expect(kinds.filter((kind) => kind === 'assistant-delta')).toHaveLength(2)
+
+    const firstClosed = kinds.indexOf('assistant-closed')
+    const toolStartedAt = kinds.indexOf('tool-started')
+    const secondClosed = kinds.lastIndexOf('assistant-closed')
+    const failureAt = kinds.indexOf('failure')
+    const finalAt = kinds.indexOf('final')
+    expect(firstClosed).toBeLessThan(toolStartedAt)
+    expect(secondClosed).toBeLessThan(failureAt)
+    expect(secondClosed).toBeLessThan(finalAt)
+    expect(toolStartedAt).toBeLessThan(failureAt)
   })
 })
