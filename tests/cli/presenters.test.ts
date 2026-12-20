@@ -122,7 +122,8 @@ describe('cli/presenters · 契约内事件全部显式路由', () => {
         type === 'task.completed' ||
         type === 'task.environment' ||
         type === 'task.created' ||
-        type === 'task.queued'
+        type === 'task.queued' ||
+        type === 'model.requested'
       ) {
         expect(line, type).toBeUndefined()
       } else {
@@ -144,24 +145,11 @@ describe('cli/presenters · 契约内事件全部显式路由', () => {
     )
   })
 
-  it('model.requested / model.responded 输出轮次、上下文与用量摘要', () => {
-    expect(renderEventText(evt('model.requested', samples['model.requested']))).toBe(
-      '[模型] 第 1 轮 · m · 1 条上下文 · 1 个工具',
-    )
+  it('model.requested 默认不占行；model.responded 输出中文调用摘要（§6）', () => {
+    expect(renderEventText(evt('model.requested', samples['model.requested']))).toBeUndefined()
     expect(renderEventText(evt('model.responded', samples['model.responded']))).toBe(
-      '[模型] 第 1 轮完成 · 1ms · 输入 1 / 输出 1 · end_turn',
+      '模型调用 1 · m · 0.0s',
     )
-    expect(
-      renderEventText(
-        evt('model.requested', {
-          turn: 2,
-          model: 'm',
-          messages: 4,
-          tools: 6,
-          streaming: true,
-        }),
-      ),
-    ).toBe('[模型] 第 2 轮 · m · 4 条上下文 · 6 个工具 · 流式')
     expect(
       renderEventText(
         evt('model.responded', {
@@ -175,7 +163,7 @@ describe('cli/presenters · 契约内事件全部显式路由', () => {
           streamed: true,
         }),
       ),
-    ).toBe('[模型] 第 2 轮完成 · 1200ms · 输入 12.0k / 输出 300 · tool_use · 2 个工具调用')
+    ).toBe('模型调用 2 · m · 1.2s · 2 个工具调用')
   })
 
   it('契约外未知事件仍输出类型与载荷', () => {

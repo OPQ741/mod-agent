@@ -41,7 +41,7 @@ export interface OutputControllerOptions {
   context?: ProjectionContext
   /**
    * 行式 delta 合并窗口（毫秒）。默认 50（规范 OUT-FLOW-2）；
-   * P2 的 text 行式适配器显式传 0，保持逐块同步写出（用户可见零变化）。
+   * P2 曾显式传 0 保持逐块同步写出，P4 起行式适配器使用默认值。
    */
   deltaFlushMs?: number
   /** 心跳开关；`false` 关闭，不传时默认开启（首次 5s、之后每 10s；OUT-FLOW-7）。 */

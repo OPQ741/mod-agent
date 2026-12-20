@@ -509,17 +509,17 @@ text 行式的终态结果块（stdout）按以下顺序输出；TUI 的 `final`
 - **OUT-FLOW-1**：`onEvent` / `onTransient` 入队即返回：不做任何 IO 等待，不在回调里读文件、拼大字符串或 `await`。runtime 生成器的拉式背压保持不变——消费端仍在 `driveTask` 的循环里逐条 `iterator.next()`，终端慢不阻塞主循环，也不丢事件。
 - **OUT-FLOW-2**：队列分三级，同一 lane 内按到达顺序保序合并：
 
-  | 级别     | 范围                           | 策略                                                                                                                                                                                              |
-  | -------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-  | fact     | 除下面两级外的全部项与 `final` | 不丢弃、不合并；按序派发                                                                                                                                                                          |
-  | delta    | `assistant-delta`              | 合并到队尾相邻 delta 条目；窗口由 `deltaFlushMs` 控制（默认 50ms），在“下一条非 delta 项入队前 / 窗口到期 / `flush()`”时写出。P2 行式适配器显式传 0（入队即写）以保持用户可见零变化，P4 切回 50ms |
-  | progress | `tool-progress`                | 每 lane 按 `callId` 只保留最新一条，覆盖旧值；下一条 fact 或 `flush()` 前只写最新                                                                                                                 |
+  | 级别     | 范围                           | 策略                                                                                                                                                                                          |
+  | -------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | fact     | 除下面两级外的全部项与 `final` | 不丢弃、不合并；按序派发                                                                                                                                                                      |
+  | delta    | `assistant-delta`              | 合并到队尾相邻 delta 条目；窗口由 `deltaFlushMs` 控制（默认 50ms），在“下一条非 delta 项入队前 / 窗口到期 / `flush()`”时写出。P2 行式适配器曾显式传 0（入队即写）保持零变化，P4 起已切回 50ms |
+  | progress | `tool-progress`                | 每 lane 按 `callId` 只保留最新一条，覆盖旧值；下一条 fact 或 `flush()` 前只写最新                                                                                                             |
 
 - **OUT-FLOW-3**：写端（writer）向 `io.out` / `io.err` 写入；底层流 `write` 返回 `false` 时置 `paused` 并等待 `drain` 事件恢复，期间队列继续接收，不忙等、不轮询、不丢 fact。
 - **OUT-FLOW-4**：写端监听流 `error`（含 `EPIPE`）；命中后置 `degraded`，停止派发并丢弃后续显示输出，不抛异常、不终止任务；`DriveResult`、事件表与退出码不受影响。
 - **OUT-FLOW-5**：内存边界——fact 队列与任务事件数同阶，不设硬丢弃；delta 为 O(1)/任务；progress 为 O(1)/callId；TUI 历史保留 `MAX_TUI_ENTRIES = 1000` 与单条 `MAX_LOG_LINE_CHARS = 16000`；全屏整帧重绘保持 40ms 节流。
 - **OUT-FLOW-6**：排空协议——`final` 入队后 lane 置 `closed`；`renderer.flush()` 在该 lane 全部项已交给目标流且 writer 不在 `paused`（或已 `degraded`）时 resolve；`session.drive` 在 `final()` 后 `await renderer.flush?.()` 再返回。`flush` 只等流排空，不接入信号处理；二次 Ctrl-C 的强制退出不依赖它。
-- **OUT-FLOW-7**：心跳（仅行式 text）——`model.requested` 入队后启动计时器：等待 5s 输出第一条 `… 等待模型响应（已 5s，Ctrl-C 取消）`，此后每 10s 一条；`model.responded`、`retry.api`、`tool.started`、终态、`flush` 时清除。计时器 `unref()`，回调只入队一行，不触碰 runtime。控制器 P2 已实现并有 fake timers 测试（OUT-TEST-11），行式适配器在 P4 才接线开启。
+- **OUT-FLOW-7**：心跳（仅行式 text）——`model.requested` 入队后启动计时器：等待 5s 输出第一条 `… 等待模型响应（已 5s，Ctrl-C 取消）`，此后每 10s 一条；`model.responded`、`retry.api`、`tool.started`、终态、`flush` 时清除。计时器 `unref()`，回调只入队一行，不触碰 runtime。控制器在 P2 已实现并有 fake timers 测试（OUT-TEST-11），P4 起行式适配器已默认接线开启。
 
 ## 8. 终端、resize 与退出清理
 
@@ -544,7 +544,7 @@ text 行式的终态结果块（stdout）按以下顺序输出；TUI 的 `final`
 | OUT-TEST-8  | memory io 分通道：headless text 的 stdout 不含状态前缀、用量、`$`；用量脚注在 stderr 末行；json / stream-json 默认 stderr 为空                                     | `tests/cli/cli.test.ts`、`tests/cli/renderers.test.ts`                                   |
 | OUT-TEST-9  | resize 中途改列数后面板无残留行；`close()` 两次无异常且第二次无输出；两次 SIGINT 退出码 130 且输出 `SHOW_CURSOR+ALT_SCREEN_OFF`                                    | `tests/cli/tui.test.ts`、`tests/cli/cli-io.test.ts`                                      |
 | OUT-TEST-10 | writer 抛错、投影遇畸形载荷：均不抛到 driver，`DriveResult`、事件表、退出码与无 UI 基线一致                                                                        | `tests/cli/output.test.ts`                                                               |
-| OUT-TEST-11 | fake timers 下等待 ≥5s 输出首条心跳、每 10s 一条，`model.responded` 后不再输出                                                                                     | `tests/cli/output.test.ts`                                                               |
+| OUT-TEST-11 | fake timers 下等待 ≥5s 输出首条心跳、每 10s 一条，`model.responded` 后不再输出                                                                                     | `tests/cli/output.test.ts`、`tests/cli/output-model.test.ts`                             |
 
 每个阶段收尾跑对应定向测试，全部阶段完成后跑 `pnpm run typecheck`、`pnpm test`、`pnpm run lint`；改动只落在 `src/cli/` 时不要求 `pnpm run eval`，若顺带触碰 `src/runtime/` 则按 AGENTS.md §7 补跑。
 
@@ -565,14 +565,14 @@ text 行式的终态结果块（stdout）按以下顺序输出；TUI 的 `final`
 
 以 `b0b3a52` 为基线记录的现状与规范差距，由 P2–P9 逐项消除：
 
-| 现状（位置）                                                                                                                                      | 违反规则                 | 消除阶段 |
-| ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | -------- |
-| text 终态把摘要与用量行一起写 stdout（`presenters/result-presenter.ts` 的 `renderFinalText`、`renderers/text-renderer.ts` 的 `final`）            | OUT-CHANNEL-2            | P3       |
-| 状态、工具、模型、验证行输出裸枚举与原始工具名（`task-presenter.ts`、`tool-presenter.ts`、`model-presenter.ts`、`validation-presenter.ts`）       | OUT-WORD-1/2/3           | P3–P6    |
-| 每个 `task.status_changed` 迁移都出一行、`checkpoint.created` 每轮一行、`model.requested` 暴露上下文与工具计数、`model.responded` 带 `stopReason` | OUT-WORD-2、§5.3、§6     | P3–P6    |
-| text 与 TUI 各写一套终态摘要：`renderFinalText` 与 `tui.ts` 的 `buildFinalSummary` 字段、符号、阻塞文案不一致                                     | OUT-PIPE-1、OUT-WORD-8/9 | P3       |
-| 两条 TUI 各自按 `event.type` 写文案（`tui.ts` 的 scrollback 与 fullscreen 两个事件入口），仅 `describeTaskWarning` 共享                           | OUT-PIPE-1/2             | P8–P9    |
-| `onEvent` 同步直写 `io.err` / `io.out`，无队列、无 `drain`、无 EPIPE 处理（`renderers/text-renderer.ts`、`io.ts`）                                | OUT-GUARD-5、§7          | P2       |
-| scrollback TUI 无 resize 监听（变宽后面板可能残留旧行）；fullscreen 的 `resize` 直接 `renderNow` 无去抖                                           | OUT-TERM-1/2             | P8–P9    |
-| 行式 REPL 在 `final` 之后追加“任务被中断或卡在审批上…” / “任务未成功完成（退出码 N）”，与终态重复且不区分失败/取消/阻塞（`repl.ts`）              | OUT-WORD-8               | P3       |
-| `json` / `stream-json` 模式下 stderr 默认不静默（模型解析 notes、`[worktree]`、`[恢复]`、配置警告直接写 `io.err`），`ExperimentalWarning` 未过滤  | OUT-CHANNEL-3            | P3       |
+| 现状（位置）                                                                                                                                      | 违反规则                 | 消除阶段                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------ |
+| text 终态把摘要与用量行一起写 stdout（`presenters/result-presenter.ts` 的 `renderFinalText`、`renderers/text-renderer.ts` 的 `final`）            | OUT-CHANNEL-2            | P3                                                     |
+| 状态、工具、模型、验证行输出裸枚举与原始工具名（`task-presenter.ts`、`tool-presenter.ts`、`model-presenter.ts`、`validation-presenter.ts`）       | OUT-WORD-1/2/3           | P3–P6（task/model 已切换，tool/validation 待 P5–P6）   |
+| 每个 `task.status_changed` 迁移都出一行、`checkpoint.created` 每轮一行、`model.requested` 暴露上下文与工具计数、`model.responded` 带 `stopReason` | OUT-WORD-2、§5.3、§6     | P3–P6（status_changed/model 已切换，checkpoint 待 P5） |
+| text 与 TUI 各写一套终态摘要：`renderFinalText` 与 `tui.ts` 的 `buildFinalSummary` 字段、符号、阻塞文案不一致                                     | OUT-PIPE-1、OUT-WORD-8/9 | P3                                                     |
+| 两条 TUI 各自按 `event.type` 写文案（`tui.ts` 的 scrollback 与 fullscreen 两个事件入口），仅 `describeTaskWarning` 共享                           | OUT-PIPE-1/2             | P8–P9                                                  |
+| `onEvent` 同步直写 `io.err` / `io.out`，无队列、无 `drain`、无 EPIPE 处理（`renderers/text-renderer.ts`、`io.ts`）                                | OUT-GUARD-5、§7          | P2                                                     |
+| scrollback TUI 无 resize 监听（变宽后面板可能残留旧行）；fullscreen 的 `resize` 直接 `renderNow` 无去抖                                           | OUT-TERM-1/2             | P8–P9                                                  |
+| 行式 REPL 在 `final` 之后追加“任务被中断或卡在审批上…” / “任务未成功完成（退出码 N）”，与终态重复且不区分失败/取消/阻塞（`repl.ts`）              | OUT-WORD-8               | P3                                                     |
+| `json` / `stream-json` 模式下 stderr 默认不静默（模型解析 notes、`[worktree]`、`[恢复]`、配置警告直接写 `io.err`），`ExperimentalWarning` 未过滤  | OUT-CHANNEL-3            | P3                                                     |

@@ -32,10 +32,7 @@ export function createTextRenderer(io: CliIo, options: TextRendererOptions = {})
   const getController = (): OutputController => {
     controller ??= createOutputController(io, {
       context: { mode: options.mode ?? 'edit', verbose: options.verbose ?? false },
-      // P2 保持改造前行为：delta 入队即写（同步）、心跳关闭；
-      // P4 再切换到规范默认的 50ms 合并窗口与等待心跳。
-      deltaFlushMs: 0,
-      heartbeat: false,
+      // P4 起使用规范默认值：50ms 合并窗口 + 等待模型心跳（OUT-FLOW-2/7）。
     })
     return controller
   }

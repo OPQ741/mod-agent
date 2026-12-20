@@ -179,7 +179,7 @@ describe('cli/output-compat · 事件守恒与深度冻结（OUT-TEST-3）', () 
     expect(io.stderrText()).toBe(
       [
         '[工具] repo.read_file src/a.ts 开始',
-        '[模型] 第 1 轮完成 · 12ms · 输入 100 / 输出 20 · end_turn',
+        '模型调用 1 · m · 0.0s',
         '[改动] src/a.ts · +2/-1',
         '✓ 完成 · 模型调用 1 · 工具 2 · 输入 100 / 输出 20 tokens · $0.0123 · 0.0s',
         '',

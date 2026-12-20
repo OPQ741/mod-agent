@@ -444,7 +444,8 @@ describe('cli/output · 心跳与 delta 合并窗口（OUT-TEST-11 / OUT-FLOW-2/
     const countHeartbeats = (): number => io.stderrText().split('等待模型响应').length - 1
 
     controller.onEvent(modelRequested)
-    expect(io.stderrText()).toContain('[模型] 第 1 轮 · m · 1 条上下文 · 1 个工具\n')
+    // model.requested 默认不占行，只启动心跳计时。
+    expect(io.stderrText()).not.toContain('[模型]')
     vi.advanceTimersByTime(4999)
     expect(countHeartbeats()).toBe(0)
     vi.advanceTimersByTime(1)
@@ -456,6 +457,7 @@ describe('cli/output · 心跳与 delta 合并窗口（OUT-TEST-11 / OUT-FLOW-2/
     expect(countHeartbeats()).toBe(2)
 
     controller.onEvent(modelResponded)
+    expect(io.stderrText()).toContain('模型调用 1 · m · 0.0s\n')
     vi.advanceTimersByTime(30_000)
     expect(countHeartbeats()).toBe(2)
 

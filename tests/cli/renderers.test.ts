@@ -4,7 +4,7 @@
  * `session.ts` 已不再自带格式 if/else，这些约束直接钉在 renderer 边界上。
  */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { createMemoryIo } from '../../src/cli/io'
 import { createRenderer } from '../../src/cli/ui/renderers/index'
@@ -54,22 +54,30 @@ describe('cli/renderers · text', () => {
     expect(io.stdoutText()).toBe('')
   })
 
-  it('流式正文走 stdout；终态补换行且不复读 summary', () => {
-    const io = createMemoryIo()
-    const renderer = createRenderer('text', io)
+  it('流式正文走 stdout；50ms 窗口合并写出，终态补换行且不复读 summary', async () => {
+    vi.useFakeTimers()
+    try {
+      const io = createMemoryIo()
+      const renderer = createRenderer('text', io)
 
-    renderer.onTransient?.({
-      taskId: 't1',
-      type: 'agent.message_delta',
-      timestamp: '2026-12-18T00:00:00.000Z',
-      payload: { turn: 1, text: '正文' },
-    })
-    expect(io.stdoutText()).toBe('正文')
+      renderer.onTransient?.({
+        taskId: 't1',
+        type: 'agent.message_delta',
+        timestamp: '2026-12-18T00:00:00.000Z',
+        payload: { turn: 1, text: '正文' },
+      })
+      // P4 起行式适配器使用 50ms 合并窗口：窗口内不立即写出。
+      expect(io.stdoutText()).toBe('')
+      vi.advanceTimersByTime(50)
+      expect(io.stdoutText()).toBe('正文')
 
-    renderer.final('t1', result)
-    expect(io.stdoutText()).toBe('正文\n修改文件（1 个）：\n  - a.ts\n')
-    // 终态脚注（结论与用量）按 OUT-CHANNEL-2 写 stderr，stdout 只留结果块。
-    expect(io.stderrText()).toBe('✓ 完成 · 0.0s\n')
+      renderer.final('t1', result)
+      expect(io.stdoutText()).toBe('正文\n修改文件（1 个）：\n  - a.ts\n')
+      // 终态脚注（结论与用量）按 OUT-CHANNEL-2 写 stderr，stdout 只留结果块。
+      expect(io.stderrText()).toBe('✓ 完成 · 0.0s\n')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('没有流式正文时终态直接把 summary 打印到 stdout', () => {

@@ -2,8 +2,8 @@
  * 事件 → 显示项的纯投影（CLI 输出规范 §4）。
  *
  * 不触 IO、不读时钟与环境、不修改事件对象、不抛异常：载荷字段一律经运行时守卫读取，
- * 缺失按空串 / 省略处理。P2 阶段行格式化仍沿用改造前的文案（见 `line.ts`），
- * 用户可见输出保持不变；P3–P6 再按规范 §6 的矩阵逐块切换文案与通道。
+ * 缺失按空串 / 省略处理。P3 起 task.* 行、P4 起 model.* 行已切到规范 §6 的中文词表；
+ * 工具 / 审批等其余行仍沿用 P2 文案，由 P5–P6 逐块切换。
  */
 
 import type {
@@ -321,14 +321,16 @@ function projectKnown(collector: Collector, event: TaskEvent, type: TaskEventTyp
       return
     }
     case 'model.requested': {
+      // 默认不占行（等待 ≥5s 由心跳接替）；--verbose 才打印请求明细（规范 §6）。
+      if (!collector.ctx.verbose) return
       const turn = num(payload['turn'])
       const model = str(payload['model'])
       const messages = num(payload['messages'])
       const tools = num(payload['tools'])
-      const streaming = bool(payload['streaming']) ? ' · 流式' : ''
+      const streaming = bool(payload['streaming']) ? '流式' : '非流式'
       push(collector, {
         kind: 'status-line',
-        label: `[模型] 第 ${turn} 轮 · ${model} · ${messages} 条上下文 · ${tools} 个工具${streaming}`,
+        label: `模型调用 ${turn} 请求：${model} · ${messages} 条上下文 · ${tools} 个工具 · ${streaming}`,
       })
       return
     }

@@ -1,8 +1,9 @@
 /**
  * 结果域：文件改动事件的人读行，以及任务终态的 JSON / 人读摘要。
  *
- * `buildJsonResult` 与 `renderFinalText` 是终态视图的唯一来源，renderers 只负责
- * 决定写到哪条流、是否缩进。
+ * `buildJsonResult` 是 JSON 终态的冻结来源；`renderFinalText` 只返回行式 stdout 结果块
+ * （结果块与 stderr 脚注同源于 `line.ts` 的 `renderFinalSummaryLines`），
+ * renderers 只负责决定写到哪条流、是否缩进。
  */
 
 import type { BudgetUsage, TaskEvent } from '../../../shared/contracts'

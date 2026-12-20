@@ -202,7 +202,7 @@ const expectedKinds: Record<TaskEventType, readonly string[]> = {
   'tool.started': ['tool-started'],
   'tool.progress': ['tool-progress'],
   'tool.completed': ['tool-finished'],
-  'model.requested': ['status-line'],
+  'model.requested': [],
   'model.responded': ['model-round'],
   'agent.message_delta': [],
   'approval.required': ['approval-requested'],
@@ -535,6 +535,21 @@ describe('cli/output-spec · 投影状态机与视图字段', () => {
     expect(quiet('task.status_changed', { from: 'paused', to: 'cancelling' })).toEqual(['取消中'])
     expect(quiet('task.status_changed', { from: 'paused', to: 'expired' })).toEqual(['已过期'])
     expect(quiet('task.paused', samples['task.paused'])).toEqual(['已暂停'])
+
+    // model.requested 默认不出行（等待心跳接替）；--verbose 才打印请求明细。
+    expect(quiet('model.requested', samples['model.requested'])).toEqual([])
+    expect(loud('model.requested', samples['model.requested'])).toEqual([
+      '模型调用 1 请求：m · 3 条上下文 · 5 个工具 · 流式',
+    ])
+    expect(
+      loud('model.requested', {
+        turn: 2,
+        model: 'm',
+        messages: 4,
+        tools: 6,
+        streaming: false,
+      }),
+    ).toEqual(['模型调用 2 请求：m · 4 条上下文 · 6 个工具 · 非流式'])
   })
 
   it('task.started 用 task.created 记下的标题（截断 80 字）；失败 / 取消记入状态供 projectFinal 使用', () => {

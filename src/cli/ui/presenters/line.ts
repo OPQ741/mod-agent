@@ -1,9 +1,9 @@
 /**
  * 显示项 → 行式文本（视图层，CLI 输出规范 §2.2 / §5.5）。
  *
- * P3 起 task.* 生命周期行与终态摘要切换到规范 §5.5 / §6 的中文词表与通道路由：
- * 结果块写 stdout，终态脚注（用量统计）写 stderr。工具 / 模型 / 审批等其余行
- * 仍沿用 P2 文案，由 P4–P6 逐块切换。
+ * P3 起 task.* 生命周期行与终态摘要、P4 起 model.* 行切换到规范 §5.5 / §6 的中文词表：
+ * 结果块写 stdout，终态脚注（用量统计）写 stderr。工具 / 审批等其余行仍沿用 P2 文案，
+ * 由 P5–P6 逐块切换。
  *
  * 视图只读 `DisplayItem` 的字段做排版，不判断业务语义，也不按 `event.type` 分支。
  */
@@ -187,7 +187,7 @@ export function renderDisplayItem(item: DisplayItem): readonly RenderedLine[] | 
       const toolCalls = item.toolCalls > 0 ? ` · ${item.toolCalls} 个工具调用` : ''
       return [
         errLine(
-          `[模型] 第 ${item.turn} 轮完成 · ${item.durationMs}ms · ${formatUsageTokens(item.inputTokens, item.outputTokens)} · ${item.stopReason}${toolCalls}`,
+          `模型调用 ${item.turn} · ${item.model} · ${formatDurationMs(item.durationMs)}${toolCalls}`,
         ),
       ]
     }

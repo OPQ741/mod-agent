@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> 仓库 406 个受版本控制的文件，`src/` 152 个 TS 文件。
+> 仓库 436 个受版本控制的文件，`src/` 168 个 TS 文件。
 > <!-- repo-stats:end -->
 
 这份文档回答三个问题：仓库里每个位置是什么、谁在消费它、改它要跑什么校验。
@@ -84,10 +84,10 @@ flowchart LR
 
 | 路径                 | 实际数量                                   |
 | -------------------- | ------------------------------------------ |
-| `src/`               | 152 个 TS 文件                             |
-| `tests/`             | 82 个测试文件（另有 2 个 fixture）         |
+| `src/`               | 168 个 TS 文件                             |
+| `tests/`             | 95 个测试文件（另有 2 个 fixture）         |
 | `evals/cases/`       | 39 个端到端场景                            |
-| `docs/`              | 30 篇正文 · 2 份档案 · 5 个 `public/` 文件 |
+| `docs/`              | 31 篇正文 · 2 份档案 · 5 个 `public/` 文件 |
 | `scripts/`           | 19 个 `.mjs` 脚本                          |
 | `.github/workflows/` | 12 个 workflow                             |
 
@@ -228,7 +228,7 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 
 <!-- repo-stats:begin name="docs-inventory" -->
 
-`docs/**/*.md` 正文 30 篇 · `docs/audit/*.md` 档案 2 份 · `docs/public/` 文件 5 个。
+`docs/**/*.md` 正文 31 篇 · `docs/audit/*.md` 档案 2 份 · `docs/public/` 文件 5 个。
 <!-- repo-stats:end -->
 
 `docs/` 里有两层东西，边界由 `config.mts` 的 `srcExclude: ['audit/**']` 强制执行：
