@@ -33,7 +33,7 @@ function evt(type: string, payload: unknown): TaskEvent {
 }
 
 const samples: Record<TaskEventType, unknown> = {
-  'task.status_changed': { from: 'queued', to: 'executing' },
+  'task.status_changed': { from: 'executing', to: 'awaiting_approval' },
   'task.created': { title: '任务', mode: 'edit', workspaceRoot: '/w' },
   'task.queued': { reason: 'created' },
   'task.started': { from: 'queued' },
@@ -120,7 +120,9 @@ describe('cli/presenters · 契约内事件全部显式路由', () => {
         type === 'tool.progress' ||
         type === 'agent.message_delta' ||
         type === 'task.completed' ||
-        type === 'task.environment'
+        type === 'task.environment' ||
+        type === 'task.created' ||
+        type === 'task.queued'
       ) {
         expect(line, type).toBeUndefined()
       } else {
@@ -131,18 +133,14 @@ describe('cli/presenters · 契约内事件全部显式路由', () => {
     }
   })
 
-  it('统一任务生命周期事件有专属人读文案', () => {
-    expect(renderEventText(evt('task.created', samples['task.created']))).toBe(
-      '[任务] 已创建：任务 · 模式 edit',
-    )
-    expect(renderEventText(evt('task.queued', samples['task.queued']))).toBe(
-      '[任务] 已入队 · 新任务',
-    )
-    expect(renderEventText(evt('task.started', samples['task.started']))).toBe(
-      '[任务] 开始执行（来自 queued）',
-    )
-    expect(renderEventText(evt('task.paused', samples['task.paused']))).toBe(
-      '[任务] 已暂停（来自 executing）',
+  it('统一任务生命周期事件：默认只输出节点状态与开始行（OUT-WORD-2）', () => {
+    // task.created 只记标题，不占行；task.queued 默认不占行（--verbose 才有一行入队原因）。
+    expect(renderEventText(evt('task.created', samples['task.created']))).toBeUndefined()
+    expect(renderEventText(evt('task.queued', samples['task.queued']))).toBeUndefined()
+    expect(renderEventText(evt('task.started', samples['task.started']))).toBe('任务 task_1 开始')
+    expect(renderEventText(evt('task.paused', samples['task.paused']))).toBe('已暂停')
+    expect(renderEventText(evt('task.status_changed', samples['task.status_changed']))).toBe(
+      '等待审批',
     )
   })
 

@@ -9,7 +9,8 @@ import type { BudgetUsage, TaskEvent } from '../../../shared/contracts'
 import type { MetricSnapshot } from '../../../observability/logger'
 import type { LoopOutcome } from '../../../runtime/loop/index'
 import type { PendingApproval } from '../../../runtime/driver'
-import { presentSingleEventText, renderFinalLines } from './line'
+import { presentSingleEventText, renderFinalSummaryLines } from './line'
+import type { FinalSummaryView } from './types'
 
 export { formatUsageSummary, type UsageSummaryStyle } from '../formatters/usage'
 
@@ -87,7 +88,12 @@ export function buildJsonResult(input: {
   }
 }
 
-/** 给人看的收尾摘要：改了什么、验证过没、花了多少。 */
+/**
+ * 给人看的终态结果块（stdout 部分）：改了什么、验证过没、是否被阻塞。
+ *
+ * P3 起用量脚注走 stderr（`renderDisplayItem` 的 final 分支），本函数只返回结果块，
+ * 保留给测试与外部调用方使用。
+ */
 export function renderFinalText(input: {
   outcome?: LoopOutcome
   durationMs: number
@@ -95,16 +101,26 @@ export function renderFinalText(input: {
   pendingApproval?: PendingApproval
   /** 正文已流式输出时置 true，不再重复打印 summary。 */
   omitSummary?: boolean
+  taskId?: string
+  mode?: FinalSummaryView['mode']
 }): string {
   const { outcome } = input
-  return renderFinalLines({
+  const view: FinalSummaryView = {
+    taskId: input.taskId ?? '',
+    exitCode: outcome?.subtype === 'success' ? 0 : 1,
+    subtype: outcome?.subtype ?? 'error_during_execution',
+    mode: input.mode ?? 'edit',
     ...(outcome?.summary !== undefined ? { summary: outcome.summary } : {}),
     omitSummary: input.omitSummary === true,
-    changedFiles: outcome?.changedFiles ?? [],
+    changedFiles: (outcome?.changedFiles ?? []).map((path) => ({ path })),
     ...(outcome?.validation ? { validation: outcome.validation } : {}),
     permissionDenials: outcome?.permissionDenials ?? [],
     ...(input.pendingApproval ? { pendingApproval: input.pendingApproval } : {}),
     ...(input.usage ? { usage: input.usage } : {}),
     durationMs: input.durationMs,
-  })
+  }
+  return renderFinalSummaryLines(view)
+    .filter((line) => line.stream === 'out')
+    .map((line) => line.text)
+    .join('\n')
 }

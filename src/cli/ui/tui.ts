@@ -20,10 +20,9 @@
  */
 
 import type { CliIo } from '../io'
-import type { BudgetUsage, TaskEvent } from '../../shared/contracts'
+import type { BudgetUsage, TaskEvent, TaskMode } from '../../shared/contracts'
 import type { LoopOutcome } from '../../runtime/loop/index'
 import type { PendingApproval } from '../../runtime/driver'
-import { EXIT_BLOCKED } from '../../runtime/driver'
 import { isRecord } from '../../shared/guards'
 import { createPalette, detectColorSupport, type Palette } from './color'
 import { createMarkdownStream, renderMarkdown, type MarkdownStream } from './markdown'
@@ -31,14 +30,14 @@ import {
   formatApprovalReason,
   formatTaskFailure,
   formatToolFailure,
-  formatUsageTokens,
-  validationCheckLabel,
   validationStatusLabel,
 } from './render'
+import { renderFinalSummaryLines, type FinalSummaryLine } from './presenters/line'
+import { initialPresentationState, projectFinal } from './presenters/project'
+import type { ProjectionContext } from './presenters/types'
 import { describeTaskWarning } from './presenters/task-presenter'
 import {
   applyBoardEvent,
-  boardFileTotals,
   boardReadSummary,
   classifyTool,
   createTaskBoard,
@@ -64,6 +63,8 @@ interface TuiOptions {
 }
 
 export interface TuiFinalInfo {
+  /** 当前任务的 taskId，供终态摘要里的 `mod --resume <taskId>` 提示使用。 */
+  taskId?: string
   exitCode: number
   durationMs: number
   usage?: BudgetUsage
@@ -79,95 +80,62 @@ export interface TuiSplashInfo {
   version: string
 }
 
-/** 收尾摘要的逐行内容：滚动历史与全屏 TUI 共用，保证两边展示同一套结果与证据。 */
+function asTaskMode(value: string): TaskMode {
+  return value === 'ask' || value === 'plan' || value === 'edit' || value === 'autopilot'
+    ? value
+    : 'edit'
+}
+
+function paintSummaryLine(line: FinalSummaryLine, palette: Palette): string {
+  switch (line.tone) {
+    case 'success':
+      return palette.success(line.text)
+    case 'warning':
+      return palette.warn(line.text)
+    case 'error':
+      return palette.error(line.text)
+    case 'dim':
+      return palette.dim(line.text)
+    case 'plain':
+      return line.text
+  }
+}
+
+/**
+ * 收尾摘要的逐行内容：滚动历史与全屏 TUI 共用，且与行式 text 共用
+ * `projectFinal → renderFinalSummaryLines` 这一份视图（OUT-PIPE-1 / OUT-WORD-9）。
+ */
 function buildFinalSummary(
   info: TuiFinalInfo,
   board: TaskBoardState,
   palette: Palette,
+  mode: string,
 ): Array<{ text: string; error: boolean }> {
-  const lines: Array<{ text: string; error: boolean }> = []
-  const add = (text: string, error = false): void => {
-    lines.push({ text, error })
+  const state = {
+    ...initialPresentationState(info.taskId ?? ''),
+    // TUI 已把 assistant 正文显示在消息区，终态不再重复 summary。
+    streamedBody: true,
+    changedFiles: new Map([...board.changedFiles.entries()]),
   }
-  if (info.exitCode === 0 && !info.pendingApproval) {
-    add(palette.success('✓ 任务完成'))
-  }
-
-  const changedFiles =
-    info.outcome && info.outcome.changedFiles.length > 0
-      ? info.outcome.changedFiles
-      : [...board.changedFiles.keys()]
-  if (changedFiles.length > 0) {
-    const totals = boardFileTotals(board)
-    const stat = totals.known
-      ? `${palette.dim(' · ')}${palette.diffAdd(`+${totals.additions}`)} ${palette.dim('/')} ${palette.diffRemove(`-${totals.deletions}`)}`
-      : ''
-    add(`${palette.accent('修改文件')}${palette.dim(` · ${changedFiles.length} 个`)}${stat}`)
-    for (const file of changedFiles.slice(0, 12)) {
-      add(`  ${palette.path(file)}`)
-    }
-    if (changedFiles.length > 12) {
-      add(palette.dim(`  … 还有 ${changedFiles.length - 12} 个`))
-    }
-    add(palette.dim('  /diff 查看完整改动'))
-  }
-
-  const validation = info.outcome?.validation
-  if (validation) {
-    if (validation.status === 'not_run') {
-      add(`${palette.accent('验证结果')}${palette.dim(' · 未运行验证')}`)
-    } else {
-      add(palette.accent('验证结果'))
-      for (const check of validation.checks) {
-        const label = validationCheckLabel(check.id)
-        if (check.status === 'passed') {
-          add(`  ${palette.success('✓')} ${label}${palette.dim(' · 通过')}`)
-        } else if (check.status === 'failed') {
-          add(
-            `  ${palette.error('✗')} ${label}${palette.dim(' · 未通过')}${check.exitCode !== undefined ? palette.dim(` (exit ${check.exitCode})`) : ''}`,
-            true,
-          )
-        } else if (check.status === 'blocked') {
-          add(`  ${palette.warn('⚠')} ${label}${palette.dim(' · 未授权')}`, true)
-        } else {
-          add(`  ${palette.dim('○')} ${palette.dim(label)}${palette.dim(' · 跳过')}`)
-        }
-      }
-      if (validation.checks.length === 0) {
-        add(
-          `  ${validation.status === 'passed' ? palette.success('✓') : palette.error('✗')} 验证${validationStatusLabel(validation.status)}`,
-          validation.status !== 'passed',
-        )
-      }
-    }
-  }
-
-  if (info.pendingApproval) {
-    add(
-      `${palette.warn('⏸')} 停在审批：${palette.accent(info.pendingApproval.tool)} ${palette.dim(`（${info.pendingApproval.approvalId}）`)}`,
-      true,
-    )
-  }
-  if (info.exitCode === EXIT_BLOCKED) {
-    add(palette.warn('⚠ 任务被中断或卡在审批上；改完配置可用 /resume 继续。'), true)
-  }
-  if (info.usage) {
-    const sep = palette.dim(' · ')
-    const duration =
-      info.durationMs >= 1000 ? `${(info.durationMs / 1000).toFixed(1)}s` : `${info.durationMs}ms`
-    const outcome =
-      info.exitCode === 0
-        ? palette.success('✓')
-        : info.exitCode === EXIT_BLOCKED
-          ? palette.warn(`⚠ 退出 ${info.exitCode}`)
-          : palette.error(`✗ 退出 ${info.exitCode}`)
-    add(
-      `${palette.dim('✦')} ${palette.dim('轮次')} ${palette.accent(String(info.usage.rounds))}${sep}${palette.dim('工具调用')} ${palette.accent(String(info.usage.toolCalls))}${sep}${palette.dim('tokens')} ${palette.accent(formatUsageTokens(info.usage.inputTokens, info.usage.outputTokens))}${sep}${palette.dim(`$${info.usage.costUsd.toFixed(4)}`)}${sep}${palette.dim(duration)}${sep}${outcome}`,
-    )
-  } else if (info.exitCode !== 0) {
-    add(palette.error(`✗ 退出码 ${info.exitCode}`), true)
-  }
-  return lines
+  const context: ProjectionContext = { mode: asTaskMode(mode), verbose: false }
+  const finalized = projectFinal(
+    state,
+    {
+      exitCode: info.exitCode,
+      durationMs: info.durationMs,
+      metrics: { counters: {}, timings: {} },
+      ...(info.usage ? { usage: info.usage } : {}),
+      ...(info.outcome ? { outcome: info.outcome } : {}),
+      ...(info.pendingApproval ? { pendingApproval: info.pendingApproval } : {}),
+    },
+    context,
+  )
+  const finalItem = finalized.items.find((item) => item.kind === 'final')
+  if (!finalItem || finalItem.kind !== 'final') return []
+  return renderFinalSummaryLines(finalItem.view).map((line) => ({
+    text: paintSummaryLine(line, palette),
+    error: line.error,
+  }))
 }
 
 export interface TuiIo extends CliIo {
@@ -1175,7 +1143,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         line(horizontalRule())
         contentSinceRule = false
       }
-      for (const entry of buildFinalSummary(info, board, palette)) {
+      for (const entry of buildFinalSummary(info, board, palette, mode)) {
         line(entry.text, entry.error)
       }
     },
@@ -1998,7 +1966,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     final(info) {
       stopBusyCapture()
       stopSpinner()
-      for (const entry of buildFinalSummary(info, board, palette)) {
+      for (const entry of buildFinalSummary(info, board, palette, mode)) {
         append(`${entry.text}\n`, entry.error ? 'warn' : 'normal')
       }
       schedule()

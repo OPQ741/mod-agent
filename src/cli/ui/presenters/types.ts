@@ -35,14 +35,22 @@ export interface PlanStepView {
  *
  * 行式 text 与 TUI 的 `final` 都只从这份视图取数，不得各自增删字段（OUT-WORD-9）。
  */
+export interface ChangedFileView {
+  path: string
+  additions?: number
+  deletions?: number
+}
+
 export interface FinalSummaryView {
   taskId: string
   exitCode: number
   subtype: string
+  /** 任务模式：无改动时 plan 模式写 `未修改文件（plan 模式）`。 */
+  mode: TaskMode
   summary?: string
   /** 正文已通过流式增量送到 body；为 true 时终态不复读 summary。 */
   omitSummary: boolean
-  changedFiles: readonly string[]
+  changedFiles: readonly ChangedFileView[]
   validation?: ValidationReport
   permissionDenials: readonly { toolName: string; reason: string }[]
   pendingApproval?: PendingApproval
@@ -169,6 +177,10 @@ export interface TaskPresentationState {
   lastPlanRevision: number
   /** 已记录的改动文件（去重，终态兜底）。 */
   changedFiles: ReadonlyMap<string, { additions?: number; deletions?: number }>
+  /** 本任务最近一次 `task.failed` 的失败摘要，供 `projectFinal` 填充 `view.failure`。 */
+  failure?: { code: string; text: string }
+  /** 本任务最近一次 `task.cancelled` 的取消原因，供 `projectFinal` 填充 `view.cancel`。 */
+  cancel?: { reasonText: string; checkpointVersion?: number }
   /** 下一个显示序号；投影自己递增，保证同任务内 `displaySeq` 从 0 连续。 */
   nextDisplaySeq: number
 }

@@ -386,13 +386,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
     if (!result) return
     last = { taskId: result.taskId, result }
     tui?.setStatus(result.exitCode === EXIT_BLOCKED ? '待审批' : '就绪')
-    if (typeof tui?.final !== 'function') {
-      if (result.exitCode === EXIT_BLOCKED) {
-        io.err('任务被中断或卡在审批上；改完配置可用 /resume 继续。\n')
-      } else if (result.exitCode !== EXIT_OK) {
-        io.err(`任务未成功完成（退出码 ${result.exitCode}）。\n`)
-      }
-    }
+    // 终态结论与用量脚注由渲染器（text 行式 / TUI final）输出，REPL 不再追加第二条结论（OUT-WORD-8）。
   }
 
   const drainQueuedPrompts = async (): Promise<void> => {

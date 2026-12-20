@@ -244,6 +244,8 @@ describe('CLI · 元命令', () => {
         'bypassPermissions',
         '--output-format',
         'json',
+        // json 默认 stderr 静默（OUT-CHANNEL-3）；本例要靠 stderr 的 worktree 说明定位临时检出。
+        '--verbose',
       ],
       { cwd, homeDir },
     )
@@ -273,6 +275,7 @@ describe('CLI · 元命令', () => {
         'bypassPermissions',
         '--output-format',
         'json',
+        '--verbose',
       ],
       { cwd, homeDir },
     )
@@ -1335,6 +1338,43 @@ describe('CLI · headless --print', () => {
     expect(parsed.result).toBe('done')
     expect(typeof parsed.total_cost_usd).toBe('number')
     expect(parsed.usage.rounds).toBe(1)
+    // json 默认 stderr 静默：脚本化 provider 的解析 notes、日志都不应出现（OUT-CHANNEL-3）。
+    expect(result.stderr).toBe('')
+  })
+
+  it('json / stream-json 默认 stderr 静默；--verbose 只把诊断加到 stderr，不改 stdout 字节', async () => {
+    const { cwd, homeDir } = await setup()
+    const script = await writeScript(homeDir, [{ type: 'final', summary: 'done' }])
+    const args = ['--print', 'hi', '--script', script, '--output-format', 'json']
+
+    const quiet = await run(args, { cwd, homeDir })
+    const loud = await run([...args, '--verbose'], { cwd, homeDir })
+    expect(quiet.code).toBe(EXIT_OK)
+    expect(loud.code).toBe(EXIT_OK)
+    expect(quiet.stderr).toBe('')
+    expect(loud.stderr).toContain('scripted provider')
+    // 两次运行的 task_id / 时长 / 指标天然不同：归一化动态字段后，stdout 的结构与结论必须一致。
+    const normalize = (text: string): Record<string, unknown> => {
+      const parsed = JSON.parse(text) as Record<string, unknown> & {
+        usage?: Record<string, unknown>
+      }
+      return {
+        ...parsed,
+        task_id: '<task>',
+        duration_ms: 0,
+        metrics: '<metrics>',
+        usage: { ...parsed.usage, startedAt: 0 },
+      }
+    }
+    expect(normalize(loud.stdout)).toEqual(normalize(quiet.stdout))
+
+    const streamScript = await writeScript(homeDir, [{ type: 'final', summary: 'streamed' }])
+    const stream = await run(
+      ['--print', 'hi', '--script', streamScript, '--output-format', 'stream-json'],
+      { cwd, homeDir },
+    )
+    expect(stream.code).toBe(EXIT_OK)
+    expect(stream.stderr).toBe('')
   })
 
   it('stream-json 格式：每行一个事件，最后一行是 result', async () => {
@@ -1555,7 +1595,8 @@ describe('CLI · 审批', () => {
       { cwd, homeDir, isTty: true, answers: ['3'] },
     )
     expect(result.code).toBe(EXIT_BLOCKED)
-    expect(result.stdout).toContain('停在审批')
+    // P3 起阻塞结论与等待审批现场进 stdout 结果块；stderr 只有结论脚注。
+    expect(result.stdout).toContain('等待审批')
   })
 })
 

@@ -162,7 +162,7 @@ function createScriptedIo(): ScriptedIo {
   return io
 }
 
-function renderWithProgress(item: DisplayItem): RenderedLine | undefined {
+function renderWithProgress(item: DisplayItem): RenderedLine | readonly RenderedLine[] | undefined {
   if (item.kind === 'tool-progress') return { stream: 'err', text: `P:${item.text}\n` }
   return renderDisplayItem(item)
 }
@@ -220,20 +220,23 @@ describe('cli/output · 并发任务隔离（OUT-TEST-6）', () => {
     expect(io.stdoutText()).toBe(
       [
         'A-stream',
-        '改动 1 个文件：',
+        '修改文件（1 个）：',
         '  - a.ts',
         'B-answer',
-        '改动 1 个文件：',
+        '修改文件（1 个）：',
         '  - b.ts',
         '',
       ].join('\n'),
     )
     expect(io.stdoutText()).not.toContain('A-answer')
+    // A 的终态脚注在 final('A') 时立刻写到 stderr；随后才是 B 的工具完成行与 B 的脚注。
     expect(io.stderrText()).toBe(
       [
         '[工具] repo.read_file b-only 开始',
         '[工具] repo.read_file a-only 开始',
+        '✓ 完成 · 0.0s',
         '[工具] repo.read_file succeeded · 5ms',
+        '✓ 完成 · 0.0s',
         '',
       ].join('\n'),
     )
@@ -323,7 +326,7 @@ describe('cli/output · 慢 writer 背压（OUT-TEST-7 / OUT-FLOW-6）', () => {
     await normal.flush()
     // 合并只改变写入分块，不改变 stdout 的最终字节与结论。
     expect(slowIo.stdoutText()).toBe(normalIo.stdoutText())
-    expect(normalIo.stdoutText()).toContain('改动 1 个文件：')
+    expect(normalIo.stdoutText()).toContain('修改文件（1 个）：')
   })
 
   it('flush 要等 writer 从 paused 恢复才 resolve（即使队列已空）', async () => {
@@ -346,7 +349,8 @@ describe('cli/output · 慢 writer 背压（OUT-TEST-7 / OUT-FLOW-6）', () => {
     io.emit('stderr', 'drain')
     await pending
     expect(resolved).toBe(true)
-    expect(io.stdoutText()).toBe('done\n')
+    expect(io.stdoutText()).toBe('done\n未修改文件\n')
+    expect(io.stderrText()).toContain('✓ 完成 · 0.0s\n')
     expect(io.totalListeners()).toBe(0)
   })
 })

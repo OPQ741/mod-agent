@@ -28,9 +28,24 @@ import type {
   ProjectionResult,
   TaskPresentationState,
 } from './types'
-import { describeTaskWarning, queueReasonLabel, toolDisplayName } from './vocabulary'
+import {
+  describeTaskWarning,
+  queueReasonLabel,
+  taskStatusLabel,
+  toolDisplayName,
+  truncateDisplayText,
+} from './vocabulary'
 
 const KNOWN_EVENT_TYPES: ReadonlySet<string> = new Set(TASK_EVENT_TYPES)
+
+/** `task.status_changed` 在行式输出里单独成行的节点状态（OUT-WORD-2）。 */
+const NODE_STATUSES: ReadonlySet<string> = new Set([
+  'queued',
+  'awaiting_approval',
+  'paused',
+  'cancelling',
+  'expired',
+])
 
 function isTaskEventType(type: string): type is TaskEventType {
   return KNOWN_EVENT_TYPES.has(type)
@@ -193,45 +208,57 @@ function projectKnown(collector: Collector, event: TaskEvent, type: TaskEventTyp
   const payload = fieldsOf(event.payload)
   switch (type) {
     case 'task.created': {
+      // 标题只记入状态，供 task.started 使用；行式输出不单独占一行（规范 §6）。
       const title = str(payload['title'])
-      const mode = str(payload['mode'])
       collector.state = { ...collector.state, title }
-      push(collector, { kind: 'status-line', label: `[任务] 已创建：${title} · 模式 ${mode}` })
       return
     }
     case 'task.queued': {
+      if (!collector.ctx.verbose) return
       const reason = str(payload['reason'])
       push(collector, {
         kind: 'status-line',
-        label: `[任务] 已入队 · ${queueReasonLabel(reason)}`,
+        label: `${taskStatusLabel('queued')} · ${queueReasonLabel(reason)}`,
       })
       return
     }
     case 'task.started': {
       collector.state = { ...collector.state, segment: 'idle' }
+      const title = truncateDisplayText(collector.state.title ?? '', 80)
       push(collector, {
         kind: 'status-line',
-        label: `[任务] 开始执行（来自 ${str(payload['from'])}）`,
+        label:
+          title.length > 0 ? `任务 ${event.taskId} 开始：${title}` : `任务 ${event.taskId} 开始`,
       })
       return
     }
-    case 'task.environment':
-      // 运行指纹是给 trace / 排查用的元数据，行式状态行不占位。
-      return
-    case 'task.paused': {
+    case 'task.environment': {
+      if (!collector.ctx.verbose) return
+      const fingerprint = truncateDisplayText(str(payload['configFingerprint']), 12)
+      const model = str(payload['model'])
       push(collector, {
         kind: 'status-line',
-        label: `[任务] 已暂停（来自 ${str(payload['from'])}）`,
+        label: `运行指纹 ${fingerprint} · 模型 ${model}`,
       })
+      return
+    }
+    case 'task.paused': {
+      push(collector, { kind: 'status-line', label: taskStatusLabel('paused') })
       return
     }
     case 'task.status_changed': {
       const from = str(payload['from'])
       const to = str(payload['to'])
-      const subtype = optString(payload['subtype'])
-      const prefix = from ? `${from} → ` : ''
-      const suffix = subtype !== undefined ? ` (${subtype})` : ''
-      push(collector, { kind: 'status-line', label: `[状态] ${prefix}${to}${suffix}` })
+      if (collector.ctx.verbose) {
+        const subtype = optString(payload['subtype'])
+        const prefix = from ? `${from} → ` : ''
+        const suffix = subtype !== undefined ? ` (${subtype})` : ''
+        push(collector, { kind: 'status-line', label: `[状态] ${prefix}${to}${suffix}` })
+        return
+      }
+      if (NODE_STATUSES.has(to)) {
+        push(collector, { kind: 'status-line', label: taskStatusLabel(to) })
+      }
       return
     }
     case 'task.plan_ready':
@@ -426,20 +453,26 @@ function projectKnown(collector: Collector, event: TaskEvent, type: TaskEventTyp
     case 'task.failed': {
       const code = str(payload['code'])
       const rawMessage = typeof payload['message'] === 'string' ? payload['message'] : undefined
+      const text = formatTaskFailure(code, rawMessage)
       closeAssistant(collector)
       push(collector, {
         kind: 'failure',
         code,
         message: rawMessage ?? '',
-        text: formatTaskFailure(code, rawMessage),
+        text,
       })
-      collector.state = { ...collector.state, segment: 'idle' }
+      collector.state = { ...collector.state, segment: 'idle', failure: { code, text } }
       return
     }
     case 'task.cancelled': {
+      const reasonText = str(payload['reason'])
       closeAssistant(collector)
-      push(collector, { kind: 'cancelled', reasonText: str(payload['reason']) })
-      collector.state = { ...collector.state, segment: 'idle' }
+      push(collector, { kind: 'cancelled', reasonText })
+      collector.state = {
+        ...collector.state,
+        segment: 'idle',
+        cancel: { reasonText },
+      }
       return
     }
     case 'retry.api': {
@@ -516,7 +549,15 @@ export function projectFinal(
   const summary = typeof rawSummary === 'string' && rawSummary.length > 0 ? rawSummary : undefined
   const outcomeFiles =
     outcome && Array.isArray(outcome.changedFiles) ? [...outcome.changedFiles] : []
-  const changedFiles = outcomeFiles.length > 0 ? outcomeFiles : [...state.changedFiles.keys()]
+  const changedFilePaths = outcomeFiles.length > 0 ? outcomeFiles : [...state.changedFiles.keys()]
+  const changedFiles = changedFilePaths.map((path) => {
+    const stat = state.changedFiles.get(path)
+    return {
+      path,
+      ...(stat?.additions !== undefined ? { additions: stat.additions } : {}),
+      ...(stat?.deletions !== undefined ? { deletions: stat.deletions } : {}),
+    }
+  })
   const permissionDenials =
     outcome && Array.isArray(outcome.permissionDenials)
       ? outcome.permissionDenials.map((denial) => ({ ...denial }))
@@ -525,12 +566,15 @@ export function projectFinal(
     taskId: state.taskId,
     exitCode: result.exitCode,
     subtype: outcome?.subtype ?? 'error_during_execution',
+    mode: ctx.mode,
     ...(summary !== undefined ? { summary } : {}),
     omitSummary: state.streamedBody,
     changedFiles,
     ...(outcome?.validation ? { validation: outcome.validation } : {}),
     permissionDenials,
     ...(result.pendingApproval ? { pendingApproval: result.pendingApproval } : {}),
+    ...(state.failure ? { failure: state.failure } : {}),
+    ...(state.cancel ? { cancel: state.cancel } : {}),
     ...(result.usage ? { usage: result.usage } : {}),
     durationMs: result.durationMs,
   }

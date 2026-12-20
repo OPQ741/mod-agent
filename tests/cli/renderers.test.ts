@@ -67,8 +67,9 @@ describe('cli/renderers · text', () => {
     expect(io.stdoutText()).toBe('正文')
 
     renderer.final('t1', result)
-    expect(io.stdoutText()).toBe('正文\n改动 1 个文件：\n  - a.ts\n')
-    expect(io.stderrText()).toBe('')
+    expect(io.stdoutText()).toBe('正文\n修改文件（1 个）：\n  - a.ts\n')
+    // 终态脚注（结论与用量）按 OUT-CHANNEL-2 写 stderr，stdout 只留结果块。
+    expect(io.stderrText()).toBe('✓ 完成 · 0.0s\n')
   })
 
   it('没有流式正文时终态直接把 summary 打印到 stdout', () => {
@@ -77,7 +78,8 @@ describe('cli/renderers · text', () => {
 
     renderer.final('t1', result)
 
-    expect(io.stdoutText()).toBe('完成了\n改动 1 个文件：\n  - a.ts\n')
+    expect(io.stdoutText()).toBe('完成了\n修改文件（1 个）：\n  - a.ts\n')
+    expect(io.stderrText()).toBe('✓ 完成 · 0.0s\n')
   })
 
   it('io 带 TUI 事件通道时：事件与临时增量转交 event，收尾交给 final()', () => {

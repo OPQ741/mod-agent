@@ -557,14 +557,15 @@ describe('cli/repl · 任务结果分流', () => {
     expect(setStatus).toHaveBeenLastCalledWith('就绪')
   })
 
-  it('被审批挡住（EXIT_BLOCKED）提示可用 /resume；普通失败打印退出码', async () => {
+  it('终态结论由渲染器输出，行式 REPL 不再追加第二条结论（OUT-WORD-8）', async () => {
     const blocked = await repl(
       ['do it', '/exit'],
       fakeSession({
         runOnce: async () => ({ ...drive({ exitCode: 2 }), taskId: 't', outcome: completed([]) }),
       }),
     )
-    expect(blocked.io.stderrText()).toContain('任务被中断或卡在审批上；改完配置可用 /resume 继续。')
+    expect(blocked.io.stderrText()).not.toContain('任务被中断或卡在审批上')
+    expect(blocked.io.stderrText()).not.toContain('/resume 继续')
 
     const failed = await repl(
       ['do it', '/exit'],
@@ -572,7 +573,8 @@ describe('cli/repl · 任务结果分流', () => {
         runOnce: async () => ({ ...drive({ exitCode: 1 }), taskId: 't', outcome: completed([]) }),
       }),
     )
-    expect(failed.io.stderrText()).toContain('任务未成功完成（退出码 1）。')
+    expect(failed.io.stderrText()).not.toContain('任务未成功完成')
+    expect(failed.io.stderrText()).not.toContain('退出码 1')
   })
 
   it('缺凭证（非 missing_credentials）额外提示 401/403 的常见原因', async () => {

@@ -77,6 +77,7 @@ export function createTextRenderer(io: CliIo, options: TextRendererOptions = {})
       // 交互 TUI 已通过事件流打印了失败/完成信息；收尾交给 TUI 排版，避免再重复一遍错误原因。
       if (hasEventChannel && hasTuiFinal) {
         tuiSink.final?.({
+          taskId,
           exitCode: result.exitCode,
           durationMs: result.durationMs,
           ...(result.usage ? { usage: result.usage } : {}),

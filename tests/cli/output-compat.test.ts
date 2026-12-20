@@ -153,7 +153,7 @@ describe('cli/output-compat · json / stream-json 字节基线（OUT-TEST-2）',
 })
 
 describe('cli/output-compat · 事件守恒与深度冻结（OUT-TEST-3）', () => {
-  it('text 行式：深度冻结事件不报错、不被改写，输出与改造前逐字节一致', async () => {
+  it('text 行式：深度冻结事件不报错、不被改写；终态结果块与事件基线稳定，用量脚注在 stderr（P3）', async () => {
     const events = deepFreeze(structuredClone(inputEvents))
     const snapshot = JSON.stringify(events)
     const io = createMemoryIo()
@@ -175,15 +175,13 @@ describe('cli/output-compat · 事件守恒与深度冻结（OUT-TEST-3）', () 
     renderer.final('t1', deepFreeze(structuredClone(result)))
     await renderer.flush?.()
 
-    expect(io.stdoutText()).toBe(
-      '正文继续\n改动 1 个文件：\n  - src/a.ts\n轮次 1 · 工具调用 2 · tokens 输入 100 / 输出 20 · $0.0123 · 10ms\n',
-    )
+    expect(io.stdoutText()).toBe('正文继续\n修改文件（1 个）：\n  - src/a.ts · +2/-1\n')
     expect(io.stderrText()).toBe(
       [
-        '[任务] 已创建：修复登录 · 模式 edit',
         '[工具] repo.read_file src/a.ts 开始',
         '[模型] 第 1 轮完成 · 12ms · 输入 100 / 输出 20 · end_turn',
         '[改动] src/a.ts · +2/-1',
+        '✓ 完成 · 模型调用 1 · 工具 2 · 输入 100 / 输出 20 tokens · $0.0123 · 0.0s',
         '',
       ].join('\n'),
     )
@@ -229,6 +227,7 @@ describe('cli/output-compat · 事件守恒与深度冻结（OUT-TEST-3）', () 
       parentCallId: null,
     })
     expect(finalized?.exitCode).toBe(0)
+    expect(finalized?.taskId).toBe('t1')
     expect(base.stdoutText()).toBe('')
     expect(base.stderrText()).toBe('')
     expect(JSON.stringify(events)).toBe(snapshot)

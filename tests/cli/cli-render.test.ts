@@ -93,20 +93,34 @@ describe('cli/render · parseOutputFormat', () => {
 })
 
 describe('cli/render · 每类事件都有人读文案', () => {
-  it('task.status_changed：有 from / subtype 时带前缀与括号', () => {
+  it('task.status_changed：行式默认只输出节点状态中文标签，中间态不占行（OUT-WORD-2）', () => {
+    // 中间态（executing / planning / completed …）由模型行、工具行与 final 表达，不单独出行。
     expect(renderEventText(evt('task.status_changed', { from: 'queued', to: 'executing' }))).toBe(
-      '[状态] queued → executing',
+      undefined,
     )
     expect(
       renderEventText(
-        evt('task.status_changed', {
-          from: null,
-          to: 'completed',
-          subtype: 'success',
-        }),
+        evt('task.status_changed', { from: null, to: 'completed', subtype: 'success' }),
       ),
-    ).toBe('[状态] completed (success)')
-    expect(renderEventText(evt('task.status_changed', { to: 'planning' }))).toBe('[状态] planning')
+    ).toBeUndefined()
+    expect(renderEventText(evt('task.status_changed', { to: 'planning' }))).toBeUndefined()
+
+    // 节点状态：中文标签直接成行。
+    expect(
+      renderEventText(evt('task.status_changed', { from: 'executing', to: 'awaiting_approval' })),
+    ).toBe('等待审批')
+    expect(renderEventText(evt('task.status_changed', { from: 'queued', to: 'queued' }))).toBe(
+      '排队中',
+    )
+    expect(renderEventText(evt('task.status_changed', { from: 'executing', to: 'paused' }))).toBe(
+      '已暂停',
+    )
+    expect(renderEventText(evt('task.status_changed', { from: 'paused', to: 'cancelling' }))).toBe(
+      '取消中',
+    )
+    expect(renderEventText(evt('task.status_changed', { from: 'paused', to: 'expired' }))).toBe(
+      '已过期',
+    )
   })
 
   it('tool.started / tool.completed：耗时、截断、错误码都可选', () => {
@@ -425,12 +439,13 @@ describe('cli/render · buildJsonResult', () => {
 })
 
 describe('cli/render · renderFinalText', () => {
-  it('没有任何结果时不编造内容', () => {
-    expect(renderFinalText({ durationMs: 3 })).toBe('')
+  it('没有任何结果时仍给出“未修改文件”，不编造其它内容', () => {
+    expect(renderFinalText({ durationMs: 3 })).toBe('未修改文件')
   })
 
-  it('完整摘要：正文、改动、验证、拒绝、审批与用量', () => {
+  it('完整摘要：正文、改动、验证、拒绝与审批（用量脚注不在 stdout 结果块里）', () => {
     const text = renderFinalText({
+      taskId: 'task_1',
       outcome: {
         status: 'completed',
         subtype: 'success',
@@ -450,17 +465,19 @@ describe('cli/render · renderFinalText', () => {
       },
     })
     expect(text).toContain('修好了 add')
-    expect(text).toContain('改动 2 个文件：')
+    expect(text).toContain('修改文件（2 个）：')
     expect(text).toContain('  - src/math.js')
-    expect(text).toContain('验证：未通过')
-    expect(text).toContain('  - typecheck: failed (exit 2)')
-    expect(text).toContain('  - lint: passed')
-    expect(text).not.toContain('  - lint: passed (exit')
+    expect(text).toContain('验证结果：未通过')
+    expect(text).toContain('  ✗ 类型检查 · 未通过（退出码 2） · TS2345')
+    expect(text).toContain('  ✓ Lint · 通过')
+    expect(text).not.toContain('Lint · 通过（退出码')
     expect(text).toContain('被拒绝的动作：')
-    expect(text).toContain('  - repo.write_file: no tty')
-    expect(text).toContain('停在审批：command.run（apr_9）')
-    expect(text).toContain('用 --resume <task-id>')
-    expect(text).toContain('轮次 2 · 工具调用 3 · tokens 输入 1000 / 输出 500 · $0.0123 · 1234ms')
+    expect(text).toContain('  - repo.write_file：no tty')
+    expect(text).toContain('⏸ 等待审批：运行命令（apr_9）')
+    expect(text).toContain('下一步：在交互终端运行 mod --resume task_1 批准后继续')
+    // 用量统计行按 OUT-CHANNEL-2 迁到 stderr，stdout 结果块不再拼 `轮次 … / tokens …`。
+    expect(text).not.toContain('轮次 2')
+    expect(text).not.toContain('tokens')
   })
 
   it('omitSummary：正文已流式输出过，不再复读', () => {
@@ -476,10 +493,24 @@ describe('cli/render · renderFinalText', () => {
       durationMs: 1,
       omitSummary: true,
     })
-    expect(text).toBe('')
+    expect(text).toBe('未修改文件')
+    expect(text).not.toContain('重复正文')
   })
 
-  it('没有验证报告时既不假装通过、也不打印空的验证段', () => {
+  it('plan 模式无改动写明 plan 模式；没有验证报告时既不假装通过、也不打印空的验证段', () => {
+    const planText = renderFinalText({
+      outcome: {
+        status: 'completed',
+        subtype: 'success',
+        turns: 1,
+        permissionDenials: [],
+        changedFiles: [],
+      },
+      durationMs: 1,
+      mode: 'plan',
+    })
+    expect(planText).toBe('未修改文件（plan 模式）')
+
     const text = renderFinalText({
       outcome: {
         status: 'completed',
@@ -491,6 +522,6 @@ describe('cli/render · renderFinalText', () => {
       durationMs: 1,
     })
     expect(text).toContain('  - only.ts')
-    expect(text).not.toContain('验证：')
+    expect(text).not.toContain('验证结果')
   })
 })

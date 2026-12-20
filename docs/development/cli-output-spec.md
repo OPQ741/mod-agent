@@ -60,20 +60,20 @@ flowchart LR
 
 ### 2.3 文件落点
 
-| 文件                                                                               | 变化                 | 职责                                                                                                                                  |
-| ---------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/cli/ui/presenters/types.ts`                                                   | 新增                 | `DisplayItem`、`TaskPresentationState`、`ProjectionContext` 等类型                                                                    |
-| `src/cli/ui/presenters/vocabulary.ts`                                              | 新增                 | 阶段/工具/模式中文标签，耗时、token、金额、截断与符号表                                                                               |
-| `src/cli/ui/presenters/project.ts`                                                 | 新增                 | `initialPresentationState`、`projectEvent`、`projectTransient`、`projectFinal`                                                        |
-| `src/cli/ui/presenters/line.ts`                                                    | 新增                 | `formatDisplayItem` 与终态结果块/脚注的行格式化                                                                                       |
-| `src/cli/ui/output.ts`                                                             | 新增                 | 每任务 lane、队列分级、writer（drain / EPIPE / 通道路由）、心跳                                                                       |
-| `src/cli/ui/renderers/text-renderer.ts`                                            | 改写为薄适配器       | 把 `onEvent` / `onTransient` / `final` / `flush` 转给 controller                                                                      |
-| `src/cli/ui/renderers/json-renderer.ts`                                            | 不动                 | 终态输出缩进 JSON                                                                                                                     |
-| `src/cli/ui/renderers/stream-json-renderer.ts`                                     | 不动                 | 每事件一行 JSON + 终态 result 行                                                                                                      |
-| `src/cli/ui/presenters/{task,tool,model,approval,validation,generic}-presenter.ts` | P3–P7 逐块变薄并删除 | 过渡期保留旧导出，内部委托投影                                                                                                        |
-| `src/cli/ui/presenters/result-presenter.ts`                                        | 拆分（P2/P3）        | `buildJsonResult` 保持不动；`formatUsageSummary` 移到 `formatters/usage.ts`，终态行格式化在 `line.ts`（`renderFinalText` 只保留委托） |
-| `src/cli/ui/tui.ts`                                                                | P8–P9 改事件入口     | 两个 TUI 各持 per-task 投影状态，消费 `DisplayItem`；保留去重、看板、帧调度与清理                                                     |
-| `src/cli/ui/render.ts`                                                             | 保持导出             | 门面；`renderEventText`、`presentTextEvent` 签名不变                                                                                  |
+| 文件                                                                               | 变化                 | 职责                                                                                                                                         |
+| ---------------------------------------------------------------------------------- | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/cli/ui/presenters/types.ts`                                                   | 新增                 | `DisplayItem`、`TaskPresentationState`、`ProjectionContext` 等类型                                                                           |
+| `src/cli/ui/presenters/vocabulary.ts`                                              | 新增                 | 阶段/工具/模式中文标签，耗时、token、金额、截断与符号表                                                                                      |
+| `src/cli/ui/presenters/project.ts`                                                 | 新增                 | `initialPresentationState`、`projectEvent`、`projectTransient`、`projectFinal`                                                               |
+| `src/cli/ui/presenters/line.ts`                                                    | 新增                 | `renderDisplayItem`（返回 1..N 条 `RenderedLine`）、`presentSingleEventText` 与 `renderFinalSummaryLines`（text 结果块/脚注与 TUI 终态共用） |
+| `src/cli/ui/output.ts`                                                             | 新增                 | 每任务 lane、队列分级、writer（drain / EPIPE / 通道路由）、心跳                                                                              |
+| `src/cli/ui/renderers/text-renderer.ts`                                            | 改写为薄适配器       | 把 `onEvent` / `onTransient` / `final` / `flush` 转给 controller                                                                             |
+| `src/cli/ui/renderers/json-renderer.ts`                                            | 不动                 | 终态输出缩进 JSON                                                                                                                            |
+| `src/cli/ui/renderers/stream-json-renderer.ts`                                     | 不动                 | 每事件一行 JSON + 终态 result 行                                                                                                             |
+| `src/cli/ui/presenters/{task,tool,model,approval,validation,generic}-presenter.ts` | P3–P7 逐块变薄并删除 | 过渡期保留旧导出，内部委托投影                                                                                                               |
+| `src/cli/ui/presenters/result-presenter.ts`                                        | 拆分（P2/P3）        | `buildJsonResult` 保持不动；`formatUsageSummary` 在 `formatters/usage.ts`；`renderFinalText` 只返回 stdout 结果块（委托 `line.ts`）          |
+| `src/cli/ui/tui.ts`                                                                | P8–P9 改事件入口     | 两个 TUI 各持 per-task 投影状态，消费 `DisplayItem`；保留去重、看板、帧调度与清理                                                            |
+| `src/cli/ui/render.ts`                                                             | 保持导出             | 门面；`renderEventText`、`presentTextEvent` 签名不变                                                                                         |
 
 ## 3. 通道与退出码契约
 
@@ -156,14 +156,23 @@ export interface PlanStepView {
   risk: 'low' | 'medium' | 'high'
 }
 
+export interface ChangedFileView {
+  path: string
+  additions?: number
+  deletions?: number
+}
+
 export interface FinalSummaryView {
   taskId: string
   exitCode: number
   subtype: string
+  /** 任务模式：无改动时 plan 模式写 `未修改文件（plan 模式）`。 */
+  mode: TaskMode
   summary?: string
   /** 正文已通过流式增量送到 body；为 true 时终态不复读 summary。 */
   omitSummary: boolean
-  changedFiles: readonly string[]
+  /** 改动文件；优先取 outcome，增删统计取自投影状态里记录的 `file.changed`。 */
+  changedFiles: readonly ChangedFileView[]
   validation?: ValidationReport
   permissionDenials: readonly { toolName: string; reason: string }[]
   pendingApproval?: PendingApproval
@@ -289,6 +298,10 @@ export interface TaskPresentationState {
   lastPlanRevision: number
   /** 已记录的改动文件（去重，终态兜底）。 */
   changedFiles: ReadonlyMap<string, { additions?: number; deletions?: number }>
+  /** 最近一次 `task.failed` 的失败摘要，供 `projectFinal` 填充 `view.failure`。 */
+  failure?: { code: string; text: string }
+  /** 最近一次 `task.cancelled` 的取消原因，供 `projectFinal` 填充 `view.cancel`。 */
+  cancel?: { reasonText: string; checkpointVersion?: number }
   /** 下一个显示序号；投影自己递增，保证同任务内 `displaySeq` 从 0 连续（OUT-ORDER-3）。 */
   nextDisplaySeq: number
 }
@@ -448,7 +461,7 @@ text 行式的终态结果块（stdout）按以下顺序输出；TUI 的 `final`
 
 `<结论标记> · 模型调用 N · 工具 M · 输入 X / 输出 Y tokens · $Z · T`
 
-结论标记四选一，互斥且不共用句子：`✓ 完成`、`✗ 失败`、`■ 已中断`、`⏸ 阻塞`。
+结论标记四选一，互斥且不共用句子：`✓ 完成`、`✗ 失败`、`■ 已中断`、`⏸ 阻塞`。判定次序：有取消（`cancel` / `subtype === 'cancelled'`）→ `■ 已中断`；有等待审批或 `exitCode === 2` → `⏸ 阻塞`；`exitCode === 0` → `✓ 完成`；其余 → `✗ 失败`。`usage` 缺省（构造结果未带预算对象）时省略统计段，脚注退化为 `<结论标记> · <耗时>`。
 
 - **OUT-WORD-8**：失败、取消、阻塞三套文案互斥：失败给 `<formatTaskFailure 文案>（<CODE>）` 与下一步；取消给检查点版本与 `mod --resume <taskId>`；阻塞给 `<tool> <detail>（<approvalId>）` 与批准方式。行式 REPL 不再在 `final` 之后追加第二条结论（现状 `repl.ts:389–393`）。
 - **OUT-WORD-9**：text 与 TUI 的终态摘要只能来自 `projectFinal`；任一视图不得新增或省掉字段。
@@ -464,9 +477,9 @@ text 行式的终态结果块（stdout）按以下顺序输出；TUI 的 `final`
 | 事件                               | 行式 text（默认）                                                                                                                                                                                                | scrollback TUI                                                                                                        | fullscreen TUI              |
 | ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- | --------------------------- |
 | `task.created`                     | 无行（记录 `title` 供 `task.started` 使用）                                                                                                                                                                      | 看板标题；不写历史                                                                                                    | 标题栏/看板                 |
-| `task.queued`                      | 无行（`--verbose` 一行入队原因）                                                                                                                                                                                 | 看板阶段 `排队中`                                                                                                     | 同左                        |
+| `task.queued`                      | 无行（`--verbose`：`排队中 · <queueReasonLabel>`）                                                                                                                                                               | 看板阶段 `排队中`                                                                                                     | 同左                        |
 | `task.started`                     | `任务 <taskId> 开始：<title≤80>`                                                                                                                                                                                 | 开始计时、看板 `分析代码`，不写历史                                                                                   | 同左                        |
-| `task.environment`                 | 无行（`--verbose`：`运行指纹 <configFingerprint 前 12 位> · 模型 <model>`）                                                                                                                                      | 忽略                                                                                                                  | 忽略                        |
+| `task.environment`                 | 无行（`--verbose`：`运行指纹 <configFingerprint 前 12 字符，超出带 …> · 模型 <model>`）                                                                                                                          | 忽略                                                                                                                  | 忽略                        |
 | `task.status_changed`              | 仅 §5.1 节点白名单各一行；其余无行                                                                                                                                                                               | 只驱动 spinner / 看板阶段，不写历史                                                                                   | 同左                        |
 | `task.paused`                      | `已暂停`                                                                                                                                                                                                         | 看板 `已暂停`                                                                                                         | 同左                        |
 | `task.plan_ready`                  | `▤ 计划已提交（<steps> 步）` + 计划文件路径；plan 模式进结果块（stdout）并列出前 5 条步骤，每行缩进 2 空格、`1. <objective> · <风险>` 格式                                                                       | 历史：摘要 + 前 20 条步骤                                                                                             | 同左（消息/历史）           |

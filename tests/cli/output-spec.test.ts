@@ -68,7 +68,7 @@ function snapshotState(state: TaskPresentationState): string {
 const ctx: ProjectionContext = { mode: 'edit', verbose: false }
 
 const samples: Record<TaskEventType, unknown> = {
-  'task.status_changed': { from: 'queued', to: 'executing' },
+  'task.status_changed': { from: 'executing', to: 'awaiting_approval' },
   'task.created': { title: '任务', mode: 'edit', workspaceRoot: '/w' },
   'task.queued': { reason: 'created' },
   'task.started': { from: 'queued' },
@@ -192,8 +192,8 @@ const samples: Record<TaskEventType, unknown> = {
 /** 每个契约事件在「初始状态」下应产出的显示项 kind 序列（显式期望表，新增类型编译即提醒）。 */
 const expectedKinds: Record<TaskEventType, readonly string[]> = {
   'task.status_changed': ['status-line'],
-  'task.created': ['status-line'],
-  'task.queued': ['status-line'],
+  'task.created': [],
+  'task.queued': [],
   'task.started': ['status-line'],
   'task.environment': [],
   'task.paused': ['status-line'],
@@ -294,7 +294,7 @@ describe('cli/output-spec · 契约事件全覆盖（OUT-TEST-5）', () => {
   it('投影是纯函数：重复运行结果逐项一致，且不改写入参状态', () => {
     const state = deepFreeze(initialPresentationState('task_1'))
     const before = snapshotState(state)
-    const event = deepFreeze(evt('task.created', samples['task.created']))
+    const event = deepFreeze(evt('task.started', samples['task.started']))
     const first = projectEvent(state, event, ctx)
     const second = projectEvent(state, event, ctx)
     expect(first).toEqual(second)
@@ -446,9 +446,10 @@ describe('cli/output-spec · 投影状态机与视图字段', () => {
         taskId: 'task_1',
         exitCode: 0,
         subtype: 'success',
+        mode: 'edit',
         summary: '好了',
         omitSummary: false,
-        changedFiles: ['src/fallback.ts'],
+        changedFiles: [{ path: 'src/fallback.ts', additions: 3, deletions: 1 }],
         durationMs: 7,
       })
     }
@@ -481,13 +482,106 @@ describe('cli/output-spec · 投影状态机与视图字段', () => {
     const finalItem = projected.items[0]
     expect(finalItem?.kind).toBe('final')
     if (finalItem?.kind === 'final') {
-      expect(finalItem.view.changedFiles).toEqual(['src/a.ts'])
+      expect(finalItem.view.changedFiles).toEqual([{ path: 'src/a.ts' }])
       expect(finalItem.view.permissionDenials).toEqual([
         { toolName: 'command.run', reason: 'denied' },
       ])
       expect(finalItem.view.pendingApproval?.approvalId).toBe('ap1')
       expect(finalItem.view.usage?.costUsd).toBe(0.5)
       expect(finalItem.view.omitSummary).toBe(false)
+    }
+  })
+
+  it('task.created / queued / environment 默认不占行；--verbose 才补诊断行（OUT-WORD-2）', () => {
+    const verbose: ProjectionContext = { mode: 'edit', verbose: true }
+    const quiet = (type: string, payload: unknown): readonly string[] => {
+      const projected = projectEvent(initialPresentationState('task_1'), evt(type, payload), ctx)
+      return projected.items.map((item) => (item.kind === 'status-line' ? item.label : item.kind))
+    }
+    const loud = (type: string, payload: unknown): readonly string[] => {
+      const projected = projectEvent(
+        initialPresentationState('task_1'),
+        evt(type, payload),
+        verbose,
+      )
+      return projected.items.map((item) => (item.kind === 'status-line' ? item.label : item.kind))
+    }
+
+    expect(quiet('task.created', samples['task.created'])).toEqual([])
+    expect(loud('task.created', samples['task.created'])).toEqual([])
+    expect(quiet('task.queued', samples['task.queued'])).toEqual([])
+    expect(loud('task.queued', samples['task.queued'])).toEqual(['排队中 · 新任务'])
+    expect(quiet('task.environment', samples['task.environment'])).toEqual([])
+    expect(loud('task.environment', samples['task.environment'])).toEqual([
+      '运行指纹 0123456789a… · 模型 m',
+    ])
+
+    // 中间态默认不出行；--verbose 打印原始迁移，带 subtype。
+    expect(quiet('task.status_changed', { from: 'queued', to: 'executing' })).toEqual([])
+    expect(loud('task.status_changed', { from: 'queued', to: 'executing' })).toEqual([
+      '[状态] queued → executing',
+    ])
+    expect(
+      quiet('task.status_changed', { from: null, to: 'completed', subtype: 'success' }),
+    ).toEqual([])
+    expect(
+      loud('task.status_changed', { from: null, to: 'completed', subtype: 'success' }),
+    ).toEqual(['[状态] completed (success)'])
+
+    // 白名单节点默认给中文标签。
+    expect(quiet('task.status_changed', { from: 'executing', to: 'awaiting_approval' })).toEqual([
+      '等待审批',
+    ])
+    expect(quiet('task.status_changed', { from: 'paused', to: 'cancelling' })).toEqual(['取消中'])
+    expect(quiet('task.status_changed', { from: 'paused', to: 'expired' })).toEqual(['已过期'])
+    expect(quiet('task.paused', samples['task.paused'])).toEqual(['已暂停'])
+  })
+
+  it('task.started 用 task.created 记下的标题（截断 80 字）；失败 / 取消记入状态供 projectFinal 使用', () => {
+    const created = projectEvent(
+      initialPresentationState('task_1'),
+      evt('task.created', { title: '修'.repeat(90), mode: 'edit', workspaceRoot: '/w' }),
+      ctx,
+    )
+    expect(created.items).toEqual([])
+    const started = projectEvent(created.state, evt('task.started', { from: 'queued' }), ctx)
+    const line = started.items[0]
+    expect(line?.kind).toBe('status-line')
+    if (line?.kind === 'status-line') {
+      expect(line.label).toBe(`任务 task_1 开始：${'修'.repeat(79)}…`)
+    }
+
+    const failed = projectEvent(
+      initialPresentationState('task_1'),
+      evt('task.failed', { code: 'BUDGET_EXCEEDED', message: 'Budget exhausted' }),
+      ctx,
+    )
+    expect(failed.state.failure?.code).toBe('BUDGET_EXCEEDED')
+    const failedFinal = projectFinal(
+      failed.state,
+      { exitCode: 1, durationMs: 5, metrics: { counters: {}, timings: {} } },
+      ctx,
+    )
+    const failedItem = failedFinal.items.find((item) => item.kind === 'final')
+    expect(failedItem?.kind).toBe('final')
+    if (failedItem?.kind === 'final') {
+      expect(failedItem.view.failure?.code).toBe('BUDGET_EXCEEDED')
+      expect(failedItem.view.subtype).toBe('error_during_execution')
+    }
+
+    const cancelled = projectEvent(
+      initialPresentationState('task_1'),
+      evt('task.cancelled', { reason: '用户中断' }),
+      ctx,
+    )
+    const cancelledFinal = projectFinal(
+      cancelled.state,
+      { exitCode: 2, durationMs: 5, metrics: { counters: {}, timings: {} } },
+      ctx,
+    )
+    const cancelledItem = cancelledFinal.items.find((item) => item.kind === 'final')
+    if (cancelledItem?.kind === 'final') {
+      expect(cancelledItem.view.cancel).toEqual({ reasonText: '用户中断' })
     }
   })
 

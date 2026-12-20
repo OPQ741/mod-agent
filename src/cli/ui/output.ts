@@ -47,7 +47,7 @@ export interface OutputControllerOptions {
   /** 心跳开关；`false` 关闭，不传时默认开启（首次 5s、之后每 10s；OUT-FLOW-7）。 */
   heartbeat?: HeartbeatOptions | false
   /** 视图钩子：默认 `renderDisplayItem`；测试可注入以观察 progress 合并等传输行为。 */
-  renderItem?: (item: DisplayItem) => RenderedLine | undefined
+  renderItem?: (item: DisplayItem) => RenderedLine | readonly RenderedLine[] | undefined
 }
 
 export interface OutputDiagnostics {
@@ -84,7 +84,7 @@ interface DeltaEntry {
 
 interface LineEntry {
   readonly type: 'line'
-  readonly text: string
+  readonly line: RenderedLine
 }
 
 type QueueEntry = ItemEntry | ProgressEntry | DeltaEntry | LineEntry
@@ -173,11 +173,19 @@ export function createOutputController(
     }
   }
 
-  function materialize(entry: QueueEntry): RenderedLine | undefined {
-    if (entry.type === 'delta') return { stream: 'out', text: entry.text }
-    if (entry.type === 'line') return { stream: 'err', text: `${entry.text}\n` }
+  function isLineArray(
+    value: RenderedLine | readonly RenderedLine[],
+  ): value is readonly RenderedLine[] {
+    return Array.isArray(value)
+  }
+
+  function materialize(entry: QueueEntry): readonly RenderedLine[] | undefined {
+    if (entry.type === 'delta') return [{ stream: 'out', text: entry.text }]
+    if (entry.type === 'line') return [entry.line]
     try {
-      return renderItem(entry.item)
+      const rendered = renderItem(entry.item)
+      if (!rendered) return undefined
+      return isLineArray(rendered) ? [...rendered] : [rendered]
     } catch {
       return undefined
     }
@@ -299,11 +307,21 @@ export function createOutputController(
       if (entry.type === 'delta' && !entry.ready) break
       const rendered = materialize(entry)
       lane.queue.shift()
-      if (!rendered) continue
-      const accepted = writeText(rendered.stream, rendered.text)
-      if (!accepted) {
-        if (!degraded) pauseOn(rendered.stream)
-        break
+      if (!rendered || rendered.length === 0) continue
+      for (let index = 0; index < rendered.length; index += 1) {
+        const line = rendered[index]
+        if (!line) continue
+        const accepted = writeText(line.stream, line.text)
+        if (!accepted) {
+          // 当前行已被 writer 接受（write 返回 false 表示缓冲已满，不代表丢弃），
+          // 只把同一项剩下的行补回队头，等 drain 后继续写，避免丢 stderr 脚注。
+          for (let rest = rendered.length - 1; rest > index; rest -= 1) {
+            const pending = rendered[rest]
+            if (pending) lane.queue.unshift({ type: 'line', line: pending })
+          }
+          if (!degraded) pauseOn(line.stream)
+          return
+        }
       }
     }
   }
@@ -380,7 +398,10 @@ export function createOutputController(
         lane.heartbeatTimer = undefined
         if (degraded || disposed || lane.closed) return
         const seconds = Math.max(1, Math.round(elapsedMs / 1000))
-        lane.queue.push({ type: 'line', text: `… 等待模型响应（已 ${seconds}s，Ctrl-C 取消）` })
+        lane.queue.push({
+          type: 'line',
+          line: { stream: 'err', text: `… 等待模型响应（已 ${seconds}s，Ctrl-C 取消）\n` },
+        })
         pumpLane(lane)
         if (intervalMs > 0) schedule(intervalMs, elapsedMs + intervalMs)
       }, delayMs)
