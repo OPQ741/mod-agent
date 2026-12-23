@@ -46,7 +46,7 @@ jobs:
           AGENT_BENCH_RUNS: '3'
         run: node scripts/bench/bench-agent.mjs > agent-benchmark.json
       - name: Preserve benchmark results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: agent-and-tui-performance-benchmarks
           path: |
