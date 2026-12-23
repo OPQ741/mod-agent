@@ -106,7 +106,7 @@ jobs:
         # 所以这一步不再负责"拦"，只负责留证据：`always()` 保证门槛失败时也能
         # 下载 lcov 定位是哪一层掉的。text-summary 已经打在 job 日志里。
         if: always() && matrix.os == 'ubuntu-latest'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: coverage-lcov
           path: artifacts/coverage/lcov.info
@@ -184,7 +184,7 @@ jobs:
       - name: Upload eval history
         # 报告留档（含与基线对比的结果）供下载复查；失败时也要上传，否则最需要看的时候没有。
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: eval-history
           path: artifacts/eval-history
@@ -209,7 +209,7 @@ jobs:
       # 真正的在线预览需要外部托管（Ant Design 用 Surge），属于可选增强，
       # 见 docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md。
       - name: Upload built site
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: docs-site
           path: docs/.vitepress/dist
