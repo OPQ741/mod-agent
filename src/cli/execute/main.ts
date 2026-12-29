@@ -14,7 +14,10 @@ import {
   OutputStyleSchema,
   PermissionModeSchema,
   TaskModeSchema,
+  UI_THEMES,
+  UiThemeSchema,
   type TaskMode,
+  type UiTheme,
 } from '../../shared/contracts'
 import { EXIT_ERROR } from '../../runtime/driver'
 import type { CliIo } from '../io'
@@ -24,7 +27,7 @@ import { CliSession } from '../session'
 import { applyWorkspaceSandboxPolicy } from '../../sandbox/index'
 import { runRepl } from '../ui/repl'
 import { createInteractivePrompter } from '../approval'
-import { createPalette, detectColorSupport } from '../ui/color'
+import { createPaletteFor, detectUiCapabilities } from '../ui/color'
 import { loadTrustedSettings } from '../trusted-settings'
 import { createScrollbackTuiIo, createTuiIo, type TuiIo } from '../ui/tui'
 import { runFirstRunSetup } from '../setup'
@@ -58,7 +61,23 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   /** 用户所在的主检出：配置、状态文件、worktree 的基准都以它为准。 */
   const baseWorkspaceRoot = path.resolve(options.cwd ?? input.cwd)
   const format = parseOutputFormat(options.outputFormat)
-  const palette = createPalette(detectColorSupport(io))
+  /** 终端能力：`--ascii` 强制关掉 Unicode 与 OSC 8 链接，颜色仍按 TTY/NO_COLOR 判定。 */
+  const detectedCapabilities = detectUiCapabilities(io)
+  const uiCapabilities = options.ascii
+    ? { ...detectedCapabilities, unicode: false, hyperlinks: false }
+    : detectedCapabilities
+  let themeOption: UiTheme | undefined
+  if (options.theme) {
+    const parsed = UiThemeSchema.safeParse(options.theme.toLowerCase())
+    if (!parsed.success) {
+      io.err(
+        `${createPaletteFor(uiCapabilities).error(`--theme 非法：${options.theme}（可选 ${UI_THEMES.join(' | ')}）`)}\n`,
+      )
+      return EXIT_ERROR
+    }
+    themeOption = parsed.data
+  }
+  const palette = createPaletteFor(uiCapabilities, themeOption ?? 'default')
   /**
    * json / stream-json 的 stderr 默认静默：只留致命错误与非 TTY 拒绝提示，
    * 诊断信息（配置警告、worktree / 恢复说明、模型解析 notes）要 `--verbose` 才出现（OUT-CHANNEL-3）。
@@ -195,6 +214,7 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   }
 
   const replMode: TaskMode = mode ?? settings.mode ?? 'plan'
+  const uiTheme: UiTheme = themeOption ?? settings.ui.theme
   const requestedPrompt = (options.print ?? input.promptArgs.join(' ')).trim()
   const continuesExistingTask = Boolean(options.resume || options.continue)
 
@@ -267,15 +287,26 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
   }
 
   /**
-   * 交互模式默认用 scrollback transcript，保留终端历史；
-   * --fullscreen 使用备用屏幕。非 TTY 或 --no-tui 不写控制序列。
+   * 交互模式默认使用全屏 TUI（大 logo + 带背景的用户消息 + 边框输入框 + 底部状态栏）；
+   * `--scrollback` 退回保留终端历史的滚动界面，`--fullscreen` 保留为兼容别名。
+   * 非 TTY 或 `--no-tui` 不写控制序列。
    */
   const tuiEnabled =
     interactive && options.tui !== false && io.isTty && process.stdout.isTTY === true
   const tui: TuiIo | undefined = tuiEnabled
-    ? options.fullscreen
-      ? createTuiIo(io, { workspace: workspaceRoot, mode: replMode })
-      : createScrollbackTuiIo(io, { workspace: workspaceRoot, mode: replMode })
+    ? options.scrollback === true
+      ? createScrollbackTuiIo(io, {
+          workspace: workspaceRoot,
+          mode: replMode,
+          capabilities: uiCapabilities,
+          theme: uiTheme,
+        })
+      : createTuiIo(io, {
+          workspace: workspaceRoot,
+          mode: replMode,
+          capabilities: uiCapabilities,
+          theme: uiTheme,
+        })
     : undefined
   if (tui && missingRequiredCredentials) {
     tui.setStatus('未配置模型')
@@ -350,6 +381,8 @@ export async function executeMain(input: ExecuteMainInput): Promise<number> {
       session,
       io: sessionIo,
       mode: replMode,
+      theme: uiTheme,
+      ...(options.ascii ? { ascii: true } : {}),
       ...(startupWarnings.length > 0 ? { startupWarnings } : {}),
       ...(tui ? { tui } : {}),
       ...(input.signal ? { signal: input.signal } : {}),

@@ -55,7 +55,10 @@ export function registerMainCommand(program: Command, deps: CommandDeps, version
      */
     .option('--no-stream', '关闭流式：等完整响应再输出（回放、排查不认 SSE 的兼容端点时用）')
     .option('--no-tui', '关闭交互式终端增强，退回普通行式 REPL')
-    .option('--fullscreen', '使用全屏 TUI（实验性；默认使用保留终端滚动历史的交互界面）')
+    .option('--fullscreen', '使用全屏 TUI（默认即全屏；保留该参数以兼容旧脚本）')
+    .option('--scrollback', '退回保留终端滚动历史的滚动式交互界面')
+    .option('--theme <name>', '终端配色主题：default | high-contrast | mono')
+    .option('--ascii', '强制 ASCII 符号与纯文本链接（老控制台 / cmd.exe 回退）')
     .option('--max-rounds <n>', '覆盖预算：最大轮次')
     .option('--max-cost <usd>', '覆盖预算：最大花费')
     .option('-v, --verbose', '输出调试日志')

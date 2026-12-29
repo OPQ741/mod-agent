@@ -43,9 +43,16 @@ export interface GlobalOptions {
   maxCost?: string
   /** `--no-stream` 时为 false；默认 true（provider 支持就流式）。 */
   stream?: boolean
-  /** 交互模式下是否启用全屏 TUI；`--no-tui` 时为 false。 */
+  /** 交互模式下是否启用 TUI；`--no-tui` 时为 false。 */
   tui?: boolean
+  /** 兼容旧参数：全屏 TUI 现在就是默认交互界面。 */
   fullscreen?: boolean
+  /** 显式退回保留终端滚动历史的滚动模式（`--scrollback`）。 */
+  scrollback?: boolean
+  /** 终端配色主题：default | high-contrast | mono。 */
+  theme?: string
+  /** 强制 ASCII 符号与纯文本链接（`--ascii`）。 */
+  ascii?: boolean
   verbose?: boolean
 }
 

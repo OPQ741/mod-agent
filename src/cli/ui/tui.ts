@@ -5,13 +5,19 @@
  * Node 自带的 ANSI 控制符就够了。输入仍交给 readline（同一套 `CliIo.ask`），
  * 审批、斜杠命令、Ctrl-D 语义与行式 REPL 保持一致。
  *
- * 屏幕布局：
+ * 屏幕布局（全屏模式，交互默认）：
  *
- *   mod-agent  <workspace> · <mode> · <status>
+ *   ███╗   ███╗ ...（大 logo，宽/高不足时退回单行标题）
+ *   v0.5.1 | model: <model> · <mode> · <status>
+ *   /help 查看命令 · /exit 退出 · Ctrl-C 中断 · Ctrl-U 清空输入
  *   ─────────────────────────────────────────
- *   ...最近的事件 / 正文 / 错误...
+ *     > 用户输入（整行背景带）
+ *   [assistant · completed] AI 回复 / 工具输出…
  *   ─────────────────────────────────────────
- *   > <正在输入>
+ *   ╭───────────────────────────────────────╮
+ *   │ > 正在输入…                           │
+ *   ╰───────────────────────────────────────╯
+ *   <model> · <mode> · CPU 12% · 内存 48% · /help 命令 · Ctrl-C 中断
  *
  * 约束：
  * - 正在读输入时不重绘，避免冲掉用户正在敲的字；
@@ -26,6 +32,8 @@ import type { PendingApproval } from '../../runtime/driver'
 import { isRecord } from '../../shared/guards'
 import { createPaletteFor, detectUiCapabilities, type Palette } from './color'
 import type { TerminalCapabilities } from './capabilities'
+import { logoFor, logoWidth } from './logo'
+import { createSystemLoadSampler, type SystemLoad, type SystemLoadSampler } from './system-load'
 import { localizeDisplaySymbols, selectSymbols, type Symbols } from './symbols'
 import { createMarkdownStream, renderMarkdown, type MarkdownStream } from './markdown'
 import {
@@ -60,6 +68,10 @@ interface TuiOptions {
   subscribeResize?: (listener: () => void) => () => void
   /** 测试可注入终端能力；缺省按当前进程探测。 */
   capabilities?: TerminalCapabilities
+  /** 终端配色主题名（`--theme` / `settings.ui.theme`）；未知值回落 default。 */
+  theme?: string
+  /** 测试可注入系统负载来源（CPU / 内存占用率）；缺省仅在真实 TTY 上按秒采样。 */
+  systemLoad?: () => SystemLoad | undefined
   /** 流式半行合并帧间隔（ms）；缺省动画开启时 40ms，关闭时同步刷新。 */
   partialFrameMs?: number
   /** 运行中动画；默认只有真实 TTY 开启，避免污染测试与重定向输出。 */
@@ -169,6 +181,8 @@ export interface TuiIo extends CliIo {
   readonly screen?: 'scrollback' | 'fullscreen'
   /** 任务收尾摘要：TUI 自己排版与着色，避免和事件流重复打印错误原因。 */
   final?(info: TuiFinalInfo): void
+  /** 切换配色主题（`/theme` 命令）；全屏立即整帧重绘，滚动模式影响后续输出。 */
+  setTheme?(name: string): void
 }
 
 interface LogLine {
@@ -180,7 +194,7 @@ interface LogLine {
 interface TuiMessage {
   kind: 'message'
   id: string
-  role: 'assistant' | 'tool' | 'system'
+  role: 'assistant' | 'tool' | 'system' | 'user'
   status: 'streaming' | 'running' | 'completed' | 'failed' | 'pending' | 'resolved'
   text: string
   tone: 'normal' | 'warn'
@@ -253,7 +267,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const capabilities = options.capabilities ?? detectUiCapabilities(base)
   const symbols = selectSymbols(capabilities)
   /** 颜色只在真实终端开启；测试与重定向输出拿到的是恒等函数。 */
-  const palette: Palette = createPaletteFor(capabilities)
+  let palette: Palette = createPaletteFor(capabilities, options.theme)
   /** diff 块的裁剪宽度；与备用屏的 `size()` 同源，但不需要 rows。 */
   const terminalColumns = (): number =>
     Math.max(20, options.columns ?? process.stdout.columns ?? 80)
@@ -749,6 +763,11 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       writeTerminalTitle(base, terminalTitle(mode, status, symbols))
       titleReady = true
       const sep = palette.dim(' · ')
+      // 宽终端先打大 logo（与全屏模式同一份字形），窄终端退回两行紧凑横幅。
+      const logoLines = logoFor(capabilities.unicode)
+      if (terminalColumns() >= logoWidth(logoLines)) {
+        for (const logoLine of logoLines) write(`${palette.logo(logoLine)}\n`)
+      }
       // `write` 保留本层 SGR：splash 是唯一允许带颜色的输出入口，模型正文仍走 stripAnsi 的 out。
       write(
         `${symbols.model} ${palette.brand('mod-agent')} ${palette.dim(`v${info.version}`)}${sep}${palette.accent(info.model)}${sep}${palette.warn(info.mode)}\n`,
@@ -759,6 +778,9 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       write(
         `${symbols.folder} ${palette.path(info.workspace)}${sep}${statusText}${sep}${palette.dim('输入任务开始，/help 查看命令')}\n`,
       )
+    },
+    setTheme(name) {
+      palette = createPaletteFor(capabilities, name)
     },
     // 模型正文 / 工具输出是不可信内容：连颜色码一起剥，避免它改写终端配色。
     out: (text) => write(stripAnsi(text)),
@@ -1332,10 +1354,21 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let reading = false
   let closed = false
   let timer: NodeJS.Timeout | undefined
+  /** 启动横幅信息（版本 / 模型）；由 REPL 的 `splash()` 注入，头部与底栏都从这里取。 */
+  let splashInfo: TuiSplashInfo | undefined
+  let userMessageCount = 0
   const capabilities = options.capabilities ?? detectUiCapabilities(base)
   const symbols = selectSymbols(capabilities)
   // 整帧重绘时颜色要在 `fit()` 之后套，否则会被宽度计算剥掉。
-  const palette: Palette = createPaletteFor(capabilities)
+  let palette: Palette = createPaletteFor(capabilities, options.theme)
+  /** 底部状态栏的计算机负载；注入时每次渲染现取，否则由采样器定时更新。 */
+  let sampledLoad: SystemLoad | undefined
+  let loadSampler: SystemLoadSampler | undefined
+  if (options.systemLoad) {
+    sampledLoad = options.systemLoad()
+  } else if (options.attachResize !== false && base.isTty && process.stdout.isTTY === true) {
+    loadSampler = createSystemLoadSampler()
+  }
   const entries: TuiEntry[] = []
   const messages = new Map<string, TuiMessage>()
   let board: TaskBoardState = createTaskBoard()
@@ -1931,29 +1964,74 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         )
       }
     }
-    const bodyRows = Math.max(1, rows - 4 - boardLines.length)
+    const logoLines = logoFor(capabilities.unicode)
+    const showLogo = rows >= 22 && columns >= logoWidth(logoLines)
     const headerStatus = spinnerActive
       ? `${spinnerFrame} ${status} · ${spinnerLabel} · ${formatElapsed((Date.now() - spinnerStartedAt) / 1000)}`
       : status
-    const header = fit(` mod-agent  ${options.workspace} · ${mode} · ${headerStatus} `, columns)
-    const divider = symbols.rule.repeat(columns)
+    const headerLines: string[] = []
+    if (showLogo) {
+      for (const line of logoLines) headerLines.push(palette.logo(fit(line, columns)))
+      const statusText =
+        status === '就绪'
+          ? palette.success(`${symbols.ok} 就绪`)
+          : palette.warn(`${symbols.warn} ${status}`)
+      const dot = palette.dim(' · ')
+      const metaLine = splashInfo
+        ? `${palette.dim(` v${splashInfo.version}`)} ${palette.dim('|')} model: ${palette.accent(splashInfo.model)}${dot}${palette.warn(splashInfo.mode)}${dot}${statusText}`
+        : ` model: ${palette.accent('默认模型')}${dot}${palette.warn(mode)}${dot}${statusText}`
+      headerLines.push(fitAnsi(metaLine, columns))
+      headerLines.push(
+        palette.dim(
+          fit(
+            ` ${symbols.prompt} /help 查看命令 · /exit 退出 · Ctrl-C 中断 · Ctrl-U 清空输入`,
+            columns,
+          ),
+        ),
+      )
+    } else {
+      const header = fit(` mod-agent  ${options.workspace} · ${mode} · ${headerStatus} `, columns)
+      headerLines.push(palette.badge(header))
+    }
+    const inputLineCount = 3
+    const footerLineCount = 1
+    // 看板最多占用正文之外的全部行，避免小窗口里整帧超过 rows 触发终端滚动。
+    const boardBudget = Math.max(
+      0,
+      rows - headerLines.length - inputLineCount - footerLineCount - 1,
+    )
+    if (boardLines.length > boardBudget) boardLines.length = boardBudget
+    const bodyRows = Math.max(
+      1,
+      rows - headerLines.length - boardLines.length - inputLineCount - footerLineCount,
+    )
     // 只从尾部收集视口需要的行，渲染成本与可见行数成正比。
-    const visible: Array<{ text: string; tone: LogLine['tone']; rich: boolean }> = []
+    type VisibleLine = { text: string; tone: LogLine['tone']; rich: boolean; band: boolean }
+    const visible: VisibleLine[] = []
     for (let index = entries.length - 1; index >= 0 && visible.length < bodyRows; index -= 1) {
       const entry = entries[index]
       if (!entry) continue
-      const prefix = entry.kind === 'message' ? `[${entry.role} · ${entry.status}] ` : ''
-      const lines: Array<{ text: string; rich: boolean }> = []
-      if (entry.kind === 'message' && entry.role === 'assistant') {
+      const lines: Array<{ text: string; rich: boolean; band: boolean }> = []
+      if (entry.kind === 'message' && entry.role === 'user') {
+        // 用户输入：整行背景带，首行带提示符，续行缩进对齐。
+        wrapPlain(entry.text, Math.max(4, columns - 4)).forEach((line, lineIndex) => {
+          const lead = lineIndex === 0 ? `${symbols.prompt} ` : '  '
+          lines.push({ text: ` ${lead}${line}`, rich: false, band: true })
+        })
+      } else if (entry.kind === 'message' && entry.role === 'assistant') {
+        const prefix = `[${entry.role} · ${entry.status}] `
         // 助手正文是 Markdown：按行渲染后保留 SGR，再做 ANSI-aware 折行。
         renderMarkdown(entry.text, palette, symbols).forEach((line, lineIndex) => {
           const text = lineIndex === 0 ? `${prefix}${line}` : line
-          for (const wrapped of wrapAnsi(text, columns)) lines.push({ text: wrapped, rich: true })
+          for (const wrapped of wrapAnsi(text, columns)) {
+            lines.push({ text: wrapped, rich: true, band: false })
+          }
         })
       } else {
+        const prefix = entry.kind === 'message' ? `[${entry.role} · ${entry.status}] ` : ''
         const text = entry.kind === 'message' ? `${prefix}${entry.text}` : entry.text
         for (const wrapped of wrapPlain(text.length === 0 ? ' ' : text, columns)) {
-          lines.push({ text: wrapped, rich: false })
+          lines.push({ text: wrapped, rich: false, band: false })
         }
       }
       for (
@@ -1968,35 +2046,67 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     visible.reverse()
     const body: string[] = new Array<string>(Math.max(0, bodyRows - visible.length)).fill('')
     for (const line of visible) {
-      if (line.rich) {
+      if (line.band) {
+        body.push(palette.userBand(fit(line.text, columns)))
+      } else if (line.rich) {
         body.push(fitAnsi(line.text, columns))
       } else {
         const fitted = fit(line.text, columns)
         body.push(line.tone === 'warn' ? palette.warn(fitted) : fitted)
       }
     }
-    // footer 不补齐整行，光标要停在提示符末尾；行尾残留由 `\x1b[J` 擦除。
-    let footer: string
-    if (busyInputHandler && busyCaptureRelease) {
-      const placeholder = '输入 /status 查看状态 · Ctrl-C 停止'
-      const text = `${symbols.prompt} ${busyBuffer.length > 0 ? busyBuffer : placeholder}${busyBuffer.length > 0 ? symbols.cursor : ''}`
-      footer =
-        busyBuffer.length > 0
-          ? palette.accent(fit(text, columns).trimEnd())
-          : palette.dim(fit(text, columns).trimEnd())
+    // 输入框：圆角边框 + 一行输入；读输入时把硬件光标停在提示符后，readline 直接就地回显。
+    const horizontal = symbols.boxHorizontal.repeat(Math.max(0, columns - 2))
+    const border = (text: string): string => palette.dim(text)
+    const inputTop = border(`${symbols.boxTopLeft}${horizontal}${symbols.boxTopRight}`)
+    const inputBottom = border(`${symbols.boxBottomLeft}${horizontal}${symbols.boxBottomRight}`)
+    const busyMode = Boolean(busyInputHandler && busyCaptureRelease)
+    let rawInput: string
+    let placeholder = false
+    if (busyMode) {
+      const hasBuffer = busyBuffer.length > 0
+      rawInput = `${symbols.prompt} ${hasBuffer ? `${busyBuffer}${symbols.cursor}` : '输入 /status 查看状态 · Ctrl-C 停止'}`
+      placeholder = !hasBuffer
+    } else if (reading) {
+      rawInput = footerPrompt
     } else {
-      const fittedFooter = fit(footerPrompt, columns).trimEnd()
-      footer =
-        footerPrompt.endsWith(' ') && displayWidth(fittedFooter) < columns
-          ? `${fittedFooter} `
-          : fittedFooter
+      rawInput = `${symbols.prompt} 输入任务开始，/help 查看命令`
+      placeholder = true
     }
-    const screen = [palette.badge(header), divider, ...body, ...boardLines, divider, footer].join(
-      '\r\n',
-    )
-    write(`\x1b[H${screen}\x1b[J`)
+    const innerWidth = Math.max(4, columns - 4)
+    const fittedInput = fit(rawInput, innerWidth)
+    const styledInput = placeholder ? palette.dim(fittedInput) : palette.accent(fittedInput)
+    const inputMiddle = `${border(symbols.boxVertical)} ${styledInput} ${border(symbols.boxVertical)}`
+    // 最底一行常驻：模型 · 模式 · CPU / 内存占用率 · 帮助与快捷键。
+    const load = options.systemLoad ? options.systemLoad() : sampledLoad
+    const footerParts: string[] = [splashInfo?.model ?? 'mod-agent', mode]
+    if (load) {
+      footerParts.push(`CPU ${load.cpuPercent === undefined ? '--' : `${load.cpuPercent}%`}`)
+      footerParts.push(`内存 ${load.memoryPercent}%`)
+    }
+    footerParts.push('/help 命令', 'Ctrl-C 中断')
+    const footerLine = palette.dim(fit(` ${footerParts.join(' · ')} `, columns))
+    const screen = [
+      ...headerLines,
+      ...body,
+      ...boardLines,
+      inputTop,
+      inputMiddle,
+      inputBottom,
+      footerLine,
+    ].join('\r\n')
+    // 读输入：光标定位到输入框中间的提示符末尾并显示（readline 以空 prompt 就地回显）。
+    // 其余状态隐藏光标，避免整帧重绘时光标在屏幕左上角闪烁。
+    const cursorSuffix = reading
+      ? `\x1b[${headerLines.length + bodyRows + boardLines.length + 2};${3 + displayWidth(footerPrompt)}H${SHOW_CURSOR}`
+      : HIDE_CURSOR
+    write(`\x1b[H${screen}\x1b[J${cursorSuffix}`)
   }
 
+  loadSampler?.start((value) => {
+    sampledLoad = value
+    schedule()
+  })
   write(`${ALT_SCREEN_ON}${HIDE_CURSOR}${CLEAR}`)
   writeTerminalTitle(base, terminalTitle(mode, status, symbols))
   render()
@@ -2023,6 +2133,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     event,
     async ask(question: string): Promise<string | null> {
       const prompt = question.replace(/\s+/g, ' ').trim() || '>'
+      const isUserPrompt = prompt === '>'
       footerPrompt = prompt.endsWith(' ') ? prompt : `${prompt} `
       promptActive = true
       stopBusyCapture()
@@ -2030,7 +2141,23 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       renderNow(true)
       try {
         const answer = await base.ask('')
-        if (answer !== null) append(`${footerPrompt}${answer}`, 'normal')
+        if (answer !== null) {
+          const trimmed = answer.trim()
+          if (isUserPrompt && trimmed.length > 0) {
+            // 用户输入进对话区：整行背景带，与普通背景的 AI 回复区分。
+            userMessageCount += 1
+            upsertMessage({
+              kind: 'message',
+              id: `user:${userMessageCount}`,
+              role: 'user',
+              status: 'completed',
+              tone: 'normal',
+              text: trimmed,
+            })
+          } else {
+            append(`${footerPrompt}${answer}`, 'normal')
+          }
+        }
         return answer
       } finally {
         reading = false
@@ -2039,6 +2166,15 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         if (busyInputHandler) startBusyCapture()
         renderNow()
       }
+    },
+    splash(info) {
+      splashInfo = info
+      writeTerminalTitle(base, terminalTitle(mode, status, symbols))
+      renderNow(true)
+    },
+    setTheme(name) {
+      palette = createPaletteFor(capabilities, name)
+      renderNow(true)
     },
     setStatus(text) {
       if (status === text) return
@@ -2091,6 +2227,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       if (resizeTimer) clearTimeout(resizeTimer)
       resizeTimer = undefined
       if (onResize) process.stdout.off('resize', onResize)
+      loadSampler?.stop()
+      loadSampler = undefined
       base.out(`${SHOW_CURSOR}${ALT_SCREEN_OFF}`)
       base.close()
     },

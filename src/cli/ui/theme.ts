@@ -7,6 +7,7 @@
  */
 
 import type { ChalkInstance } from 'chalk'
+import { UI_THEMES, type UiTheme } from '../../shared/contracts'
 
 /** 语义 token；与 `Palette` 的方法一一对应（`enabled` 除外）。 */
 export type ThemeToken =
@@ -24,6 +25,8 @@ export type ThemeToken =
   | 'diffHunk'
   | 'badge'
   | 'brand'
+  | 'logo'
+  | 'userBand'
 
 export type ThemeStyler = (chalk: ChalkInstance) => (text: string) => string
 
@@ -51,6 +54,8 @@ export const DEFAULT_THEME: ThemeDefinition = {
     diffHunk: (chalk) => (text) => chalk.cyan(text),
     badge: (chalk) => (text) => chalk.inverse(text),
     brand: (chalk) => (text) => chalk.bold.hex('#E07A5F')(text),
+    logo: (chalk) => (text) => chalk.bold.hex('#7AA2F7')(text),
+    userBand: (chalk) => (text) => chalk.bgHex('#2F3542').white(text),
   },
 }
 
@@ -72,6 +77,8 @@ export const HIGH_CONTRAST_THEME: ThemeDefinition = {
     diffHunk: (chalk) => (text) => chalk.bold.cyan(text),
     badge: (chalk) => (text) => chalk.inverse(text),
     brand: (chalk) => (text) => chalk.bold.hex('#E07A5F')(text),
+    logo: (chalk) => (text) => chalk.bold.blueBright(text),
+    userBand: (chalk) => (text) => chalk.inverse(text),
   },
 }
 
@@ -93,18 +100,20 @@ export const MONO_THEME: ThemeDefinition = {
     diffHunk: identity,
     badge: identity,
     brand: identity,
+    logo: identity,
+    userBand: identity,
   },
 }
 
-export type ThemeName = 'default' | 'high-contrast' | 'mono'
+export type ThemeName = UiTheme
+
+export const THEME_NAMES: readonly ThemeName[] = UI_THEMES
 
 export const THEMES: Readonly<Record<ThemeName, ThemeDefinition>> = {
   default: DEFAULT_THEME,
   'high-contrast': HIGH_CONTRAST_THEME,
   mono: MONO_THEME,
 }
-
-export const THEME_NAMES: readonly ThemeName[] = ['default', 'high-contrast', 'mono']
 
 /** 按名字取主题；未知名字回落默认主题（不抛错，不让配色问题挡住启动）。 */
 export function resolveTheme(name?: string): ThemeDefinition {

@@ -22,6 +22,11 @@ export const OUTPUT_STYLES = ['default', 'proactive', 'concise', 'explanatory', 
 export const OutputStyleSchema = z.enum(OUTPUT_STYLES)
 export type OutputStyle = z.infer<typeof OutputStyleSchema>
 
+/** 终端主题名；具体 token 表见 `src/cli/ui/theme.ts`，两者共用一个名字清单。 */
+export const UI_THEMES = ['default', 'high-contrast', 'mono'] as const
+export const UiThemeSchema = z.enum(UI_THEMES)
+export type UiTheme = z.infer<typeof UiThemeSchema>
+
 /**
  * security.md §4.2：权限档位。与 TaskMode 相互独立：
  * 模式决定能不能做，档位决定做的时候要不要问人。

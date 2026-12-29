@@ -14,7 +14,7 @@
  */
 
 import { z } from 'zod'
-import { OutputStyleSchema } from '../shared/contracts'
+import { OutputStyleSchema, UiThemeSchema } from '../shared/contracts'
 import { errnoCode, isRecord } from '../shared/guards'
 import {
   ModelProfileIdSchema,
@@ -130,6 +130,13 @@ export const SettingsSchema = z.object({
   mode: z.enum(['ask', 'plan', 'edit', 'autopilot']).optional(),
   /** 表达风格；与任务模式、权限档位互不影响。 */
   outputStyle: OutputStyleSchema.default('default'),
+  /** 终端配色主题；`--theme` 可在本次进程覆盖。 */
+  ui: z
+    .object({
+      theme: UiThemeSchema.default('default'),
+    })
+    .strict()
+    .prefault({}),
   /** security.md §4.2 权限档位。 */
   permissionMode: z
     .enum(['default', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions'])

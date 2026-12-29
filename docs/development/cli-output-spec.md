@@ -82,8 +82,8 @@ flowchart LR
 | 模式                                                                  | stdout                                                                  | stderr                                                                                          |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | headless text（`--print`、位置参数 prompt、`--resume`、`--continue`） | 结果：流式正文或最终答复、改动文件清单、验证结果块、下一步提示          | 诊断：全部状态行、警告、失败/取消/阻塞结论与恢复提示、审批提示、终态用量脚注、心跳、`--verbose` |
-| 交互 scrollback TUI（默认 TTY）                                       | TUI 屏幕内容（正常行、正文、看板）                                      | TUI 错误/警告行（`write(text, error)` 现状分流）                                                |
-| 交互 fullscreen TUI（`--fullscreen`）                                 | 备用屏整帧                                                              | 同左                                                                                            |
+| 交互 fullscreen TUI（默认 TTY，交互默认）                             | 备用屏整帧（logo 头 + 对话区 + 看板 + 输入框 + 状态栏）                 | 同左                                                                                            |
+| 交互 scrollback TUI（`--scrollback`）                                 | TUI 屏幕内容（大 logo 横幅、正常行、正文、看板）                        | TUI 错误/警告行（`write(text, error)` 现状分流）                                                |
 | 交互行式（`--no-tui`，或 stdin 是 TTY 而 stdout 不是）                | 提示符与正文（readline 提示符沿用现有 stdout 通道，属终端输入通道例外） | 状态行与诊断（同 headless text）                                                                |
 | `--output-format json`（headless）                                    | 终态一个缩进 JSON 对象                                                  | 默认只允许致命错误；`--verbose` 才追加诊断                                                      |
 | `--output-format stream-json`（headless）                             | 每持久事件一行 JSON，末尾一行 result                                    | 同 json                                                                                         |
@@ -529,6 +529,7 @@ text 行式的终态结果块（stdout）按以下顺序输出；TUI 的 `final`
 - **OUT-TERM-4**：退出清理顺序——停全部 timer（spinner / retry / 心跳 / 帧调度）→ `flush` lane →（真实 TTY 且全屏）`SHOW_CURSOR + ALT_SCREEN_OFF` → `base.close()`；`close()` 幂等，重复调用无输出、无异常。
 - **OUT-TERM-5**：控制序列只对真实 TTY 输出：`restoreTerminal()` 保持 `process.stdout.isTTY` 判断；`createTuiIo` 的非 TTY 直通分支不动；非 TTY 输出不出现 ANSI / OSC（含终端标题）。
 - **OUT-TERM-6**：信号处理保持现状——首次 SIGINT：`abort()` + `io.close()`（挂起的 `ask()` 返回 `null`）；第二次：`restoreTerminal(); io.close(); process.exit(130)`；`finally` 中 `restoreTerminal()` + `io.close()`；`exitCode = interrupted ? 130 : code`。
+- **OUT-TERM-7**：全屏布局与主题——顶部在 `rows >= 22` 且 `columns >= logo 宽` 时显示大 logo（Unicode 块字 6 行 / ASCII 4 行，`palette.logo` 着色），否则退回单行标题；头部信息行与帮助行、底部三行圆角边框输入框（`symbols.box*`，ASCII 回退为 `+-|`）与常驻状态栏（`模型 · 模式 · CPU/内存 · /help 命令 · Ctrl-C 中断`）固定占位，正文按剩余行数从尾部取可见窗口。用户输入以 `role: 'user'` 消息进对话区，渲染为整行 `palette.userBand` 背景带；`agent.message_delta` 等 AI 输出保持普通背景。CPU / 内存由 `ui/system-load.ts` 用 `os.cpus()` 差值与 `os.totalmem/freemem` 采样（默认 1s，`unref()`，`close()` 停止；测试可注入 `TuiOptions.systemLoad`）；`/theme` 经 `TuiIo.setTheme` 重建 palette 并整帧重绘。读输入时把光标定位到输入框提示符后并显示，其余状态隐藏光标。
 
 ## 9. 测试与验收矩阵
 

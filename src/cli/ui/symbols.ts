@@ -50,6 +50,22 @@ export interface Symbols {
   codePrefix: string
   fenceOpen: string
   fenceClose: string
+  /** 输入框边框。 */
+  boxTopLeft: string
+  boxTopRight: string
+  boxBottomLeft: string
+  boxBottomRight: string
+  boxHorizontal: string
+  boxVertical: string
+  /** 行式 REPL 的前缀符号（/diff、/files、/cost 等）。 */
+  stats: string
+  files: string
+  cost: string
+  pinned: string
+  profiles: string
+  style: string
+  queued: string
+  active: string
 }
 
 export const UNICODE_SYMBOLS: Symbols = {
@@ -80,6 +96,20 @@ export const UNICODE_SYMBOLS: Symbols = {
   codePrefix: '  │ ',
   fenceOpen: '  ╭─',
   fenceClose: '  ╰─',
+  boxTopLeft: '╭',
+  boxTopRight: '╮',
+  boxBottomLeft: '╰',
+  boxBottomRight: '╯',
+  boxHorizontal: '─',
+  boxVertical: '│',
+  stats: '📊',
+  files: '📝',
+  cost: '💰',
+  pinned: '📌',
+  profiles: '📦',
+  style: '🎨',
+  queued: '⏳',
+  active: '●',
 }
 
 export const ASCII_SYMBOLS: Symbols = {
@@ -110,6 +140,20 @@ export const ASCII_SYMBOLS: Symbols = {
   codePrefix: '  | ',
   fenceOpen: '  +--',
   fenceClose: '  +--',
+  boxTopLeft: '+',
+  boxTopRight: '+',
+  boxBottomLeft: '+',
+  boxBottomRight: '+',
+  boxHorizontal: '-',
+  boxVertical: '|',
+  stats: '#',
+  files: '=',
+  cost: '$',
+  pinned: '@',
+  profiles: '=',
+  style: '%',
+  queued: '~',
+  active: '*',
 }
 
 export function selectSymbols(capabilities: Pick<TerminalCapabilities, 'unicode'>): Symbols {

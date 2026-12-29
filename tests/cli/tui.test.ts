@@ -14,6 +14,7 @@ import { runRepl } from '../../src/cli/ui/repl'
 import { createScrollbackTuiIo, createTuiIo, restoreTerminal } from '../../src/cli/ui/tui'
 import { displayWidth, stripAnsi } from '../../src/cli/ui/text'
 import { readVersion } from '../../src/cli/args'
+import { ASCII_LOGO, UNICODE_LOGO } from '../../src/cli/ui/logo'
 import type { CliSession } from '../../src/cli/session'
 import { AppError } from '../../src/shared/errors'
 
@@ -138,11 +139,12 @@ describe('cli/tui', () => {
     const output = base.stdoutText()
     expect(output).toBe(
       '\x1b]0;✳️ mod-agent · plan\x07' +
+        `${UNICODE_LOGO.join('\n')}\n` +
         `🤖 mod-agent v${readVersion()} · claude-sonnet-4-5 · plan\n` +
         '📁 ~/projects/my-app · ✓ 就绪 · 输入任务开始，/help 查看命令\n' +
         `${'─'.repeat(48)}\n`,
     )
-    expect(output.match(/mod-agent/g)).toHaveLength(2)
+    expect(stripAnsi(output).match(/mod-agent/g)).toHaveLength(1)
   })
 
   it('会话打开前标记的未配置状态进入横幅，不单独占一行', async () => {
@@ -161,6 +163,7 @@ describe('cli/tui', () => {
     const output = base.stdoutText()
     expect(output).toBe(
       '\x1b]0;✳️ mod-agent · plan · 未配置模型\x07' +
+        `${UNICODE_LOGO.join('\n')}\n` +
         `🤖 mod-agent v${readVersion()} · claude-sonnet-4-5 · plan\n` +
         '📁 /w · ⚠ 未配置模型 · 输入任务开始，/help 查看命令\n' +
         `${'─'.repeat(48)}\n`,
@@ -188,7 +191,7 @@ describe('cli/tui', () => {
       expect(output).toContain('\x1b[')
       expect(output).toContain('✳️ mod-agent · plan')
       expect(stripAnsi(output)).toBe(
-        '🤖 mod-agent v1.2.3 · claude-sonnet-4-5 · plan\n📁 /w · ✓ 就绪 · 输入任务开始，/help 查看命令\n',
+        `${UNICODE_LOGO.join('\n')}\n🤖 mod-agent v1.2.3 · claude-sonnet-4-5 · plan\n📁 /w · ✓ 就绪 · 输入任务开始，/help 查看命令\n`,
       )
       // 状态变化同步刷新终端标题
       tui.setStatus('运行中')
@@ -472,8 +475,14 @@ describe('cli/tui', () => {
     expect(raw).toContain('hello from tool')
     expect(raw).toContain('permission denied')
     expect(raw).toContain('允许执行? [1/2/3]')
-    // footer 不补齐整行：光标停在提示符末尾，输入才会出现在 "> " 后面
-    expect(raw).toContain('\r\n> \x1b[J')
+    // 输入框：圆角边框三行；读输入时把光标定位到提示符末尾并显示。
+    expect(raw).toContain('╭───')
+    expect(raw).toContain('╰───')
+    expect(raw).toContain('│ 允许执行? [1/2/3]')
+    // eslint-disable-next-line no-control-regex
+    expect(raw).toMatch(/\x1b\[\d+;\d+H\x1b\[\?25h/)
+    // 常驻底栏：帮助与快捷键。
+    expect(stripAnsi(raw)).toContain('/help 命令 · Ctrl-C 中断')
     expect(raw).toContain('\x1b[?1049l')
     expect(raw).toContain('\x1b[?25h')
     expect(raw.split('\x1b[?1049l')).toHaveLength(2)
@@ -1722,5 +1731,142 @@ describe('cli/tui · 全屏收尾摘要', () => {
     expect(redraw.split('\r\x1b[2K').length - 1).toBe(3)
     expect(stripAnsi(redraw)).toContain('一二三四')
     tui.close()
+  })
+
+  it('全屏新视觉：大 logo、信息行、用户输入背景带、边框输入框与底栏 CPU/内存', async () => {
+    const previousForce = process.env.FORCE_COLOR
+    const previousNoColor = process.env.NO_COLOR
+    delete process.env.NO_COLOR
+    process.env.FORCE_COLOR = '1'
+    try {
+      const base = createMemoryIo({ isTty: true, answers: ['hello world'] })
+      const tui = createTuiIo(base, {
+        workspace: '/w',
+        mode: 'plan',
+        columns: 100,
+        rows: 30,
+        attachResize: false,
+        systemLoad: () => ({ cpuPercent: 12, memoryPercent: 48 }),
+      })
+      tui.splash?.({
+        workspace: '/w',
+        model: 'claude-sonnet-4-5',
+        mode: 'plan',
+        status: '就绪',
+        version: '1.2.3',
+      })
+      await tui.ask('> ')
+      tui.event({
+        eventId: 'ai-1',
+        taskId: 'task_1',
+        type: 'agent.message_delta',
+        timestamp: new Date().toISOString(),
+        payload: { turn: 1, text: 'AI answer' },
+      } as never)
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      tui.close()
+
+      const raw = base.stdoutText()
+      const plain = stripAnsi(raw)
+      expect(plain).toContain(UNICODE_LOGO[0] ?? '')
+      expect(plain).toContain('v1.2.3 | model: claude-sonnet-4-5 · plan · ✓ 就绪')
+      expect(plain).toContain('/help 查看命令 · /exit 退出 · Ctrl-C 中断 · Ctrl-U 清空输入')
+      expect(plain).toContain('╭')
+      expect(plain).toContain('╰')
+      expect(plain).toContain('│ ❯')
+      expect(plain).toContain('CPU 12% · 内存 48% · /help 命令 · Ctrl-C 中断')
+      // 用户输入整行带背景色，AI 回复保持普通背景（消息前缀仍可辨认）。
+      expect(plain).toContain('❯ hello world')
+      expect(raw).toMatch(
+        // eslint-disable-next-line no-control-regex
+        /\x1b\[(?:40|48;5;\d+|48;2;[\d;]+)m(?:\x1b\[[0-9;]*m)*[^\r\n]*hello world/,
+      )
+      expect(plain).toContain('[assistant · streaming] AI answer')
+      // 读输入时定位到框内提示符末尾并显示光标。
+      // eslint-disable-next-line no-control-regex
+      expect(raw).toMatch(/\x1b\[\d+;\d+H\x1b\[\?25h/)
+    } finally {
+      if (previousForce === undefined) delete process.env.FORCE_COLOR
+      else process.env.FORCE_COLOR = previousForce
+      if (previousNoColor === undefined) delete process.env.NO_COLOR
+      else process.env.NO_COLOR = previousNoColor
+    }
+  })
+
+  it('全屏 ASCII 回退：窄/旧控制台用 ASCII logo 与 +-| 边框，不出现 Unicode 边框字符', () => {
+    const base = createMemoryIo({ isTty: true, answers: ['1'] })
+    const tui = createTuiIo(base, {
+      workspace: '/w',
+      mode: 'plan',
+      columns: 100,
+      rows: 30,
+      attachResize: false,
+      capabilities: { color: 'none', unicode: false, altScreen: true, hyperlinks: false },
+    })
+    tui.splash?.({
+      workspace: '/w',
+      model: 'claude-sonnet-4-5',
+      mode: 'plan',
+      status: '就绪',
+      version: '1.2.3',
+    })
+    tui.close()
+
+    const raw = base.stdoutText()
+    const plain = stripAnsi(raw)
+    expect(plain).toContain(ASCII_LOGO[0] ?? '')
+    expect(plain).toContain('+')
+    expect(plain).toContain('| >')
+    expect(plain).not.toMatch(/[╭╮╰╯│─❯]/u)
+    expect(plain).toContain('model: claude-sonnet-4-5')
+  })
+
+  it('小窗口不显示大 logo，退回单行标题，仍保留输入框与底栏', () => {
+    const base = createMemoryIo({ isTty: true, answers: ['1'] })
+    const tui = createTuiIo(base, {
+      workspace: '/w',
+      mode: 'edit',
+      columns: 60,
+      rows: 16,
+      attachResize: false,
+      systemLoad: () => ({ cpuPercent: 5, memoryPercent: 30 }),
+    })
+    tui.close()
+
+    const plain = stripAnsi(base.stdoutText())
+    expect(plain).not.toContain(UNICODE_LOGO[0] ?? '')
+    expect(plain).toContain('mod-agent  /w · edit · 就绪')
+    expect(plain).toContain('CPU 5% · 内存 30%')
+  })
+
+  it('REPL 未覆盖项：--ascii 用 ASCII 符号，/theme 可切换与校验主题', async () => {
+    const base = createMemoryIo({
+      isTty: true,
+      answers: ['/theme', '/theme mono', '/theme nope', '/model', '/exit'],
+    })
+    const session = {
+      runtime: { workspaceRoot: '/w' },
+      modelName: 'claude-sonnet-4-5',
+      providerInfo: { id: 'anthropic', credentialsPresent: true, authRequired: true, notes: [] },
+    } as unknown as CliSession
+
+    const code = await runRepl({
+      session,
+      io: base,
+      mode: 'plan',
+      ascii: true,
+      theme: 'default',
+    })
+
+    expect(code).toBe(0)
+    const output = stripAnsi(base.stdoutText())
+    const errors = stripAnsi(base.stderrText())
+    expect(output).toContain('AI mod-agent')
+    expect(output).toContain('dir /w')
+    expect(output).toContain('当前主题：default')
+    expect(output).toContain('主题已切换为 mono')
+    expect(errors).toContain('用法：/theme default | high-contrast | mono')
+    expect(output).toContain('AI 当前模型 claude-sonnet-4-5')
+    expect(output).not.toMatch(/[🤖📁✓✗⚠🎨]/u)
   })
 })

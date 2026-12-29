@@ -44,6 +44,10 @@ export interface Palette {
   badge(text: string): string
   /** 品牌标识：加粗暖色，用于启动横幅。 */
   brand(text: string): string
+  /** 顶部大 logo。 */
+  logo(text: string): string
+  /** 用户输入整行背景带。 */
+  userBand(text: string): string
 }
 
 export interface PaletteOptions {
@@ -89,6 +93,8 @@ export function createPalette(enabled: boolean, options: PaletteOptions = {}): P
     diffHunk: style('diffHunk'),
     badge: style('badge'),
     brand: style('brand'),
+    logo: style('logo'),
+    userBand: style('userBand'),
   }
 }
 

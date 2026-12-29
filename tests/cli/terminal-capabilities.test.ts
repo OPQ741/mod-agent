@@ -163,6 +163,20 @@ describe('cli/ui/symbols', () => {
     expect(UNICODE_SYMBOLS.fenceOpen).toBe('  ╭─')
     expect(UNICODE_SYMBOLS.fenceClose).toBe('  ╰─')
     expect(UNICODE_SYMBOLS.bullet).toBe('•')
+    expect(UNICODE_SYMBOLS.boxTopLeft).toBe('╭')
+    expect(UNICODE_SYMBOLS.boxTopRight).toBe('╮')
+    expect(UNICODE_SYMBOLS.boxBottomLeft).toBe('╰')
+    expect(UNICODE_SYMBOLS.boxBottomRight).toBe('╯')
+    expect(UNICODE_SYMBOLS.boxHorizontal).toBe('─')
+    expect(UNICODE_SYMBOLS.boxVertical).toBe('│')
+    expect(UNICODE_SYMBOLS.stats).toBe('📊')
+    expect(UNICODE_SYMBOLS.files).toBe('📝')
+    expect(UNICODE_SYMBOLS.cost).toBe('💰')
+    expect(UNICODE_SYMBOLS.pinned).toBe('📌')
+    expect(UNICODE_SYMBOLS.profiles).toBe('📦')
+    expect(UNICODE_SYMBOLS.style).toBe('🎨')
+    expect(UNICODE_SYMBOLS.queued).toBe('⏳')
+    expect(UNICODE_SYMBOLS.active).toBe('●')
   })
 
   it('ASCII 符号集的每个字段都只含 7-bit ASCII 字符', () => {
@@ -207,6 +221,8 @@ describe('cli/ui/theme: 主题 token 与调色板', () => {
     expect(palette.diffHunk('x')).toBe(chalk.cyan('x'))
     expect(palette.badge('x')).toBe(chalk.inverse('x'))
     expect(palette.brand('x')).toBe(chalk.bold.hex('#E07A5F')('x'))
+    expect(palette.logo('x')).toBe(chalk.bold.hex('#7AA2F7')('x'))
+    expect(palette.userBand('x')).toBe(chalk.bgHex('#2F3542').white('x'))
   })
 
   it('禁用、mono 主题与未知主题回落的行为', () => {
@@ -232,6 +248,8 @@ describe('cli/ui/theme: 主题 token 与调色板', () => {
       'diffHunk',
       'badge',
       'brand',
+      'logo',
+      'userBand',
     ] as const) {
       expect(mono[method]('x')).toBe('x')
     }

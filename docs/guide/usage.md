@@ -80,7 +80,7 @@ mod models add --id gw --provider anthropic --model claude-sonnet-4 `
 
 Key 需要轮换、写坏或换槽位时，用 `mod config set-key`：隐藏输入、只写 `~/.mod/credentials`，不改 `settings.json`；`--provider` 只决定写哪个后端槽位（默认取当前生效后端），与 `settings.provider` 不一致时会提示。非交互环境会直接拒绝 —— CI 请用 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY`，Key 永远不作为命令行参数传入。
 
-交互模式默认使用 scrollback-first transcript：不切换 ANSI 备用屏幕，保留终端原生滚动历史，便于复制模型回复、回看工具调用和使用终端滚动；运行中的请求元数据、模型响应统计、工具启动、命令输出进度、验证开始与重试退避固定在底部多行任务看板原位刷新（任务标题与 `Working` 耗时、计划或事件推导的步骤、读取聚合、当前命令 `$ ...` 与 `Ctrl-C` 提示）。助手输出以 `● AI 回复` 标题（标题文字反显）标出，并在用户输入前与最终摘要前打印分隔线，长段落在换行前按终端列宽折行原位刷新，不残留旧行。任务运行期间底部固定显示单行输入行：可直接输入 `/status` 查看当前任务步骤、命令与耗时，普通文本会排队到当前任务结束后执行；`Ctrl-C` 停止当前任务。内部只读工具成功后不逐条打印；写文件不在运行中刷 diff；命令完成时打印 `$ <命令> ✓ <结果摘要>`；最终摘要集中列出改动文件与 `+N/-M` 总计、逐项验证结果、用量统计，并提示 `/diff` 查看完整改动（`/diff --stat` 只看统计）。模型正文持续流式输出。该模式不引入第三方 UI 依赖。终端能力在启动时探测一次：`NO_COLOR` / `FORCE_COLOR` / `COLORTERM` / `TERM` 决定颜色档位（16 色 / 256 色 / 真彩）；旧版 Windows 控制台（cmd.exe / 老 PowerShell，未带 Windows Terminal、VS Code 等现代终端标记）、`TERM=dumb` 或设置 `MOD_AGENT_TERM=ascii` 时自动切到 ASCII 符号表（`MOD_AGENT_TERM=plain` 同时关闭颜色与光标控制），避免盲文转圈、emoji 与框线在缺少字形或非 UTF-8 代码页里乱码。真实终端里流式半行按 40ms 合并帧刷新，面板与半行整帧一次写出，终端尺寸变化后会按新宽度重画。使用 `--fullscreen` 可切换到实验性的全屏 TUI（助手正文同样渲染 Markdown，并同步任务看板、工具折叠、底部运行中输入行与最终摘要）；使用 `--no-tui` 则关闭终端增强，退回普通行式 REPL。
+交互模式默认使用全屏 TUI（ANSI 备用屏幕，不引入第三方 UI 依赖）：顶部是块字大 logo（终端宽 ≥ logo 宽且高 ≥ 22 行时显示，窄窗口退回单行标题），下面一行 `v<版本> | model: <模型> · <模式> · <状态>` 与一行帮助提示；对话区里用户输入以整行背景带（`> 输入…`）呈现，助手回复保持普通背景并同样渲染 Markdown（保留 SGR 做 ANSI-aware 折行）；底部是三行圆角边框输入框（读输入时把光标停在框内提示符后，运行中也可在框内直接输入 `/status` 或排队后续需求，`Ctrl-C` 停止当前任务）；最底一行常驻状态栏显示 `模型 · 模式 · CPU xx% · 内存 xx% · /help 命令 · Ctrl-C 中断`，CPU 占用率按 `os.cpus()` 两次采样的忙时占比计算（Windows 上也有效），内存按 `os.totalmem()/os.freemem()` 计算。任务运行期间，请求元数据、步骤看板与当前命令在正文与输入框之间原位刷新；内部只读工具成功后不逐条打印，写文件不在运行中刷 diff，命令完成时显示 `$ <命令> ✓ <结果摘要>`，最终摘要集中列出改动文件与 `+N/-M` 总计、逐项验证结果、用量统计，并提示 `/diff` 查看完整改动（`/diff --stat` 只看统计）。终端能力在启动时探测一次：`NO_COLOR` / `FORCE_COLOR` / `COLORTERM` / `TERM` 决定颜色档位（16 色 / 256 色 / 真彩）；旧版 Windows 控制台（cmd.exe / 老 PowerShell，未带 Windows Terminal、VS Code 等现代终端标记）、`TERM=dumb` 或设置 `MOD_AGENT_TERM=ascii` / `--ascii` 时切到 ASCII 符号表与大 logo 的 4 行纯 ASCII 版本，输入框边框也换成 `+-|`（`MOD_AGENT_TERM=plain` 同时关闭颜色与光标控制）。配色主题可用 `--theme <default|high-contrast|mono>` 指定，或在 `settings.json` 的 `ui.theme` 里持久化，交互中可用 `/theme [名称]` 临时切换（全屏立即整帧重绘）。使用 `--scrollback` 可退回保留终端原生滚动历史的滚动式 transcript（启动时同样打印大 logo 横幅，运行中行为与原滚动模式一致）；`--fullscreen` 保留为兼容旧脚本的别名（默认即全屏）；使用 `--no-tui` 则关闭终端增强，退回普通行式 REPL。真实终端里流式半行按 40ms 合并帧刷新，面板与半行整帧一次写出，终端尺寸变化后去抖 50ms 按新宽度重画。
 
 按 `Ctrl-C` 或 `Ctrl-D` 都可以退出。`Ctrl-C` 会先中断当前任务，再关闭输入并恢复终端；如果进程因任务卡住没有退出，再按一次是强制退出。
 
@@ -100,7 +100,10 @@ $ mod --help
   --bare                     无人值守最小面
   --trust-workspace          信任当前工作区并加载团队/项目设置
   --no-stream                关闭流式（等完整响应再输出；默认流式）
-  --fullscreen               使用全屏 TUI（默认使用保留终端历史的 transcript 界面）
+  --fullscreen               全屏 TUI（默认即全屏；保留该参数以兼容旧脚本）
+  --scrollback               退回保留终端滚动历史的滚动式交互界面
+  --theme <name>             终端配色主题：default | high-contrast | mono
+  --ascii                    强制 ASCII 符号与纯文本链接（老控制台 / cmd.exe 回退）
   --no-tui                   关闭终端增强，退回普通行式 REPL
   --version, -V              版本
   --help, -h                 本帮助
@@ -169,6 +172,7 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 | `/workflows`                         | 看每个工作流的实时 phase 与进度                                                                                 | [dynamic-workflows.md §8](../concepts/dynamic-workflows.md)                                      |
 | `/mode <ask\|plan\|edit\|autopilot>` | 切换任务模式                                                                                                    | 本文约定                                                                                         |
 | `/output-style <style>`              | 切换或查看输出风格（Default / Proactive / Concise / Explanatory / Learning）；只影响表达方式                    | [system-prompt.md §6.1](../concepts/system-prompt.md)                                            |
+| `/theme [名称]`                      | 查看或切换终端主题（default / high-contrast / mono）；只影响当前进程，持久化写 `settings.json` 的 `ui.theme`    | 本文约定                                                                                         |
 | `/model [id]`                        | 查看当前模型与端点；给 `<id>` 则在同一后端内切换模型（跨后端需重启并显式给 `--provider`）                       | 本文约定                                                                                         |
 | `/rename <name>`                     | 给当前会话命名，之后可用 `--resume <name>` 直接续跑                                                             | Claude Code `sessions.md` 实证：exact match 直启、ambiguous 打开 picker                          |
 | `/branch [name]`                     | 从当前 turn 复制一份会话到新 ID（原 transcript 不动），适合"我想试另一种做法但不想丢掉现有进度"                 | Claude Code `sessions.md` 实证；见 [agent-loop.md §5.1](../concepts/agent-loop.md) 会话语义      |
@@ -186,22 +190,25 @@ mod-agent 把"agent 的手能伸多远"分成四档：`ask`、`plan`、`edit`、
 
 #### 3.2.2 启动参数（CLI flags）
 
-| 参数                                                | 作用                                                                | 依据                                                                |
-| --------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `--print "<需求>"`                                  | headless 单次跑到底，把结果打到 stdout，供脚本/CI 调用              | ADR-7 · coding-agents.md §5.9                                       |
-| `--output-format text\|json\|stream-json`           | headless 输出格式，`json` 带成本、`stream-json` 逐事件吐            | [agent-loop.md §6.3](../concepts/agent-loop.md)                     |
-| `--auto low\|medium\|high`                          | 静态放权档位，决定哪些动作预批为放行                                | [security.md §3.1](../security.md)                                  |
-| `--mode <四档>`                                     | 启动即选定任务模式                                                  | 本文约定                                                            |
-| `--output-style <style>`                            | 设置本次会话的输出风格                                              | [system-prompt.md §6.1](../concepts/system-prompt.md)               |
-| `--model <id>` `--provider <id>` `--base-url <url>` | 指定本次运行的模型、后端与端点（Key 仍只走 env / credentials 文件） | [model-gateway.md §1](../concepts/model-gateway.md)                 |
-| `--worktree` / `--no-worktree`                      | 是否为本次任务开独立 Git worktree（默认开）                         | [code-editing.md §3](../concepts/code-editing.md)                   |
-| `--cwd <dir>`                                       | 指定工作区目录                                                      | 本文约定                                                            |
-| `--resume <id>` / `--continue`                      | 恢复指定会话 / 接着上次会话跑                                       | 本文约定                                                            |
-| `--settings <file\|json>` `--mcp-config <file>`     | 显式注入配置与 MCP（CI 推荐）                                       | [security.md §3.1](../security.md)                                  |
-| `--bare`                                            | 无人值守最小面，不自动加载任何仓库自带扩展与规则                    | [security.md §3.1](../security.md)                                  |
-| `--no-stream`                                       | 关闭流式，退回一次性响应（默认流式）                                | [model-gateway.md §6.1](../concepts/model-gateway.md#_6-1-流式-sse) |
-| `--no-tui`                                          | 交互模式退回行式 REPL；默认在真实终端启用全屏 TUI                   | 本文约定                                                            |
-| `--skip-permissions-unsafe`                         | 移除全部护栏，仅限一次性隔离容器                                    | [security.md §3.1](../security.md)                                  |
+| 参数                                                | 作用                                                                         | 依据                                                                |
+| --------------------------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `--print "<需求>"`                                  | headless 单次跑到底，把结果打到 stdout，供脚本/CI 调用                       | ADR-7 · coding-agents.md §5.9                                       |
+| `--output-format text\|json\|stream-json`           | headless 输出格式，`json` 带成本、`stream-json` 逐事件吐                     | [agent-loop.md §6.3](../concepts/agent-loop.md)                     |
+| `--auto low\|medium\|high`                          | 静态放权档位，决定哪些动作预批为放行                                         | [security.md §3.1](../security.md)                                  |
+| `--mode <四档>`                                     | 启动即选定任务模式                                                           | 本文约定                                                            |
+| `--output-style <style>`                            | 设置本次会话的输出风格                                                       | [system-prompt.md §6.1](../concepts/system-prompt.md)               |
+| `--model <id>` `--provider <id>` `--base-url <url>` | 指定本次运行的模型、后端与端点（Key 仍只走 env / credentials 文件）          | [model-gateway.md §1](../concepts/model-gateway.md)                 |
+| `--worktree` / `--no-worktree`                      | 是否为本次任务开独立 Git worktree（默认开）                                  | [code-editing.md §3](../concepts/code-editing.md)                   |
+| `--cwd <dir>`                                       | 指定工作区目录                                                               | 本文约定                                                            |
+| `--resume <id>` / `--continue`                      | 恢复指定会话 / 接着上次会话跑                                                | 本文约定                                                            |
+| `--settings <file\|json>` `--mcp-config <file>`     | 显式注入配置与 MCP（CI 推荐）                                                | [security.md §3.1](../security.md)                                  |
+| `--bare`                                            | 无人值守最小面，不自动加载任何仓库自带扩展与规则                             | [security.md §3.1](../security.md)                                  |
+| `--no-stream`                                       | 关闭流式，退回一次性响应（默认流式）                                         | [model-gateway.md §6.1](../concepts/model-gateway.md#_6-1-流式-sse) |
+| `--no-tui`                                          | 交互模式退回行式 REPL；默认在真实终端启用全屏 TUI                            | 本文约定                                                            |
+| `--scrollback`                                      | 退回保留终端滚动历史的滚动式交互界面                                         | 本文约定                                                            |
+| `--theme <default\|high-contrast\|mono>`            | 终端配色主题；也可写入 `settings.json` 的 `ui.theme`，交互中用 `/theme` 切换 | 本文约定                                                            |
+| `--ascii`                                           | 强制 ASCII 符号与大 logo 的 ASCII 版本（老控制台回退）                       | 本文约定                                                            |
+| `--skip-permissions-unsafe`                         | 移除全部护栏，仅限一次性隔离容器                                             | [security.md §3.1](../security.md)                                  |
 
 带"本文约定"的行是本页第一次把它们写死，实现时若与专题冲突以专题为准。`--print` 与 `--output-format` 的语义依据是：headless 是 ADR-7 定的 CLI-first 一等公民，事件流直接序列化成 `stream-json`，退出码即成败（0 成功、非 0 失败，2 表示被人主动打断，[agent-loop.md §6.3](../concepts/agent-loop.md)）。
 
@@ -369,6 +376,7 @@ agent 要写文件、跑命令、联网，而当前档位判为"该问人"时，
   "extraQuery": { "api-version": "2024-10-21" }, // 可选：附加 query（Azure 等）；baseUrl 本身仍禁 query
   "mode": "plan", // 默认任务模式
   "outputStyle": "default", // default | proactive | concise | explanatory | learning
+  "ui": { "theme": "default" }, // 终端主题：default | high-contrast | mono（--theme / /theme 可临时覆盖）
   "auto": "medium", // 静态放权档位 low|medium|high
   "worktree": true, // 每任务独立 worktree
   "respectGitignore": true, // 禁止读写 gitignored 路径
