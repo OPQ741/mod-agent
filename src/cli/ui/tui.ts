@@ -24,7 +24,9 @@ import type { BudgetUsage, TaskEvent, TaskMode } from '../../shared/contracts'
 import type { LoopOutcome } from '../../runtime/loop/index'
 import type { PendingApproval } from '../../runtime/driver'
 import { isRecord } from '../../shared/guards'
-import { createPalette, detectColorSupport, type Palette } from './color'
+import { createPaletteFor, detectUiCapabilities, type Palette } from './color'
+import type { TerminalCapabilities } from './capabilities'
+import { localizeDisplaySymbols, selectSymbols, type Symbols } from './symbols'
 import { createMarkdownStream, renderMarkdown, type MarkdownStream } from './markdown'
 import {
   formatApprovalReason,
@@ -54,6 +56,12 @@ interface TuiOptions {
   rows?: number
   /** 测试里关掉 resize 监听，避免碰到真实 stdout。 */
   attachResize?: boolean
+  /** 测试可注入终端尺寸变化订阅；缺省在真实 TTY 上挂 process.stdout 的 resize。 */
+  subscribeResize?: (listener: () => void) => () => void
+  /** 测试可注入终端能力；缺省按当前进程探测。 */
+  capabilities?: TerminalCapabilities
+  /** 流式半行合并帧间隔（ms）；缺省动画开启时 40ms，关闭时同步刷新。 */
+  partialFrameMs?: number
   /** 运行中动画；默认只有真实 TTY 开启，避免污染测试与重定向输出。 */
   animate?: boolean
   /** 动画延迟出现，避免极短任务闪一下。 */
@@ -110,6 +118,7 @@ function buildFinalSummary(
   board: TaskBoardState,
   palette: Palette,
   mode: string,
+  symbols: Symbols,
 ): Array<{ text: string; error: boolean }> {
   const state = {
     ...initialPresentationState(info.taskId ?? ''),
@@ -133,7 +142,7 @@ function buildFinalSummary(
   const finalItem = finalized.items.find((item) => item.kind === 'final')
   if (!finalItem || finalItem.kind !== 'final') return []
   return renderFinalSummaryLines(finalItem.view).map((line) => ({
-    text: paintSummaryLine(line, palette),
+    text: paintSummaryLine({ ...line, text: localizeDisplaySymbols(line.text, symbols) }, palette),
     error: line.error,
   }))
 }
@@ -194,10 +203,10 @@ function formatElapsed(seconds: number): string {
   return `${minutes}m ${rest}s`
 }
 
-/** 终端窗口 / 标签页标题：短小不截断，用彩色 emoji 当品牌图标；异常时追加状态。 */
-function terminalTitle(mode: string, status: string): string {
+/** 终端窗口 / 标签页标题：短小不截断，用品牌图标；异常时追加状态。 */
+function terminalTitle(mode: string, status: string, symbols: Symbols): string {
   const statusSuffix = status === '就绪' ? '' : ` · ${status}`
-  return `✳️ mod-agent · ${mode}${statusSuffix}`
+  return `${symbols.brand} mod-agent · ${mode}${statusSuffix}`
 }
 
 /** 底部看板标题：只取任务首行，避免长 prompt 把整屏撑满。 */
@@ -240,8 +249,11 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let assistantStream: MarkdownStream | undefined
   let partialVisible = false
   let board: TaskBoardState = createTaskBoard()
+  /** 终端能力（颜色档位、符号集）只探测一次；测试可注入。 */
+  const capabilities = options.capabilities ?? detectUiCapabilities(base)
+  const symbols = selectSymbols(capabilities)
   /** 颜色只在真实终端开启；测试与重定向输出拿到的是恒等函数。 */
-  const palette: Palette = createPalette(detectColorSupport(base))
+  const palette: Palette = createPaletteFor(capabilities)
   /** diff 块的裁剪宽度；与备用屏的 `size()` 同源，但不需要 rows。 */
   const terminalColumns = (): number =>
     Math.max(20, options.columns ?? process.stdout.columns ?? 80)
@@ -287,7 +299,10 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     if (!latest) return
     const clean = stripAnsi(latest.text).replace(/\s+/gu, ' ').trim()
     if (clean.length === 0) return
-    updateSpinner(currentToolSpinnerLabel('等待模型响应'), `${latest.stream} │ ${clean}`)
+    updateSpinner(
+      currentToolSpinnerLabel('等待模型响应'),
+      `${latest.stream} ${symbols.quotePrefix}${clean}`,
+    )
   }
 
   const flushProgress = (callId: string, persist: boolean): void => {
@@ -300,7 +315,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     progressByCall.delete(callId)
     if (!persist) return
     for (const entry of state.tail) {
-      line(`  ${entry.stream} │ ${entry.text}`, entry.stream === 'stderr')
+      line(`  ${entry.stream} ${symbols.quotePrefix}${entry.text}`, entry.stream === 'stderr')
     }
     if (state.omittedLines > 0) {
       line(`  ${palette.dim(`… 省略 ${state.omittedLines} 行输出`)}`)
@@ -339,9 +354,16 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   }
 
   // 运行中的临时状态行：只在真实 TTY / 显式开启时绘制，用回车覆盖同一行。
-  const spinnerFrames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
+  const spinnerFrames = symbols.spinner
   const animate = options.animate ?? (base.isTty && process.stdout.isTTY === true)
   const spinnerDelayMs = options.spinnerDelayMs ?? 180
+  /** 流式半行合并帧：动画开启时按 40ms 合帧，关闭时保持同步刷新。 */
+  const partialFrameMs = options.partialFrameMs ?? (animate ? 40 : 0)
+  let partialTimer: NodeJS.Timeout | undefined
+  let pendingPartial: string | undefined
+  let lastPartialText: string | undefined
+  let resizeTimer: NodeJS.Timeout | undefined
+  let detachResize: (() => void) | undefined
   let spinnerTimer: NodeJS.Timeout | undefined
   let spinnerDelayTimer: NodeJS.Timeout | undefined
   let retryLabelTimer: NodeJS.Timeout | undefined
@@ -364,7 +386,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let contentSinceRule = false
 
   const horizontalRule = (width = terminalColumns()): string =>
-    palette.dim('─'.repeat(Math.max(8, Math.min(48, width - 2))))
+    palette.dim(symbols.rule.repeat(Math.max(8, Math.min(48, width - 2))))
 
   const panelWidth = (): number => Math.max(12, terminalColumns() - 2)
   const clipPanelText = (text: string, width = panelWidth()): string =>
@@ -373,21 +395,22 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const panelStepLine = (step: TaskBoardStep, frame: string): string => {
     const prefixPlain =
       step.status === 'done'
-        ? '  ✓ '
+        ? `  ${symbols.ok} `
         : step.status === 'in_progress'
           ? `  ${frame} `
           : step.status === 'blocked'
-            ? '  ✗ '
-            : '  ○ '
+            ? `  ${symbols.fail} `
+            : `  ${symbols.pending} `
     const body = truncateToWidth(
       `${step.title}${step.detail ? ` · ${step.detail}` : ''}`,
       Math.max(4, panelWidth() - displayWidth(prefixPlain)),
     )
-    if (step.status === 'done') return `${palette.success('  ✓')} ${palette.dim(body)}`
+    if (step.status === 'done') return `${palette.success(`  ${symbols.ok}`)} ${palette.dim(body)}`
     if (step.status === 'in_progress')
       return `${palette.accent(`  ${frame}`)} ${palette.accent(body)}`
-    if (step.status === 'blocked') return `${palette.error('  ✗')} ${palette.error(body)}`
-    return `${palette.dim('  ○')} ${palette.dim(body)}`
+    if (step.status === 'blocked')
+      return `${palette.error(`  ${symbols.fail}`)} ${palette.error(body)}`
+    return `${palette.dim(`  ${symbols.pending}`)} ${palette.dim(body)}`
   }
 
   const buildPanelLines = (frame: string): string[] => {
@@ -445,7 +468,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         busyBuffer.length > 0
           ? clipPanelText(busyBuffer, panelWidth() - 4)
           : palette.dim(placeholder)
-      lines.push(`  ${palette.accent('❯')} ${shown}`)
+      lines.push(`  ${palette.accent(symbols.prompt)} ${shown}`)
     } else if (spinnerActive) {
       lines.push(palette.dim('  Ctrl-C 停止'))
     }
@@ -463,18 +486,21 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   }
   const drawSpinner = (): void => {
     if (!spinnerActive || closed || !animate) return
-    const frame = spinnerFrames[spinnerFrameIndex % spinnerFrames.length] ?? '⠋'
+    const frame = spinnerFrames[spinnerFrameIndex % spinnerFrames.length] ?? spinnerFrames[0] ?? '*'
     const lines = buildPanelLines(frame)
+    // 整帧拼成一个字符串一次写出：多次写会被终端分片刷新，Windows 上更容易闪。
+    const chunks: string[] = []
     if (spinnerVisible) {
       const up = panelRows > 1 ? `\x1b[${panelRows - 1}A` : ''
-      base.out(`\r${up}\x1b[J`)
+      chunks.push(`\r${up}\x1b[J`)
     } else if (!cursorAtLineStart) {
-      base.out('\n')
+      chunks.push('\n')
     }
     for (let index = 0; index < lines.length; index += 1) {
-      base.out(`\r\x1b[2K${lines[index] ?? ''}`)
-      if (index < lines.length - 1) base.out('\n')
+      chunks.push(`\r\x1b[2K${lines[index] ?? ''}`)
+      if (index < lines.length - 1) chunks.push('\n')
     }
+    base.out(chunks.join(''))
     spinnerVisible = true
     panelRows = lines.length
     cursorAtLineStart = false
@@ -607,8 +633,16 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     return `执行 ${activeTools.size} 个工具`
   }
 
+  /** 取消还没画出去的合并帧半行（内容已被完整行或关闭动作覆盖）。 */
+  const cancelPendingPartial = (): void => {
+    if (partialTimer) clearTimeout(partialTimer)
+    partialTimer = undefined
+    pendingPartial = undefined
+  }
   /** 清掉正在原位刷新的模型半行（尚未收到换行符），包括终端自动折出的多行。 */
   const clearPartial = (): void => {
+    cancelPendingPartial()
+    lastPartialText = undefined
     if (!partialVisible) return
     const rows = Math.max(1, partialRows)
     partialVisible = false
@@ -636,7 +670,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   /** 明确标出下面一整段是助手回复；同一段回复只打印一次。 */
   const openAssistant = (): void => {
     if (assistantOpen) return
-    line(`${palette.accent('●')} ${palette.badge('AI 回复')}`)
+    line(`${palette.accent(symbols.assistant)} ${palette.badge('AI 回复')}`)
     assistantOpen = true
   }
   const hasVisibleContent = (rows: string[]): boolean =>
@@ -648,25 +682,49 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
    */
   const writePartial = (text: string): void => {
     if (closed || text.length === 0) return
+    cancelPendingPartial()
     eraseSpinner()
     const safe = sanitizeTerminalText(text, { keepSgr: true })
-    const width = Math.max(8, terminalColumns())
+    // 折到列宽 - 1：不依赖终端“行尾挂起换行”的行为，避免恰好满宽时下一帧多滚一行。
+    const width = Math.max(8, terminalColumns() - 1)
     let rows = wrapAnsi(safe, width)
     const maxRows = Math.max(2, Math.min(6, terminalRows() - 4))
     if (rows.length > maxRows) rows = ['…', ...rows.slice(-(maxRows - 1))]
+    const chunks: string[] = []
     if (partialVisible) {
       const up = partialRows > 1 ? `\x1b[${partialRows - 1}A` : ''
-      base.out(`\r${up}\x1b[J`)
+      chunks.push(`\r${up}\x1b[J`)
     } else if (!cursorAtLineStart) {
-      base.out('\n')
+      chunks.push('\n')
     }
     for (let index = 0; index < rows.length; index += 1) {
-      base.out(`\r\x1b[2K${rows[index] ?? ''}`)
-      if (index < rows.length - 1) base.out('\n')
+      chunks.push(`\r\x1b[2K${rows[index] ?? ''}`)
+      if (index < rows.length - 1) chunks.push('\n')
     }
+    base.out(chunks.join(''))
     partialVisible = true
     partialRows = rows.length
     cursorAtLineStart = false
+    lastPartialText = text
+  }
+  /**
+   * 流式半行按帧合并：动画开启时多个 delta 共用一帧，避免每个 token 都重绘多行。
+   * 关闭动画（测试 / 重定向）时退化为同步刷新，输出保持确定性。
+   */
+  const schedulePartial = (text: string): void => {
+    if (partialFrameMs <= 0 || closed) {
+      writePartial(text)
+      return
+    }
+    pendingPartial = text
+    if (partialTimer) return
+    partialTimer = setTimeout(() => {
+      partialTimer = undefined
+      const pending = pendingPartial
+      pendingPartial = undefined
+      if (pending !== undefined) writePartial(pending)
+    }, partialFrameMs)
+    partialTimer.unref?.()
   }
   const closeAssistant = (): void => {
     clearPartial()
@@ -688,16 +746,18 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     screen: 'scrollback',
     splash(info) {
       const ready = info.status === '就绪'
-      writeTerminalTitle(base, terminalTitle(mode, status))
+      writeTerminalTitle(base, terminalTitle(mode, status, symbols))
       titleReady = true
       const sep = palette.dim(' · ')
       // `write` 保留本层 SGR：splash 是唯一允许带颜色的输出入口，模型正文仍走 stripAnsi 的 out。
       write(
-        `🤖 ${palette.brand('mod-agent')} ${palette.dim(`v${info.version}`)}${sep}${palette.accent(info.model)}${sep}${palette.warn(info.mode)}\n`,
+        `${symbols.model} ${palette.brand('mod-agent')} ${palette.dim(`v${info.version}`)}${sep}${palette.accent(info.model)}${sep}${palette.warn(info.mode)}\n`,
       )
-      const statusText = ready ? palette.success('✓ 就绪') : palette.warn(`⚠ ${info.status}`)
+      const statusText = ready
+        ? palette.success(`${symbols.ok} 就绪`)
+        : palette.warn(`${symbols.warn} ${info.status}`)
       write(
-        `📁 ${palette.path(info.workspace)}${sep}${statusText}${sep}${palette.dim('输入任务开始，/help 查看命令')}\n`,
+        `${symbols.folder} ${palette.path(info.workspace)}${sep}${statusText}${sep}${palette.dim('输入任务开始，/help 查看命令')}\n`,
       )
     },
     // 模型正文 / 工具输出是不可信内容：连颜色码一起剥，避免它改写终端配色。
@@ -719,8 +779,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         const newline = question.includes('\n') ? '\n' : ''
         const prompt = isUserPrompt
           ? palette.enabled
-            ? `${newline}${palette.badge(' ❯ ')} `
-            : `${newline}❯ `
+            ? `${newline}${palette.badge(` ${symbols.prompt} `)} `
+            : `${newline}${symbols.prompt} `
           : question
         return await base.ask(prompt)
       } finally {
@@ -780,7 +840,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         case 'agent.message_delta': {
           const delta = stringValue('text')
           if (delta.length === 0) return
-          if (!assistantStream) assistantStream = createMarkdownStream(palette)
+          if (!assistantStream) assistantStream = createMarkdownStream(palette, symbols)
           const rendered = assistantStream.push(delta)
           if (rendered.length > 0) {
             clearPartial()
@@ -794,7 +854,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           if (partial.length > 0) {
             stopSpinner()
             openAssistant()
-            writePartial(partial)
+            schedulePartial(partial)
           } else if (rendered.length === 0) {
             updateSpinner('模型生成中')
           } else {
@@ -856,12 +916,12 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             if (kind === 'command') {
               const command = payloadCommand || detail || tool
               line(
-                `${palette.dim('$')} ${palette.accent(command)}  ${palette.error('✗ 失败')}${durationText}`,
+                `${palette.dim('$')} ${palette.accent(command)}  ${palette.error(`${symbols.fail} 失败`)}${durationText}`,
                 true,
               )
             } else {
               line(
-                `${palette.error('✗')} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''}${palette.error(' · 失败')}${durationText}`,
+                `${palette.error(symbols.fail)} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''}${palette.error(' · 失败')}${durationText}`,
                 true,
               )
             }
@@ -870,7 +930,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
               stringValue('errorMessage') || undefined,
             )
             line(
-              `  ${palette.error('↳')} ${reason}${errorCode ? palette.dim(` · ${errorCode}`) : ''}`,
+              `  ${palette.error(symbols.cause)} ${reason}${errorCode ? palette.dim(` · ${errorCode}`) : ''}`,
               true,
             )
             flushProgress(callId, true)
@@ -894,7 +954,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             const command = payloadCommand || detail || tool
             const summary = resultSummary.length > 0 ? ` ${palette.success(resultSummary)}` : ''
             line(
-              `${palette.dim('$')} ${palette.accent(command)}  ${palette.success('✓')}${summary}${durationText}`,
+              `${palette.dim('$')} ${palette.accent(command)}  ${palette.success(symbols.ok)}${summary}${durationText}`,
             )
             flushProgress(callId, false)
             startSpinner(
@@ -904,7 +964,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           }
 
           line(
-            `${palette.success('✓')} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''}${durationText}`,
+            `${palette.success(symbols.ok)} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''}${durationText}`,
           )
           flushProgress(callId, false)
           startSpinner(currentToolSpinnerLabel(board.title.length > 0 ? '处理中' : '等待模型响应'))
@@ -920,7 +980,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           const allowed = decision === 'allowed'
           const label = allowed ? '已允许' : decision === 'denied' ? '已拒绝' : decision || '已处理'
           line(
-            `${allowed ? palette.success('✓') : palette.error('✗')} 审批：${palette.accent(stringValue('tool', 'tool'))} · ${label}`,
+            `${allowed ? palette.success(symbols.ok) : palette.error(symbols.fail)} 审批：${palette.accent(stringValue('tool', 'tool'))} · ${label}`,
           )
           startSpinner('继续执行')
           return
@@ -951,12 +1011,12 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             : []
           const icon =
             status === 'passed'
-              ? palette.success('✓')
+              ? palette.success(symbols.ok)
               : status === 'failed'
-                ? palette.error('✗')
+                ? palette.error(symbols.fail)
                 : status === 'partial'
-                  ? palette.warn('⚠')
-                  : palette.dim('◷')
+                  ? palette.warn(symbols.warn)
+                  : palette.dim(symbols.waiting)
           const detail = [
             checks > 0 ? `${checks} 项` : undefined,
             passed > 0 ? `通过 ${passed}` : undefined,
@@ -1001,7 +1061,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             .filter((part): part is string => part !== undefined)
             .join(' · ')
           line(
-            `${palette.accent('▤')} ${verb}：${truncate(summary || `${numberValue('steps') ?? steps.length} 个步骤`)}${meta ? palette.dim(` · ${meta}`) : ''}`,
+            `${palette.accent(symbols.plan)} ${verb}：${truncate(summary || `${numberValue('steps') ?? steps.length} 个步骤`)}${meta ? palette.dim(` · ${meta}`) : ''}`,
           )
           for (const [index, rawStep] of steps.slice(0, 20).entries()) {
             if (!isRecord(rawStep)) continue
@@ -1017,11 +1077,11 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
                 : 'low'
             const mark =
               rawStep.status === 'done'
-                ? palette.success('✓')
+                ? palette.success(symbols.ok)
                 : rawStep.status === 'blocked'
                   ? palette.error('!')
                   : rawStep.status === 'in_progress'
-                    ? palette.accent('▸')
+                    ? palette.accent(symbols.pointer)
                     : ' '
             line(`  ${mark} ${index + 1}. ${truncate(objective)} · ${palette.dim(risk)}`)
 
@@ -1046,7 +1106,8 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
               line(`  验证：${truncate(command.map((part) => stripAnsi(part)).join(' '))}`)
             }
           }
-          if (plan?.requiresApproval === true) line(`  ${palette.warn('⚠')} 该计划需要审批`)
+          if (plan?.requiresApproval === true)
+            line(`  ${palette.warn(symbols.warn)} 该计划需要审批`)
           return
         }
         case 'retry.api': {
@@ -1078,7 +1139,10 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         }
         case 'task.warning':
           // 与 text 模式共用同一份人话描述；payload 来自事件（非受信文本），先剥控制序列。
-          line(`${palette.warn('⚠')} ${stripAnsi(describeTaskWarning(item.payload))}`, true)
+          line(
+            `${palette.warn(symbols.warn)} ${stripAnsi(describeTaskWarning(item.payload))}`,
+            true,
+          )
           return
         case 'task.failed': {
           stopSpinner()
@@ -1089,7 +1153,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           const code = stringValue('code')
           const reason = formatTaskFailure(code || undefined, stringValue('message') || undefined)
           line(
-            `${palette.error('✗ 任务失败')} ${palette.error(reason)}${code ? palette.dim(` · ${code}`) : ''}`,
+            `${palette.error(`${symbols.fail} 任务失败`)} ${palette.error(reason)}${code ? palette.dim(` · ${code}`) : ''}`,
             true,
           )
           return
@@ -1100,7 +1164,9 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           activeTools.clear()
           toolDetailByCall.clear()
           flushAllProgress(false)
-          line(palette.warn(`■ 任务已取消：${stringValue('reason', '用户中断')}`))
+          line(
+            palette.warn(`${symbols.interrupt} 任务已取消：${stringValue('reason', '用户中断')}`),
+          )
           return
         case 'task.completed':
           stopSpinner()
@@ -1118,7 +1184,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       if (status === next) return
       status = next
       if (titleReady) {
-        writeTerminalTitle(base, terminalTitle(mode, status))
+        writeTerminalTitle(base, terminalTitle(mode, status, symbols))
       }
       // 状态常驻在终端标题与输入区，不再往滚动历史里写一行“状态：运行中/就绪”。
       if (next === '运行中') {
@@ -1131,7 +1197,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       if (mode === next) return
       mode = next
       if (titleReady) {
-        writeTerminalTitle(base, terminalTitle(mode, status))
+        writeTerminalTitle(base, terminalTitle(mode, status, symbols))
       }
       // 模式切换的确认由 REPL 打印一次（「模式已切换为 …」），这里不再重复一行。
     },
@@ -1143,7 +1209,7 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         line(horizontalRule())
         contentSinceRule = false
       }
-      for (const entry of buildFinalSummary(info, board, palette, mode)) {
+      for (const entry of buildFinalSummary(info, board, palette, mode, symbols)) {
         line(entry.text, entry.error)
       }
     },
@@ -1153,6 +1219,11 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       stopSpinner()
       flushAllProgress()
       closeAssistant()
+      cancelPendingPartial()
+      if (resizeTimer) clearTimeout(resizeTimer)
+      resizeTimer = undefined
+      detachResize?.()
+      detachResize = undefined
       closed = true
       base.close()
     },
@@ -1173,6 +1244,35 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         if (busyInputHandler) startBusyCapture()
       }
     }
+  }
+
+  // 终端 resize：去抖后按旧行数擦除、按新宽度重画可见的 spinner 面板 / 半行（OUT-TERM-2）。
+  const subscribeResize =
+    options.subscribeResize ??
+    (options.attachResize !== false && process.stdout.isTTY === true
+      ? (listener: () => void): (() => void) => {
+          process.stdout.on('resize', listener)
+          return () => {
+            process.stdout.off('resize', listener)
+          }
+        }
+      : undefined)
+  if (subscribeResize) {
+    detachResize = subscribeResize(() => {
+      if (closed) return
+      if (resizeTimer) clearTimeout(resizeTimer)
+      resizeTimer = setTimeout(() => {
+        resizeTimer = undefined
+        if (closed) return
+        if (partialVisible && lastPartialText !== undefined) {
+          const text = lastPartialText
+          clearPartial()
+          writePartial(text)
+        }
+        if (spinnerVisible) drawSpinner()
+      }, 50)
+      resizeTimer.unref?.()
+    })
   }
   return tui
 }
@@ -1232,8 +1332,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let reading = false
   let closed = false
   let timer: NodeJS.Timeout | undefined
+  const capabilities = options.capabilities ?? detectUiCapabilities(base)
+  const symbols = selectSymbols(capabilities)
   // 整帧重绘时颜色要在 `fit()` 之后套，否则会被宽度计算剥掉。
-  const palette: Palette = createPalette(detectColorSupport(base))
+  const palette: Palette = createPaletteFor(capabilities)
   const entries: TuiEntry[] = []
   const messages = new Map<string, TuiMessage>()
   let board: TaskBoardState = createTaskBoard()
@@ -1242,7 +1344,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   // 避免每个 delta 都变成一条 LogLine，造成视觉碎片和 O(delta × log) 重排。
   let lineOpen = false
   let onResize: (() => void) | undefined
-  const spinnerFrames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
+  let resizeTimer: NodeJS.Timeout | undefined
+  const spinnerFrames = symbols.spinner
   const animate = options.animate ?? (base.isTty && process.stdout.isTTY === true)
   const spinnerDelayMs = options.spinnerDelayMs ?? 180
   const spinnerHeartbeatMs = options.spinnerHeartbeatMs ?? 10_000
@@ -1665,7 +1768,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
             status,
             tone: status === 'failed' ? 'warn' : 'normal',
             text: succeeded
-              ? `$ ${command} ✓${summary}${duration}`
+              ? `$ ${command} ${symbols.ok}${summary}${duration}`
               : `$ ${command} · 失败${duration}${error}`,
           })
         } else {
@@ -1733,7 +1836,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         role: 'system',
         status: 'completed',
         tone: 'warn',
-        text: `⚠ ${stripAnsi(describeTaskWarning(item.payload))}`,
+        text: `${symbols.warn} ${stripAnsi(describeTaskWarning(item.payload))}`,
       })
       return
     }
@@ -1785,7 +1888,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const render = (force = false): void => {
     if (closed || (reading && !force)) return
     const { columns, rows } = size()
-    const spinnerFrame = spinnerFrames[spinnerFrameIndex % spinnerFrames.length] ?? '⠋'
+    const spinnerFrame =
+      spinnerFrames[spinnerFrameIndex % spinnerFrames.length] ?? spinnerFrames[0] ?? '*'
     const boardLines: string[] = []
     if (board.title.length > 0 || board.steps.length > 0) {
       if (board.title.length > 0) {
@@ -1797,12 +1901,12 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       for (const step of board.steps.slice(0, 3)) {
         const icon =
           step.status === 'done'
-            ? '✓'
+            ? symbols.ok
             : step.status === 'in_progress'
               ? spinnerFrame
               : step.status === 'blocked'
-                ? '✗'
-                : '○'
+                ? symbols.fail
+                : symbols.pending
         const body = truncateToWidth(
           `${step.title}${step.detail ? ` · ${step.detail}` : ''}`,
           Math.max(4, columns - 4),
@@ -1832,7 +1936,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       ? `${spinnerFrame} ${status} · ${spinnerLabel} · ${formatElapsed((Date.now() - spinnerStartedAt) / 1000)}`
       : status
     const header = fit(` mod-agent  ${options.workspace} · ${mode} · ${headerStatus} `, columns)
-    const divider = '─'.repeat(columns)
+    const divider = symbols.rule.repeat(columns)
     // 只从尾部收集视口需要的行，渲染成本与可见行数成正比。
     const visible: Array<{ text: string; tone: LogLine['tone']; rich: boolean }> = []
     for (let index = entries.length - 1; index >= 0 && visible.length < bodyRows; index -= 1) {
@@ -1842,7 +1946,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       const lines: Array<{ text: string; rich: boolean }> = []
       if (entry.kind === 'message' && entry.role === 'assistant') {
         // 助手正文是 Markdown：按行渲染后保留 SGR，再做 ANSI-aware 折行。
-        renderMarkdown(entry.text, palette).forEach((line, lineIndex) => {
+        renderMarkdown(entry.text, palette, symbols).forEach((line, lineIndex) => {
           const text = lineIndex === 0 ? `${prefix}${line}` : line
           for (const wrapped of wrapAnsi(text, columns)) lines.push({ text: wrapped, rich: true })
         })
@@ -1875,7 +1979,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     let footer: string
     if (busyInputHandler && busyCaptureRelease) {
       const placeholder = '输入 /status 查看状态 · Ctrl-C 停止'
-      const text = `❯ ${busyBuffer.length > 0 ? busyBuffer : placeholder}${busyBuffer.length > 0 ? '▏' : ''}`
+      const text = `${symbols.prompt} ${busyBuffer.length > 0 ? busyBuffer : placeholder}${busyBuffer.length > 0 ? symbols.cursor : ''}`
       footer =
         busyBuffer.length > 0
           ? palette.accent(fit(text, columns).trimEnd())
@@ -1894,12 +1998,18 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   }
 
   write(`${ALT_SCREEN_ON}${HIDE_CURSOR}${CLEAR}`)
-  writeTerminalTitle(base, terminalTitle(mode, status))
+  writeTerminalTitle(base, terminalTitle(mode, status, symbols))
   render()
 
   if (options.attachResize !== false && process.stdout.isTTY) {
+    // 去抖 50ms：拖拽窗口时 resize 事件很密，每个事件都整帧重绘会明显拖慢。
     onResize = () => {
-      renderNow()
+      if (resizeTimer) clearTimeout(resizeTimer)
+      resizeTimer = setTimeout(() => {
+        resizeTimer = undefined
+        if (!closed) renderNow()
+      }, 50)
+      resizeTimer.unref?.()
     }
     process.stdout.on('resize', onResize)
   }
@@ -1933,7 +2043,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     setStatus(text) {
       if (status === text) return
       status = text
-      writeTerminalTitle(base, terminalTitle(mode, status))
+      writeTerminalTitle(base, terminalTitle(mode, status, symbols))
       if (status === '运行中') startSpinner('等待模型响应')
       else stopSpinner()
       schedule()
@@ -1958,7 +2068,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     setMode(next) {
       if (mode === next) return
       mode = next
-      writeTerminalTitle(base, terminalTitle(mode, status))
+      writeTerminalTitle(base, terminalTitle(mode, status, symbols))
       schedule()
     },
     getStatus: () => status,
@@ -1966,7 +2076,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     final(info) {
       stopBusyCapture()
       stopSpinner()
-      for (const entry of buildFinalSummary(info, board, palette, mode)) {
+      for (const entry of buildFinalSummary(info, board, palette, mode, symbols)) {
         append(`${entry.text}\n`, entry.error ? 'warn' : 'normal')
       }
       schedule()
@@ -1978,6 +2088,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       stopSpinner()
       if (timer) clearTimeout(timer)
       timer = undefined
+      if (resizeTimer) clearTimeout(resizeTimer)
+      resizeTimer = undefined
       if (onResize) process.stdout.off('resize', onResize)
       base.out(`${SHOW_CURSOR}${ALT_SCREEN_OFF}`)
       base.close()

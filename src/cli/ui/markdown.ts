@@ -10,6 +10,7 @@
  */
 
 import type { Palette } from './color'
+import { UNICODE_SYMBOLS, type Symbols } from './symbols'
 import { stripAnsi } from '../../shared/sanitize'
 
 export interface MarkdownStream {
@@ -48,31 +49,32 @@ function renderInline(text: string, palette: Palette): string {
   )
 }
 
-function renderLine(rawLine: string, palette: Palette, inCode: boolean): string {
+function renderLine(rawLine: string, palette: Palette, inCode: boolean, symbols: Symbols): string {
   const line = stripAnsi(rawLine)
-  if (inCode) return `${palette.dim('  │ ')}${palette.code(line)}`
+  if (inCode) return `${palette.dim(symbols.codePrefix)}${palette.code(line)}`
   if (line.trim().length === 0) return ''
 
   const heading = /^\s{0,3}(#{1,6})\s+(.*)$/.exec(line)
   if (heading) {
     const level = heading[1]?.length ?? 1
     const text = renderInline((heading[2] ?? '').replace(/\s+#+\s*$/, ''), palette)
-    const mark = level <= 2 ? '▍' : '›'
+    const mark = level <= 2 ? symbols.heading : symbols.subheading
     return level <= 2
       ? `${palette.accent(mark)} ${palette.bold(palette.accent(text))}`
       : `${palette.dim(mark)} ${palette.bold(text)}`
   }
 
   if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
-    return palette.dim('─'.repeat(36))
+    return palette.dim(symbols.rule.repeat(36))
   }
 
   const quote = /^\s{0,3}>\s?(.*)$/.exec(line)
-  if (quote) return `${palette.dim('│ ')}${palette.italic(renderInline(quote[1] ?? '', palette))}`
+  if (quote)
+    return `${palette.dim(symbols.quotePrefix)}${palette.italic(renderInline(quote[1] ?? '', palette))}`
 
   const bullet = /^(\s*)([-*+])\s+(.*)$/.exec(line)
   if (bullet) {
-    return `${bullet[1] ?? ''}${palette.accent('•')} ${renderInline(bullet[3] ?? '', palette)}`
+    return `${bullet[1] ?? ''}${palette.accent(symbols.bullet)} ${renderInline(bullet[3] ?? '', palette)}`
   }
 
   const ordered = /^(\s*)(\d+[.)])\s+(.*)$/.exec(line)
@@ -87,7 +89,10 @@ function renderLine(rawLine: string, palette: Palette, inCode: boolean): string 
   return renderInline(line, palette)
 }
 
-export function createMarkdownStream(palette: Palette): MarkdownStream {
+export function createMarkdownStream(
+  palette: Palette,
+  symbols: Symbols = UNICODE_SYMBOLS,
+): MarkdownStream {
   let buffer = ''
   let inCode = false
 
@@ -97,12 +102,12 @@ export function createMarkdownStream(palette: Palette): MarkdownStream {
       if (!inCode) {
         inCode = true
         const lang = fence[2] ?? ''
-        return `${palette.dim('  ╭─')} ${palette.accent(lang || '代码')}`
+        return `${palette.dim(symbols.fenceOpen)} ${palette.accent(lang || '代码')}`
       }
       inCode = false
-      return palette.dim('  ╰─')
+      return palette.dim(symbols.fenceClose)
     }
-    return renderLine(raw, palette, inCode)
+    return renderLine(raw, palette, inCode, symbols)
   }
 
   return {
@@ -116,7 +121,7 @@ export function createMarkdownStream(palette: Palette): MarkdownStream {
     partial(): string {
       if (buffer.length === 0) return ''
       // 不完整行也按当前块状态渲染；未闭合的 ** 等标记会原样显示，换行后再转样式。
-      return renderLine(buffer, palette, inCode)
+      return renderLine(buffer, palette, inCode, symbols)
     },
     flush(): string[] {
       if (buffer.length === 0) return []
@@ -128,7 +133,11 @@ export function createMarkdownStream(palette: Palette): MarkdownStream {
 }
 
 /** 一次性渲染完整 Markdown 文本（全屏 TUI / 回放等不需要逐块吐出的场景）。 */
-export function renderMarkdown(text: string, palette: Palette): string[] {
-  const stream = createMarkdownStream(palette)
+export function renderMarkdown(
+  text: string,
+  palette: Palette,
+  symbols: Symbols = UNICODE_SYMBOLS,
+): string[] {
+  const stream = createMarkdownStream(palette, symbols)
   return [...stream.push(text), ...stream.flush()]
 }

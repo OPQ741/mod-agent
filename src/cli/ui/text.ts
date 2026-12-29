@@ -70,16 +70,44 @@ export function fit(text: string, width: number): string {
   return `${out}…${' '.repeat(Math.max(0, width - used - 1))}`
 }
 
+/** SGR 样式参数所属的样式组；关闭码只移除对应组，不会误伤嵌套的其它样式。 */
+function sgrGroup(code: number): { kind: 'open' | 'close'; group: string } | undefined {
+  if (code === 1 || code === 2) return { kind: 'open', group: 'intensity' }
+  if (code === 22) return { kind: 'close', group: 'intensity' }
+  if (code === 3) return { kind: 'open', group: 'italic' }
+  if (code === 23) return { kind: 'close', group: 'italic' }
+  if (code === 4 || code === 21) return { kind: 'open', group: 'underline' }
+  if (code === 24) return { kind: 'close', group: 'underline' }
+  if (code === 5 || code === 6) return { kind: 'open', group: 'blink' }
+  if (code === 25) return { kind: 'close', group: 'blink' }
+  if (code === 7) return { kind: 'open', group: 'inverse' }
+  if (code === 27) return { kind: 'close', group: 'inverse' }
+  if (code === 8) return { kind: 'open', group: 'hidden' }
+  if (code === 28) return { kind: 'close', group: 'hidden' }
+  if (code === 9) return { kind: 'open', group: 'strike' }
+  if (code === 29) return { kind: 'close', group: 'strike' }
+  if ((code >= 30 && code <= 37) || (code >= 90 && code <= 97) || code === 38) {
+    return { kind: 'open', group: 'fg' }
+  }
+  if (code === 39) return { kind: 'close', group: 'fg' }
+  if ((code >= 40 && code <= 47) || (code >= 100 && code <= 107) || code === 48) {
+    return { kind: 'open', group: 'bg' }
+  }
+  if (code === 49) return { kind: 'close', group: 'bg' }
+  return undefined
+}
+
 /** 按列宽折行，不补空格，保留调用方上好的 SGR 样式（全屏 TUI 的 Markdown 行用）。 */
 export function wrapAnsi(text: string, width: number): string[] {
   const lines: string[] = []
   let current = ''
   let used = 0
-  const active: string[] = []
+  const active: Array<{ sequence: string; group: string }> = []
+  const openStyles = (): string => active.map((entry) => entry.sequence).join('')
 
   const pushLine = (): void => {
     lines.push(active.length > 0 ? `${current}\x1b[0m` : current)
-    current = active.join('')
+    current = openStyles()
     used = 0
   }
 
@@ -96,10 +124,29 @@ export function wrapAnsi(text: string, width: number): string[] {
           .filter((part) => part.length > 0)
           .map(Number)
         const reset = params.length === 0 || params.includes(0)
-        if (reset) active.length = 0
-        else if (params.some((code) => (code >= 22 && code <= 29) || code === 39 || code === 49)) {
-          active.pop()
-        } else active.push(sequence)
+        if (reset) {
+          active.length = 0
+        } else {
+          // 先处理关闭码（按样式组移除），再登记本序列开启的样式；关闭码本身不压栈。
+          let openGroup: string | undefined
+          for (const code of params) {
+            const entry = sgrGroup(code)
+            if (!entry) continue
+            if (entry.kind === 'close') {
+              for (let i = active.length - 1; i >= 0; i -= 1) {
+                if (active[i]?.group === entry.group) active.splice(i, 1)
+              }
+            } else {
+              openGroup = entry.group
+            }
+          }
+          if (openGroup !== undefined) {
+            for (let i = active.length - 1; i >= 0; i -= 1) {
+              if (active[i]?.group === openGroup) active.splice(i, 1)
+            }
+            active.push({ sequence, group: openGroup })
+          }
+        }
         current += sequence
         index += sequence.length
         continue
@@ -108,7 +155,7 @@ export function wrapAnsi(text: string, width: number): string[] {
     const codePoint = text.codePointAt(index) ?? 0
     const char = String.fromCodePoint(codePoint)
     const w = charWidth(char)
-    if (used + w > width && current.length > active.join('').length) {
+    if (used + w > width && current.length > openStyles().length) {
       pushLine()
     }
     current += char

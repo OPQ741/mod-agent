@@ -21,7 +21,7 @@ import type { TuiIo } from './tui'
 import type { CliSession } from '../session'
 import { profileBaseUrl } from '../../model/profiles'
 import { readVersion } from '../args'
-import { createPalette, detectColorSupport, type Palette } from './color'
+import { createPaletteFor, detectUiCapabilities, type Palette } from './color'
 import { formatChangedFiles, formatUsageSummary } from './presenters/result-presenter'
 import { formatWorkspacePath } from './text'
 
@@ -74,7 +74,7 @@ function formatSlashHelp(palette: Palette): string {
 export async function runRepl(options: ReplOptions): Promise<number> {
   const { io, session } = options
   const tui = options.tui
-  const palette = createPalette(detectColorSupport(io))
+  const palette = createPaletteFor(detectUiCapabilities(io))
   /** 写已知安全的彩色文本：TUI 保留 SGR，纯文本 io 直接输出。 */
   const emit = (text: string): void => {
     const payload = text.endsWith('\n') ? text : `${text}\n`

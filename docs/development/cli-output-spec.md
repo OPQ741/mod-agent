@@ -444,7 +444,7 @@ export function projectFinal(
 | 计划步骤         | text 前 5 条；TUI 前 20 条                   | `… 还有 N 条`                |
 
 - **OUT-WORD-5**：一条事件一行，缩进每级 2 空格、最多 2 级；状态行不折行（超宽截断字段，不把一行拆成多行，保证按行可解析）；正文折行交给 Markdown / 流式视图。
-- **OUT-WORD-6**：符号集——TTY 可用 `✓ ✗ ⚠ ⏸ → ■ ▤ ✦` 与调色板；非 TTY（或 `NO_COLOR`）不输出任何 ANSI / SGR 与 emoji，改用中文词或 ASCII（`完成` / `失败` / `注意` / `→`）。
+- **OUT-WORD-6**：符号集——TTY 可用 `✓ ✗ ⚠ ⏸ → ■ ▤ ✦` 与调色板；非 TTY（或 `NO_COLOR`）不输出任何 ANSI / SGR 与 emoji，改用中文词或 ASCII（`完成` / `失败` / `注意` / `→`）。TUI 层符号统一取 `src/cli/ui/symbols.ts` 的 Unicode / ASCII 两套符号表，由 `src/cli/ui/capabilities.ts` 的能力探测决定选哪套（旧版 Windows 控制台、`TERM=dumb`、`MOD_AGENT_TERM=ascii` 走 ASCII）；颜色档位同样由能力探测给出（16 / 256 / 真彩）。
 - **OUT-WORD-7**：来自事件载荷的文本（标题、路径、`detail`、`errorMessage`、`reason` 等）写入终端前剥除 ANSI 序列与 C0/C1 控制字符；模型正文经 Markdown 渲染前同样剥除控制字符（保留换行与制表符）。事件对象本身不改。
 
 ### 5.5 终态摘要版式
@@ -523,8 +523,8 @@ text 行式的终态结果块（stdout）按以下顺序输出；TUI 的 `final`
 
 ## 8. 终端、resize 与退出清理
 
-- **OUT-TERM-1**：宽度只在视图层参与：折行/截断在渲染时刻读取列数（`TuiOptions.columns` 或 `process.stdout.columns`），不跨帧缓存列数；面板只记录“上一帧按某宽度画了几行”，用于按旧行数擦除。
-- **OUT-TERM-2**：resize 处理——全屏监听 `process.stdout` 的 `resize`，去抖（约 50ms）后整帧重绘并取消挂起 timer；scrollback 在 spinner/面板可见期间监听 `resize`，列数变化后按旧行数擦除、按新宽度重画。测试沿用 `TuiOptions.columns/rows/attachResize/animate:false` 注入并关闭真实监听。
+- **OUT-TERM-1**：宽度只在视图层参与：折行/截断在渲染时刻读取列数（`TuiOptions.columns` 或 `process.stdout.columns`），不跨帧缓存列数；面板只记录“上一帧按某宽度画了几行”，用于按旧行数擦除。scrollback 的流式半行在动画开启时按 `partialFrameMs`（缺省 40ms）合并帧，面板与半行每帧各拼成一个字符串一次写出；半行折到列宽 - 1，不依赖终端行尾挂起换行。
+- **OUT-TERM-2**：resize 处理——全屏监听 `process.stdout` 的 `resize`，去抖 50ms 后整帧重绘并清理 timer；scrollback 通过 `TuiOptions.subscribeResize`（缺省在真实 TTY 上挂 `process.stdout` 的 `resize`）监听，去抖 50ms 后按旧行数擦除、按新宽度重画可见的 spinner 面板 / 流式半行。测试沿用 `TuiOptions.columns/rows/attachResize/animate:false` 注入并关闭真实监听，或注入 `subscribeResize` / `capabilities`。
 - **OUT-TERM-3**：重绘顺序固定为“擦除活动面板/部分行 → 写出新行并冲刷待写 delta → 重画面板”；`ask` / `select` / 忙时输入与审批交互期间暂停 spinner 与重绘，恢复后按最新状态重画，不重放被跳过的中间帧；运行中到达的 delta 在恢复前不写进已部分重绘的帧。
 - **OUT-TERM-4**：退出清理顺序——停全部 timer（spinner / retry / 心跳 / 帧调度）→ `flush` lane →（真实 TTY 且全屏）`SHOW_CURSOR + ALT_SCREEN_OFF` → `base.close()`；`close()` 幂等，重复调用无输出、无异常。
 - **OUT-TERM-5**：控制序列只对真实 TTY 输出：`restoreTerminal()` 保持 `process.stdout.isTTY` 判断；`createTuiIo` 的非 TTY 直通分支不动；非 TTY 输出不出现 ANSI / OSC（含终端标题）。
@@ -565,14 +565,14 @@ text 行式的终态结果块（stdout）按以下顺序输出；TUI 的 `final`
 
 以 `b0b3a52` 为基线记录的现状与规范差距，由 P2–P9 逐项消除：
 
-| 现状（位置）                                                                                                                                      | 违反规则                 | 消除阶段                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------ |
-| text 终态把摘要与用量行一起写 stdout（`presenters/result-presenter.ts` 的 `renderFinalText`、`renderers/text-renderer.ts` 的 `final`）            | OUT-CHANNEL-2            | P3                                                     |
-| 状态、工具、模型、验证行输出裸枚举与原始工具名（`task-presenter.ts`、`tool-presenter.ts`、`model-presenter.ts`、`validation-presenter.ts`）       | OUT-WORD-1/2/3           | P3–P6（task/model 已切换，tool/validation 待 P5–P6）   |
-| 每个 `task.status_changed` 迁移都出一行、`checkpoint.created` 每轮一行、`model.requested` 暴露上下文与工具计数、`model.responded` 带 `stopReason` | OUT-WORD-2、§5.3、§6     | P3–P6（status_changed/model 已切换，checkpoint 待 P5） |
-| text 与 TUI 各写一套终态摘要：`renderFinalText` 与 `tui.ts` 的 `buildFinalSummary` 字段、符号、阻塞文案不一致                                     | OUT-PIPE-1、OUT-WORD-8/9 | P3                                                     |
-| 两条 TUI 各自按 `event.type` 写文案（`tui.ts` 的 scrollback 与 fullscreen 两个事件入口），仅 `describeTaskWarning` 共享                           | OUT-PIPE-1/2             | P8–P9                                                  |
-| `onEvent` 同步直写 `io.err` / `io.out`，无队列、无 `drain`、无 EPIPE 处理（`renderers/text-renderer.ts`、`io.ts`）                                | OUT-GUARD-5、§7          | P2                                                     |
-| scrollback TUI 无 resize 监听（变宽后面板可能残留旧行）；fullscreen 的 `resize` 直接 `renderNow` 无去抖                                           | OUT-TERM-1/2             | P8–P9                                                  |
-| 行式 REPL 在 `final` 之后追加“任务被中断或卡在审批上…” / “任务未成功完成（退出码 N）”，与终态重复且不区分失败/取消/阻塞（`repl.ts`）              | OUT-WORD-8               | P3                                                     |
-| `json` / `stream-json` 模式下 stderr 默认不静默（模型解析 notes、`[worktree]`、`[恢复]`、配置警告直接写 `io.err`），`ExperimentalWarning` 未过滤  | OUT-CHANNEL-3            | P3                                                     |
+| 现状（位置）                                                                                                                                                               | 违反规则                 | 消除阶段                                               |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------ |
+| text 终态把摘要与用量行一起写 stdout（`presenters/result-presenter.ts` 的 `renderFinalText`、`renderers/text-renderer.ts` 的 `final`）                                     | OUT-CHANNEL-2            | P3                                                     |
+| 状态、工具、模型、验证行输出裸枚举与原始工具名（`task-presenter.ts`、`tool-presenter.ts`、`model-presenter.ts`、`validation-presenter.ts`）                                | OUT-WORD-1/2/3           | P3–P6（task/model 已切换，tool/validation 待 P5–P6）   |
+| 每个 `task.status_changed` 迁移都出一行、`checkpoint.created` 每轮一行、`model.requested` 暴露上下文与工具计数、`model.responded` 带 `stopReason`                          | OUT-WORD-2、§5.3、§6     | P3–P6（status_changed/model 已切换，checkpoint 待 P5） |
+| text 与 TUI 各写一套终态摘要：`renderFinalText` 与 `tui.ts` 的 `buildFinalSummary` 字段、符号、阻塞文案不一致                                                              | OUT-PIPE-1、OUT-WORD-8/9 | P3                                                     |
+| 两条 TUI 各自按 `event.type` 写文案（`tui.ts` 的 scrollback 与 fullscreen 两个事件入口），仅 `describeTaskWarning` 共享                                                    | OUT-PIPE-1/2             | P8–P9                                                  |
+| `onEvent` 同步直写 `io.err` / `io.out`，无队列、无 `drain`、无 EPIPE 处理（`renderers/text-renderer.ts`、`io.ts`）                                                         | OUT-GUARD-5、§7          | P2                                                     |
+| scrollback TUI resize 监听与 fullscreen resize 去抖（已由 `ui/tui.ts` 补齐：订阅 resize 去抖 50ms，scrollback 按旧行数擦除后重画面板/半行；fullscreen 去抖后 `renderNow`） | OUT-TERM-1/2             | 已消除                                                 |
+| 行式 REPL 在 `final` 之后追加“任务被中断或卡在审批上…” / “任务未成功完成（退出码 N）”，与终态重复且不区分失败/取消/阻塞（`repl.ts`）                                       | OUT-WORD-8               | P3                                                     |
+| `json` / `stream-json` 模式下 stderr 默认不静默（模型解析 notes、`[worktree]`、`[恢复]`、配置警告直接写 `io.err`），`ExperimentalWarning` 未过滤                           | OUT-CHANNEL-3            | P3                                                     |

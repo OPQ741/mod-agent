@@ -2,7 +2,7 @@
  * 终端调色板（Chalk）。
  *
  * 把语义（成功 / 警告 / 失败 / 路径 / diff 增删）翻成 SGR 序列，
- * 调用方不手写 ANSI 常量，也便于统一降级。
+ * 调用方不手写 ANSI 常量，也便于统一降级。具体样式来自 `theme.ts` 的语义 token 表。
  *
  * 约束：
  *
@@ -14,6 +14,12 @@
  */
 
 import { Chalk } from 'chalk'
+import {
+  chalkLevelForColor,
+  detectProcessCapabilities,
+  type TerminalCapabilities,
+} from './capabilities'
+import { resolveTheme, type ThemeToken } from './theme'
 
 /** 语义化调色板。level 为 0 时每个方法都是恒等函数。 */
 export interface Palette {
@@ -40,36 +46,56 @@ export interface Palette {
   brand(text: string): string
 }
 
+export interface PaletteOptions {
+  /** 主题名（`theme.ts` 的 `THEMES`）；缺省 `default`。 */
+  theme?: string
+  /** Chalk 颜色档位：0 无色，1 16 色，2 256 色，3 真彩；缺省按 `enabled` 取 1。 */
+  level?: 0 | 1 | 2 | 3
+}
+
 /**
  * 是否给终端上色。
  *
  * `NO_COLOR`（任意非空值）与 `FORCE_COLOR=0` 优先于 TTY 探测。
  */
 export function detectColorSupport(io: { readonly isTty: boolean }): boolean {
-  if (!io.isTty) return false
-  if (process.env.NO_COLOR !== undefined && process.env.NO_COLOR !== '') return false
-  const forced = process.env.FORCE_COLOR
-  if (forced !== undefined) return forced !== '0' && forced !== 'false'
-  return process.stdout.isTTY === true
+  return detectProcessCapabilities({ isTty: io.isTty }).color !== 'none'
 }
 
-export function createPalette(enabled: boolean): Palette {
-  const chalk = new Chalk({ level: enabled ? 1 : 0 })
+/** 当前进程的终端能力（颜色档位 + 符号集 + VT 控制序列）。 */
+export function detectUiCapabilities(io: { readonly isTty: boolean }): TerminalCapabilities {
+  return detectProcessCapabilities({ isTty: io.isTty })
+}
+
+export function createPalette(enabled: boolean, options: PaletteOptions = {}): Palette {
+  const requested = options.level ?? 1
+  const level: 0 | 1 | 2 | 3 = enabled ? (requested === 0 ? 1 : requested) : 0
+  const chalk = new Chalk({ level })
+  const tokens = resolveTheme(options.theme).tokens
+  const style = (token: ThemeToken): ((text: string) => string) => tokens[token](chalk)
   return {
     enabled,
-    dim: (text) => chalk.dim(text),
-    accent: (text) => chalk.cyan(text),
-    bold: (text) => chalk.bold(text),
-    italic: (text) => chalk.italic(text),
-    code: (text) => chalk.cyan(text),
-    success: (text) => chalk.green(text),
-    warn: (text) => chalk.yellow(text),
-    error: (text) => chalk.red(text),
-    path: (text) => chalk.cyanBright(text),
-    diffAdd: (text) => chalk.green(text),
-    diffRemove: (text) => chalk.red(text),
-    diffHunk: (text) => chalk.cyan(text),
-    badge: (text) => chalk.inverse(text),
-    brand: (text) => chalk.bold.hex('#E07A5F')(text),
+    dim: style('dim'),
+    accent: style('accent'),
+    bold: style('bold'),
+    italic: style('italic'),
+    code: style('code'),
+    success: style('success'),
+    warn: style('warn'),
+    error: style('error'),
+    path: style('path'),
+    diffAdd: style('diffAdd'),
+    diffRemove: style('diffRemove'),
+    diffHunk: style('diffHunk'),
+    badge: style('badge'),
+    brand: style('brand'),
   }
+}
+
+/** 按终端能力建调色板：颜色档位跟随能力，主题缺省为 `default`。 */
+export function createPaletteFor(capabilities: TerminalCapabilities, theme?: string): Palette {
+  return createPalette(capabilities.color !== 'none', {
+    ...(theme !== undefined ? { theme } : {}),
+    level: chalkLevelForColor(capabilities.color),
+  })
 }

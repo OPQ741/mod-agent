@@ -1567,4 +1567,160 @@ describe('cli/tui · 全屏收尾摘要', () => {
     expect(plain).toContain('✓ 完成')
     expect(plain).toContain('未运行验证')
   })
+
+  it('ASCII 回退：旧控制台能力下横幅、正文与终态摘要全部使用 ASCII 符号', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, {
+      workspace: 'C:\\work\\repo',
+      mode: 'plan',
+      columns: 80,
+      rows: 30,
+      capabilities: { color: 'none', unicode: false, altScreen: true, hyperlinks: false },
+    })
+
+    tui.splash?.({
+      version: '1.2.3',
+      model: 'claude-sonnet-4-5',
+      mode: 'plan',
+      workspace: 'C:\\work\\repo',
+      status: '就绪',
+    })
+    tui.event({
+      eventId: 'e1',
+      taskId: 'task_1',
+      type: 'agent.message_delta',
+      timestamp: new Date().toISOString(),
+      payload: { turn: 1, text: '- 第一项\n```ts\nconst a = 1\n```\n' },
+    } as never)
+    tui.final?.({
+      exitCode: 0,
+      durationMs: 20,
+      outcome: { changedFiles: [] },
+    } as never)
+    tui.close()
+
+    const output = base.stdoutText()
+    expect(output).toContain('AI mod-agent')
+    expect(output).toContain('dir C:\\work\\repo')
+    expect(output).toContain('+ 就绪')
+    expect(output).toContain('* AI 回复')
+    expect(output).toContain('- 第一项')
+    expect(output).toContain('  +-- ts')
+    expect(output).toContain('  | const a = 1')
+    expect(output).toContain('+ 完成')
+    expect(output).not.toMatch(/[🤖📁✓✗⚠●❯─│╭╰•]/u)
+  })
+
+  it('流式半行按 40ms 合并帧：同一帧内多个 delta 只重绘一次，定时器推进后才写屏', () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createScrollbackTuiIo(base, {
+      workspace: '/w',
+      mode: 'edit',
+      columns: 60,
+      rows: 24,
+      animate: true,
+      spinnerDelayMs: 1_000_000,
+      partialFrameMs: 40,
+    })
+    vi.useFakeTimers()
+    try {
+      const delta = (text: string): void =>
+        tui.event({
+          eventId: 'e',
+          taskId: 'task_1',
+          type: 'agent.message_delta',
+          timestamp: new Date().toISOString(),
+          payload: { turn: 1, text },
+        } as never)
+      delta('第一段')
+      delta('第二段')
+      expect(base.stdoutText()).not.toContain('第一段')
+      expect(base.stdoutText()).not.toContain('第二段')
+
+      vi.advanceTimersByTime(40)
+      const painted = base.stdoutText()
+      expect(painted).toContain('第一段第二段')
+      expect(painted.split('\r\x1b[2K').length - 1).toBe(1)
+
+      vi.advanceTimersByTime(200)
+      expect(base.stdoutText().split('\r\x1b[2K').length - 1).toBe(1)
+    } finally {
+      vi.useRealTimers()
+      tui.close()
+    }
+  })
+
+  it('运行中面板一帧的所有行合并在同一次 stdout 写入里', async () => {
+    const memory = createMemoryIo({ isTty: true })
+    const writes: string[] = []
+    const base: CliIo = {
+      ...memory,
+      out: (text) => {
+        writes.push(text)
+        memory.out(text)
+      },
+    }
+    const tui = createScrollbackTuiIo(base, {
+      workspace: '/w',
+      mode: 'edit',
+      columns: 80,
+      rows: 30,
+      animate: true,
+      spinnerDelayMs: 0,
+    })
+    tui.taskStarted?.('修复分页')
+    tui.setStatus('运行中')
+    writes.length = 0
+    await new Promise((resolve) => setTimeout(resolve, 130))
+    tui.close()
+
+    const frames = writes.filter((text) => text.includes('\r\x1b[2K'))
+    expect(frames.length).toBeGreaterThan(0)
+    // 面板至少 3 行（标题 + 活动行 + 提示行），单帧应一次写出全部行
+    const maxLinesInSingleWrite = Math.max(
+      ...frames.map((text) => text.split('\r\x1b[2K').length - 1),
+    )
+    expect(maxLinesInSingleWrite).toBeGreaterThanOrEqual(3)
+  })
+
+  it('滚动历史界面 resize：按旧行数擦除后按新宽度重画正在刷新的半行', async () => {
+    const base = createMemoryIo({ isTty: true })
+    let trigger: (() => void) | undefined
+    const options = {
+      workspace: '/w',
+      mode: 'edit' as const,
+      columns: 40,
+      rows: 24,
+      animate: true,
+      spinnerDelayMs: 1_000_000,
+      partialFrameMs: 0,
+      subscribeResize: (listener: () => void): (() => void) => {
+        trigger = listener
+        return () => {}
+      },
+    }
+    const tui = createScrollbackTuiIo(base, options)
+    tui.event({
+      eventId: 'e1',
+      taskId: 'task_1',
+      type: 'agent.message_delta',
+      timestamp: new Date().toISOString(),
+      payload: { turn: 1, text: '一二三四五六七八九十'.repeat(2) },
+    } as never)
+
+    const before = base.stdoutText()
+    expect(before).toContain('一二三四')
+    expect(before.split('\r\x1b[2K').length - 1).toBe(2)
+
+    options.columns = 20
+    trigger?.()
+    await new Promise((resolve) => setTimeout(resolve, 90))
+
+    const after = base.stdoutText()
+    const redraw = after.slice(before.length)
+    expect(redraw).toContain('\x1b[1A\x1b[J')
+    expect(redraw.split('\r\x1b[2K').length - 1).toBe(3)
+    expect(stripAnsi(redraw)).toContain('一二三四')
+    tui.close()
+  })
 })

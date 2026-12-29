@@ -109,6 +109,17 @@ describe('cli/ui/text: wrapAnsi / fitAnsi', () => {
     expect(lines).toEqual(['\x1b[2Jab'])
   })
 
+  it('嵌套样式折行只关闭对应样式组：39 不误伤加粗，22 不误伤前景色', () => {
+    const closedFg = wrapAnsi('\x1b[31m\x1b[1mabcd\x1b[39mef', 4)
+    expect(closedFg).toEqual(['\x1b[31m\x1b[1mabcd\x1b[39m\x1b[0m', '\x1b[1mef\x1b[0m'])
+    const closedBold = wrapAnsi('\x1b[31m\x1b[1mabcdef\x1b[22mgh', 3)
+    expect(closedBold).toEqual([
+      '\x1b[31m\x1b[1mabc\x1b[0m',
+      '\x1b[31m\x1b[1mdef\x1b[22m\x1b[0m',
+      '\x1b[31mgh\x1b[0m',
+    ])
+  })
+
   it('fitAnsi 取折行首行并补齐到固定列宽；已满或超宽时原样返回', () => {
     expect(fitAnsi('ab', 5)).toBe('ab   ')
     expect(fitAnsi('abcdefgh', 3)).toBe('abc')
