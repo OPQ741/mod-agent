@@ -2,7 +2,7 @@
 
 > 面向 `src/cli/` 的显示层：`ui/output/presenters/`、`ui/output/formatters/`、`ui/output/renderers/`、`ui/tui/index.ts`、`ui/tui/`、`session.ts` 与新增的 `ui/output/controller.ts`。本文规定事件如何被投影成显示项、如何划分通道、按什么顺序写出、终端异常时如何收场，是输出层重构（P2–P9）的验收依据。规则编号 `OUT-*` 在测试名与提交说明里直接引用。
 >
-> 规范由 2026-12-17 专项体验审计的 §8 草案正式化（[DX_REVIEW_2026-12-17.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/DX_REVIEW_2026-12-17.md)），并写入两条已确认的决定：规范落在本文；text 模式的用量统计行从 stdout 移到 stderr。事件模型见 [data-and-events.md](../concepts/data-and-events.md)，分层边界见 [architecture-layers.md](./architecture-layers.md)。
+> 规范由 2026-12-17 专项体验审计的 §8 草案正式化（该审计档案未入库），并写入两条已确认的决定：规范落在本文；text 模式的用量统计行从 stdout 移到 stderr。事件模型见 [data-and-events.md](../concepts/data-and-events.md)，分层边界见 [architecture-layers.md](./architecture-layers.md)。
 
 ## 1. 范围与不可破坏约束
 

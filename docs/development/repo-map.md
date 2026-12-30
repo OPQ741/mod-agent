@@ -100,7 +100,7 @@ flowchart LR
 | `evals/`          | `cases/`（端到端场景注册表，一条一个 JSON）、`run.ts`、`lib/`（加载 / 筛选 / 基线对比）、`baselines/`、`mock-llm/`（Mock 模型 E2E）、检索基线数据集                                                               | `pnpm run eval`、`pnpm run eval:mock`、CI eval job  |
 | `docs/`           | VitePress 文档站：正文分 `guide/`（使用）、`concepts/`（原理与设计）、`development/`（开发者指南）、`reference/`（技术参考）四目录，根下留 index / research / security / roadmap；`audit/`（不进构建）+ `public/` | `pnpm run docs`、`pnpm run docs:build`、deploy-docs |
 | `scripts/`        | 构建 / 校验（`verify/`）/ 压测（`bench/`）/ ESLint 边界规则（`eslint/`）/ 仓库地图（`repo/`）脚本                                                                                                                 | `package.json` scripts、`.husky`、CI                |
-| `infra/docker/`   | 沙箱镜像 `Dockerfile`（只服务 `sandbox.backend: docker`）                                                                                                                                                         | `docker-image.yml`、`pnpm run doctor` 提示          |
+| `infra/docker/`   | 沙箱镜像 `Dockerfile`（只服务 `sandbox.backend: docker`）                                                                                                                                                         | `docker-image.yml`、CLI `doctor` 命令提示           |
 | `.github/`        | workflow + 复合 action + 模板 + release-please 配置 + CODEOWNERS（§5）                                                                                                                                            | GitHub Actions、issue / PR 表单                     |
 | `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）                                                                                                                                                           | 本地 `git commit`                                   |
 | `.devcontainer/`  | Codespaces / 容器开发环境（Node 22 + pnpm 12）                                                                                                                                                                    | README 的 Codespaces 徽章                           |
@@ -236,7 +236,7 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 | 层   | 范围                                                                                                                                                       | 是否进站点 | 维护方式                                                |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------- |
 | 正文 | `docs/` 下的 `guide/`、`concepts/`、`development/`、`reference/` 与根下 4 篇（`docs/index.md`、`docs/research.md`、`docs/security.md`、`docs/roadmap.md`） | 是         | 随代码同步改；进 sidebar、`index.md` 导航表、`llms.txt` |
-| 档案 | `docs/audit/*.md`                                                                                                                                          | 否         | 写定即冻结，不回改；正文引用用 GitHub 绝对链接          |
+| 档案 | `docs/audit/*.md`（当前 0 份；历史档案仅保留在 git 历史）                                                                                                  | 否         | 写定即冻结，不回改；正文引用用 GitHub 绝对链接          |
 
 目录按"读者要做什么"分，不按文件名堆在根下：
 
@@ -250,7 +250,7 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 
 三处必须同步，少一处就会出现"文档站点了没有"：
 
-1. `docs/.vitepress/config.ts` 的 `sidebar`（分组 + 全站连续两位数编号 `01`–`30`；链接写 `/guide/overview` 这样的目录路径）；
+1. `docs/.vitepress/config.ts` 的 `sidebar`（分组 + 全站连续两位数编号 `01`–`31`；链接写 `/guide/overview` 这样的目录路径）；
 2. `docs/index.md` 的「文档导航」表；
 3. `docs/public/llms.txt` 的页面清单与命令段。
 
@@ -271,17 +271,17 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 
 ## 8. 改动 → 门禁矩阵
 
-| 你改了什么                               | 本地必跑                                               | CI 会在哪拦                                                                                                         |
-| ---------------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| `src/` 代码                              | `pnpm run verify`（typecheck + test）→ `pnpm run lint` | `test`（双 OS）、`build`、`eval`                                                                                    |
-| `tests/` / `evals/`                      | `pnpm test` / `pnpm run eval`                          | `test`、`eval`                                                                                                      |
-| `docs/**/*.md`                           | `pnpm run lint:links` → `pnpm run lint`                | `lint`、`docs-build`                                                                                                |
-| 新增 / 删除文档页                        | 上面三条 + sidebar / index / llms.txt 三处同步         | `lint`（链接）、`docs-build`                                                                                        |
-| `docs/audit/` 新增档案                   | 只跑 `pnpm run docs:build`（确认没产出对应的 html）    | `docs-build`                                                                                                        |
-| 根配置（tsconfig / eslint / scripts）    | 对应 `lint:*` 子命令                                   | `lint`                                                                                                              |
-| `.github/workflows/*`                    | 无法本地验（无 actionlint）；推送后看 Actions          | 自身；见 [评审](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md) |
-| `package.json` 脚本 / 依赖               | `pnpm run lint:package` → `pnpm install` 更新锁文件    | `lint`、`dependency-review`、`dependency-audit`                                                                     |
-| 命令面（README / AGENTS / CONTRIBUTING） | `pnpm run lint:ai`、`pnpm run lint:md`                 | `lint`                                                                                                              |
+| 你改了什么                               | 本地必跑                                               | CI 会在哪拦                                                                                                          |
+| ---------------------------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
+| `src/` 代码                              | `pnpm run verify`（typecheck + test）→ `pnpm run lint` | `test`（双 OS）、`build`、`eval`                                                                                     |
+| `tests/` / `evals/`                      | `pnpm test` / `pnpm run eval`                          | `test`、`eval`                                                                                                       |
+| `docs/**/*.md`                           | `pnpm run lint:links` → `pnpm run lint`                | `lint`、`docs-build`                                                                                                 |
+| 新增 / 删除文档页                        | 上面三条 + sidebar / index / llms.txt 三处同步         | `lint`（链接）、`docs-build`                                                                                         |
+| `docs/audit/` 新增档案                   | 只跑 `pnpm run docs:build`（确认没产出对应的 html）    | `docs-build`                                                                                                         |
+| 根配置（tsconfig / eslint / scripts）    | 对应 `lint:*` 子命令                                   | `lint`                                                                                                               |
+| `.github/workflows/*`                    | 无法本地验（无 actionlint）；推送后看 Actions          | 自身；见 [评审](https://github.com/OPQ741/mod-agent/blob/51071b0/docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md) |
+| `package.json` 脚本 / 依赖               | `pnpm run lint:package` → `pnpm install` 更新锁文件    | `lint`、`dependency-review`、`dependency-audit`                                                                      |
+| 命令面（README / AGENTS / CONTRIBUTING） | `pnpm run lint:ai`、`pnpm run lint:md`                 | `lint`                                                                                                               |
 
 ## 9. 维护这份地图
 
@@ -292,4 +292,4 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 - **新增文档页** → 改 §6 的三处同步点；
 - **命令面变化**（换包管理器、改脚本名）→ 本文件 §2–§8、README、AGENTS.md、CONTRIBUTING.md、`docs/public/llms.txt` 一起改，入口文件里的命令引用由 `pnpm run lint:ai` 校验。
 
-GitHub 侧的加固取舍、已知缺口与"为什么现在不做"，单独记在 [GITHUB_ENGINEERING_REVIEW_2026-12-14.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md)。
+GitHub 侧的加固取舍、已知缺口与"为什么现在不做"，单独记在 [GITHUB_ENGINEERING_REVIEW_2026-12-14.md](https://github.com/OPQ741/mod-agent/blob/51071b0/docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md)（已不在 master，链接指向删除前提交）。

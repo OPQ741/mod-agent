@@ -1,9 +1,11 @@
 # mod-agent
 
+![mod-agent — AI Coding Agent CLI](./docs/public/social-preview.png)
+
 [![CI](https://github.com/OPQ741/mod-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/OPQ741/mod-agent/actions/workflows/ci.yml)
 [![Docs](https://github.com/OPQ741/mod-agent/actions/workflows/deploy-docs.yml/badge.svg)](https://opq741.github.io/mod-agent/)
 [![License: ISC](https://img.shields.io/badge/License-ISC-blue.svg)](./LICENSE)
-[![Node](https://img.shields.io/badge/Node.js-%3E%3D22.12.0-brightgreen.svg)](./.nvmrc)
+[![Node](https://img.shields.io/badge/Node.js-%3E%3D22.18.0-brightgreen.svg)](./.nvmrc)
 [![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/OPQ741/mod-agent/badge)](https://api.securityscorecards.dev/projects/github.com/OPQ741/mod-agent)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-yellow.svg)](https://conventionalcommits.org)
 
@@ -60,7 +62,7 @@ pnpm run build:all   # 两者都跑；CI 与 prepack 用这条
 
 ## 环境要求
 
-- Node.js >= 22.12.0（以 `package.json` 的 `engines.node` 为准；`.nvmrc` 固定 Node.js 22 主版本）
+- Node.js >= 22.18.0（以 `package.json` 的 `engines.node` 为准；`.nvmrc` 固定 Node.js 22 主版本）
 - pnpm >= 10
 
 ## 文档站
@@ -77,18 +79,22 @@ pnpm run docs:build  # 构建静态产物到 docs/.vitepress/dist
 
 仓库使用 ESLint、Prettier、markdownlint 和自定义脚本检查代码与文档。提交时，Husky / lint-staged 会检查暂存文件；完整检查使用 `pnpm run lint`。跨语言协作者可用 `make help` 查看统一入口。
 
-| 命令                    | 作用                                                  |
-| ----------------------- | ----------------------------------------------------- |
-| `pnpm run lint`         | 全量校验：ESLint + markdownlint + 文档链接 + Prettier |
-| `pnpm run lint:eslint`  | 仅检查 JS/TS（ESLint flat config）                    |
-| `pnpm run lint:md`      | 仅检查 Markdown（markdownlint）                       |
-| `pnpm run lint:links`   | 按 VitePress 锚点规则校验文档页内/跨页链接            |
-| `pnpm run lint:repo`    | 校验仓库地图的统计块与仓库实际一致、路径存在          |
-| `pnpm run repo:sync`    | 重新扫描仓库并更新两份仓库地图里的统计块              |
-| `pnpm run format`       | 用 Prettier 格式化全仓库                              |
-| `pnpm run format:check` | 仅检查格式，不修改文件                                |
-| `pnpm run lint:fix`     | 自动修复 ESLint / markdownlint / Prettier 问题        |
-| `pnpm run typecheck`    | TypeScript 严格模式类型检查（`tsc --noEmit`）         |
+| 命令                     | 作用                                                               |
+| ------------------------ | ------------------------------------------------------------------ |
+| `pnpm run lint`          | 全量校验：ESLint + markdownlint + 文档链接 + AI/类型/包契约 + 格式 |
+| `pnpm run lint:eslint`   | 仅检查 JS/TS（ESLint flat config）                                 |
+| `pnpm run lint:md`       | 仅检查 Markdown（markdownlint）                                    |
+| `pnpm run lint:links`    | 按 VitePress 锚点规则校验文档页内/跨页链接                         |
+| `pnpm run lint:ai`       | 校验 AI 入口与技能一致性                                           |
+| `pnpm run lint:tsconfig` | 守卫 tsconfig 严格档位与 include 覆盖面                            |
+| `pnpm run lint:types`    | 扫描 `@ts-ignore` / `any` 等类型逃逸                               |
+| `pnpm run lint:package`  | 校验 package.json 入口、engines 与 lint 汇总契约                   |
+| `pnpm run lint:repo`     | 校验仓库地图的统计块与仓库实际一致、路径存在                       |
+| `pnpm run repo:sync`     | 重新扫描仓库并更新两份仓库地图里的统计块                           |
+| `pnpm run format`        | 用 Prettier 格式化全仓库                                           |
+| `pnpm run format:check`  | 仅检查格式，不修改文件                                             |
+| `pnpm run lint:fix`      | 自动修复 ESLint / markdownlint / Prettier 问题                     |
+| `pnpm run typecheck`     | TypeScript 严格模式类型检查（`tsc --noEmit`）                      |
 
 ### Git 钩子
 
@@ -153,7 +159,7 @@ GitHub Actions 在推送和 PR 时自动运行。所有需要依赖的 job 都�
 | `docker-image.yml`      | 打 tag 时构建沙箱镜像并推到 GHCR                                                                                                          |
 | `tui-benchmark.yml`     | 相关路径变更时的 TUI 与端到端性能基准                                                                                                     |
 
-CI 只声明 `contents: read`，写权限由需要写的 workflow 单独申请；每个 job 都有 `timeout-minutes`。设计取舍与已知缺口见 [GitHub 工程配置评审](./docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md)。
+CI 只声明 `contents: read`，写权限由需要写的 workflow 单独申请；每个 job 都有 `timeout-minutes`。设计取舍与已知缺口见 [GitHub 工程配置评审](https://github.com/OPQ741/mod-agent/blob/51071b0/docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md)（该评审已不在 master，链接指向删除前提交）。
 
 ## 分支与合并策略
 
