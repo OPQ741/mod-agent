@@ -333,6 +333,9 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
       secretRl = undefined
       rl?.close()
       rl = undefined
+      // captureKeys 期间 stdin 被 resume；释放后如果不暂停，输入流会拖住 Node 事件循环，
+      // 导致全屏 TUI 收到 /exit 或 Ctrl-C 后进程不退出。
+      input.pause()
     },
   }
 }

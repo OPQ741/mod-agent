@@ -2,30 +2,29 @@
  * 全屏 TUI（无第三方依赖）。
  *
  * 不用 Ink：仓库不擅自新增依赖，而这里只需要备用屏幕、分区重绘和行式输入，
- * Node 自带的 ANSI 控制符就够了。输入仍交给 readline（同一套 `CliIo.ask`），
- * 审批、斜杠命令、Ctrl-D 语义与行式 REPL 保持一致。
+ * Node 自带的 ANSI 控制符就够了。非真实终端 / 测试替身仍复用 `CliIo.ask`；
+ * 真实终端的全屏输入行自己接管按键（readline 的 `\x1b[0J` 会把输入框下半截清掉）。
  *
  * 屏幕布局（全屏模式，交互默认）：
  *
  *   ███╗   ███╗ ...（大 logo，宽/高不足时退回单行标题）
- *   v0.5.1 | model: <model> · <mode> · <status>
- *   /help 查看命令 · /exit 退出 · Ctrl-C 中断 · Ctrl-U 清空输入
- *   ─────────────────────────────────────────
- *     > 用户输入（整行背景带）
- *   [assistant · completed] AI 回复 / 工具输出…
- *   ─────────────────────────────────────────
+ *   v0.5.1 | model: <model> · <mode> · ✓ 就绪
+ *   ❯ /help 查看命令 · /exit 退出 · Ctrl-C 中断 · Ctrl-U 清空输入
+ *   ❯ 用户输入（整行背景带）
+ *   助手回复 / 工具输出（无角色前缀，Markdown 渲染）
  *   ╭───────────────────────────────────────╮
- *   │ > 正在输入…                           │
+ *   │ ❯ 正在输入…                           │
  *   ╰───────────────────────────────────────╯
  *   <model> · <mode> · CPU 12% · 内存 48% · /help 命令 · Ctrl-C 中断
  *
  * 约束：
- * - 正在读输入时不重绘，避免冲掉用户正在敲的字；
+ * - 正在读输入时其他重绘延后，输入行自己刷新整帧，避免冲掉用户正在敲的字；
  * - 输出按 40ms 合并一帧，流式正文不会每个 token 重画一次；
+ * - 整帧绘制期间关闭自动折行、每行补齐到列宽，避免写满末行时触发控制台滚屏；
  * - 退出时一定恢复光标与主屏幕（异常路径由 `close()` 兜底）。
  */
 
-import type { CliIo } from '../io'
+import type { CapturedKey, CliIo } from '../io'
 import type { BudgetUsage, TaskEvent, TaskMode } from '../../shared/contracts'
 import type { LoopOutcome } from '../../runtime/loop/index'
 import type { PendingApproval } from '../../runtime/driver'
@@ -1352,6 +1351,13 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let status = '就绪'
   let footerPrompt = '> '
   let reading = false
+  /** 全屏输入行自己的行编辑器状态：不交给 readline，避免它用 `\x1b[0J` 清掉输入框下方。 */
+  let inputChars: string[] = []
+  let inputCursor = 0
+  let inputCursorCol = 4
+  const inputHistory: string[] = []
+  let historyIndex = 0
+  let historyDraft = ''
   let closed = false
   let timer: NodeJS.Timeout | undefined
   /** 启动横幅信息（版本 / 模型）；由 REPL 的 `splash()` 注入，头部与底栏都从这里取。 */
@@ -1359,6 +1365,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let userMessageCount = 0
   const capabilities = options.capabilities ?? detectUiCapabilities(base)
   const symbols = selectSymbols(capabilities)
+  footerPrompt = `${symbols.prompt} `
   // 整帧重绘时颜色要在 `fit()` 之后套，否则会被宽度计算剥掉。
   let palette: Palette = createPaletteFor(capabilities, options.theme)
   /** 底部状态栏的计算机负载；注入时每次渲染现取，否则由采样器定时更新。 */
@@ -1827,6 +1834,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       const decision =
         payload.decision === 'allowed' ? 'approved' : payload.decision === 'denied' ? 'denied' : ''
       const required = item.type === 'approval.required'
+      const reason =
+        item.type === 'approval.required'
+          ? formatApprovalReason(typeof payload.reason === 'string' ? payload.reason : undefined)
+          : undefined
       upsertMessage({
         kind: 'message',
         id,
@@ -1834,10 +1845,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         status: required ? 'pending' : 'resolved',
         tone: required || decision === 'denied' ? 'warn' : 'normal',
         text: required
-          ? `approval · pending · ${tool} · ${formatApprovalReason(
-              typeof payload.reason === 'string' ? payload.reason : undefined,
-            )}`
-          : `approval · ${decision || 'resolved'} · ${tool}`,
+          ? `${symbols.warn} 等待审批 · ${tool}${reason ? ` · ${reason}` : ''}`
+          : decision === 'denied'
+            ? `${symbols.fail} 已拒绝 · ${tool}`
+            : `${symbols.ok} 已批准 · ${tool}`,
       })
       return
     }
@@ -1874,48 +1885,10 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       return
     }
 
-    const summaries: Record<string, string> = {
-      'task.status_changed': 'task status',
-      'task.plan_ready': 'plan ready',
-      'task.plan_updated': 'plan updated',
-      'model.requested': 'model request',
-      'model.responded': 'model response',
-      'file.changed': 'file changed',
-      'validation.started': 'validation started',
-      'validation.completed': 'validation completed',
-      'checkpoint.created': 'checkpoint created',
-      'task.completed': 'task completed',
-      'task.failed': 'task failed',
-      'task.cancelled': 'task cancelled',
-      'retry.api': 'API retry',
-    }
-    const detail = Object.entries(payload)
-      .filter(
-        (entry): entry is [string, string | number] =>
-          [
-            'status',
-            'path',
-            'tool',
-            'command',
-            'attempt',
-            'reason',
-            'exitCode',
-            'summary',
-          ].includes(entry[0]) &&
-          (typeof entry[1] === 'string' || typeof entry[1] === 'number'),
-      )
-      .map(([key, value]) => `${key}=${value}`)
-      .join(' · ')
-
-    upsertMessage({
-      kind: 'message',
-      id: `event:${item.eventId}`,
-      role: 'system',
-      status:
-        item.type === 'task.failed' || item.type === 'task.cancelled' ? 'failed' : 'completed',
-      tone: item.type === 'task.failed' || item.type === 'task.warning' ? 'warn' : 'normal',
-      text: `${summaries[item.type] ?? item.type}${detail ? ` · ${detail}` : ''}`,
-    })
+    // 其余都是内部生命周期事件（model.requested/responded、task.status_changed、task.started、
+    // task.environment、checkpoint.created、validation.*、retry.api、plan_ready/updated、
+    // task.failed/cancelled、task.completed 等）：它们只驱动看板、spinner 与终态摘要，不进对话区，
+    // 避免 `[system · completed] task status` 这类噪声把对话刷满。
   }
 
   const render = (force = false): void => {
@@ -1969,13 +1942,18 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const headerStatus = spinnerActive
       ? `${spinnerFrame} ${status} · ${spinnerLabel} · ${formatElapsed((Date.now() - spinnerStartedAt) / 1000)}`
       : status
+    const spinnerText =
+      spinnerActive && spinnerLabel.length > 0
+        ? `${spinnerFrame} ${spinnerLabel} · ${formatElapsed((Date.now() - spinnerStartedAt) / 1000)}`
+        : ''
+    const statusText = spinnerText
+      ? palette.accent(spinnerText)
+      : status === '就绪'
+        ? palette.success(`${symbols.ok} 就绪`)
+        : palette.warn(`${symbols.warn} ${status}`)
     const headerLines: string[] = []
     if (showLogo) {
       for (const line of logoLines) headerLines.push(palette.logo(fit(line, columns)))
-      const statusText =
-        status === '就绪'
-          ? palette.success(`${symbols.ok} 就绪`)
-          : palette.warn(`${symbols.warn} ${status}`)
       const dot = palette.dim(' · ')
       const metaLine = splashInfo
         ? `${palette.dim(` v${splashInfo.version}`)} ${palette.dim('|')} model: ${palette.accent(splashInfo.model)}${dot}${palette.warn(splashInfo.mode)}${dot}${statusText}`
@@ -2001,6 +1979,11 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       rows - headerLines.length - inputLineCount - footerLineCount - 1,
     )
     if (boardLines.length > boardBudget) boardLines.length = boardBudget
+    // 看板行同样补齐到整行宽：看板收起时新帧的空白行会盖掉上一帧残留的字。
+    for (let index = 0; index < boardLines.length; index += 1) {
+      const line = boardLines[index]
+      if (line !== undefined) boardLines[index] = fitAnsi(line, columns)
+    }
     const bodyRows = Math.max(
       1,
       rows - headerLines.length - boardLines.length - inputLineCount - footerLineCount,
@@ -2019,17 +2002,15 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           lines.push({ text: ` ${lead}${line}`, rich: false, band: true })
         })
       } else if (entry.kind === 'message' && entry.role === 'assistant') {
-        const prefix = `[${entry.role} · ${entry.status}] `
-        // 助手正文是 Markdown：按行渲染后保留 SGR，再做 ANSI-aware 折行。
-        renderMarkdown(entry.text, palette, symbols).forEach((line, lineIndex) => {
-          const text = lineIndex === 0 ? `${prefix}${line}` : line
-          for (const wrapped of wrapAnsi(text, columns)) {
+        // 助手正文无前缀、直接按 Markdown 渲染；流式输出时行尾跟一个光标提示。
+        const source = entry.status === 'streaming' ? `${entry.text}${symbols.cursor}` : entry.text
+        renderMarkdown(source, palette, symbols).forEach((line) => {
+          for (const wrapped of wrapAnsi(line, columns)) {
             lines.push({ text: wrapped, rich: true, band: false })
           }
         })
       } else {
-        const prefix = entry.kind === 'message' ? `[${entry.role} · ${entry.status}] ` : ''
-        const text = entry.kind === 'message' ? `${prefix}${entry.text}` : entry.text
+        const text = entry.text
         for (const wrapped of wrapPlain(text.length === 0 ? ' ' : text, columns)) {
           lines.push({ text: wrapped, rich: false, band: false })
         }
@@ -2044,7 +2025,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       }
     }
     visible.reverse()
-    const body: string[] = new Array<string>(Math.max(0, bodyRows - visible.length)).fill('')
+    // 对话从头部下方开始向下排列；内容不足一屏时空白留在底部，而不是把内容压在屏幕底端。
+    const body: string[] = []
     for (const line of visible) {
       if (line.band) {
         body.push(palette.userBand(fit(line.text, columns)))
@@ -2055,12 +2037,14 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         body.push(line.tone === 'warn' ? palette.warn(fitted) : fitted)
       }
     }
+    while (body.length < bodyRows) body.push(' '.repeat(columns))
     // 输入框：圆角边框 + 一行输入；读输入时把硬件光标停在提示符后，readline 直接就地回显。
     const horizontal = symbols.boxHorizontal.repeat(Math.max(0, columns - 2))
     const border = (text: string): string => palette.dim(text)
     const inputTop = border(`${symbols.boxTopLeft}${horizontal}${symbols.boxTopRight}`)
     const inputBottom = border(`${symbols.boxBottomLeft}${horizontal}${symbols.boxBottomRight}`)
     const busyMode = Boolean(busyInputHandler && busyCaptureRelease)
+    const innerWidth = Math.max(4, columns - 4)
     let rawInput: string
     let placeholder = false
     if (busyMode) {
@@ -2068,12 +2052,29 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       rawInput = `${symbols.prompt} ${hasBuffer ? `${busyBuffer}${symbols.cursor}` : '输入 /status 查看状态 · Ctrl-C 停止'}`
       placeholder = !hasBuffer
     } else if (reading) {
-      rawInput = footerPrompt
+      const promptWidth = displayWidth(footerPrompt)
+      const maxInputWidth = Math.max(1, innerWidth - promptWidth - 1)
+      let start = 0
+      while (
+        start < inputCursor &&
+        displayWidth(inputChars.slice(start, inputCursor).join('')) > maxInputWidth
+      ) {
+        start += 1
+      }
+      let end = inputCursor
+      while (
+        end < inputChars.length &&
+        displayWidth(inputChars.slice(start, end + 1).join('')) <= maxInputWidth
+      ) {
+        end += 1
+      }
+      const view = inputChars.slice(start, end).join('')
+      rawInput = `${footerPrompt}${view}`
+      inputCursorCol = 3 + promptWidth + displayWidth(inputChars.slice(start, inputCursor).join(''))
     } else {
       rawInput = `${symbols.prompt} 输入任务开始，/help 查看命令`
       placeholder = true
     }
-    const innerWidth = Math.max(4, columns - 4)
     const fittedInput = fit(rawInput, innerWidth)
     const styledInput = placeholder ? palette.dim(fittedInput) : palette.accent(fittedInput)
     const inputMiddle = `${border(symbols.boxVertical)} ${styledInput} ${border(symbols.boxVertical)}`
@@ -2096,11 +2097,13 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       footerLine,
     ].join('\r\n')
     // 读输入：光标定位到输入框中间的提示符末尾并显示（readline 以空 prompt 就地回显）。
-    // 其余状态隐藏光标，避免整帧重绘时光标在屏幕左上角闪烁。
+    // 其余状态把光标收回左上角并隐藏，避免停在第最后一行末尾触发待换行状态。
     const cursorSuffix = reading
-      ? `\x1b[${headerLines.length + bodyRows + boardLines.length + 2};${3 + displayWidth(footerPrompt)}H${SHOW_CURSOR}`
-      : HIDE_CURSOR
-    write(`\x1b[H${screen}\x1b[J${cursorSuffix}`)
+      ? `\x1b[${headerLines.length + bodyRows + boardLines.length + 2};${Math.max(1, Math.min(columns, inputCursorCol))}H${SHOW_CURSOR}`
+      : `\x1b[H${HIDE_CURSOR}`
+    // 整帧绘制期间关闭自动折行：每行都补齐到列宽，最后一行写满时若开启自动折行，
+    // Windows 控制台（conhost / Windows Terminal）会把整屏向上顶一行，逐帧累积成残影。
+    write(`\x1b[?7l\x1b[H${screen}\x1b[J${cursorSuffix}\x1b[?7h`)
   }
 
   loadSampler?.start((value) => {
@@ -2132,15 +2135,160 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     richErr: (text) => append(text, 'warn'),
     event,
     async ask(question: string): Promise<string | null> {
-      const prompt = question.replace(/\s+/g, ' ').trim() || '>'
-      const isUserPrompt = prompt === '>'
-      footerPrompt = prompt.endsWith(' ') ? prompt : `${prompt} `
+      const rawPrompt = question.replace(/\s+/g, ' ').trim() || '>'
+      const isUserPrompt = rawPrompt === '>' || rawPrompt === symbols.prompt
+      const displayPrompt = isUserPrompt ? symbols.prompt : rawPrompt
+      footerPrompt = displayPrompt.endsWith(' ') ? displayPrompt : `${displayPrompt} `
       promptActive = true
       stopBusyCapture()
       reading = true
+      inputChars = []
+      inputCursor = 0
+      inputCursorCol = 3 + displayWidth(footerPrompt)
+      historyIndex = inputHistory.length
+      historyDraft = ''
       renderNow(true)
+      // 全屏输入行自己接管按键：Node readline 每次重画都会先发 `\x1b[0J` 清屏，
+      // 而这里的光标在屏幕中部的输入框里，清屏会把输入框下半截和底栏一起抹掉。
+      // 非真实终端（测试替身 / 无 captureKeys）继续走 base.ask。
+      const capture = base.isTty ? base.captureKeys?.bind(base) : undefined
       try {
-        const answer = await base.ask('')
+        const answer = capture
+          ? await new Promise<string | null>((resolve) => {
+              let settled = false
+              let release: () => void = () => {}
+              const finish = (value: string | null): void => {
+                if (settled) return
+                settled = true
+                release()
+                if (value !== null && value.trim().length > 0 && isUserPrompt) {
+                  inputHistory.push(value)
+                  if (inputHistory.length > 100) inputHistory.shift()
+                }
+                resolve(closed ? null : value)
+              }
+              const refresh = (): void => {
+                renderNow(true)
+              }
+              const specialKeys = [
+                'left',
+                'right',
+                'up',
+                'down',
+                'escape',
+                'tab',
+                'home',
+                'end',
+                'pageup',
+                'pagedown',
+              ]
+              release = capture((key: CapturedKey) => {
+                if (settled) return
+                if (key.ctrl && key.name === 'c') {
+                  finish(null)
+                  process.emit('SIGINT', 'SIGINT')
+                  return
+                }
+                if (key.ctrl && key.name === 'd') {
+                  if (inputChars.length === 0) {
+                    finish(null)
+                    return
+                  }
+                  if (inputCursor < inputChars.length) {
+                    inputChars.splice(inputCursor, 1)
+                    refresh()
+                  }
+                  return
+                }
+                if (key.name === 'return' || key.name === 'enter') {
+                  finish(inputChars.join(''))
+                  return
+                }
+                if (key.name === 'backspace') {
+                  if (inputCursor > 0) {
+                    inputChars.splice(inputCursor - 1, 1)
+                    inputCursor -= 1
+                    refresh()
+                  }
+                  return
+                }
+                if (key.name === 'delete') {
+                  if (inputCursor < inputChars.length) {
+                    inputChars.splice(inputCursor, 1)
+                    refresh()
+                  }
+                  return
+                }
+                if (key.name === 'left') {
+                  if (inputCursor > 0) {
+                    inputCursor -= 1
+                    refresh()
+                  }
+                  return
+                }
+                if (key.name === 'right') {
+                  if (inputCursor < inputChars.length) {
+                    inputCursor += 1
+                    refresh()
+                  }
+                  return
+                }
+                if (key.name === 'home' || (key.ctrl && key.name === 'a')) {
+                  inputCursor = 0
+                  refresh()
+                  return
+                }
+                if (key.name === 'end' || (key.ctrl && key.name === 'e')) {
+                  inputCursor = inputChars.length
+                  refresh()
+                  return
+                }
+                if (key.ctrl && key.name === 'u') {
+                  inputChars = []
+                  inputCursor = 0
+                  refresh()
+                  return
+                }
+                if (key.name === 'up' || key.name === 'down') {
+                  if (inputHistory.length === 0) return
+                  if (key.name === 'up') {
+                    if (historyIndex === inputHistory.length) historyDraft = inputChars.join('')
+                    if (historyIndex > 0) {
+                      historyIndex -= 1
+                      inputChars = Array.from(inputHistory[historyIndex] ?? '')
+                      inputCursor = inputChars.length
+                      refresh()
+                    }
+                  } else if (historyIndex < inputHistory.length) {
+                    historyIndex += 1
+                    const next =
+                      historyIndex === inputHistory.length
+                        ? historyDraft
+                        : (inputHistory[historyIndex] ?? '')
+                    inputChars = Array.from(next)
+                    inputCursor = inputChars.length
+                    refresh()
+                  }
+                  return
+                }
+                if (key.ctrl || key.meta) return
+                if (
+                  key.name !== undefined &&
+                  (specialKeys.includes(key.name) || /^f\d+$/u.test(key.name))
+                ) {
+                  return
+                }
+                const chars = [...key.sequence].filter(
+                  (ch) => ch >= ' ' && ch !== '\x7f' && ch !== '\x1b',
+                )
+                if (chars.length === 0) return
+                inputChars.splice(inputCursor, 0, ...chars)
+                inputCursor += chars.length
+                refresh()
+              })
+              if (closed) finish(null)
+            })
+          : await base.ask('')
         if (answer !== null) {
           const trimmed = answer.trim()
           if (isUserPrompt && trimmed.length > 0) {
@@ -2162,7 +2310,9 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       } finally {
         reading = false
         promptActive = false
-        footerPrompt = '> '
+        footerPrompt = `${symbols.prompt} `
+        inputChars = []
+        inputCursor = 0
         if (busyInputHandler) startBusyCapture()
         renderNow()
       }
@@ -2212,6 +2362,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     final(info) {
       stopBusyCapture()
       stopSpinner()
+      // 终态收起任务看板：不留着过期的 “Working · 2m52s” 挂在输入框上方。
+      board = createTaskBoard()
       for (const entry of buildFinalSummary(info, board, palette, mode, symbols)) {
         append(`${entry.text}\n`, entry.error ? 'warn' : 'normal')
       }
@@ -2229,7 +2381,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       if (onResize) process.stdout.off('resize', onResize)
       loadSampler?.stop()
       loadSampler = undefined
-      base.out(`${SHOW_CURSOR}${ALT_SCREEN_OFF}`)
+      base.out(`${SHOW_CURSOR}${ALT_SCREEN_OFF}\x1b[?7h`)
       base.close()
     },
   }
