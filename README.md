@@ -160,7 +160,7 @@ GitHub Actions 在推送和 PR 时自动运行。所有需要依赖的 job 都�
 | `docker-image.yml`      | 打 tag 时构建沙箱镜像并推到 GHCR                                                                                                          |
 | `tui-benchmark.yml`     | 相关路径变更时的 TUI 与端到端性能基准                                                                                                     |
 
-CI 只声明 `contents: read`，写权限由需要写的 workflow 单独申请；每个 job 都有 `timeout-minutes`。设计取舍与已知缺口见历史评审 [GITHUB_ENGINEERING_REVIEW_2026-12-14.md](https://github.com/OPQ741/mod-agent/blob/51071b0/docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md)（已移出仓库，链接指向删除前提交）。
+CI 只声明 `contents: read`，写权限由需要写的 workflow 单独申请；每个 job 都有 `timeout-minutes`。
 
 ## 分支与合并策略
 

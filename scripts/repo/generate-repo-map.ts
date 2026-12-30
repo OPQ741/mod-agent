@@ -28,18 +28,18 @@ export const REPO_MAP_PATH = join(root, 'docs', 'development', 'repo-map.md')
 export function buildRepoMapBlocks(facts: RepositoryFacts): Map<string, string> {
   const blocks = new Map<string, string>()
 
-  blocks.set(
-    'counts',
-    `仓库 ${facts.trackedFiles} 个受版本控制的文件，\`src/\` ${facts.src.tsFiles} 个 TS 文件。`,
-  )
+  blocks.set('counts', `仓库 ${facts.trackedFiles} 个受版本控制的文件。`)
 
   blocks.set(
     'root-sizes',
     renderTable(
       ['路径', '实际数量'],
       [
-        ['`src/`', `${facts.src.tsFiles} 个 TS 文件`],
-        ['`tests/`', `${facts.tests.files} 个测试文件（另有 ${facts.tests.fixtures} 个 fixture）`],
+        ['`src/`', `${facts.src.tsFiles} 个 TS 文件 · ${formatNumber(facts.src.lines)} 行`],
+        [
+          '`tests/`',
+          `${facts.tests.files} 个测试文件（另有 ${facts.tests.fixtures} 个 fixture）· ${formatNumber(facts.tests.lines)} 行`,
+        ],
         ['`evals/cases/`', `${facts.evals.cases} 个端到端场景`],
         ['`docs/`', `${facts.docs.pages} 篇正文 · ${facts.docs.publicFiles} 个 \`public/\` 文件`],
         ['`scripts/`', `${facts.scripts.length} 个 \`.ts\` 脚本`],

@@ -2,8 +2,11 @@
 /**
  * 生成 docs/development/codebase-map.md 里的 repo-stats 标记块。
  *
- * 覆盖：头部统计行、§2 顶层目录计数、§3 src/ 各模块计数、§5 层间依赖表与环检测。
- * 块外的人工说明（职责描述、结构债快照、结论）不动。
+ * 覆盖：§3 src/ 各模块计数、§5 层间依赖表与环检测。
+ * 块外的人工说明（职责描述、结论）不动。
+ *
+ * 仓库级与 src/ / tests/ 的文件数、行数统一由 repo-map.md 的根目录速查给出，
+ * 这里不再重复；只保留代码库地图独有的按目录规模与依赖边。
  *
  * 用法：node scripts/repo/generate-codebase-map.ts
  * 平时通过 `pnpm run repo:sync` 调用。
@@ -27,25 +30,6 @@ export const CODEBASE_MAP_PATH = join(root, 'docs', 'development', 'codebase-map
 /** 返回 Map<块名, 不含引用前缀的 markdown 内容>。 */
 export function buildCodebaseMapBlocks(facts: RepositoryFacts): Map<string, string> {
   const blocks = new Map<string, string>()
-
-  blocks.set(
-    'counts',
-    `\`src/\` 共 ${facts.src.tsFiles} 个 TS 文件、${formatNumber(facts.src.lines)} 行；` +
-      `\`tests/\` ${facts.tests.files} 个测试文件（另有 ${facts.tests.fixtures} 个 fixture）、` +
-      `${formatNumber(facts.tests.lines)} 行。`,
-  )
-
-  // 只给 src/ 与 tests/ 的文件数：其余顶层目录归 repo-map 管，不在这里重复；
-  // 也不给非空行——它会随本档自身的生成块长度变化而变化，形成自引用抖动。
-  blocks.set(
-    'top-level',
-    renderTable(
-      ['路径', '文件数'],
-      facts.topLevel
-        .filter((entry) => entry.path === 'src/' || entry.path === 'tests/')
-        .map((entry) => [`\`${entry.path}\``, formatNumber(entry.files)]),
-    ),
-  )
 
   blocks.set(
     'src-modules',

@@ -52,13 +52,6 @@ export interface ModuleFact {
   largest: { path: string; lines: number }
 }
 
-/** 顶层目录组的统计。 */
-export interface TopLevelFact {
-  path: string
-  files: number
-  lines: number
-}
-
 /** 一层的依赖汇总。 */
 export interface LayerDependency {
   layer: string
@@ -77,7 +70,6 @@ export interface RepositoryFacts {
   workflows: string[]
   scripts: ScriptFact[]
   modules: ModuleFact[]
-  topLevel: TopLevelFact[]
   layers: { dependencies: LayerDependency[]; cycles: string[][] }
 }
 
@@ -282,28 +274,6 @@ export function scanRepository(): RepositoryFacts {
       }
     })
 
-  // 顶层目录组（codebase-map §2）
-  const TOP_LEVEL_GROUPS = [
-    'src/',
-    'tests/',
-    'docs/',
-    'evals/',
-    'scripts/',
-    '.github/',
-    '.husky/',
-    '.devcontainer/',
-    '.vscode/',
-    'infra/',
-  ]
-  const topLevel = TOP_LEVEL_GROUPS.map((prefix): TopLevelFact => {
-    const groupFiles = files.filter((f) => f.startsWith(prefix))
-    return {
-      path: prefix,
-      files: groupFiles.length,
-      lines: sumLines(groupFiles),
-    }
-  })
-
   return {
     trackedFiles: files.length,
     src: { tsFiles: srcTsFiles.length, lines: sumLines(srcTsFiles) },
@@ -322,7 +292,6 @@ export function scanRepository(): RepositoryFacts {
       .map((rel): ScriptFact => ({ path: rel, lines: countNonBlankLines(rel) ?? 0 }))
       .sort((a, b) => byPath(a.path, b.path)),
     modules,
-    topLevel,
     layers: scanLayerDependencies(srcTsFiles),
   }
 }
