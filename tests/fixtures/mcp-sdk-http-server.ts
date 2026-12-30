@@ -10,12 +10,14 @@ import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
+import type { Transport, TransportSendOptions } from '@modelcontextprotocol/sdk/shared/transport.js'
+import type { JSONRPCMessage, MessageExtraInfo } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 
 const probeFile = process.env.MCP_PROBE_FILE
 const endpointFile = process.env.MCP_ENDPOINT_FILE
 
-function record(direction, message) {
+function record(direction: string, message: unknown): void {
   if (!probeFile) return
   try {
     appendFileSync(probeFile, `${JSON.stringify({ direction, message })}\n`)
@@ -24,37 +26,36 @@ function record(direction, message) {
   }
 }
 
-function tapTransport(inner) {
+function tapTransport(inner: Transport): Transport {
   return {
     async start() {
       await inner.start()
     },
-    async send(message, options) {
+    async send(message: JSONRPCMessage, options?: TransportSendOptions) {
       record('out', message)
       await inner.send(message, options)
     },
     async close() {
       await inner.close()
     },
-    handleRequest(req, res, body) {
-      return inner.handleRequest(req, res, body)
-    },
-    set onmessage(handler) {
-      inner.onmessage = (message) => {
-        record('in', message)
-        handler(message)
-      }
+    set onmessage(handler: Transport['onmessage']) {
+      inner.onmessage = handler
+        ? (message: JSONRPCMessage, extra?: MessageExtraInfo) => {
+            record('in', message)
+            handler(message, extra)
+          }
+        : undefined
     },
     get onmessage() {
       return inner.onmessage
     },
-    set onclose(handler) {
+    set onclose(handler: Transport['onclose']) {
       inner.onclose = handler
     },
     get onclose() {
       return inner.onclose
     },
-    set onerror(handler) {
+    set onerror(handler: Transport['onerror']) {
       inner.onerror = handler
     },
     get onerror() {
@@ -83,16 +84,16 @@ await server.connect(tapTransport(transport))
 
 const httpServer = createServer((req, res) => {
   let body = ''
-  req.on('data', (chunk) => {
-    body += chunk
+  req.on('data', (chunk: Buffer) => {
+    body += chunk.toString('utf8')
   })
   req.on('end', () => {
-    const parsed = body.length > 0 ? JSON.parse(body) : undefined
+    const parsed: unknown = body.length > 0 ? JSON.parse(body) : undefined
     void transport.handleRequest(req, res, parsed)
   })
 })
 
-await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve))
+await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve))
 const address = httpServer.address()
 const port = typeof address === 'object' && address ? address.port : 0
-writeFileSync(endpointFile, `http://127.0.0.1:${port}/mcp\n`)
+if (endpointFile) writeFileSync(endpointFile, `http://127.0.0.1:${port}/mcp\n`)

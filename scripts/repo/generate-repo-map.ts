@@ -5,7 +5,7 @@
  * 只改标记块内的数据（文件数、脚本清单、workflow 清单、文档集计数），
  * 块外的人工说明不动。块缺失或出现未知块时直接报错，避免静默产出半成品。
  *
- * 用法：node scripts/repo/generate-repo-map.mjs
+ * 用法：node scripts/repo/generate-repo-map.ts
  * 平时通过 `pnpm run repo:sync` 调用。
  */
 
@@ -18,15 +18,15 @@ import {
   formatNumber,
   renderTable,
   resolveMarkdownOptions,
-} from './markdown-blocks.mjs'
-import { ok } from '../lib/term.mjs'
-import { root, scanRepository } from './scan-repository.mjs'
+} from './markdown-blocks.ts'
+import { ok } from '../lib/term.ts'
+import { root, scanRepository, type RepositoryFacts } from './scan-repository.ts'
 
 export const REPO_MAP_PATH = join(root, 'docs', 'development', 'repo-map.md')
 
 /** 返回 Map<块名, 不含引用前缀的 markdown 内容>。 */
-export function buildRepoMapBlocks(facts) {
-  const blocks = new Map()
+export function buildRepoMapBlocks(facts: RepositoryFacts): Map<string, string> {
+  const blocks = new Map<string, string>()
 
   blocks.set(
     'counts',
@@ -45,7 +45,7 @@ export function buildRepoMapBlocks(facts) {
           '`docs/`',
           `${facts.docs.pages} 篇正文 · ${facts.docs.audit} 份档案 · ${facts.docs.publicFiles} 个 \`public/\` 文件`,
         ],
-        ['`scripts/`', `${facts.scripts.length} 个 \`.mjs\` 脚本`],
+        ['`scripts/`', `${facts.scripts.length} 个 \`.ts\` 脚本`],
         ['`.github/workflows/`', `${facts.workflows.length} 个 workflow`],
       ],
     ),
@@ -73,7 +73,7 @@ export function buildRepoMapBlocks(facts) {
 }
 
 /** 生成并写回 docs/development/repo-map.md；返回是否有改动。 */
-export async function syncRepoMap(facts = scanRepository()) {
+export async function syncRepoMap(facts: RepositoryFacts = scanRepository()): Promise<boolean> {
   const options = await resolveMarkdownOptions(REPO_MAP_PATH)
   const text = readFileSync(REPO_MAP_PATH, 'utf8')
   const next = await applyBlocks(text, buildRepoMapBlocks(facts), options)

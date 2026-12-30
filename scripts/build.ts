@@ -3,10 +3,10 @@
  * 打包脚本：把 TypeScript 源码打成**自包含的 ESM 单文件**。
  *
  * 四种模式：
- * - `node scripts/build.mjs`——只打 JS（三个入口，约 20–40s），日常改代码用这条；
- * - `node scripts/build.mjs --types`——只生成 `dist/index.d.ts`；
- * - `node scripts/build.mjs --all`——JS + 类型，CI 与 `prepack` 用这条；
- * - `node scripts/build.mjs --watch`——监听 JS 源码并自动重打三个入口，
+ * - `node scripts/build.ts`——只打 JS（三个入口，约 20–40s），日常改代码用这条；
+ * - `node scripts/build.ts --types`——只生成 `dist/index.d.ts`；
+ * - `node scripts/build.ts --all`——JS + 类型，CI 与 `prepack` 用这条；
+ * - `node scripts/build.ts --watch`——监听 JS 源码并自动重打三个入口，
  *   末尾自检同样会重跑；类型声明不监听（api-extractor 展平太慢），需要时手动跑 `--types`。
  *
  * 为什么把类型拆出去：`.d.ts` 由 api-extractor 展平成单文件，是整个构建里最慢的
@@ -16,7 +16,7 @@
  * 为什么是三个 JS 入口而不是一个：
  * - `dist/cli/main.js` 是可执行入口（`bin`），必须能被 `node` 直接跑；
  * - `dist/index.js` 是包入口（`main` + `exports`），供 SDK 调用方 import；
- * - `dist/cli/tui.js` 只被 `scripts/bench/bench-tui.mjs` 单独引用（TUI 渲染基准）。
+ * - `dist/cli/tui.js` 只被 `scripts/bench/bench-tui.ts` 单独引用（TUI 渲染基准）。
  *
  * 为什么分三次构建而不是一次多入口：Vite/Rollup 的多入口默认会把共享代码抽成
  * chunk，那样 `dist/cli/main.js` 就不再是单文件了。每个入口独立构建，
@@ -39,11 +39,14 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { build } from 'vite'
 import dts from 'vite-plugin-dts'
-import { heading, ok, paint, rule, step } from './lib/term.mjs'
+import { heading, ok, paint, rule, step } from './lib/term.ts'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const dist = path.join(root, 'dist')
-const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8'))
+const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf8')) as {
+  version: string
+  dependencies?: Record<string, string>
+}
 
 const args = new Set(process.argv.slice(2))
 const watchMode = args.has('--watch')
@@ -79,12 +82,38 @@ const external = [
   /^node:/,
 ]
 
-/** 不产出类型声明的入口，只有 SDK 入口需要 `.d.ts`。 */
-const cliTarget = { entry: 'src/cli/main.ts', output: 'cli/main.js' }
-const tuiTarget = { entry: 'src/cli/ui/tui/index.ts', output: 'cli/tui.js' }
-const sdkTarget = { entry: 'src/index.ts', output: 'index.js' }
+/** 一个构建入口：`entry` 是源码入口（相对仓库根），`output` 是 `dist/` 下的产物路径。 */
+interface BuildTarget {
+  entry: string
+  output: string
+}
 
-function viteConfig(target, { declarations = false, watch = false } = {}) {
+interface BundleOptions {
+  declarations?: boolean
+  watch?: boolean
+}
+
+/** Vite/Rollup watcher 在本脚本里用到的最小形状。 */
+interface WatchEvent {
+  code?: string
+  result?: { close?: () => unknown } | null
+  error?: unknown
+}
+
+interface WatchHandle {
+  on(event: 'event', listener: (event: WatchEvent) => void): unknown
+  close?: () => unknown
+}
+
+/** 不产出类型声明的入口，只有 SDK 入口需要 `.d.ts`。 */
+const cliTarget: BuildTarget = { entry: 'src/cli/main.ts', output: 'cli/main.js' }
+const tuiTarget: BuildTarget = { entry: 'src/cli/ui/tui/index.ts', output: 'cli/tui.js' }
+const sdkTarget: BuildTarget = { entry: 'src/index.ts', output: 'index.js' }
+
+function viteConfig(
+  target: BuildTarget,
+  { declarations = false, watch = false }: BundleOptions = {},
+): Record<string, unknown> {
   return {
     configFile: false,
     root,
@@ -148,7 +177,7 @@ function viteConfig(target, { declarations = false, watch = false } = {}) {
   }
 }
 
-async function bundle(target, options = {}) {
+async function bundle(target: BuildTarget, options: BundleOptions = {}): Promise<unknown> {
   return build(viteConfig(target, options))
 }
 
@@ -156,32 +185,34 @@ async function bundle(target, options = {}) {
  * 监听模式：三个入口各自挂一个 Vite/Rollup watcher（输出文件互不重叠），
  * 全部首次构建完成后每次重建再跑一遍 JS 自检。
  */
-async function watchAll() {
+async function watchAll(): Promise<void> {
   console.log(heading('mod-agent', 'watch'))
   console.log(`${paint.dim('  监听 3 个 JS 入口；类型声明需手动跑 pnpm run build:types')}`)
-  const built = new Set()
-  const watchers = []
-  let checkTimer
+  const built = new Set<string>()
+  const watchers: WatchHandle[] = []
+  let checkTimer: ReturnType<typeof setTimeout> | undefined
 
   const scheduleCheck = () => {
     if (built.size < 3) return
     clearTimeout(checkTimer)
-    checkTimer = setTimeout(async () => {
-      try {
-        await checkJs()
-        console.log(`  ${ok(`自检通过 ${paint.dim(new Date().toLocaleTimeString())}`)}`)
-      } catch (err) {
-        console.error(
-          `  ${paint.red('✗')} 自检失败：${err instanceof Error ? err.message : String(err)}`,
-        )
-      }
+    checkTimer = setTimeout(() => {
+      void (async () => {
+        try {
+          await checkJs()
+          console.log(`  ${ok(`自检通过 ${paint.dim(new Date().toLocaleTimeString())}`)}`)
+        } catch (err) {
+          console.error(
+            `  ${paint.red('✗')} 自检失败：${err instanceof Error ? err.message : String(err)}`,
+          )
+        }
+      })()
     }, 300)
   }
 
   for (const target of [cliTarget, sdkTarget, tuiTarget]) {
-    const watcher = await bundle(target, { watch: true })
+    const watcher = (await bundle(target, { watch: true })) as WatchHandle
     watchers.push(watcher)
-    watcher.on('event', (event) => {
+    watcher.on('event', (event: WatchEvent) => {
       if (event.code === 'START') {
         console.log(`  ${step(`打包 ${paint.dim(target.entry)}`)}`)
       } else if (event.code === 'BUNDLE_END') {
@@ -211,7 +242,7 @@ async function watchAll() {
 
 let checksPassed = 0
 
-async function check(condition, message) {
+async function check(condition: unknown, message: string): Promise<void> {
   if (!condition) throw new Error(`构建自检失败：${message}`)
   checksPassed += 1
 }
@@ -256,8 +287,12 @@ async function checkTypes() {
   // 在下游开 skipLibCheck: false 时报 TS2300。工具模块的 schema 常量统一叫 `XxxSchema`，
   // 这条自检是那个约定的守门人。
   const declared = [...types.matchAll(/^declare (?:type|interface|const|class|function) (\w+)/gm)]
-  const seen = new Map()
-  for (const [, name] of declared) seen.set(name, (seen.get(name) ?? 0) + 1)
+  const seen = new Map<string, number>()
+  for (const match of declared) {
+    const name = match[1]
+    if (!name) continue
+    seen.set(name, (seen.get(name) ?? 0) + 1)
+  }
   const duplicated = [...seen].filter(([, count]) => count > 1).map(([name]) => name)
   await check(
     duplicated.length === 0,

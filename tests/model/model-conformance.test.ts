@@ -7,7 +7,7 @@
  * 再和我们拼出来的 JSON 逐字段对比 —— 字段改名、`input_schema` 大小写、
  * `tool_use_id` 拼错这类问题会在升级 SDK 的 PR 里直接失败，而不是等线上 400。
  *
- * 手法与 `tests/fixtures/mcp-sdk-*.mjs` 一致：SDK 接受 `fetch` 注入点，
+ * 手法与 `tests/fixtures/mcp-sdk-*.ts` 一致：SDK 接受 `fetch` 注入点，
  * 请求在进程内被截获，不触碰网络。
  */
 

@@ -13,13 +13,17 @@ import { createInterface } from 'node:readline'
 
 const probeFile = process.env.MCP_PROBE_FILE
 
-function record(message) {
+function record(message: unknown): void {
   if (!probeFile) return
   try {
     appendFileSync(probeFile, `${JSON.stringify(message)}\n`, 'utf8')
   } catch {
     // 探针失败不影响协议本身
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 const tools = [
@@ -35,41 +39,45 @@ const tools = [
 ]
 
 const rl = createInterface({ input: process.stdin })
-rl.on('line', (line) => {
-  let message
+rl.on('line', (line: string) => {
+  let message: unknown
   try {
     message = JSON.parse(line)
   } catch {
     return
   }
   record({ direction: 'in', message })
-  if (!message || typeof message.id !== 'number') return
-  const reply = (result) => {
-    const payload = { jsonrpc: '2.0', id: message.id, result }
+  if (!isRecord(message) || typeof message['id'] !== 'number') return
+  const id = message['id']
+  const reply = (result: unknown): void => {
+    const payload = { jsonrpc: '2.0', id, result }
     record({ direction: 'out', message: payload })
     process.stdout.write(`${JSON.stringify(payload)}\n`)
   }
-  const fail = (code, text) => {
-    const payload = { jsonrpc: '2.0', id: message.id, error: { code, message: text } }
+  const fail = (code: number, text: string): void => {
+    const payload = { jsonrpc: '2.0', id, error: { code, message: text } }
     record({ direction: 'out', message: payload })
     process.stdout.write(`${JSON.stringify(payload)}\n`)
   }
-  if (message.method === 'initialize') {
+  const method = message['method']
+  if (method === 'initialize') {
     return reply({
       protocolVersion: '2024-11-05',
       capabilities: { tools: {} },
       serverInfo: { name: 'mock-mcp', version: '1.0.0' },
     })
   }
-  if (message.method === 'tools/list') return reply({ tools })
-  if (message.method === 'tools/call') {
-    const name = message.params?.name
-    const args = message.params?.arguments ?? {}
+  if (method === 'tools/list') return reply({ tools })
+  if (method === 'tools/call') {
+    const params = isRecord(message['params']) ? message['params'] : {}
+    const name = params['name']
+    const args = isRecord(params['arguments']) ? params['arguments'] : {}
     if (name !== 'echo') return fail(-32602, `unknown tool: ${String(name)}`)
+    const text = args['text']
     return reply({
-      content: [{ type: 'text', text: `ECHO:${String(args.text ?? '')}` }],
+      content: [{ type: 'text', text: `ECHO:${typeof text === 'string' ? text : ''}` }],
       isError: false,
     })
   }
-  return fail(-32601, `unsupported method: ${String(message.method)}`)
+  return fail(-32601, `unsupported method: ${String(method)}`)
 })

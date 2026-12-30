@@ -5,7 +5,7 @@
  * 覆盖：头部统计行、§2 顶层目录计数、§3 src/ 各模块计数、§5 层间依赖表与环检测。
  * 块外的人工说明（职责描述、结构债快照、结论）不动。
  *
- * 用法：node scripts/repo/generate-codebase-map.mjs
+ * 用法：node scripts/repo/generate-codebase-map.ts
  * 平时通过 `pnpm run repo:sync` 调用。
  */
 
@@ -18,15 +18,15 @@ import {
   formatNumber,
   renderTable,
   resolveMarkdownOptions,
-} from './markdown-blocks.mjs'
-import { ok } from '../lib/term.mjs'
-import { root, scanRepository } from './scan-repository.mjs'
+} from './markdown-blocks.ts'
+import { ok } from '../lib/term.ts'
+import { root, scanRepository, type RepositoryFacts } from './scan-repository.ts'
 
 export const CODEBASE_MAP_PATH = join(root, 'docs', 'development', 'codebase-map.md')
 
 /** 返回 Map<块名, 不含引用前缀的 markdown 内容>。 */
-export function buildCodebaseMapBlocks(facts) {
-  const blocks = new Map()
+export function buildCodebaseMapBlocks(facts: RepositoryFacts): Map<string, string> {
+  const blocks = new Map<string, string>()
 
   blocks.set(
     'counts',
@@ -82,7 +82,7 @@ export function buildCodebaseMapBlocks(facts) {
 }
 
 /** 生成并写回 docs/development/codebase-map.md；返回是否有改动。 */
-export async function syncCodebaseMap(facts = scanRepository()) {
+export async function syncCodebaseMap(facts: RepositoryFacts = scanRepository()): Promise<boolean> {
   const options = await resolveMarkdownOptions(CODEBASE_MAP_PATH)
   const text = readFileSync(CODEBASE_MAP_PATH, 'utf8')
   const next = await applyBlocks(text, buildCodebaseMapBlocks(facts), options)

@@ -6,8 +6,39 @@
  * 避免拼写错误静默退化成"跑全量"。
  */
 
-export function parseArgs(argv, spec) {
-  const result = {}
+/** 参数声明：每类列出允许的开关名（kebab-case）。 */
+export interface ArgsSpec {
+  booleans?: readonly string[]
+  lists?: readonly string[]
+  values?: readonly string[]
+}
+
+/** `update-baseline` → `updateBaseline`，与解析结果对象上的键名一致。 */
+type CamelCase<Name extends string> = Name extends `${infer Head}-${infer Tail}`
+  ? `${Head}${Capitalize<CamelCase<Tail>>}`
+  : Name
+
+type FlagsOf<Spec extends ArgsSpec> = Spec['booleans'] extends readonly (infer Name extends
+  string)[]
+  ? { [Key in Name as CamelCase<Key>]: boolean }
+  : object
+
+type ListsOf<Spec extends ArgsSpec> = Spec['lists'] extends readonly (infer Name extends string)[]
+  ? { [Key in Name as CamelCase<Key>]: string[] }
+  : object
+
+type ValuesOf<Spec extends ArgsSpec> = Spec['values'] extends readonly (infer Name extends string)[]
+  ? { [Key in Name as CamelCase<Key>]: string | undefined }
+  : object
+
+/** 解析结果：按 `spec` 声明的名字得到对应的布尔 / 字符串数组 / 可选字符串。 */
+export type ParsedArgs<Spec extends ArgsSpec> = FlagsOf<Spec> & ListsOf<Spec> & ValuesOf<Spec>
+
+export function parseArgs<const Spec extends ArgsSpec>(
+  argv: readonly string[],
+  spec: Spec,
+): ParsedArgs<Spec> {
+  const result: Record<string, boolean | string[] | string | undefined> = {}
   const booleans = spec.booleans ?? []
   const lists = spec.lists ?? []
   const values = spec.values ?? []
@@ -17,7 +48,7 @@ export function parseArgs(argv, spec) {
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i]
-    if (!arg.startsWith('--')) throw new Error(`不支持的参数：${arg}`)
+    if (arg === undefined || !arg.startsWith('--')) throw new Error(`不支持的参数：${String(arg)}`)
     const eq = arg.indexOf('=')
     const name = eq === -1 ? arg.slice(2) : arg.slice(2, eq)
     const inline = eq === -1 ? undefined : arg.slice(eq + 1)
@@ -51,15 +82,17 @@ export function parseArgs(argv, spec) {
         .map((item) => item.trim())
         .filter(Boolean)
       if (items.length === 0) throw new Error(`--${name} 缺少取值`)
-      result[key].push(...items)
+      const bucket = result[key]
+      if (!Array.isArray(bucket)) throw new Error(`内部错误：--${name} 不是列表`)
+      bucket.push(...items)
       continue
     }
     if (value.length === 0) throw new Error(`--${name} 缺少取值`)
     result[key] = value
   }
-  return result
+  return result as unknown as ParsedArgs<Spec>
 }
 
-function camelCase(name) {
-  return name.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())
+function camelCase(name: string): string {
+  return name.replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase())
 }

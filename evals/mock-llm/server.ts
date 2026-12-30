@@ -26,10 +26,10 @@
  * 用于验证网关退避重试。
  *
  * 独立运行（手动调试 CLI 时用，配合 ~/.mod/settings.json 里的 mock 档案）：
- *   node evals/mock-llm/server.mjs --port 8787 --workspace <dir> --key sk-mock-mod-agent-0000
- *   node evals/mock-llm/server.mjs --port 8787 --scenario evals/mock-llm/demo-scenario.json
+ *   node evals/mock-llm/server.ts --port 8787 --workspace <dir> --key sk-mock-mod-agent-0000
+ *   node evals/mock-llm/server.ts --port 8787 --scenario evals/mock-llm/demo-scenario.json
  */
-import http from 'node:http'
+import http, { type IncomingMessage, type ServerResponse } from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
 import process from 'node:process'
@@ -37,60 +37,152 @@ import { fileURLToPath } from 'node:url'
 
 const DEFAULT_KEY = 'sk-mock-mod-agent-0000'
 
+/** 请求体里本服务会读到的字段（来自 CLI 的 OpenAI / Anthropic 请求 JSON）。 */
+export interface MockRequestBody {
+  model?: unknown
+  stream?: unknown
+  messages?: MockChatMessage[]
+  tools?: MockToolSpec[]
+  [key: string]: unknown
+}
+
+export interface MockChatMessage {
+  role?: unknown
+  content?: unknown
+  [key: string]: unknown
+}
+
+export interface MockToolSpec {
+  function?: { name?: string }
+  name?: string
+  input_schema?: unknown
+  [key: string]: unknown
+}
+
+/** 归一化后的剧本 turn。 */
+export type MockTurn =
+  | { kind: 'text'; text: string }
+  | { kind: 'tool_call'; call: { id?: string; name: string; input: Record<string, unknown> } }
+  | { kind: 'error'; status: number; message: string; errorType: string }
+
+/** 归属到某个请求时实际会下发的 turn（错误注入由调用方单独处理）。 */
+export type PlayableTurn = Extract<MockTurn, { kind: 'text' } | { kind: 'tool_call' }>
+
+export interface MockRouteContext {
+  assistantTurns: number
+}
+
+/** 按请求内容分流到不同剧本的规则。 */
+export interface MockRoute {
+  match: (body: MockRequestBody, context: MockRouteContext) => boolean
+  scenario?: unknown
+  turns?: unknown
+  sequential?: boolean
+}
+
+export interface MockServerOptions {
+  apiKey?: string
+  workspace?: string
+  logFile?: string | null
+  scenario?: unknown
+  routes?: MockRoute[]
+}
+
+/** 服务记录的一条请求（`requests` 数组元素，也写进 logFile 的 JSONL）。 */
+export interface MockRequestRecord {
+  seq: number
+  at: string
+  method: string | undefined
+  path: string
+  authOk: boolean
+  headers: Record<string, string | null>
+  body: MockRequestBody
+  lastToolResultText: string
+}
+
+export interface MockServer {
+  requests: MockRequestRecord[]
+  /** 让接下来的 n 个推理请求返回 429（验证重试）。 */
+  failNext(n: number): void
+  listen(port?: number): Promise<{ port: number; url: string }>
+  close(): Promise<void>
+}
+
+interface SseEvent {
+  event?: string
+  data: unknown
+}
+
+function textOf(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value === undefined || value === null) return ''
+  return JSON.stringify(value) ?? ''
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function headerText(value: string | string[] | undefined): string | null {
+  return Array.isArray(value) ? value.join(', ') : (value ?? null)
+}
+
 /** 把 turn 简写归一化成内部形状；形状非法时启动即报错，不等到请求进来才 500。 */
-function normalizeTurn(turn, index) {
-  if (turn === null || typeof turn !== 'object' || Array.isArray(turn)) {
+function normalizeTurn(turn: unknown, index: number): MockTurn {
+  if (!isRecord(turn)) {
     throw new Error(`mock scenario[${index}] must be an object`)
   }
   const type =
-    typeof turn.type === 'string'
-      ? turn.type
-      : typeof turn.text === 'string'
+    typeof turn['type'] === 'string'
+      ? turn['type']
+      : typeof turn['text'] === 'string'
         ? 'text'
-        : typeof turn.tool === 'string' || typeof turn.name === 'string'
+        : typeof turn['tool'] === 'string' || typeof turn['name'] === 'string'
           ? 'tool_call'
           : undefined
 
   if (type === 'text') {
-    const text = turn.text ?? turn.content
+    const text = turn['text'] ?? turn['content']
     if (typeof text !== 'string') throw new Error(`mock scenario[${index}] text turn needs "text"`)
     return { kind: 'text', text }
   }
   if (type === 'tool_call') {
-    const name = turn.tool ?? turn.name
+    const name = turn['tool'] ?? turn['name']
     if (typeof name !== 'string' || name.length === 0) {
       throw new Error(`mock scenario[${index}] tool_call turn needs "tool" or "name"`)
     }
-    const input = turn.input ?? turn.arguments ?? {}
-    if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+    const input = turn['input'] ?? turn['arguments'] ?? {}
+    if (!isRecord(input)) {
       throw new Error(`mock scenario[${index}] tool_call "input" must be an object`)
     }
+    const id = turn['id']
     return {
       kind: 'tool_call',
       call: {
-        ...(typeof turn.id === 'string' && turn.id.length > 0 ? { id: turn.id } : {}),
+        ...(typeof id === 'string' && id.length > 0 ? { id } : {}),
         name,
         input,
       },
     }
   }
   if (type === 'error') {
-    const status = Number.isInteger(turn.status) ? turn.status : 500
+    const status =
+      typeof turn['status'] === 'number' && Number.isInteger(turn['status']) ? turn['status'] : 500
     return {
       kind: 'error',
       status,
-      message: typeof turn.message === 'string' ? turn.message : 'mock injected error',
-      errorType: typeof turn.errorType === 'string' ? turn.errorType : 'server_error',
+      message: typeof turn['message'] === 'string' ? turn['message'] : 'mock injected error',
+      errorType: typeof turn['errorType'] === 'string' ? turn['errorType'] : 'server_error',
     }
   }
   throw new Error(`mock scenario[${index}] has unsupported shape: ${JSON.stringify(turn)}`)
 }
 
-export function startMockServer(options = {}) {
+export function startMockServer(options: MockServerOptions = {}): MockServer {
   const apiKey = options.apiKey ?? DEFAULT_KEY
   const workspace = options.workspace ?? process.cwd()
   const logFile = options.logFile ?? null
-  const scenario = Array.isArray(options.scenario)
+  const scenario: MockTurn[] | null = Array.isArray(options.scenario)
     ? options.scenario.map((turn, index) => normalizeTurn(turn, index))
     : null
   // 可选路由：按请求内容分流到不同剧本（子 Agent 请求、上下文摘要请求等）。
@@ -100,7 +192,7 @@ export function startMockServer(options = {}) {
         if (!route || typeof route.match !== 'function') {
           throw new Error(`mock routes[${index}] needs a match(body) function`)
         }
-        const turns = Array.isArray(route.scenario) ? route.scenario : route.turns
+        const turns: unknown = Array.isArray(route.scenario) ? route.scenario : route.turns
         if (!Array.isArray(turns) || turns.length === 0) {
           throw new Error(`mock routes[${index}] needs a non-empty scenario/turns array`)
         }
@@ -114,12 +206,11 @@ export function startMockServer(options = {}) {
     : []
   const targetFile = path.join(workspace, 'src', 'math.js')
 
-  /** @type {Array<Record<string, unknown>>} */
-  const requests = []
+  const requests: MockRequestRecord[] = []
   let seq = 0
   let failNext = 0
 
-  function record(entry) {
+  function record(entry: MockRequestRecord): void {
     requests.push(entry)
     if (logFile) {
       fs.mkdirSync(path.dirname(logFile), { recursive: true })
@@ -127,7 +218,7 @@ export function startMockServer(options = {}) {
     }
   }
 
-  function readTarget() {
+  function readTarget(): string {
     try {
       return fs.readFileSync(targetFile, 'utf8')
     } catch {
@@ -136,8 +227,9 @@ export function startMockServer(options = {}) {
   }
 
   /** 从剧本里按 assistant 轮次取 turn：超出后重复最后一个（方便测预算/循环）。 */
-  function materializeTurn(turns, assistantTurns) {
+  function materializeTurn(turns: readonly MockTurn[], assistantTurns: number): MockTurn {
     const turn = turns[Math.min(assistantTurns, turns.length - 1)]
+    if (!turn) throw new Error('mock scenario is empty')
     if (turn.kind === 'tool_call') {
       return {
         kind: 'tool_call',
@@ -151,7 +243,7 @@ export function startMockServer(options = {}) {
     return turn
   }
 
-  function planTurn(body) {
+  function planTurn(body: MockRequestBody): MockTurn {
     const messages = Array.isArray(body.messages) ? body.messages : []
     const assistantTurns = messages.filter((m) => m?.role === 'assistant').length
 
@@ -196,23 +288,24 @@ export function startMockServer(options = {}) {
   }
 
   /** 把字符串切成若干片，模拟增量下发（工具参数按片到达）。 */
-  function splitPieces(str, n) {
+  function splitPieces(str: string, n: number): string[] {
     const size = Math.max(1, Math.ceil(str.length / n))
-    const pieces = []
+    const pieces: string[] = []
     for (let i = 0; i < str.length; i += size) pieces.push(str.slice(i, i + size))
     return pieces.length > 0 ? pieces : ['']
   }
 
-  function estimateTokens(str) {
+  function estimateTokens(str: unknown): number {
     return Math.max(1, Math.ceil(String(str).length / 4))
   }
 
   /** 取请求里最后一条 tool_result 的文本：用于断言工具结果确实回灌给了模型。 */
-  function lastToolResultText(protocol, body) {
+  function lastToolResultText(protocol: 'openai' | 'anthropic', body: MockRequestBody): string {
     const messages = Array.isArray(body.messages) ? body.messages : []
     if (protocol === 'openai') {
       for (let i = messages.length - 1; i >= 0; i -= 1) {
-        if (messages[i]?.role === 'tool') return String(messages[i].content ?? '')
+        const message = messages[i]
+        if (message?.role === 'tool') return textOf(message.content)
       }
       return ''
     }
@@ -220,8 +313,9 @@ export function startMockServer(options = {}) {
       const content = messages[i]?.content
       if (Array.isArray(content)) {
         for (const block of content) {
-          if (block?.type === 'tool_result') {
-            return typeof block.content === 'string' ? block.content : JSON.stringify(block.content)
+          if (isRecord(block) && block['type'] === 'tool_result') {
+            const blockContent = block['content']
+            return typeof blockContent === 'string' ? blockContent : JSON.stringify(blockContent)
           }
         }
       }
@@ -231,7 +325,7 @@ export function startMockServer(options = {}) {
 
   /* ----------------------------- OpenAI 协议 ----------------------------- */
 
-  function openaiUsage(bodyStr, completionStr) {
+  function openaiUsage(bodyStr: string, completionStr: string): Record<string, number> {
     const prompt = estimateTokens(bodyStr)
     const completion = estimateTokens(completionStr)
     return {
@@ -241,7 +335,12 @@ export function startMockServer(options = {}) {
     }
   }
 
-  function openaiNonStream(turn, bodyStr, model, id) {
+  function openaiNonStream(
+    turn: PlayableTurn,
+    bodyStr: string,
+    model: string,
+    id: string,
+  ): unknown {
     if (turn.kind === 'text') {
       return {
         id,
@@ -281,17 +380,22 @@ export function startMockServer(options = {}) {
     }
   }
 
-  function openaiStreamEvents(turn, bodyStr, model, id) {
+  function openaiStreamEvents(
+    turn: PlayableTurn,
+    bodyStr: string,
+    model: string,
+    id: string,
+  ): SseEvent[] {
     const created = Math.floor(Date.now() / 1000)
-    const chunk = (delta, finish = null) => ({
+    const chunk = (delta: Record<string, unknown>, finish: string | null = null): unknown => ({
       id,
       object: 'chat.completion.chunk',
       created,
       model,
       choices: [{ index: 0, delta, finish_reason: finish }],
     })
-    const events = []
-    let completionStr
+    const events: SseEvent[] = []
+    let completionStr: string
     if (turn.kind === 'text') {
       completionStr = turn.text
       events.push({ data: chunk({ role: 'assistant', content: '' }) })
@@ -335,14 +439,19 @@ export function startMockServer(options = {}) {
 
   /* --------------------------- Anthropic 协议 --------------------------- */
 
-  function anthropicUsage(bodyStr, completionStr) {
+  function anthropicUsage(bodyStr: string, completionStr: string): Record<string, number> {
     return {
       input_tokens: estimateTokens(bodyStr),
       output_tokens: estimateTokens(completionStr),
     }
   }
 
-  function anthropicNonStream(turn, bodyStr, model, id) {
+  function anthropicNonStream(
+    turn: PlayableTurn,
+    bodyStr: string,
+    model: string,
+    id: string,
+  ): unknown {
     if (turn.kind === 'text') {
       return {
         id,
@@ -370,8 +479,13 @@ export function startMockServer(options = {}) {
     }
   }
 
-  function anthropicStreamEvents(turn, bodyStr, model, id) {
-    const events = []
+  function anthropicStreamEvents(
+    turn: PlayableTurn,
+    bodyStr: string,
+    model: string,
+    id: string,
+  ): SseEvent[] {
+    const events: SseEvent[] = []
     events.push({
       event: 'message_start',
       data: {
@@ -454,7 +568,7 @@ export function startMockServer(options = {}) {
 
   /* ------------------------------- HTTP ------------------------------- */
 
-  function sendJson(res, status, payload) {
+  function sendJson(res: ServerResponse, status: number, payload: unknown): void {
     const text = JSON.stringify(payload)
     res.writeHead(status, {
       'content-type': 'application/json; charset=utf-8',
@@ -463,7 +577,7 @@ export function startMockServer(options = {}) {
     res.end(text)
   }
 
-  function sendSse(res, events) {
+  function sendSse(res: ServerResponse, events: readonly SseEvent[]): void {
     res.writeHead(200, {
       'content-type': 'text/event-stream; charset=utf-8',
       'cache-control': 'no-cache',
@@ -476,16 +590,16 @@ export function startMockServer(options = {}) {
     res.end()
   }
 
-  const server = http.createServer((req, res) => {
+  const server = http.createServer((req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
-    const chunks = []
-    req.on('data', (c) => chunks.push(c))
+    const chunks: Buffer[] = []
+    req.on('data', (c: Buffer) => chunks.push(c))
     req.on('end', () => {
       const raw = Buffer.concat(chunks).toString('utf8')
-      let body = {}
+      let body: MockRequestBody = {}
       if (raw.length > 0) {
         try {
-          body = JSON.parse(raw)
+          body = JSON.parse(raw) as MockRequestBody
         } catch {
           sendJson(res, 400, { error: { message: 'invalid JSON body' } })
           return
@@ -507,8 +621,8 @@ export function startMockServer(options = {}) {
         headers: {
           authorization: req.headers.authorization ? 'Bearer ***' : null,
           'x-api-key': req.headers['x-api-key'] ? '***' : null,
-          'anthropic-version': req.headers['anthropic-version'] ?? null,
-          'content-type': req.headers['content-type'] ?? null,
+          'anthropic-version': headerText(req.headers['anthropic-version']),
+          'content-type': headerText(req.headers['content-type']),
         },
         body,
         lastToolResultText: lastToolResultText(isAnthropic ? 'anthropic' : 'openai', body).slice(
@@ -530,7 +644,7 @@ export function startMockServer(options = {}) {
 
       if (req.method !== 'POST' || (!isOpenAI && !isAnthropic)) {
         sendJson(res, 404, {
-          error: { message: `no mock route for ${req.method} ${url.pathname}` },
+          error: { message: `no mock route for ${String(req.method)} ${url.pathname}` },
         })
         return
       }
@@ -581,10 +695,10 @@ export function startMockServer(options = {}) {
   return {
     requests,
     /** 让接下来的 n 个推理请求返回 429（验证重试）。 */
-    failNext(n) {
+    failNext(n: number): void {
       failNext = n
     },
-    listen(port = 0) {
+    listen(port = 0): Promise<{ port: number; url: string }> {
       return new Promise((resolve, reject) => {
         server.once('error', reject)
         server.listen(port, '127.0.0.1', () => {
@@ -594,7 +708,7 @@ export function startMockServer(options = {}) {
         })
       })
     },
-    close() {
+    close(): Promise<void> {
       return new Promise((resolve) => {
         server.close(() => resolve())
         // 不等待 keep-alive 连接自然过期，否则每个场景收尾要多等数秒
@@ -607,10 +721,10 @@ export function startMockServer(options = {}) {
 /* --------------------------- 独立运行入口 --------------------------- */
 
 /** 独立运行的剧本文件里可以写 `{{root}}`，启动时替换成 `--workspace` 的绝对路径。 */
-function replaceRootPlaceholder(value, workspace) {
+function replaceRootPlaceholder(value: unknown, workspace: string): unknown {
   if (typeof value === 'string') return value.split('{{root}}').join(workspace)
   if (Array.isArray(value)) return value.map((item) => replaceRootPlaceholder(item, workspace))
-  if (value !== null && typeof value === 'object') {
+  if (isRecord(value)) {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [key, replaceRootPlaceholder(item, workspace)]),
     )
@@ -621,19 +735,24 @@ function replaceRootPlaceholder(value, workspace) {
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
 if (isMain) {
   const args = process.argv.slice(2)
-  const getArg = (name, fallback) => {
+  const getArg = (name: string, fallback: string | null): string | null => {
     const i = args.indexOf(name)
-    return i >= 0 && args[i + 1] ? args[i + 1] : fallback
+    const value = i >= 0 ? args[i + 1] : undefined
+    return value !== undefined && value.length > 0 ? value : fallback
   }
-  const port = Number(getArg('--port', '8787'))
-  const workspace = getArg('--workspace', process.cwd())
-  const apiKey = getArg('--key', process.env.MOCK_API_KEY ?? DEFAULT_KEY)
+  const port = Number(getArg('--port', '8787') ?? '8787')
+  const workspace = getArg('--workspace', process.cwd()) ?? process.cwd()
+  const apiKey = getArg('--key', process.env['MOCK_API_KEY'] ?? DEFAULT_KEY) ?? DEFAULT_KEY
   const logFile = getArg('--log', null)
   const scenarioFile = getArg('--scenario', null)
-  let scenario
+  let scenario: unknown
   if (scenarioFile) {
-    const parsed = JSON.parse(fs.readFileSync(scenarioFile, 'utf8'))
-    const turns = Array.isArray(parsed) ? parsed : parsed?.turns
+    const parsed = JSON.parse(fs.readFileSync(scenarioFile, 'utf8')) as unknown
+    const turns = Array.isArray(parsed)
+      ? parsed
+      : isRecord(parsed) && Array.isArray(parsed['turns'])
+        ? parsed['turns']
+        : null
     if (!Array.isArray(turns) || turns.length === 0) {
       throw new Error(`${scenarioFile} 必须是 turn 数组，或 { "turns": [...] }`)
     }

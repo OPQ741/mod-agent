@@ -37,7 +37,7 @@ when: 任务落在本仓库的 src/、tests/、docs/、scripts/ 或根配置上
 ## 4. 已踩过的坑
 
 - **zod schema 与导出类型同名**：写 `const FooSchema` + `export type Foo`，同名会让 api-extractor 展开成两条 `declare`，下游 `skipLibCheck: false` 直接 TS2300。
-- **不要在源码里用 `import.meta.url` 找 `package.json`**：打包后入口层级变了，写法静默降级。版本号走 `scripts/build.mjs` 的 `define` 注入。
+- **不要在源码里用 `import.meta.url` 找 `package.json`**：打包后入口层级变了，写法静默降级。版本号走 `scripts/build.ts` 的 `define` 注入。
 - **不要用 `NODE_OPTIONS=--enable-source-maps`**：它会传给本 CLI 派生的每个子进程（命令执行、沙箱、测试）。
 - **`exactOptionalPropertyTypes` 开着**：接口写 `?: T`，不要写 `?: T | undefined`；"没有值"用条件展开折叠。
 - **新增事件三件套**：`TASK_EVENT_TYPES`、`TaskEventPayloads`、至少一个发送点，`tests/shared/event-contract.test.ts` 双向校验。

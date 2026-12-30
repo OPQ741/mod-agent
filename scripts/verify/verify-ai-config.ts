@@ -19,19 +19,22 @@
  * 5. 入口文件里引用的 `pnpm run xxx` 必须存在于 package.json，且不许再出现 `npm run`；
  * 6. `lint` 汇总包含 `lint:ai`，且指向本文件。
  *
- * 用法：node scripts/verify/verify-ai-config.mjs
+ * 用法：node scripts/verify/verify-ai-config.ts
  * 退出码：存在漂移时为 1。
  */
 
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ok, paint } from '../lib/term.mjs'
+import { ok, paint } from '../lib/term.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
-const scripts = pkg.scripts ?? {}
-const problems = []
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { scripts?: unknown }
+const scripts: Record<string, unknown> =
+  typeof pkg.scripts === 'object' && pkg.scripts !== null && !Array.isArray(pkg.scripts)
+    ? (pkg.scripts as Record<string, unknown>)
+    : {}
+const problems: string[] = []
 
 const CLAUDE_MAX_LINES = 40
 const POINTER_MAX_LINES = 20
@@ -39,10 +42,12 @@ const SKILL_MAX_CHARS = 20_000
 // 这些字符串只应出现在 AGENTS.md 的正文里；出现在指针文件里说明有人在复制手册
 const HANDBOOK_SENTINELS = ['任务→入口对照', '硬性边界', '代码阶段的硬约束']
 
-const rel = (p) => relative(root, p).replaceAll('\\', '/')
-const fail = (message) => problems.push(message)
+const rel = (p: string): string => relative(root, p).replaceAll('\\', '/')
+const fail = (message: string): void => {
+  problems.push(message)
+}
 
-function readIfFile(path) {
+function readIfFile(path: string): string | undefined {
   try {
     return readFileSync(path, 'utf8')
   } catch {
@@ -50,7 +55,7 @@ function readIfFile(path) {
   }
 }
 
-function listDirs(path) {
+function listDirs(path: string): string[] {
   try {
     return readdirSync(path, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() || entry.isSymbolicLink())
@@ -62,8 +67,8 @@ function listDirs(path) {
 }
 
 /** 收集目录下所有 Markdown 文件（递归，跳过 node_modules）。 */
-function collectMarkdown(dir) {
-  const found = []
+function collectMarkdown(dir: string): string[] {
+  const found: string[] = []
   if (!existsSync(dir)) return found
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     if (entry.name === 'node_modules') continue
@@ -75,7 +80,7 @@ function collectMarkdown(dir) {
 }
 
 /** 围栏代码块里的命令是示例，不参与"命令是否存在"的校验。 */
-const stripFencedBlocks = (text) => text.replace(/```[\s\S]*?```/g, '\n')
+const stripFencedBlocks = (text: string): string => text.replace(/```[\s\S]*?```/g, '\n')
 
 // ---- 1. 入口齐全 ----
 const agentsPath = join(root, 'AGENTS.md')
@@ -84,11 +89,12 @@ const agentSkillsDir = join(root, '.agents', 'skills')
 const claudeSkillsDir = join(root, '.claude', 'skills')
 
 if (!existsSync(agentsPath)) fail('缺少 AGENTS.md：所有工具的正文事实源都是它')
-for (const [path, hint] of [
+const REQUIRED_ENTRIES: ReadonlyArray<readonly [string, string]> = [
   [claudePath, 'Claude Code 只读根目录的 CLAUDE.md'],
   [agentSkillsDir, '团队技能正文应该放在 .agents/skills/<name>/SKILL.md'],
   [claudeSkillsDir, 'Claude Code 的技能入口是 .claude/skills'],
-]) {
+]
+for (const [path, hint] of REQUIRED_ENTRIES) {
   if (!existsSync(path)) fail(`缺少 ${rel(path)}：${hint}`)
 }
 
@@ -129,7 +135,8 @@ for (const name of skillNames) {
     fail(`${rel(skillPath)} 缺少 frontmatter（--- name: ... / description: ... ---）`)
     continue
   }
-  const field = (key) => new RegExp(`^${key}:\\s*(.+)$`, 'm').exec(frontmatter[1])?.[1]?.trim()
+  const field = (key: string): string | undefined =>
+    new RegExp(`^${key}:\\s*(.+)$`, 'm').exec(frontmatter[1] ?? '')?.[1]?.trim()
   const skillName = field('name')
   const description = field('description')
   if (skillName !== name) {
@@ -205,7 +212,7 @@ for (const file of entryFiles) {
   if (text === undefined) continue
   const body = stripFencedBlocks(text)
   for (const match of body.matchAll(/\bpnpm run ([\w:-]+)/g)) {
-    const scriptName = match[1]
+    const scriptName = match[1] ?? ''
     if (!(scriptName in scripts)) {
       fail(`${rel(file)} 引用了 \`pnpm run ${scriptName}\`，但 package.json 里没有这个脚本`)
     }
@@ -216,8 +223,8 @@ for (const file of entryFiles) {
 }
 
 // ---- 6. lint 汇总必须包含 lint:ai ----
-if (scripts['lint:ai'] !== 'node scripts/verify/verify-ai-config.mjs') {
-  fail('package.json 的 lint:ai 必须指向 scripts/verify/verify-ai-config.mjs')
+if (scripts['lint:ai'] !== 'node scripts/verify/verify-ai-config.ts') {
+  fail('package.json 的 lint:ai 必须指向 scripts/verify/verify-ai-config.ts')
 }
 if (typeof scripts.lint !== 'string' || !scripts.lint.includes('lint:ai')) {
   fail('lint 汇总脚本没有包含 lint:ai：新增校验不挂进 lint 就等于没有')

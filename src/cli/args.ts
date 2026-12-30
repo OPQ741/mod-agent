@@ -217,7 +217,7 @@ export function isCommanderError(err: unknown): err is { exitCode: number; code:
 }
 
 /**
- * 版本号由构建期注入（`scripts/build.mjs` 读 `package.json` 的 version），
+ * 版本号由构建期注入（`scripts/build.ts` 读 `package.json` 的 version），
  * 读取逻辑统一在 `shared/version.ts`（运行时指纹 `task.environment` 也用它）。
  */
 export function readVersion(): string {

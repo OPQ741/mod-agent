@@ -5,7 +5,7 @@ import js from '@eslint/js'
 import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
-import { boundaryConfigs } from './scripts/eslint/boundaries.mjs'
+import { boundaryConfigs } from './scripts/eslint/boundaries.ts'
 
 export default tseslint.config(
   // 全局忽略（与 .gitignore / .prettierignore 保持一致）
@@ -30,12 +30,12 @@ export default tseslint.config(
    *
    * 之前的配置只跑 `recommended`（纯语法规则），像 `no-floating-promises` 这类
    * 需要类型信息的规则一条都没生效。代价是 lint 必须能读到 tsconfig：
-   * 下面只对 TS 文件接入 `projectService`，`.mjs` / `.cjs` 脚本不在 tsconfig 的
-   * include 里，仍按纯语法规则检查。
+   * `src/`、`scripts/`、`evals/`、`tests/` 的 TS 文件都在 tsconfig 的 include 里，
+   * 只有根配置文件（`.mjs` / `.cjs`）不在，仍按纯语法规则检查。
    */
   ...tseslint.configs.recommendedTypeChecked,
 
-  // 脚本、配置、测试 fixture（不在 tsconfig 里）：关掉所有类型规则，避免解析报错
+  // 根配置文件等 JS 文件（不在 tsconfig 里）：关掉所有类型规则，避免解析报错
   {
     files: ['**/*.{js,mjs,cjs}'],
     ...tseslint.configs.disableTypeChecked,
@@ -140,7 +140,7 @@ export default tseslint.config(
   /**
    * 分层边界：谁不能依赖谁。
    *
-   * 规则表在 `scripts/eslint/boundaries.mjs` —— 13 个目录各一组 `no-restricted-imports`，
+   * 规则表在 `scripts/eslint/boundaries.ts` —— 13 个目录各一组 `no-restricted-imports`，
    * 平铺在 config 里会让这个文件涨到 400 行，反而看不出规则本身。
    * 方向依据见 `docs/codebase-map.md` §5；改规则先改那张表，再跑 `pnpm run lint:eslint`。
    */

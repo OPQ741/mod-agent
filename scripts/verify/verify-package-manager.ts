@@ -11,7 +11,7 @@
  *
  * 用法：
  *   - 由 `package.json` 的 `preinstall` 自动调用，不需要手动跑；
- *   - 直接 `node scripts/verify/verify-package-manager.mjs` 只做静态检查（锁文件与 packageManager 字段）。
+ *   - 直接 `node scripts/verify/verify-package-manager.ts` 只做静态检查（锁文件与 packageManager 字段）。
  *
  * 逃生阀：`MOD_AGENT_ALLOW_FOREIGN_PM=1`。只在迁移排查、紧急发布这类场景用，
  * 用完之后要补一次 `pnpm install` 把锁文件拉回正轨。
@@ -29,10 +29,10 @@ const userAgent = process.env['npm_config_user_agent'] ?? ''
 const agentName = /^([^\s/]+)\//.exec(userAgent)?.[1] ?? ''
 const bypassed = process.env['MOD_AGENT_ALLOW_FOREIGN_PM'] === '1'
 
-const problems = []
+const problems: string[] = []
 
 // ---- 1. 包管理器身份 ----
-// 直接 `node scripts/verify/verify-package-manager.mjs` 时 userAgent 为空：这不是包管理器调用，
+// 直接 `node scripts/verify/verify-package-manager.ts` 时 userAgent 为空：这不是包管理器调用，
 // 只做下面的静态检查，不判身份。
 if (agentName && agentName !== 'pnpm') {
   problems.push(
@@ -51,7 +51,9 @@ for (const name of FOREIGN_LOCKFILES) {
 }
 
 // ---- 3. packageManager 字段必须声明 pnpm ----
-const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as {
+  packageManager?: unknown
+}
 if (typeof pkg.packageManager !== 'string' || !pkg.packageManager.startsWith('pnpm@')) {
   problems.push(
     `package.json 的 packageManager 为 ${String(pkg.packageManager)}，期望形如 pnpm@<版本>：` +

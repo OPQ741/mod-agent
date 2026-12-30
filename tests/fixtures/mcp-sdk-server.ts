@@ -12,11 +12,13 @@
 import { appendFileSync } from 'node:fs'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
+import type { Transport, TransportSendOptions } from '@modelcontextprotocol/sdk/shared/transport.js'
+import type { JSONRPCMessage, MessageExtraInfo } from '@modelcontextprotocol/sdk/types.js'
 import { z } from 'zod'
 
 const probeFile = process.env.MCP_PROBE_FILE
 
-function record(direction, message) {
+function record(direction: string, message: unknown): void {
   if (!probeFile) return
   try {
     appendFileSync(probeFile, `${JSON.stringify({ direction, message })}\n`)
@@ -26,34 +28,36 @@ function record(direction, message) {
 }
 
 /** 透明的 tap：转发一切，只在两个方向上记账。 */
-function tapTransport(inner) {
+function tapTransport(inner: Transport): Transport {
   return {
     async start() {
       await inner.start()
     },
-    async send(message, options) {
+    async send(message: JSONRPCMessage, options?: TransportSendOptions) {
       record('out', message)
       await inner.send(message, options)
     },
     async close() {
       await inner.close()
     },
-    set onmessage(handler) {
-      inner.onmessage = (message) => {
-        record('in', message)
-        handler(message)
-      }
+    set onmessage(handler: Transport['onmessage']) {
+      inner.onmessage = handler
+        ? (message: JSONRPCMessage, extra?: MessageExtraInfo) => {
+            record('in', message)
+            handler(message, extra)
+          }
+        : undefined
     },
     get onmessage() {
       return inner.onmessage
     },
-    set onclose(handler) {
+    set onclose(handler: Transport['onclose']) {
       inner.onclose = handler
     },
     get onclose() {
       return inner.onclose
     },
-    set onerror(handler) {
+    set onerror(handler: Transport['onerror']) {
       inner.onerror = handler
     },
     get onerror() {

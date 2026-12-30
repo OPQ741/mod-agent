@@ -10,8 +10,8 @@ on:
       - 'src/tools/**'
       - 'src/context/**'
       - 'tests/cli/tui.test.ts'
-      - 'scripts/bench/bench-tui.mjs'
-      - 'scripts/bench/bench-agent.mjs'
+      - 'scripts/bench/bench-tui.ts'
+      - 'scripts/bench/bench-agent.ts'
       - 'package.json'
       - 'pnpm-lock.yaml'
       - '.github/workflows/tui-benchmark.yml'
@@ -37,14 +37,14 @@ jobs:
           TUI_BENCH_EVENTS: '100000'
         run: |
           pnpm run build
-          node scripts/bench/bench-tui.mjs > tui-benchmark.json
+          node scripts/bench/bench-tui.ts > tui-benchmark.json
           cat tui-benchmark.json
       - name: Run end-to-end Agent benchmark
         env:
           AGENT_BENCH_FILES: '1000'
           AGENT_BENCH_READS: '30'
           AGENT_BENCH_RUNS: '3'
-        run: node scripts/bench/bench-agent.mjs > agent-benchmark.json
+        run: node scripts/bench/bench-agent.ts > agent-benchmark.json
       - name: Preserve benchmark results
         uses: actions/upload-artifact@v4
         with:

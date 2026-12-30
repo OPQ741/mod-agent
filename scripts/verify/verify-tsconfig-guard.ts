@@ -14,7 +14,7 @@
  * 3. 这四个目录下的每个 .ts/.mts/.cts 文件都真的进了编译列表 ——
  *    防止有人用 `exclude` 或改 include 把某个文件"排除在检查之外"。
  *
- * 用法：node scripts/verify/verify-tsconfig-guard.mjs
+ * 用法：node scripts/verify/verify-tsconfig-guard.ts
  * 退出码：任一检查不通过时为 1。
  */
 
@@ -23,7 +23,7 @@ import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import ts from 'typescript'
-import { ok, paint } from '../lib/term.mjs'
+import { ok, paint } from '../lib/term.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const configPath = join(root, 'tsconfig.json')
@@ -34,7 +34,7 @@ const configPath = join(root, 'tsconfig.json')
  * `true` / `false` 是"必须等于这个值"；`undefined` 表示 tsconfig 里没写时
  * 也接受（TypeScript 的默认值就是该语义）。
  */
-const REQUIRED_OPTIONS = [
+const REQUIRED_OPTIONS: ReadonlyArray<readonly [keyof ts.CompilerOptions, unknown]> = [
   ['strict', true],
   ['noUncheckedIndexedAccess', true],
   ['noImplicitOverride', true],
@@ -54,18 +54,21 @@ const REQUIRED_OPTIONS = [
   ['forceConsistentCasingInFileNames', true],
   // 全屏 TUI 用 React Ink（JSX）渲染；JSX 变换必须保持自动运行时，别退回 classic（需要 React 全局）。
   ['jsx', ts.JsxEmit.ReactJSX],
+  // scripts/ 与 evals/ 由 Node 原生 type stripping 直接运行，相对导入必须写显式 `.ts`
+  // 扩展名；没有这个选项 tsc 会对每条 `.ts` 导入报 TS5097，于是有人干脆把它关掉或改回 `.mjs`。
+  ['allowImportingTsExtensions', true],
 ]
 
 /** 必须被类型检查覆盖的目录（相对仓库根）。 */
 const REQUIRED_DIRS = ['src', 'tests', 'evals', 'scripts']
 
-function fail(message) {
+function fail(message: string): void {
   console.error(`\n${paint.red('✗')} ${message}`)
   process.exitCode = 1
 }
 
-function collectTsFiles(dir) {
-  const out = []
+function collectTsFiles(dir: string): string[] {
+  const out: string[] = []
   for (const name of readdirSync(dir)) {
     const full = join(dir, name)
     const stat = statSync(full)
@@ -76,7 +79,7 @@ function collectTsFiles(dir) {
 }
 
 // ---- 1. 读取并解析 tsconfig（走 TypeScript 自己的解析器，兼容注释与 extends）----
-const readResult = ts.readConfigFile(configPath, ts.sys.readFile)
+const readResult = ts.readConfigFile(configPath, (file) => ts.sys.readFile(file))
 if (readResult.error) {
   console.error(paint.red(ts.flattenDiagnosticMessageText(readResult.error.messageText, '\n')))
   process.exit(1)
@@ -103,7 +106,7 @@ for (const [option, expected] of REQUIRED_OPTIONS) {
 const included = new Set(parsed.fileNames.map((file) => resolve(file)))
 for (const dir of REQUIRED_DIRS) {
   const dirPath = join(root, dir)
-  let files
+  let files: string[]
   try {
     files = collectTsFiles(dirPath)
   } catch {

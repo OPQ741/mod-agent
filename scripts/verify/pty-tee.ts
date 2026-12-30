@@ -9,22 +9,30 @@
  */
 import fs from 'node:fs'
 
+type WriteCallback = (error?: Error | null) => void
+
 const target = process.env.MOD_AGENT_PTY_TEE
 const entry = process.argv[1] || ''
 if (target && /[\\/]dist[\\/]cli[\\/]main\.js$/.test(entry)) {
   const original = process.stdout.write.bind(process.stdout)
-  process.stdout.write = function patchedWrite(chunk, encoding, callback) {
+  const patchedWrite = function patchedWrite(
+    chunk: string | Uint8Array,
+    encodingOrCallback?: BufferEncoding | WriteCallback,
+    callback?: WriteCallback,
+  ): boolean {
     try {
       if (typeof chunk === 'string') fs.appendFileSync(target, chunk, 'utf8')
-      else if (chunk) fs.appendFileSync(target, Buffer.from(chunk))
+      else fs.appendFileSync(target, Buffer.from(chunk))
     } catch {
       // tee 只服务验证报告，不能因为写盘失败打断被测 CLI。
     }
-    return original(chunk, encoding, callback)
+    if (typeof encodingOrCallback === 'function') return original(chunk, encodingOrCallback)
+    return original(chunk, encodingOrCallback, callback)
   }
+  process.stdout.write = patchedWrite
   const exitMarker = process.env.MOD_AGENT_PTY_EXIT_MARKER
   if (exitMarker) {
-    process.on('exit', (code) => {
+    process.on('exit', (code: number) => {
       try {
         fs.writeFileSync(exitMarker, `exit ${code}\n`, 'utf8')
       } catch {

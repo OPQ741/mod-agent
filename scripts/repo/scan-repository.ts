@@ -8,8 +8,8 @@
  * - 输出不含时间戳、commit SHA 等每次运行都会变的值，保证可重复、可逐字节比对。
  * - 行数统一计「非空行」（split 后去掉 trim 为空的行），与 codebase-map 原有口径一致。
  *
- * 用法：node scripts/repo/scan-repository.mjs（打印 JSON 摘要，便于排查）
- * 平时由 generate-*.mjs 与 verify-repo-docs.mjs 导入使用。
+ * 用法：node scripts/repo/scan-repository.ts（打印 JSON 摘要，便于排查）
+ * 平时由 generate-*.ts 与 verify-repo-docs.ts 导入使用。
  */
 
 import { execFileSync } from 'node:child_process'
@@ -37,7 +37,51 @@ const TEXT_EXTENSIONS = new Set([
   '.sh',
 ])
 
-const isTextFile = (path) => {
+/** `scripts/` 下的一个脚本及其非空行数。 */
+export interface ScriptFact {
+  path: string
+  lines: number
+}
+
+/** `src/` 一个顶层模块的统计。 */
+export interface ModuleFact {
+  name: string
+  label: string
+  files: number
+  lines: number
+  largest: { path: string; lines: number }
+}
+
+/** 顶层目录组的统计。 */
+export interface TopLevelFact {
+  path: string
+  files: number
+  lines: number
+}
+
+/** 一层的依赖汇总。 */
+export interface LayerDependency {
+  layer: string
+  deps: string[]
+  targetModules: number
+  dependedBy: number
+}
+
+/** `scanRepository()` 的完整返回值（repo-map / codebase-map 生成块的事实来源）。 */
+export interface RepositoryFacts {
+  trackedFiles: number
+  src: { tsFiles: number; lines: number }
+  tests: { files: number; fixtures: number; lines: number }
+  docs: { pages: number; audit: number; publicFiles: number }
+  evals: { cases: number }
+  workflows: string[]
+  scripts: ScriptFact[]
+  modules: ModuleFact[]
+  topLevel: TopLevelFact[]
+  layers: { dependencies: LayerDependency[]; cycles: string[][] }
+}
+
+const isTextFile = (path: string): boolean => {
   const base = posix.basename(path)
   if (base === 'Dockerfile' || base === '.nvmrc' || base === 'Makefile') return true
   const dot = base.lastIndexOf('.')
@@ -45,14 +89,15 @@ const isTextFile = (path) => {
 }
 
 /** 仓库内受版本控制或未被忽略的文件（相对路径，POSIX 分隔符，已排序）。 */
-function listRepoFiles() {
+function listRepoFiles(): string[] {
   const output = execFileSync(
     'git',
     ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
     { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
   )
-  const seen = new Set()
-  for (const rel of output.split('\0')) {
+  const seen = new Set<string>()
+  // `-z` 输出以 NUL（\0）分隔，不用 \n 拆分，避免文件名里的换行被误拆。
+  for (const rel of output.split(String.fromCharCode(0))) {
     if (!rel) continue
     try {
       // 已删除但尚未 git rm 的条目不在磁盘上，跳过
@@ -64,10 +109,10 @@ function listRepoFiles() {
   return [...seen].sort()
 }
 
-const lineCache = new Map()
+const lineCache = new Map<string, number | undefined>()
 
 /** 文件的非空行数；非文本文件返回 undefined。 */
-function countNonBlankLines(rel) {
+function countNonBlankLines(rel: string): number | undefined {
   if (lineCache.has(rel)) return lineCache.get(rel)
   if (!isTextFile(rel)) {
     lineCache.set(rel, undefined)
@@ -79,9 +124,10 @@ function countNonBlankLines(rel) {
   return count
 }
 
-const sumLines = (files) => files.reduce((total, rel) => total + (countNonBlankLines(rel) ?? 0), 0)
+const sumLines = (files: readonly string[]): number =>
+  files.reduce<number>((total, rel) => total + (countNonBlankLines(rel) ?? 0), 0)
 
-const byPath = (a, b) => (a < b ? -1 : a > b ? 1 : 0)
+const byPath = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 // ---- 依赖边：解析 src/ 下的 import，按顶层目录（层）聚合 ----
 
@@ -91,35 +137,47 @@ const IMPORT_PATTERNS = [
   /^\s*import\s+['"]([^'"]+)['"]/gm,
 ]
 
-function layerOf(relPath) {
+function layerOf(relPath: string): string | undefined {
   const parts = relPath.split('/')
   if (parts[0] !== 'src' || parts.length < 2) return undefined
   return parts.length === 2 ? '(root)' : parts[1]
 }
 
-function scanLayerDependencies(srcTsFiles) {
-  /** @type {Map<string, Set<string>>} 层 → 依赖的层 */
-  const layerEdges = new Map()
-  /** @type {Map<string, Set<string>>} 层 → 被引入的不同模块（文件） */
-  const layerTargets = new Map()
+function ensureSet(map: Map<string, Set<string>>, key: string): Set<string> {
+  let bucket = map.get(key)
+  if (!bucket) {
+    bucket = new Set()
+    map.set(key, bucket)
+  }
+  return bucket
+}
+
+function scanLayerDependencies(srcTsFiles: readonly string[]): {
+  dependencies: LayerDependency[]
+  cycles: string[][]
+} {
+  /** 层 → 依赖的层 */
+  const layerEdges = new Map<string, Set<string>>()
+  /** 层 → 被引入的不同模块（文件） */
+  const layerTargets = new Map<string, Set<string>>()
 
   for (const file of srcTsFiles) {
     const fromLayer = layerOf(file)
     if (!fromLayer) continue
     const text = readFileSync(join(root, file), 'utf8')
-    if (!layerEdges.has(fromLayer)) layerEdges.set(fromLayer, new Set())
-    if (!layerTargets.has(fromLayer)) layerTargets.set(fromLayer, new Set())
+    ensureSet(layerEdges, fromLayer)
+    ensureSet(layerTargets, fromLayer)
     for (const pattern of IMPORT_PATTERNS) {
       pattern.lastIndex = 0
       for (const match of text.matchAll(pattern)) {
         const spec = match[1]
-        if (!spec.startsWith('.')) continue
+        if (spec === undefined || !spec.startsWith('.')) continue
         const resolved = posix.normalize(posix.join(posix.dirname(file), spec))
         const toLayer = layerOf(resolved)
         if (!toLayer) continue
         if (toLayer === fromLayer) continue
-        layerEdges.get(fromLayer).add(toLayer)
-        layerTargets.get(fromLayer).add(resolved)
+        ensureSet(layerEdges, fromLayer).add(toLayer)
+        ensureSet(layerTargets, fromLayer).add(resolved)
       }
     }
   }
@@ -127,13 +185,13 @@ function scanLayerDependencies(srcTsFiles) {
   const layers = [...layerEdges.keys()].sort(byPath)
   const dependencies = layers.map((layer) => ({
     layer,
-    deps: [...layerEdges.get(layer)].sort(byPath),
-    targetModules: layerTargets.get(layer).size,
+    deps: [...(layerEdges.get(layer) ?? new Set<string>())].sort(byPath),
+    targetModules: layerTargets.get(layer)?.size ?? 0,
   }))
   const dependedByCount = new Map(layers.map((layer) => [layer, 0]))
   for (const { deps } of dependencies) {
     for (const dep of deps) {
-      if (dependedByCount.has(dep)) dependedByCount.set(dep, dependedByCount.get(dep) + 1)
+      dependedByCount.set(dep, (dependedByCount.get(dep) ?? 0) + 1)
     }
   }
   const cycles = findLayerCycles(layerEdges)
@@ -146,16 +204,16 @@ function scanLayerDependencies(srcTsFiles) {
   }
 }
 
-function findLayerCycles(edges) {
-  const cycles = []
-  const seen = new Set()
-  const stack = []
-  const visiting = new Set()
+function findLayerCycles(edges: ReadonlyMap<string, Set<string>>): string[][] {
+  const cycles: string[][] = []
+  const seen = new Set<string>()
+  const stack: string[] = []
+  const visiting = new Set<string>()
 
-  const visit = (node) => {
+  const visit = (node: string): void => {
     visiting.add(node)
     stack.push(node)
-    for (const next of [...(edges.get(node) ?? [])].sort(byPath)) {
+    for (const next of [...(edges.get(node) ?? new Set<string>())].sort(byPath)) {
       if (visiting.has(next)) {
         const cycle = [...stack.slice(stack.indexOf(next)), next]
         const key = cycle.join('→')
@@ -179,9 +237,9 @@ function findLayerCycles(edges) {
 
 // ---- 汇总 ----
 
-export function scanRepository() {
+export function scanRepository(): RepositoryFacts {
   const files = listRepoFiles()
-  const pick = (predicate) => files.filter(predicate)
+  const pick = (predicate: (file: string) => boolean): string[] => files.filter(predicate)
 
   const srcTsFiles = pick((f) => f.startsWith('src/') && f.endsWith('.ts'))
   const testFiles = pick((f) => /^tests\/.*\.test\.ts$/.test(f))
@@ -198,21 +256,22 @@ export function scanRepository() {
   const auditDocs = pick((f) => /^docs\/audit\/.*\.md$/.test(f))
   const publicFiles = pick((f) => f.startsWith('docs/public/'))
   const workflowFiles = pick((f) => /^\.github\/workflows\/.+\.ya?ml$/.test(f))
-  const scriptFiles = pick((f) => /^scripts\/.+\.mjs$/.test(f))
+  const scriptFiles = pick((f) => /^scripts\/.+\.ts$/.test(f))
 
   // evals/cases/*.json 的场景数（一条用例一个文件）
   const evalCases = files.filter((f) => /^evals\/cases\/[^/]+\.json$/.test(f)).length
 
   // src/ 顶层目录（以及直接放在 src/ 下的根文件）逐个统计
-  const moduleMap = new Map()
+  const moduleMap = new Map<string, string[]>()
   for (const file of srcTsFiles) {
     const key = layerOf(file) ?? '(root)'
-    if (!moduleMap.has(key)) moduleMap.set(key, [])
-    moduleMap.get(key).push(file)
+    const bucket = moduleMap.get(key)
+    if (bucket) bucket.push(file)
+    else moduleMap.set(key, [file])
   }
   const modules = [...moduleMap.entries()]
     .sort(([a], [b]) => (a === '(root)' ? 1 : b === '(root)' ? -1 : byPath(a, b)))
-    .map(([name, moduleFiles]) => {
+    .map(([name, moduleFiles]): ModuleFact => {
       const ranked = moduleFiles
         .map((rel) => ({ path: rel.replace(/^src\//, ''), lines: countNonBlankLines(rel) ?? 0 }))
         .sort((a, b) => b.lines - a.lines || byPath(a.path, b.path))
@@ -221,7 +280,7 @@ export function scanRepository() {
         label: name === '(root)' ? 'src/*.ts' : `src/${name}/`,
         files: moduleFiles.length,
         lines: sumLines(moduleFiles),
-        largest: ranked[0],
+        largest: ranked[0] ?? { path: name, lines: 0 },
       }
     })
 
@@ -238,7 +297,7 @@ export function scanRepository() {
     '.vscode/',
     'infra/',
   ]
-  const topLevel = TOP_LEVEL_GROUPS.map((prefix) => {
+  const topLevel = TOP_LEVEL_GROUPS.map((prefix): TopLevelFact => {
     const groupFiles = files.filter((f) => f.startsWith(prefix))
     return {
       path: prefix,
@@ -263,7 +322,7 @@ export function scanRepository() {
     evals: { cases: evalCases },
     workflows: workflowFiles.map((f) => f.replace(/^\.github\/workflows\//, '')).sort(byPath),
     scripts: scriptFiles
-      .map((rel) => ({ path: rel, lines: countNonBlankLines(rel) ?? 0 }))
+      .map((rel): ScriptFact => ({ path: rel, lines: countNonBlankLines(rel) ?? 0 }))
       .sort((a, b) => byPath(a.path, b.path)),
     modules,
     topLevel,

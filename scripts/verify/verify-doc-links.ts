@@ -8,14 +8,14 @@
  * 会误报这些链接。本脚本按 VitePress 1.x 的真实 slug 规则计算锚点，
  * 校验「#fragment」「./xxx.md#fragment」「/xxx#fragment」三类链接。
  *
- * 用法：node scripts/verify/verify-doc-links.mjs
+ * 用法：node scripts/verify/verify-doc-links.ts
  * 退出码：存在失效链接时为 1。
  */
 
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { fail, ok, paint } from '../lib/term.mjs'
+import { fail, ok, paint } from '../lib/term.ts'
 
 const scriptDir = dirname(fileURLToPath(import.meta.url))
 const docsRoot = resolve(scriptDir, '..', '..', 'docs')
@@ -28,7 +28,7 @@ const rControl = /[\u0000-\u001f]/g
 const rSpecial = /[\s~`!@#$%^&*()\-_+=[\]{}|\\;:"'“”‘’<>,.?/]+/g
 const rCombining = /[\u0300-\u036f]/g
 
-function vitePressSlugify(str) {
+function vitePressSlugify(str: string): string {
   return str
     .normalize('NFKD')
     .replace(rCombining, '')
@@ -43,7 +43,7 @@ function vitePressSlugify(str) {
 // ---- Markdown 解析辅助 ----
 
 /** 去掉行内代码片段，避免把代码里的内容当链接 */
-function stripInlineCode(line) {
+function stripInlineCode(line: string): string {
   return line.replace(/`[^`]*`/g, '')
 }
 
@@ -51,7 +51,7 @@ function stripInlineCode(line) {
  * 提取标题纯文本（对应 markdown-it getTokensText 的行为：
  * 只保留 text/code_inline 内容，去掉强调标记与链接语法）
  */
-function headingText(raw) {
+function headingText(raw: string): string {
   return raw
     .replace(/`/g, '') // 行内代码：内容保留、反引号去掉（getTokensText 行为）
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1') // 图片 -> alt
@@ -66,16 +66,16 @@ function headingText(raw) {
 }
 
 /** 收集一个文档内的全部标题 slug（含重复标题的 -1/-2 后缀） */
-function collectSlugs(lines) {
-  const slugs = new Set()
-  const used = new Map()
+function collectSlugs(lines: readonly string[]): Set<string> {
+  const slugs = new Set<string>()
+  const used = new Map<string, number>()
   let inFence = false
   let fenceMarker = ''
 
   for (const line of lines) {
     const fenceMatch = /^(\s*)(`{3,}|~{3,})/.exec(line)
     if (fenceMatch) {
-      const marker = fenceMatch[2][0]
+      const marker = (fenceMatch[2] ?? '')[0] ?? ''
       if (!inFence) {
         inFence = true
         fenceMarker = marker
@@ -90,13 +90,14 @@ function collectSlugs(lines) {
     const m = /^#{1,6}\s+(.+?)\s*$/.exec(line)
     if (!m) continue
 
+    const title = m[1] ?? ''
     // 支持显式锚点 {#custom-id}
-    const explicit = /\{#([^}]+)\}\s*$/.exec(m[1])
-    const slug = explicit ? explicit[1] : vitePressSlugify(headingText(m[1]))
+    const explicit = /\{#([^}]+)\}\s*$/.exec(title)
+    const slug = explicit ? (explicit[1] ?? '') : vitePressSlugify(headingText(title))
     let finalSlug = slug
     // 与 markdown-it-anchor 的 uniqueSlugStartIndex=1 行为一致
     if (used.has(slug)) {
-      const i = used.get(slug)
+      const i = used.get(slug) ?? 1
       finalSlug = `${slug}-${i}`
       used.set(slug, i + 1)
     } else {
@@ -107,18 +108,25 @@ function collectSlugs(lines) {
   return slugs
 }
 
+/** 待校验的链接条目。 */
+interface DocLink {
+  line: number
+  url: string
+  text: string
+}
+
 const LINK_RE = /(?<!!)\[(?<text>[^\]]*)\]\(<?(?<url>[^)>\s]+)(?:\s+["'][^"']*["'])?>?\)/g
 
 /** 提取文件中需要校验的链接（排除代码块、行内代码、外部协议） */
-function collectLinks(lines) {
-  const links = []
+function collectLinks(lines: readonly string[]): DocLink[] {
+  const links: DocLink[] = []
   let inFence = false
   let fenceMarker = ''
 
-  lines.forEach((line, idx) => {
+  lines.forEach((line: string, idx: number) => {
     const fenceMatch = /^(\s*)(`{3,}|~{3,})/.exec(line)
     if (fenceMatch) {
-      const marker = fenceMatch[2][0]
+      const marker = (fenceMatch[2] ?? '')[0] ?? ''
       if (!inFence) {
         inFence = true
         fenceMarker = marker
@@ -131,16 +139,20 @@ function collectLinks(lines) {
     if (inFence) return
 
     const content = stripInlineCode(line)
-    let m
+    let m: RegExpExecArray | null
     while ((m = LINK_RE.exec(content)) !== null) {
-      links.push({ line: idx + 1, url: m.groups.url, text: m.groups.text })
+      links.push({
+        line: idx + 1,
+        url: m.groups?.['url'] ?? '',
+        text: m.groups?.['text'] ?? '',
+      })
     }
   })
   return links
 }
 
-function walkMd(dir) {
-  const out = []
+function walkMd(dir: string): string[] {
+  const out: string[] = []
   for (const name of readdirSync(dir)) {
     if (name === 'node_modules' || name === 'cache' || name === 'dist') continue
     const full = join(dir, name)
@@ -152,7 +164,7 @@ function walkMd(dir) {
 }
 
 // VitePress 的「整洁链接」：/foo -> docs/foo.md，/foo/ -> docs/foo/index.md
-function resolvePage(base, fromFile) {
+function resolvePage(base: string, fromFile: string): string | null {
   if (base.startsWith('/')) {
     const clean = base.slice(1)
     const candidates = [
@@ -174,15 +186,16 @@ function resolvePage(base, fromFile) {
 
 // ---- 主流程 ----
 const files = walkMd(docsRoot)
-const slugCache = new Map()
-const getSlugs = (file) => {
-  if (!slugCache.has(file)) {
-    slugCache.set(file, collectSlugs(readFileSync(file, 'utf8').split(/\r?\n/)))
-  }
-  return slugCache.get(file)
+const slugCache = new Map<string, Set<string>>()
+const getSlugs = (file: string): Set<string> => {
+  const cached = slugCache.get(file)
+  if (cached) return cached
+  const slugs = collectSlugs(readFileSync(file, 'utf8').split(/\r?\n/))
+  slugCache.set(file, slugs)
+  return slugs
 }
 
-const errors = []
+const errors: string[] = []
 const EXTERNAL = /^(https?:|mailto:|tel:|vscode:|#$)/
 
 for (const file of files) {

@@ -1,6 +1,6 @@
 # Codebase Map · 代码库地图与结构体检
 
-> 基线口径：目录、行数、依赖边由 `scripts/repo/scan-repository.mjs` 扫描仓库生成（行数计非空行，`pnpm run repo:sync` 按需手动写入），正文不写死提交号与扫描日期，生成块请勿手改。
+> 基线口径：目录、行数、依赖边由 `scripts/repo/scan-repository.ts` 扫描仓库生成（行数计非空行，`pnpm run repo:sync` 按需手动写入），正文不写死提交号与扫描日期，生成块请勿手改。
 >
 > <!-- repo-stats:begin name="counts" -->
 >
@@ -135,7 +135,7 @@ Hook 必须在策略判定之前：钩子能改写入参，先判定后执行会
 
 ## 5. 依赖关系实测
 
-由 `scripts/repo/scan-repository.mjs` 解析 `src/` 下的 import 语句按层聚合生成（左列 import 右列；「目标模块数」为去重后的被引入文件数，「被依赖层数」为有多少层依赖它）：
+由 `scripts/repo/scan-repository.ts` 解析 `src/` 下的 import 语句按层聚合生成（左列 import 右列；「目标模块数」为去重后的被引入文件数，「被依赖层数」为有多少层依赖它）：
 
 <!-- repo-stats:begin name="layer-deps" -->
 

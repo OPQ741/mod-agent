@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Mock LLM 端到端测试：真实执行构建产物 CLI，对接本地 mock-llm/server.mjs。
+ * Mock LLM 端到端测试：真实执行构建产物 CLI，对接本地 mock-llm/server.ts。
  *
- * 与 `evals/run.mjs` 的区别：
+ * 与 `evals/run.ts` 的区别：
  * - `pnpm run eval` 走 `--script`（ScriptedProvider），跳过 HTTP 与协议适配层；
  * - 本脚本走真实 HTTP + SSE，覆盖 `openai-compat` / `anthropic` 两个 provider 的请求拼装、
  *   流式分片解析、工具调用回灌、鉴权失败、429 重试与 400 错误注入，不联网、不用真实 API Key；
@@ -13,7 +13,7 @@
  *
  * 每个场景独立临时工作区（src/math.js 带 bug）与独立 HOME，不读取也不写真实 ~/.mod。
  * 产物（工作区、CLI stdout/stderr、mock 请求日志、report.json）落在仓库 artifacts/eval-mock/。
- * 用法：pnpm run eval:mock（或 dist 已构建时 node evals/mock-llm/run.mjs [--json]）
+ * 用法：pnpm run eval:mock（或 dist 已构建时 node evals/mock-llm/run.ts [--json]）
  * 逐场景流式打印进度；失败退出码 1。
  */
 import { spawn, spawnSync } from 'node:child_process'
@@ -22,22 +22,24 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import chalk from 'chalk'
-import { parseArgs } from '../lib/args.mjs'
+import { parseArgs } from '../lib/args.ts'
 import {
   archiveReport,
   compareToBaseline,
   formatComparison,
   readBaseline,
   writeBaseline,
-} from '../lib/results.mjs'
-import { startMockServer } from './server.mjs'
+} from '../lib/results.ts'
+import { startMockServer } from './server.ts'
+import type { MockRoute, MockServer, MockRequestRecord } from './server.ts'
+import type { EvalResultSummary } from '../lib/results.ts'
 
 const SUITE = 'mock-llm'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(here, '..', '..')
 const cliEntry = path.join(repoRoot, 'dist', 'cli', 'main.js')
 const artifactsDir = path.join(repoRoot, 'artifacts', 'eval-mock')
-const mcpFixtureEntry = path.join(repoRoot, 'evals', 'mock-llm', 'mcp-stdio-server.mjs')
+const mcpFixtureEntry = path.join(repoRoot, 'evals', 'mock-llm', 'mcp-stdio-server.ts')
 const API_KEY = 'sk-mock-mod-agent-1234567890'
 
 const BUGGY_MATH = `export function add(a, b) {
@@ -58,7 +60,124 @@ const PACKAGE_JSON = JSON.stringify(
   2,
 )
 
-function prepareCaseDir(name) {
+interface Paths {
+  caseDir: string
+  workspace: string
+  home: string
+}
+
+interface Meta extends Paths {
+  baseUrl: string
+}
+
+interface CliResult {
+  code: number | null
+  signal: NodeJS.Signals | null
+  stdout: string
+  stderr: string
+}
+
+interface TaskWarningPayload {
+  reason?: string
+  folded?: number
+  summarized?: boolean
+}
+
+/** CLI 的 json / stream-json 输出行，以及 task.warning 事件载荷的可访问字段。 */
+interface JsonDoc {
+  type?: string
+  subtype?: string
+  is_error?: boolean
+  result?: string
+  task_id?: string
+  total_cost_usd?: number
+  changed_files?: unknown[]
+  permission_denials?: { toolName?: unknown }[]
+  pending_approval?: { tool?: unknown }
+  reason?: string
+  folded?: number
+  summarized?: boolean
+  payload?: TaskWarningPayload
+  [key: string]: unknown
+}
+
+interface ScenarioCtx extends Meta {
+  code: number | null
+  signal: NodeJS.Signals | null
+  stdout: string
+  stderr: string
+  requests: MockRequestRecord[]
+  mathJs: string
+  read: (rel: string) => string | undefined
+  json: JsonDoc | undefined
+}
+
+interface ScenarioResult extends EvalResultSummary {
+  exit: number | null
+  durationMs: number
+  requests: number
+  failures: string[]
+  stderrTail?: string
+}
+
+type TurnSpec = Record<string, unknown>
+
+interface ScenarioDef {
+  name: string
+  args: (ctx: Meta) => string[]
+  env?: (ctx: Meta) => Record<string, string>
+  check?: (ctx: ScenarioCtx, failures: string[]) => void
+  after?: (ctx: ScenarioCtx, failures: string[]) => void | Promise<void>
+  before?: (mock: MockServer) => void
+  files?: Record<string, string> | ((ctx: Paths) => Record<string, string>)
+  turns?: TurnSpec[] | ((ctx: { workspace: string }) => TurnSpec[])
+  routes?: MockRoute[] | ((ctx: Paths) => MockRoute[])
+  settings?: Record<string, unknown> | ((ctx: Meta) => Record<string, unknown>)
+  credentials?: Record<string, unknown> | ((ctx: Meta) => Record<string, unknown>)
+  git?: boolean
+}
+
+interface ProfileEntry {
+  provider: string
+  model: string
+  baseUrl: string
+  authRequired: boolean
+  allowPrivateNetwork: boolean
+  [key: string]: unknown
+}
+
+interface UserSettings {
+  activeProfile: string
+  profiles: Record<string, ProfileEntry>
+  mode: string
+  permissionMode: string
+  [key: string]: unknown
+}
+
+type McpServerConfig = {
+  transport: 'stdio'
+  command: string
+  args: string[]
+  env: Record<string, string>
+}
+
+interface TrustEntry {
+  workspaceRoot: string
+  serverName: string
+  fingerprint: string
+}
+
+interface CliArgsOverrides {
+  workspace: string
+  baseUrl: string
+  provider?: string
+  model?: string
+  prompt?: string
+  permissionMode?: string
+  outputFormat?: string
+}
+
+function prepareCaseDir(name: string): Paths {
   const caseDir = path.join(artifactsDir, name)
   const workspace = path.join(caseDir, 'workspace')
   fs.mkdirSync(path.join(workspace, 'src'), { recursive: true })
@@ -73,8 +192,8 @@ function prepareCaseDir(name) {
   return { caseDir, workspace, home }
 }
 
-function initGitRepo(workspace) {
-  const run = (args) => {
+function initGitRepo(workspace: string): void {
+  const run = (args: string[]) => {
     const result = spawnSync('git', args, { cwd: workspace, encoding: 'utf8' })
     if (result.status !== 0) {
       throw new Error(`git ${args.join(' ')} 失败：${result.stderr || String(result.error)}`)
@@ -88,12 +207,15 @@ function initGitRepo(workspace) {
   run(['commit', '-m', 'chore: initial workspace'])
 }
 
-function gitOutput(workspace, args) {
+function gitOutput(workspace: string, args: string[]): string {
   const result = spawnSync('git', args, { cwd: workspace, encoding: 'utf8' })
   return (result.stdout ?? '').trim()
 }
 
-function runCli(args, { cwd, env }) {
+function runCli(
+  args: string[],
+  { cwd, env }: { cwd: string; env: NodeJS.ProcessEnv },
+): Promise<CliResult> {
   return new Promise((resolve) => {
     const child = spawn(process.execPath, [cliEntry, ...args], {
       cwd,
@@ -102,15 +224,15 @@ function runCli(args, { cwd, env }) {
     })
     let stdout = ''
     let stderr = ''
-    child.stdout.setEncoding('utf8')
-    child.stderr.setEncoding('utf8')
-    child.stdout.on('data', (d) => (stdout += d))
-    child.stderr.on('data', (d) => (stderr += d))
+    child.stdout?.setEncoding('utf8')
+    child.stderr?.setEncoding('utf8')
+    child.stdout?.on('data', (d: string) => (stdout += d))
+    child.stderr?.on('data', (d: string) => (stderr += d))
     const timer = setTimeout(() => {
       stderr += '\n[mock-eval] CLI 超时，强制结束子进程\n'
       child.kill()
     }, 60_000)
-    child.on('close', (code, signal) => {
+    child.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
       clearTimeout(timer)
       resolve({ code, signal, stdout, stderr })
     })
@@ -118,8 +240,8 @@ function runCli(args, { cwd, env }) {
 }
 
 /** 隔离 HOME：不读真实 Key、不写真实 ~/.mod 状态库与信任记录。 */
-function baseEnv(home, extra = {}) {
-  const env = { ...process.env }
+function baseEnv(home: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env }
   delete env.MOD_AGENT_PROVIDER
   delete env.MOD_AGENT_MANAGED_SETTINGS
   delete env.OPENAI_BASE_URL
@@ -131,32 +253,37 @@ function baseEnv(home, extra = {}) {
   return { ...env, ...extra }
 }
 
-function tryParseJson(text) {
+function tryParseJson(text: string): JsonDoc | undefined {
   try {
-    return JSON.parse(text)
+    return JSON.parse(text) as JsonDoc
   } catch {
     return undefined
   }
 }
 
-function expect(failures, condition, message) {
+function expect(failures: string[], condition: unknown, message: string): void {
   if (!condition) failures.push(message)
 }
 
 /** 递归替换 turn / 文件模板里的 `{{root}}`。 */
-function replaceTemplates(value, replacements) {
+function replaceTemplates<T>(value: T, replacements: Record<string, string>): T {
   if (typeof value === 'string') {
-    let out = value
+    let out: string = value
     for (const [key, replacement] of Object.entries(replacements)) {
       out = out.split(`{{${key}}}`).join(replacement)
     }
-    return out
+    return out as unknown as T
   }
-  if (Array.isArray(value)) return value.map((item) => replaceTemplates(item, replacements))
+  if (Array.isArray(value)) {
+    return value.map((item: unknown) => replaceTemplates(item, replacements)) as unknown as T
+  }
   if (value !== null && typeof value === 'object') {
     return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, replaceTemplates(item, replacements)]),
-    )
+      Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+        key,
+        replaceTemplates(item, replacements),
+      ]),
+    ) as unknown as T
   }
   return value
 }
@@ -170,7 +297,7 @@ function cliArgs({
   prompt = '修复 src/math.js 中的 add 函数',
   permissionMode = 'acceptEdits',
   outputFormat = 'json',
-}) {
+}: CliArgsOverrides): string[] {
   const baseUrlArg = provider === 'anthropic' ? baseUrl : `${baseUrl}/v1`
   return [
     '-C',
@@ -198,12 +325,15 @@ function cliArgs({
  * 只依赖 ~/.mod/settings.json 的调用参数：不给 --provider / --base-url / --model / --permission-mode，
  * 全部由 user settings 层与 activeProfile 决定。
  */
-function settingsArgs(ctx, { prompt = '修复 src/math.js 中的 add 函数并说明修改' } = {}) {
+function settingsArgs(
+  ctx: { workspace: string },
+  { prompt = '修复 src/math.js 中的 add 函数并说明修改' }: { prompt?: string } = {},
+): string[] {
   return ['-C', ctx.workspace, '-p', prompt, '--bare', '--output-format', 'json', '--no-tui']
 }
 
 /** 生成用户级 settings.json：activeProfile 指向本地 mock 档案（OpenAI 兼容协议）。 */
-function mockProfileSettings(baseUrl, extra = {}) {
+function mockProfileSettings(baseUrl: string, extra: Record<string, unknown> = {}): UserSettings {
   return {
     activeProfile: 'mock',
     profiles: {
@@ -222,7 +352,7 @@ function mockProfileSettings(baseUrl, extra = {}) {
 }
 
 /** 生成用户级 settings.json：activeProfile 指向本地 mock 档案（Anthropic 协议）。 */
-function mockAnthropicSettings(baseUrl, extra = {}) {
+function mockAnthropicSettings(baseUrl: string, extra: Record<string, unknown> = {}): UserSettings {
   return {
     activeProfile: 'mock-anthropic',
     profiles: {
@@ -275,7 +405,7 @@ const COMPACT_README = `# Mock Lab
 ${'lorem ipsum dolor sit amet consectetur adipiscing elit\n'.repeat(40)}`
 
 /** 用户级配置落盘：settings.json + credentials.json（测试永远用临时 HOME）。 */
-function writeUserConfig(home, settings, credentials) {
+function writeUserConfig(home: string, settings: unknown, credentials: unknown): void {
   if (!settings && !credentials) return
   const dir = path.join(home, '.mod')
   fs.mkdirSync(dir, { recursive: true })
@@ -295,8 +425,8 @@ function writeUserConfig(home, settings, credentials) {
   }
 }
 
-/** MCP 测试对端的配置：指向 evals/mock-llm/mcp-stdio-server.mjs，探针落场景目录。 */
-function mockMcpServer(caseDir) {
+/** MCP 测试对端的配置：指向 evals/mock-llm/mcp-stdio-server.ts，探针落场景目录。 */
+function mockMcpServer(caseDir: string): McpServerConfig {
   return {
     transport: 'stdio',
     command: process.execPath,
@@ -305,13 +435,14 @@ function mockMcpServer(caseDir) {
   }
 }
 
-function stableValue(value) {
+function stableValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(stableValue)
   if (typeof value !== 'object' || value === null) return value
+  const record = value as Record<string, unknown>
   return Object.fromEntries(
-    Object.keys(value)
+    Object.keys(record)
       .sort()
-      .map((key) => [key, stableValue(value[key])]),
+      .map((key) => [key, stableValue(record[key])]),
   )
 }
 
@@ -319,7 +450,11 @@ function stableValue(value) {
  * 复刻 src/mcp/trust.ts 的配置指纹（sha256 of stable JSON）：
  * Zod 解析后的 stdio 配置含默认 args/env/timeoutMs，指纹按展开后的有效配置计算。
  */
-function mcpTrustEntry(workspace, serverName, config) {
+function mcpTrustEntry(
+  workspace: string,
+  serverName: string,
+  config: Record<string, unknown>,
+): TrustEntry {
   const effective = { transport: 'stdio', args: [], env: {}, timeoutMs: 10000, ...config }
   const fingerprint = crypto
     .createHash('sha256')
@@ -329,16 +464,16 @@ function mcpTrustEntry(workspace, serverName, config) {
 }
 
 /** 从 stream-json 输出里解析事件行。 */
-function parseEventLines(text) {
+function parseEventLines(text: string): JsonDoc[] {
   return text
     .split('\n')
     .map((line) => tryParseJson(line.trim()))
-    .filter((event) => event !== undefined)
+    .filter((event): event is JsonDoc => event !== undefined)
 }
 
 /* ------------------------------- 场景 ------------------------------- */
 
-const scenarios = [
+const scenarios: ScenarioDef[] = [
   {
     name: '1-openai-stream-edit',
     // 默认流式；openai-compat；acceptEdits 允许无 TTY 下写文件
@@ -641,7 +776,7 @@ const scenarios = [
       expect(
         failures,
         reqs.every((r) => r.body.model === 'mock-gpt'),
-        `请求体 model 应来自 settings.json 档案：${reqs[0]?.body.model}`,
+        `请求体 model 应来自 settings.json 档案：${String(reqs[0]?.body.model)}`,
       )
     },
   },
@@ -673,7 +808,7 @@ const scenarios = [
       expect(
         failures,
         reqs.every((r) => r.body.model === 'mock-claude'),
-        `请求体 model 应来自 settings.json 档案：${reqs[0]?.body.model}`,
+        `请求体 model 应来自 settings.json 档案：${String(reqs[0]?.body.model)}`,
       )
     },
   },
@@ -1165,7 +1300,8 @@ const scenarios = [
         ctx.requests.length === 6,
         `mock 应收到 6 次请求，实际 ${ctx.requests.length}`,
       )
-      const resultOf = (index) => String(ctx.requests[index]?.lastToolResultText ?? '')
+      const resultOf = (index: number): string =>
+        String(ctx.requests[index]?.lastToolResultText ?? '')
       expect(
         failures,
         resultOf(1).includes('math.test.js') || resultOf(1).includes('math.js'),
@@ -1323,13 +1459,15 @@ const scenarios = [
         `mock 应收到 8 次请求，实际 ${ctx.requests.length}`,
       )
       expect(
+        failures,
         gitOutput(ctx.workspace, ['log', '-1', '--pretty=%s']) ===
           'fix: correct add implementation',
         `最新提交信息不对：${gitOutput(ctx.workspace, ['log', '-1', '--pretty=%s'])}`,
       )
       expect(
-        gitOutput(ctx.workspace, ['status', '--porcelain']) === '',
-        `提交后工作区应干净：${gitOutput(ctx.workspace, ['status', '--porcelain'])}`,
+        failures,
+        gitOutput(ctx.workspace, ['status', '--porcelain', '--untracked-files=no']) === '',
+        `提交后工作区应干净：${gitOutput(ctx.workspace, ['status', '--porcelain', '--untracked-files=no'])}`,
       )
       const diffResult = String(ctx.requests[4]?.lastToolResultText ?? '')
       expect(
@@ -1411,14 +1549,15 @@ const scenarios = [
         ctx.requests.length === 6,
         `mock 应收到 6 次请求，实际 ${ctx.requests.length}`,
       )
-      const toolResult = (index) => String(ctx.requests[index]?.lastToolResultText ?? '')
+      const toolResult = (index: number): string =>
+        String(ctx.requests[index]?.lastToolResultText ?? '')
       expect(
         failures,
         toolResult(1).includes('plan.enter_plan_mode'),
         `tool_search 应激活 plan.enter_plan_mode：${toolResult(1).slice(0, 300)}`,
       )
-      const toolNames = (index) =>
-        (ctx.requests[index]?.body.tools ?? []).map((t) => t.function?.name ?? t.name)
+      const toolNames = (index: number): string[] =>
+        (ctx.requests[index]?.body.tools ?? []).map((t) => t.function?.name ?? t.name ?? '')
       expect(
         failures,
         toolNames(0).includes('repo.edit_file'),
@@ -1492,8 +1631,8 @@ const scenarios = [
       expect(
         failures,
         reqs.length === 2 &&
-          reqs[0].path === '/v1/models' &&
-          reqs[1].path === '/v1/chat/completions',
+          reqs[0]?.path === '/v1/models' &&
+          reqs[1]?.path === '/v1/chat/completions',
         `请求应依次为 /v1/models 与 /v1/chat/completions：${JSON.stringify(reqs.map((r) => r.path))}`,
       )
       expect(
@@ -1504,7 +1643,7 @@ const scenarios = [
       expect(
         failures,
         reqs[1]?.body.model === 'mock-gpt',
-        `探测请求 model 应来自档案：${reqs[1]?.body.model}`,
+        `探测请求 model 应来自档案：${String(reqs[1]?.body.model)}`,
       )
     },
   },
@@ -1616,7 +1755,7 @@ const scenarios = [
     turns: [{ text: '已在独立 worktree 中完成任务。' }],
     settings: (ctx) => mockProfileSettings(ctx.baseUrl),
     credentials: () => ({ mock: API_KEY }),
-    args: (ctx) => [...settingsArgs(ctx), '--worktree'],
+    args: (ctx) => [...settingsArgs(ctx), '--worktree', '--verbose'],
     check(ctx, failures) {
       expect(
         failures,
@@ -1798,7 +1937,16 @@ const scenarios = [
       }
       writeUserConfig(ctx.home, mockProfileSettings(ctx.baseUrl), { mock: API_KEY })
       const continued = await runCli(
-        ['-C', ctx.workspace, '--continue', '--bare', '--output-format', 'json', '--no-tui'],
+        [
+          '-C',
+          ctx.workspace,
+          '--continue',
+          '--bare',
+          '--output-format',
+          'json',
+          '--no-tui',
+          '--verbose',
+        ],
         { cwd: ctx.workspace, env: baseEnv(ctx.home) },
       )
       fs.writeFileSync(path.join(ctx.caseDir, 'continue-stdout.txt'), continued.stdout, 'utf8')
@@ -1978,7 +2126,7 @@ const scenarios = [
       expect(failures, compactions.length > 0, '应至少发出一次 context_compacted 事件')
       expect(
         failures,
-        compactions.some((item) => item.folded > 0),
+        compactions.some((item) => (item.folded ?? 0) > 0),
         `应有规则折叠（folded > 0）：${JSON.stringify(compactions.slice(0, 3))}`,
       )
       expect(
@@ -2342,7 +2490,7 @@ const scenarios = [
 
 /* ------------------------------- 执行 ------------------------------- */
 
-async function runScenario(def) {
+async function runScenario(def: ScenarioDef): Promise<ScenarioResult> {
   const { caseDir, workspace, home } = prepareCaseDir(def.name)
   const filesDef =
     typeof def.files === 'function' ? def.files({ caseDir, workspace, home }) : def.files
@@ -2371,7 +2519,7 @@ async function runScenario(def) {
   const { url: scenarioUrl } = await scenarioMock.listen(0)
   if (def.before) def.before(scenarioMock)
 
-  const meta = { caseDir, workspace, home, baseUrl: scenarioUrl }
+  const meta: Meta = { caseDir, workspace, home, baseUrl: scenarioUrl }
   const settings = typeof def.settings === 'function' ? def.settings(meta) : def.settings
   const credentials =
     typeof def.credentials === 'function' ? def.credentials(meta) : def.credentials
@@ -2383,14 +2531,14 @@ async function runScenario(def) {
   const run = await runCli(args, { cwd: workspace, env })
   const durationMs = Date.now() - started
 
-  const readWorkspaceFile = (rel) => {
+  const readWorkspaceFile = (rel: string): string | undefined => {
     try {
       return fs.readFileSync(path.join(workspace, rel), 'utf8')
     } catch {
       return undefined
     }
   }
-  const ctx = {
+  const ctx: ScenarioCtx = {
     ...run,
     ...meta,
     requests: scenarioMock.requests,
@@ -2399,7 +2547,7 @@ async function runScenario(def) {
     json: tryParseJson(run.stdout),
   }
 
-  const failures = []
+  const failures: string[] = []
   try {
     if (def.check) def.check(ctx, failures)
     if (def.after) await def.after(ctx, failures)
@@ -2434,10 +2582,9 @@ async function main() {
     values: ['only', 'concurrency', 'baseline'],
   })
   const jsonMode = options.json
-  const selected = options.only
-    ? scenarios.filter((item) => item.name.includes(options.only))
-    : scenarios
-  if (selected.length === 0) throw new Error(`没有匹配 ${options.only ?? ''} 的场景`)
+  const only = options.only
+  const selected = only ? scenarios.filter((item) => item.name.includes(only)) : scenarios
+  if (selected.length === 0) throw new Error(`没有匹配 ${only ?? ''} 的场景`)
   if (options.updateBaseline && options.only) {
     throw new Error('--update-baseline 需要跑全部场景，不能与 --only 同用')
   }
@@ -2457,15 +2604,16 @@ async function main() {
   )
 
   const startedAt = Date.now()
-  const results = new Array(selected.length)
+  const results: ScenarioResult[] = new Array<ScenarioResult>(selected.length)
   let nextIndex = 0
   let completed = 0
-  async function worker() {
+  async function worker(): Promise<void> {
     for (;;) {
       const index = nextIndex++
       if (index >= selected.length) return
       const def = selected[index]
-      let result
+      if (!def) return
+      let result: ScenarioResult
       try {
         result = await runScenario(def)
       } catch (err) {

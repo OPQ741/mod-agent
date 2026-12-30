@@ -1,5 +1,44 @@
 import { performance } from 'node:perf_hooks'
-import { createScrollbackTuiIo } from '../../dist/cli/tui.js'
+
+// `dist/cli/tui.js` 是构建产物，没有 .d.ts：这里只声明 bench 用到的导出形状
+// （跑之前先 `pnpm run build`）。
+interface BenchIo {
+  isTty: boolean
+  out(text: string): void
+  err(text: string): void
+  ask(): Promise<null>
+  close(): void
+}
+
+interface BenchEvent {
+  eventId: string
+  taskId: string
+  seq: number
+  timestamp: string
+  type: string
+  payload: Record<string, unknown>
+}
+
+interface BenchTui {
+  event(event: BenchEvent): void
+  close(): void
+}
+
+type CreateScrollbackTuiIo = (
+  io: BenchIo,
+  options: {
+    workspace: string
+    mode: string
+    columns: number
+    rows: number
+    attachResize: boolean
+  },
+) => BenchTui
+
+const tuiEntry = new URL('../../dist/cli/tui.js', import.meta.url).href
+const { createScrollbackTuiIo } = (await import(tuiEntry)) as {
+  createScrollbackTuiIo: CreateScrollbackTuiIo
+}
 
 const requestedCount = Number(process.env.TUI_BENCH_EVENTS)
 const eventCount =
@@ -7,12 +46,12 @@ const eventCount =
     ? Math.min(100_000, Math.floor(requestedCount))
     : 10_000
 let capturedBytes = 0
-const base = {
+const base: BenchIo = {
   isTty: true,
-  out(text) {
+  out(text: string): void {
     capturedBytes += Buffer.byteLength(text)
   },
-  err(text) {
+  err(text: string): void {
     capturedBytes += Buffer.byteLength(text)
   },
   async ask() {

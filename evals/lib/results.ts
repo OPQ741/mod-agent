@@ -12,66 +12,137 @@ import path from 'node:path'
 
 const HISTORY_LIMIT = 30
 
-export function baselineFilePath(repoRoot, suite) {
+/** 一个用例的行为摘要（写进结果与基线，也参与行为漂移对比）。 */
+export interface BehaviorSummary {
+  steps: number
+  modelCalls: number
+  toolCalls: number
+  toolFailures: number
+  inputTokens: number
+  outputTokens: number
+  anomalies: string[]
+  configFingerprint: string | null
+  promptVersion: string | null
+}
+
+/** 对比与留档只关心的最小结果形状；两个 runner 的结果对象都满足它。 */
+export interface EvalResultSummary {
+  name: string
+  passed: boolean
+  behavior?: BehaviorSummary
+}
+
+/** 基线里单条用例的条目（v2 形态；v1 是裸布尔）。 */
+export interface BaselineCaseEntry {
+  passed: boolean
+  behavior?: Record<string, unknown>
+}
+
+/** 读回的基线文件。 */
+export interface EvalBaseline {
+  path: string
+  label: string
+  /** 原始条目：v1 布尔或 v2 对象，由 `normalizeCaseEntry` 收窄。 */
+  cases: Record<string, unknown>
+  /** 顶层指标：只做数字对比，非数字项忽略。 */
+  metrics: Record<string, unknown>
+}
+
+/** 一条行为字段的前后变化。 */
+export interface BehaviorChange {
+  field: string
+  before: unknown
+  after: unknown
+}
+
+/** 单个用例的行为漂移。 */
+export interface BehaviorDrift {
+  name: string
+  changes: BehaviorChange[]
+}
+
+/** 指标前后值。 */
+export interface MetricDelta {
+  before: number
+  after: number
+  delta: number
+}
+
+/** `compareToBaseline` 的返回值；无基线时为 `null`。 */
+export interface BaselineComparison {
+  baseline: string
+  regressions: string[]
+  fixed: string[]
+  added: string[]
+  removed: string[]
+  behaviorDrift: BehaviorDrift[]
+  metrics: Record<string, MetricDelta>
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+export function baselineFilePath(repoRoot: string, suite: string): string {
   return path.join(repoRoot, 'evals', 'baselines', `${suite}.json`)
 }
 
-export function historyDir(repoRoot, suite) {
+export function historyDir(repoRoot: string, suite: string): string {
   return path.join(repoRoot, 'artifacts', 'eval-history', suite)
 }
 
 /** 相对仓库的 posix 路径，跨平台输出稳定。 */
-function repoRelative(repoRoot, target) {
+function repoRelative(repoRoot: string, target: string): string {
   return path.relative(repoRoot, target).split(path.sep).join('/')
 }
 
-export async function readBaseline(repoRoot, suite, overridePath) {
+export async function readBaseline(
+  repoRoot: string,
+  suite: string,
+  overridePath: string | undefined,
+): Promise<EvalBaseline | null> {
   const target = overridePath ? path.resolve(overridePath) : baselineFilePath(repoRoot, suite)
-  let raw
+  let raw: string
   try {
     raw = await fs.readFile(target, 'utf8')
   } catch (error) {
-    if (error.code === 'ENOENT' && !overridePath) return null
+    if (isRecord(error) && error.code === 'ENOENT' && !overridePath) return null
     const label = overridePath ?? repoRelative(repoRoot, target)
-    throw new Error(`读不到基线 ${label}：${error.message}`, { cause: error })
+    throw new Error(`读不到基线 ${label}：${errorText(error)}`, { cause: error })
   }
   const label = overridePath ?? repoRelative(repoRoot, target)
-  let parsed
+  let parsed: unknown
   try {
     parsed = JSON.parse(raw)
   } catch (error) {
-    throw new Error(`基线不是合法 JSON（${label}）：${error.message}`, { cause: error })
+    throw new Error(`基线不是合法 JSON（${label}）：${errorText(error)}`, { cause: error })
   }
   if (
-    parsed === null ||
-    typeof parsed !== 'object' ||
+    !isRecord(parsed) ||
     (parsed.version !== 1 && parsed.version !== 2) ||
-    parsed.cases === null ||
-    typeof parsed.cases !== 'object' ||
-    Array.isArray(parsed.cases)
+    !isRecord(parsed.cases)
   ) {
     throw new Error(`基线格式不对（需要 { version: 1|2, suite, cases }）：${label}`)
   }
   if (parsed.suite !== suite) {
     throw new Error(`基线 suite 不匹配：期望 ${suite}，实际 ${String(parsed.suite)}（${label}）`)
   }
-  const metrics =
-    parsed.metrics !== null && typeof parsed.metrics === 'object' && !Array.isArray(parsed.metrics)
-      ? parsed.metrics
-      : {}
+  const metrics = isRecord(parsed.metrics) ? parsed.metrics : {}
   return { path: target, label, cases: parsed.cases, metrics }
 }
 
 /** 基线用例条目的两种形态：v1 布尔 / v2 `{ passed, behavior? }`。 */
-function normalizeCaseEntry(entry) {
+function normalizeCaseEntry(entry: unknown): BaselineCaseEntry | null {
   if (typeof entry === 'boolean') return { passed: entry }
-  if (
-    entry &&
-    typeof entry === 'object' &&
-    !Array.isArray(entry) &&
-    typeof entry.passed === 'boolean'
-  ) {
-    return entry
+  if (isRecord(entry) && typeof entry.passed === 'boolean') {
+    return {
+      passed: entry.passed,
+      ...(isRecord(entry.behavior) ? { behavior: entry.behavior } : {}),
+    }
   }
   return null
 }
@@ -85,12 +156,11 @@ const BEHAVIOR_DRIFT_FIELDS = [
   'inputTokens',
   'outputTokens',
   'anomalies',
-]
+] as const
 
-function behaviorChanges(beforeBehavior, afterBehavior) {
-  if (!beforeBehavior || !afterBehavior) return []
-  if (typeof beforeBehavior !== 'object' || typeof afterBehavior !== 'object') return []
-  const changes = []
+function behaviorChanges(beforeBehavior: unknown, afterBehavior: unknown): BehaviorChange[] {
+  if (!isRecord(beforeBehavior) || !isRecord(afterBehavior)) return []
+  const changes: BehaviorChange[] = []
   for (const field of BEHAVIOR_DRIFT_FIELDS) {
     const before = beforeBehavior[field]
     const after = afterBehavior[field]
@@ -102,17 +172,22 @@ function behaviorChanges(beforeBehavior, afterBehavior) {
   return changes
 }
 
-function formatBehaviorValue(value) {
+function formatBehaviorValue(value: unknown): string {
   return typeof value === 'number' ? String(value) : JSON.stringify(value)
 }
 
-export function compareToBaseline(baseline, results, metrics, { fullSuite }) {
+export function compareToBaseline(
+  baseline: EvalBaseline | null,
+  results: readonly EvalResultSummary[],
+  metrics: Readonly<Record<string, number | null>> | undefined,
+  { fullSuite }: { fullSuite: boolean },
+): BaselineComparison | null {
   if (!baseline) return null
-  const regressions = []
-  const fixed = []
-  const added = []
-  const behaviorDrift = []
-  const seen = new Set()
+  const regressions: string[] = []
+  const fixed: string[] = []
+  const added: string[] = []
+  const behaviorDrift: BehaviorDrift[] = []
+  const seen = new Set<string>()
   for (const result of results) {
     seen.add(result.name)
     const before = normalizeCaseEntry(baseline.cases[result.name])
@@ -133,7 +208,7 @@ export function compareToBaseline(baseline, results, metrics, { fullSuite }) {
         .filter((name) => !seen.has(name))
         .sort()
     : []
-  const metricsDelta = {}
+  const metricsDelta: Record<string, MetricDelta> = {}
   // 筛选运行（子集）的顶层指标和全量基线不可比，只在全量运行时算指标变化。
   if (fullSuite) {
     for (const [key, before] of Object.entries(baseline.metrics)) {
@@ -154,11 +229,11 @@ export function compareToBaseline(baseline, results, metrics, { fullSuite }) {
   }
 }
 
-export function formatComparison(comparison) {
+export function formatComparison(comparison: BaselineComparison | null): string {
   if (!comparison) {
     return '未找到基线（首次可加 --update-baseline 生成 evals/baselines/<suite>.json）'
   }
-  const driftCount = comparison.behaviorDrift?.length ?? 0
+  const driftCount = comparison.behaviorDrift.length
   const counts =
     `回归 ${comparison.regressions.length} · 修复 ${comparison.fixed.length}` +
     ` · 新增 ${comparison.added.length}` +
@@ -171,7 +246,7 @@ export function formatComparison(comparison) {
   if (comparison.removed.length > 0) {
     lines.push(`  基线中已不存在：${comparison.removed.join(', ')}`)
   }
-  for (const drift of comparison.behaviorDrift ?? []) {
+  for (const drift of comparison.behaviorDrift) {
     const detail = drift.changes
       .map(
         (change) =>
@@ -184,6 +259,7 @@ export function formatComparison(comparison) {
   if (metricKeys.length > 0) {
     const detail = metricKeys.map((key) => {
       const item = comparison.metrics[key]
+      if (!item) return key
       const sign = item.delta > 0 ? '+' : ''
       return `${key} ${sign}${item.delta}（${item.before} → ${item.after}）`
     })
@@ -192,12 +268,17 @@ export function formatComparison(comparison) {
   return lines.join('\n')
 }
 
-export async function writeBaseline(repoRoot, suite, results, metrics) {
-  const cases = {}
+export async function writeBaseline(
+  repoRoot: string,
+  suite: string,
+  results: readonly EvalResultSummary[],
+  metrics?: Readonly<Record<string, number | null>>,
+): Promise<string> {
+  const cases: Record<string, BaselineCaseEntry> = {}
   for (const result of [...results].sort((a, b) => a.name.localeCompare(b.name))) {
-    const entry = { passed: result.passed }
-    if (result.behavior && typeof result.behavior === 'object') {
-      const behavior = result.behavior
+    const entry: BaselineCaseEntry = { passed: result.passed }
+    const behavior = result.behavior
+    if (behavior) {
       entry.behavior = {
         steps: behavior.steps,
         modelCalls: behavior.modelCalls,
@@ -205,14 +286,19 @@ export async function writeBaseline(repoRoot, suite, results, metrics) {
         toolFailures: behavior.toolFailures,
         inputTokens: behavior.inputTokens,
         outputTokens: behavior.outputTokens,
-        anomalies: Array.isArray(behavior.anomalies) ? [...behavior.anomalies].sort() : [],
-        configFingerprint: behavior.configFingerprint ?? null,
-        promptVersion: behavior.promptVersion ?? null,
+        anomalies: [...behavior.anomalies].sort(),
+        configFingerprint: behavior.configFingerprint,
+        promptVersion: behavior.promptVersion,
       }
     }
     cases[result.name] = entry
   }
-  const doc = { version: 2, suite, cases }
+  const doc: {
+    version: number
+    suite: string
+    cases: Record<string, BaselineCaseEntry>
+    metrics?: Readonly<Record<string, number | null>>
+  } = { version: 2, suite, cases }
   if (metrics && Object.keys(metrics).length > 0) doc.metrics = metrics
   const target = baselineFilePath(repoRoot, suite)
   await fs.mkdir(path.dirname(target), { recursive: true })
@@ -220,7 +306,11 @@ export async function writeBaseline(repoRoot, suite, results, metrics) {
   return target
 }
 
-export async function archiveReport(repoRoot, suite, report) {
+export async function archiveReport(
+  repoRoot: string,
+  suite: string,
+  report: unknown,
+): Promise<{ archivePath: string; latestPath: string }> {
   const dir = historyDir(repoRoot, suite)
   await fs.mkdir(dir, { recursive: true })
   const stamp = new Date().toISOString().replace(/[:.]/g, '-')

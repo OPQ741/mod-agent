@@ -17,7 +17,7 @@
  *
  * Usage:
  *   pnpm run bench:search
- *   node scripts/bench/bench-search.mjs --check   # exit 1 when the gate is missed
+ *   node scripts/bench/bench-search.ts --check   # exit 1 when the gate is missed
  *
  * Writes evals/index-baseline-result.json; prints a JSON summary on stdout and
  * a human table on stderr.
@@ -31,41 +31,87 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const datasetPath = path.join(repoRoot, 'evals', 'index-baseline.json')
 const resultPath = path.join(repoRoot, 'evals', 'index-baseline-result.json')
 const SCOPE = ['src', 'docs', 'tests']
-const CLASS_WEIGHT = { src: 3, tests: 2, docs: 1 }
+const CLASS_WEIGHT: Record<string, number> = { src: 3, tests: 2, docs: 1 }
 /** 严格分档（= settings.search.priorityDirs 声明这三个目录时的行为）。 */
 const PATH_TIERS = ['src', 'tests', 'docs']
 const ITERATIONS = 5
 const check = process.argv.includes('--check')
 
-function fail(message) {
+/** evals/index-baseline.json 里本脚本会读到的字段。 */
+interface DatasetQuery {
+  id: string
+  category: string
+  terms: string[]
+  expected: string
+}
+
+interface DatasetControl {
+  id: string
+  terms: string[]
+}
+
+interface SearchDataset {
+  queries: DatasetQuery[]
+  controls: DatasetControl[]
+  gate?: { recallAt5: number; precisionAt3: number }
+}
+
+interface RankedFile {
+  file: string
+  total: number
+}
+
+interface SearchBaselineRow {
+  id: string
+  category: string
+  terms: string[]
+  expected: string
+  candidates: number
+  rankA: number
+  rankB: number
+  rankC: number
+  rankD: number
+  medianMs: number
+  top3A: string[]
+  top3B: string[]
+}
+
+interface VariantSummary {
+  recallAt3: number
+  recallAt5: number
+  recallAt10: number
+  mrr: number
+}
+
+function fail(message: string): never {
   console.error(`bench:search: ${message}`)
   process.exit(1)
 }
 
-function classOf(file) {
-  const segment = file.split('/')[0]
+function classOf(file: string): string {
+  const segment = file.split('/')[0] ?? ''
   return Object.hasOwn(CLASS_WEIGHT, segment) ? segment : 'other'
 }
 
-function weightOf(file) {
+function weightOf(file: string): number {
   return CLASS_WEIGHT[classOf(file)] ?? 1
 }
 
 /** 0 = 最优先目录；不在列表里的目录统一排到最后。 */
-function tierOf(file) {
+function tierOf(file: string): number {
   const index = PATH_TIERS.findIndex((dir) => file === dir || file.startsWith(`${dir}/`))
   return index < 0 ? PATH_TIERS.length : index
 }
 
 /** rg -c 的 "path:count" 输出 → Map<path, count>，路径统一为仓库内相对 POSIX 形式。 */
-function rgCounts(term, dirs) {
+function rgCounts(term: string, dirs: readonly string[]): Map<string, number> {
   const result = spawnSync('rg', ['-c', '-i', '--no-messages', '-e', term, ...dirs], {
     cwd: repoRoot,
     encoding: 'utf8',
     maxBuffer: 16 * 1024 * 1024,
   })
   if (result.error) throw result.error
-  const counts = new Map()
+  const counts = new Map<string, number>()
   for (const line of (result.stdout ?? '').split(/\r?\n/)) {
     if (!line) continue
     const separator = line.lastIndexOf(':')
@@ -76,8 +122,8 @@ function rgCounts(term, dirs) {
   return counts
 }
 
-function intersect(termCounts) {
-  const first = termCounts[0] ?? new Map()
+function intersect(termCounts: ReadonlyArray<Map<string, number>>): RankedFile[] {
+  const first = termCounts[0] ?? new Map<string, number>()
   const files = [...first.keys()].filter((file) => termCounts.every((counts) => counts.has(file)))
   return files.map((file) => ({
     file,
@@ -85,18 +131,21 @@ function intersect(termCounts) {
   }))
 }
 
-function rankOf(entries, expected) {
+function rankOf(entries: readonly RankedFile[], expected: string): number {
   const index = entries.findIndex((entry) => entry.file === expected)
   return index < 0 ? 0 : index + 1
 }
 
-function rankBy(entries, score) {
+function rankBy(
+  entries: readonly RankedFile[],
+  score: (entry: RankedFile) => number,
+): RankedFile[] {
   return [...entries].sort(
     (left, right) => score(right) - score(left) || left.file.localeCompare(right.file),
   )
 }
 
-function percentile(values, fraction) {
+function percentile(values: readonly number[], fraction: number): number {
   if (values.length === 0) return 0
   const sorted = [...values].sort((left, right) => left - right)
   return (
@@ -104,7 +153,7 @@ function percentile(values, fraction) {
   )
 }
 
-function summarize(ranks) {
+function summarize(ranks: readonly number[]): VariantSummary {
   const scored = ranks.filter((rank) => rank > 0)
   return {
     recallAt3: ranks.filter((rank) => rank > 0 && rank <= 3).length / ranks.length,
@@ -114,24 +163,24 @@ function summarize(ranks) {
   }
 }
 
-function msr(startedAt) {
+function msr(startedAt: number): number {
   return Number((performance.now() - startedAt).toFixed(1))
 }
 
-async function main() {
-  const dataset = JSON.parse(await fs.readFile(datasetPath, 'utf8'))
+async function main(): Promise<void> {
+  const dataset = JSON.parse(await fs.readFile(datasetPath, 'utf8')) as SearchDataset
 
   const version = spawnSync('rg', ['--version'], { encoding: 'utf8' })
   if (version.status !== 0)
-    fail(`ripgrep unavailable (${version.error?.message ?? 'exit ' + version.status})`)
-  const rgVersion = (version.stdout ?? '').split(/\r?\n/)[0].replace('ripgrep ', '').trim()
+    fail(`ripgrep unavailable (${version.error?.message ?? 'exit ' + String(version.status)})`)
+  const rgVersion = (version.stdout ?? '').split(/\r?\n/)[0]?.replace('ripgrep ', '').trim() ?? ''
 
-  const rows = []
-  const durations = []
+  const rows: SearchBaselineRow[] = []
+  const durations: number[] = []
 
   for (const query of dataset.queries) {
-    let entries = []
-    const samples = []
+    let entries: RankedFile[] = []
+    const samples: number[] = []
     for (let iteration = 0; iteration < ITERATIONS; iteration += 1) {
       const startedAt = performance.now()
       entries = intersect(query.terms.map((term) => rgCounts(term, SCOPE)))
@@ -166,7 +215,14 @@ async function main() {
     durations.push(median)
   }
 
-  const control = []
+  const control: Array<{
+    id: string
+    terms: string[]
+    expected: string
+    hits: number
+    passed: boolean
+    found: string[]
+  }> = []
   for (const probe of dataset.controls) {
     const hits = intersect(probe.terms.map((term) => rgCounts(term, ['src'])))
     control.push({

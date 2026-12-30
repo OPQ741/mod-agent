@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Windows 真实 PTY 驱动（可选依赖 pywinpty）。
 
-由 scripts/verify/verify-tui-pty.mjs 调用：读取一个 JSON 配置，分配真实伪终端，
+由 scripts/verify/verify-tui-pty.ts 调用：读取一个 JSON 配置，分配真实伪终端，
 按步骤发送键盘输入并等待屏幕文本出现，最后把原始输出和结果写回文件。
 这里不解释终端画面，断言统一由 Node 侧对 tee 下来的应用帧完成。
 

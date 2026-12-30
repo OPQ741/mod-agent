@@ -29,14 +29,14 @@ const FIXTURE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   '..',
   'fixtures',
-  'mcp-sdk-server.mjs',
+  'mcp-sdk-server.ts',
 )
 
 const HTTP_FIXTURE = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   '..',
   'fixtures',
-  'mcp-sdk-http-server.mjs',
+  'mcp-sdk-http-server.ts',
 )
 
 interface ProbeRecord {

@@ -35,7 +35,19 @@ const ALL_LAYERS = [
 ]
 
 /** 除指定层以外的全部层。 */
-const except = (...allowed) => ALL_LAYERS.filter((layer) => !allowed.includes(layer))
+const except = (...allowed: string[]): string[] =>
+  ALL_LAYERS.filter((layer) => !allowed.includes(layer))
+
+/** 一条分层边界规则（见下方 `BOUNDARIES` 的字段说明）。 */
+interface BoundaryRule {
+  files: string[]
+  forbidLayers?: string[]
+  forbidBuiltins?: string[]
+  forbidFiles?: string[]
+  reason?: string
+  builtinReason?: string
+  fileReason?: string
+}
 
 /**
  * 每条记录 = 一组文件 + 它们不能依赖的东西。
@@ -45,7 +57,7 @@ const except = (...allowed) => ALL_LAYERS.filter((layer) => !allowed.includes(la
  * - `forbidFiles`：精确到文件的引用（例：厂商适配器）
  * - `reason`：跨层报错文案；`builtinReason` / `fileReason` 可按需覆盖
  */
-const BOUNDARIES = [
+const BOUNDARIES: BoundaryRule[] = [
   {
     files: ['src/runtime/**/*.ts'],
     forbidLayers: ['cli', 'sdk'],

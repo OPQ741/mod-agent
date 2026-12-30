@@ -15,21 +15,40 @@
  * 5. 包管理器契约：唯一 pnpm（packageManager / engines.pnpm / 锁文件 / preinstall 守卫），
  *    并且 scripts 里不允许再出现 npm 调用（迁移最容易漏的就是这一层）。
  *
- * 用法：node scripts/verify/verify-package-contract.mjs
+ * 用法：node scripts/verify/verify-package-contract.ts
  * 退出码：任一检查不通过时为 1。
  */
 
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { fail, ok, paint } from '../lib/term.mjs'
+import { fail, ok, paint } from '../lib/term.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
-const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
 
-const problems = []
+/** package.json 里本脚本会读到的字段（其余字段不关心）。 */
+interface PackageJson {
+  type?: unknown
+  bin?: unknown
+  main?: unknown
+  types?: unknown
+  exports?: unknown
+  files?: unknown
+  engines?: { node?: unknown; pnpm?: unknown }
+  scripts?: unknown
+  packageManager?: unknown
+  pnpm?: unknown
+}
 
-function check(condition, message) {
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as PackageJson
+
+const problems: string[] = []
+
+function check(condition: unknown, message: string): void {
   if (!condition) problems.push(message)
 }
 
@@ -37,7 +56,8 @@ function check(condition, message) {
 check(pkg.type === 'module', 'package.json 的 type 必须是 "module"（源码与产物都是 ESM）')
 
 check(pkg.bin && typeof pkg.bin === 'object', 'package.json 缺少 bin：CLI 包必须能被 npx 直接运行')
-for (const [name, target] of Object.entries(pkg.bin ?? {})) {
+const bin = isRecord(pkg.bin) ? pkg.bin : {}
+for (const [name, target] of Object.entries(bin)) {
   check(
     target === 'dist/cli/main.js',
     `bin.${name} 指向 ${String(target)}，期望 dist/cli/main.js（带 shebang 的 CLI 入口）`,
@@ -47,24 +67,28 @@ for (const [name, target] of Object.entries(pkg.bin ?? {})) {
 check(pkg.main === 'dist/index.js', `main 为 ${String(pkg.main)}，期望 dist/index.js`)
 check(pkg.types === 'dist/index.d.ts', `types 为 ${String(pkg.types)}，期望 dist/index.d.ts`)
 
-const rootExport = pkg.exports?.['.']
+const rootExport = isRecord(pkg.exports) ? pkg.exports['.'] : undefined
 check(
-  rootExport?.types === './dist/index.d.ts',
+  isRecord(rootExport) && rootExport.types === './dist/index.d.ts',
   'exports["."].types 必须指向 ./dist/index.d.ts，否则引用方拿不到类型',
 )
-check(rootExport?.default === './dist/index.js', 'exports["."].default 必须指向 ./dist/index.js')
+check(
+  isRecord(rootExport) && rootExport.default === './dist/index.js',
+  'exports["."].default 必须指向 ./dist/index.js',
+)
 
 check(
-  Array.isArray(pkg.files) && pkg.files.includes('dist'),
+  Array.isArray(pkg.files) && (pkg.files as unknown[]).includes('dist'),
   'files 必须包含 dist：npm 发布时只带白名单内的文件',
 )
 
 // ---- 2. Node 版本一致性 ----
 const nvmrcPath = join(root, '.nvmrc')
+const enginesNode = typeof pkg.engines?.node === 'string' ? pkg.engines.node : ''
 if (existsSync(nvmrcPath)) {
   const nvmMajor = readFileSync(nvmrcPath, 'utf8').trim().replace(/^v/, '').split('.')[0]
-  const engineMatch = /^>=\s*(\d+)/.exec(pkg.engines?.node ?? '')
-  check(Boolean(engineMatch), `engines.node 为 ${String(pkg.engines?.node)}，期望形如 >=22.12.0`)
+  const engineMatch = /^>=\s*(\d+)/.exec(enginesNode)
+  check(Boolean(engineMatch), `engines.node 为 ${String(pkg.engines?.node)}，期望形如 >=22.18.0`)
   check(
     engineMatch?.[1] === nvmMajor,
     `.nvmrc 写的是 Node ${nvmMajor}，engines.node 写的是 ${String(pkg.engines?.node)}：` +
@@ -83,7 +107,7 @@ const REQUIRED_LINT_SCRIPTS = [
   'lint:package',
   'format:check',
 ]
-const scripts = pkg.scripts ?? {}
+const scripts: Record<string, unknown> = isRecord(pkg.scripts) ? pkg.scripts : {}
 for (const name of REQUIRED_LINT_SCRIPTS) {
   check(typeof scripts[name] === 'string', `缺少 npm script: ${name}`)
   check(
@@ -108,7 +132,7 @@ if (existsSync(join(root, 'dist'))) {
 // 这些字段决定"别人拿什么装依赖"。写错不会让本地测试变红，但会让 CI 用
 // --frozen-lockfile 装出一棵没被 review 过的树，或者让协作者多出一份锁文件。
 check(
-  /^pnpm@\d+\.\d+\.\d+/.test(pkg.packageManager ?? ''),
+  typeof pkg.packageManager === 'string' && /^pnpm@\d+\.\d+\.\d+/.test(pkg.packageManager),
   `packageManager 为 ${String(pkg.packageManager)}，期望 pnpm@<semver>：Corepack 与 CI 都靠它`,
 )
 check(
@@ -116,8 +140,8 @@ check(
   'engines.pnpm 必须声明（npm / yarn 装依赖时会读到这条提示，属 warns 级，硬拦截靠 preinstall 守卫）',
 )
 check(
-  scripts.preinstall === 'node scripts/verify/verify-package-manager.mjs',
-  'preinstall 必须是包管理器守卫（scripts/verify/verify-package-manager.mjs）：没有它，npm/yarn 不会报错',
+  scripts.preinstall === 'node scripts/verify/verify-package-manager.ts',
+  'preinstall 必须是包管理器守卫（scripts/verify/verify-package-manager.ts）：没有它，npm/yarn 不会报错',
 )
 check(existsSync(join(root, 'pnpm-lock.yaml')), '缺少 pnpm-lock.yaml：CI 用 --frozen-lockfile 安装')
 for (const name of ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'bun.lockb']) {

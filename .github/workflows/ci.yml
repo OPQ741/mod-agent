@@ -158,8 +158,8 @@ jobs:
 
       - name: Check bundle size budget
         # 发布物是压缩单文件，体积回退不会让任何测试变红，只会让用户的 npx 变慢。
-        # 预算写在 scripts/check-bundle-size.mjs，超了就失败并要求显式抬预算。
-        run: node scripts/check-bundle-size.mjs
+        # 预算写在 scripts/check-bundle-size.ts，超了就失败并要求显式抬预算。
+        run: node scripts/check-bundle-size.ts
 
   # 评测离线且不烧 API 额度，必须进 CI：否则 Prompt / 工具改动只有本地跑过，
   # 合并后没有第二道门禁。`pnpm run eval` 自己会先构建。
@@ -179,7 +179,7 @@ jobs:
 
       - name: Run Mock LLM provider end-to-end evals
         # 复用上一步构建好的 dist；真实 HTTP/SSE 对接本地 Mock 服务，不联网、不用真实 Key。
-        run: node evals/mock-llm/run.mjs
+        run: node evals/mock-llm/run.ts
 
       - name: Upload eval history
         # 报告留档（含与基线对比的结果）供下载复查；失败时也要上传，否则最需要看的时候没有。

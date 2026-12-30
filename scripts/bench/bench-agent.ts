@@ -2,7 +2,7 @@
 /**
  * End-to-end Agent benchmark.
  *
- * Unlike bench-tui.mjs, this exercises the real CLI -> Runtime -> ModelGateway ->
+ * Unlike bench-tui.ts, this exercises the real CLI -> Runtime -> ModelGateway ->
  * tool executor -> SQLite/event pipeline with an offline ScriptedProvider.
  * It is a regression signal, not a substitute for profiling against live models.
  *
@@ -18,32 +18,54 @@ import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
+import type { createMemoryIo, runCli } from '../../src/index.ts'
+
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
 // 打包后是单文件产物：`dist/index.js` 同时导出 runCli 与 createMemoryIo。
 const distEntry = path.join(repoRoot, 'dist', 'index.js')
 
-function boundedInt(name, fallback, max) {
+function boundedInt(name: string, fallback: number, max: number): number {
   const parsed = Number(process.env[name])
   return Number.isFinite(parsed) && parsed > 0 ? Math.min(max, Math.floor(parsed)) : fallback
 }
 
-function percentile(values, fraction) {
+function percentile(values: readonly number[], fraction: number): number {
   if (values.length === 0) return 0
   const sorted = [...values].sort((a, b) => a - b)
   return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * fraction) - 1)] ?? 0
 }
 
-async function main() {
+interface AgentBenchRun {
+  run: number
+  durationMs: number
+  turns: unknown
+  toolCalls: unknown
+  exitCode: number
+}
+
+/** `--output-format json` 的 stdout 结果里本脚本会读的字段。 */
+interface JsonResultOutput {
+  type?: unknown
+  num_turns?: unknown
+  usage?: { toolCalls?: unknown } | null
+}
+
+async function main(): Promise<void> {
   await fs.access(distEntry).catch(() => {
     throw new Error('dist/index.js not found; run pnpm run build first')
   })
-  const { runCli, createMemoryIo } = await import(pathToFileURL(distEntry).href)
+  const { runCli: runCliDist, createMemoryIo: createMemoryIoDist } = (await import(
+    pathToFileURL(distEntry).href
+  )) as {
+    runCli: typeof runCli
+    createMemoryIo: typeof createMemoryIo
+  }
 
   const fileCount = boundedInt('AGENT_BENCH_FILES', 1_000, 10_000)
   const readCount = boundedInt('AGENT_BENCH_READS', 30, 100)
   const runCount = boundedInt('AGENT_BENCH_RUNS', 3, 10)
-  const durations = []
-  const runs = []
+  const durations: number[] = []
+  const runs: AgentBenchRun[] = []
   let peakRssBytes = process.memoryUsage().rss
 
   for (let run = 0; run < runCount; run += 1) {
@@ -83,16 +105,16 @@ async function main() {
       const scriptPath = path.join(tempRoot, 'script.json')
       await fs.writeFile(scriptPath, JSON.stringify(steps), 'utf8')
 
-      const baseIo = createMemoryIo()
+      const baseIo = createMemoryIoDist()
       const startedAt = performance.now()
       const memorySampler = setInterval(() => {
         peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss)
       }, 10)
       memorySampler.unref?.()
 
-      let exitCode
+      let exitCode: number
       try {
-        exitCode = await runCli(
+        exitCode = await runCliDist(
           [
             '--trust-workspace',
             '-p',
@@ -116,7 +138,7 @@ async function main() {
       }
       const durationMs = performance.now() - startedAt
       peakRssBytes = Math.max(peakRssBytes, process.memoryUsage().rss)
-      const output = JSON.parse(baseIo.stdoutText())
+      const output = JSON.parse(baseIo.stdoutText()) as JsonResultOutput
       if (exitCode !== 0 || output.type !== 'result') {
         throw new Error(
           `Agent benchmark run ${run + 1} failed (exit=${exitCode}):\n` +
@@ -161,7 +183,7 @@ async function main() {
   )
 }
 
-main().catch((error) => {
+main().catch((error: unknown) => {
   const message = error instanceof Error ? (error.stack ?? error.message) : String(error)
   process.stderr.write(`Agent benchmark failed: ${message}\n`)
   process.exitCode = 1

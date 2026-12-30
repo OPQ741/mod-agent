@@ -129,7 +129,7 @@ mod-agent 可以照抄其中三个设计：
 - `mod trace <taskId> [--json]`：渲染某个任务的 Agent Trace——任务头（模型、`configFingerprint`、`promptVersion`）、合计指标、按 run 分组的逐步时间线（model / tool / approval / validation / result）、告警与异常列表；`taskId` 支持唯一前缀，`--json` 返回 `{ task, trace, anomalies }`。
 - `mod trace diff <a> <b> [--json]`：对比两次运行（`<a>` 为基线、`<b>` 为当前）——配置与提示词指纹是否变化、11 项指标增减、工具调用序列的首个分歧与逐工具计数差、异常集合的新增与消失；核心 diff 由 `src/observability/diff.ts` 的纯函数 `diffTaskTraces` 计算，`--json` 返回 `{ diff, anomalies: { before, after } }`。
 
-跨版本回归在评测层落地：`evals/run.mjs` 对每个用例额外调用一次 `mod trace <taskId> --json`，把 `steps` / `modelCalls` / `toolCalls` / `toolFailures` / `inputTokens` / `outputTokens` / `anomalies` 与 `configFingerprint` / `promptVersion` 写进用例结果的 `behavior` 与基线（基线 `version: 2`，兼容读 v1 布尔条目）；顶层指标新增 `traceSteps` / `traceToolCalls` / `traceInputTokens` / `anomalyCount`。基线对比除了通过/失败回归，还会列出 `behaviorDrift`——行为指标或异常集合变化会打印「行为漂移：`<case>`（steps 4 → 5 · anomalies [] → [...]）」。指纹字段只存档用于归因，不算漂移；行为有意变化后用 `node evals/run.mjs --update-baseline` 更新基线。
+跨版本回归在评测层落地：`evals/run.ts` 对每个用例额外调用一次 `mod trace <taskId> --json`，把 `steps` / `modelCalls` / `toolCalls` / `toolFailures` / `inputTokens` / `outputTokens` / `anomalies` 与 `configFingerprint` / `promptVersion` 写进用例结果的 `behavior` 与基线（基线 `version: 2`，兼容读 v1 布尔条目）；顶层指标新增 `traceSteps` / `traceToolCalls` / `traceInputTokens` / `anomalyCount`。基线对比除了通过/失败回归，还会列出 `behaviorDrift`——行为指标或异常集合变化会打印「行为漂移：`<case>`（steps 4 → 5 · anomalies [] → [...]）」。指纹字段只存档用于归因，不算漂移；行为有意变化后用 `node evals/run.ts --update-baseline` 更新基线。
 
 ## 2. 核心指标
 

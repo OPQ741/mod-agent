@@ -14,14 +14,14 @@
  * - `tests/` / `evals/` 里禁止 `@ts-ignore`、`@ts-nocheck` 与裸 `@ts-expect-error`，
  *   但允许 `as any`（测试有时必须构造非法输入）。
  *
- * 用法：node scripts/verify/verify-type-escapes.mjs
+ * 用法：node scripts/verify/verify-type-escapes.ts
  * 退出码：发现违规时为 1。
  */
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { fail, ok, paint } from '../lib/term.mjs'
+import { fail, ok, paint } from '../lib/term.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 
@@ -32,8 +32,8 @@ const TARGETS = [
   { dir: 'evals', strictAny: false },
 ]
 
-function collectTsFiles(dir) {
-  const out = []
+function collectTsFiles(dir: string): string[] {
+  const out: string[] = []
   for (const name of readdirSync(dir)) {
     const full = join(dir, name)
     const stat = statSync(full)
@@ -53,11 +53,11 @@ const ANY_PATTERNS = [
   { re: /\bany\[\]/, label: 'any[]' },
 ]
 
-const violations = []
+const violations: string[] = []
 
 for (const target of TARGETS) {
   const dirPath = join(root, target.dir)
-  let files
+  let files: string[]
   try {
     files = collectTsFiles(dirPath)
   } catch {
@@ -67,7 +67,7 @@ for (const target of TARGETS) {
   for (const file of files) {
     const rel = relative(root, file).replace(/\\/g, '/')
     const lines = readFileSync(file, 'utf8').split(/\r?\n/)
-    lines.forEach((line, index) => {
+    lines.forEach((line: string, index: number) => {
       const at = `${rel}:${index + 1}`
 
       if (/@ts-nocheck\b/.test(line)) {

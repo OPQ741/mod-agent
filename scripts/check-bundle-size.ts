@@ -10,11 +10,11 @@
  * 口径：
  * - 比较的是 **gzip 后的字节数**，那是用户实际传输/下载的量，不是磁盘大小；
  * - 预算取实测基线上浮约 8–12%，给正常的功能增长留余量但要拦住"顺手引入一个大依赖"；
- * - 超预算时**先查原因**（`scripts/build.mjs` 的 external 名单、新增依赖、误把 dev-only
+ * - 超预算时**先查原因**（`scripts/build.ts` 的 external 名单、新增依赖、误把 dev-only
  *   模块打进产物），确认是合理增长后再抬这里的数字，并在 PR 描述里写清为什么。
  *
  * 前置条件：先 `pnpm run build`（CI 在 build job 里紧随全量构建执行）。
- * 用法：node scripts/check-bundle-size.mjs
+ * 用法：node scripts/check-bundle-size.ts
  * 退出码：任一产物缺失或超预算时为 1。
  */
 
@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { gzipSync } from 'node:zlib'
-import { fail, heading, ok, paint } from './lib/term.mjs'
+import { fail, heading, ok, paint } from './lib/term.ts'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -39,10 +39,11 @@ const BUDGETS = {
   'dist/index.d.ts': 64_000,
 }
 
-const fmt = (bytes) => `${(bytes / 1024).toFixed(1)} KB`
+const fmt = (bytes: number): string => `${(bytes / 1024).toFixed(1)} KB`
 
-const problems = []
-const rows = []
+const problems: string[] = []
+const rows: Array<{ file: string; gzipped: number; budget: number; delta: number; over: boolean }> =
+  []
 
 for (const [file, budget] of Object.entries(BUDGETS)) {
   let raw
@@ -76,7 +77,7 @@ if (problems.length > 0) {
   for (const problem of problems) console.error(`  ${fail(problem)}`)
   console.error(
     paint.dim(
-      '\n  先排查新增依赖或误打进产物的开发期模块；确认增长合理再调 scripts/check-bundle-size.mjs 的预算。\n',
+      '\n  先排查新增依赖或误打进产物的开发期模块；确认增长合理再调 scripts/check-bundle-size.ts 的预算。\n',
     ),
   )
   process.exit(1)

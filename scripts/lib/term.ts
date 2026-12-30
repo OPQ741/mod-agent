@@ -17,14 +17,14 @@ const enabled =
 const chalk = new Chalk({ level: enabled ? 1 : 0 })
 
 export const paint = {
-  bold: (text) => chalk.bold(text),
-  dim: (text) => chalk.dim(text),
-  green: (text) => chalk.green(text),
-  red: (text) => chalk.red(text),
-  yellow: (text) => chalk.yellow(text),
-  cyan: (text) => chalk.cyan(text),
-  path: (text) => chalk.cyanBright(text),
-  brand: (text) => chalk.bold.hex('#E07A5F')(text),
+  bold: (text: string): string => chalk.bold(text),
+  dim: (text: string): string => chalk.dim(text),
+  green: (text: string): string => chalk.green(text),
+  red: (text: string): string => chalk.red(text),
+  yellow: (text: string): string => chalk.yellow(text),
+  cyan: (text: string): string => chalk.cyan(text),
+  path: (text: string): string => chalk.cyanBright(text),
+  brand: (text: string): string => chalk.bold.hex('#E07A5F')(text),
 }
 
 export const mark = {
@@ -34,26 +34,26 @@ export const mark = {
   step: paint.cyan('▸'),
 }
 
-export function ok(message) {
+export function ok(message: string): string {
   return `${mark.ok} ${message}`
 }
 
-export function fail(message) {
+export function fail(message: string): string {
   return `${mark.fail} ${message}`
 }
 
-export function warn(message) {
+export function warn(message: string): string {
   return `${mark.warn} ${message}`
 }
 
-export function step(message) {
+export function step(message: string): string {
   return `${mark.step} ${message}`
 }
 
-export function heading(name, detail = '') {
+export function heading(name: string, detail = ''): string {
   return `${paint.brand(`✦ ${name}`)}${detail ? ` ${paint.dim(`· ${detail}`)}` : ''}`
 }
 
-export function rule(width = 40) {
+export function rule(width = 40): string {
   return paint.dim('─'.repeat(width))
 }

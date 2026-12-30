@@ -13,7 +13,7 @@
  *   pnpm run verify:tui-pty                  # 默认 mock 大模型（离线、无需 Key），两种界面都跑
  *   pnpm run verify:tui-pty -- --llm real    # 用本机已配置的真实大模型（~/.mod 或环境变量）
  *   pnpm run verify:tui-pty -- --screen scrollback
- *   node scripts/verify/verify-tui-pty.mjs --help
+ *   node scripts/verify/verify-tui-pty.ts --help
  *
  * PTY 后端（不新增仓库依赖）：
  * - Linux / macOS：系统自带 `script` + `stty`；
@@ -30,13 +30,13 @@ import path from 'node:path'
 import process from 'node:process'
 import { parseArgs } from 'node:util'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { startMockServer } from '../../evals/mock-llm/server.mjs'
-import { fail, ok, paint, step, warn } from '../lib/term.mjs'
+import { startMockServer, type MockServer } from '../../evals/mock-llm/server.ts'
+import { fail, ok, paint, step, warn } from '../lib/term.ts'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const repoRoot = path.resolve(here, '..', '..')
 const cliEntry = path.join(repoRoot, 'dist', 'cli', 'main.js')
-const teeHook = path.join(here, 'pty-tee.mjs')
+const teeHook = path.join(here, 'pty-tee.ts')
 const pythonDriver = path.join(here, 'pty-windows-driver.py')
 const artifactsRoot = path.join(repoRoot, 'artifacts', 'tui-pty')
 
@@ -55,7 +55,74 @@ const INK_FRAME_PREFIX = '\x1b[?2026h'
 const INK_FRAME_SUFFIX = '\x1b[?2026l'
 const LEGACY_FRAME_PREFIX = '\x1b[?7l\x1b[H'
 
-function helpText() {
+type Target = 'mock' | 'real'
+type Screen = 'fullscreen' | 'scrollback'
+
+interface ResolvedCliOptions {
+  help: false
+  target: Target
+  screen: Screen | 'all'
+  timeout: number
+  requirePty: boolean
+  keepTee: boolean
+}
+
+type TuiStep =
+  | {
+      action: 'wait'
+      name: string
+      contains?: string | string[]
+      containsAny?: string | string[]
+      timeoutMs: number
+    }
+  | { action: 'sleep'; name: string; ms?: number }
+  | { action: 'type'; name: string; text: string; enter?: boolean; delayMs?: number }
+  | { action: 'wait_exit'; name: string; timeoutMs: number }
+
+interface StepReport {
+  name: string
+  action: string
+  ok: boolean
+  elapsedMs: number
+  error?: string
+}
+
+interface PtyRunResult {
+  ok: boolean
+  steps?: StepReport[]
+  error?: string
+  rawFile: string
+}
+
+interface CheckItem {
+  name: string
+  ok: boolean
+  detail?: string
+}
+
+interface Frame {
+  raw: string
+  plain: string
+}
+
+interface ValidationResult {
+  checks: CheckItem[]
+  frames: Frame[]
+  finalFrame: Frame | undefined
+  finalPlain: string
+}
+
+interface PythonCandidate {
+  bin: string
+  args: string[]
+}
+
+type PtyBackend =
+  | { kind: 'python-winpty'; python: PythonCandidate }
+  | { kind: 'posix-script' }
+  | { kind: 'unavailable'; reason: string }
+
+function helpText(): string {
   return `真实 PTY TUI 验证（fullscreen / scrollback）
 
 选项：
@@ -72,7 +139,7 @@ function helpText() {
 `
 }
 
-function parseCliArgs() {
+function parseCliArgs(): { help: true } | ResolvedCliOptions {
   const parsed = parseArgs({
     options: {
       llm: { type: 'string', default: 'mock' },
@@ -114,25 +181,29 @@ function parseCliArgs() {
   }
 }
 
-function stripAnsi(text) {
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function stripAnsi(text: string): string {
   return text.replace(ANSI_RE, '')
 }
 
-function shellQuote(value) {
+function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`
 }
 
-function delay(ms) {
+function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-function appendNodeOption(env, extra) {
+function appendNodeOption(env: NodeJS.ProcessEnv, extra: string): void {
   env.NODE_OPTIONS = env.NODE_OPTIONS ? `${env.NODE_OPTIONS} ${extra}` : extra
 }
 
-function basePtyEnv(caseDir, target, teeFile) {
+function basePtyEnv(caseDir: string, target: Target, teeFile: string): NodeJS.ProcessEnv {
   const home = path.join(caseDir, 'home')
-  const env = { ...process.env }
+  const env: NodeJS.ProcessEnv = { ...process.env }
   delete env.NO_COLOR
   delete env.MOD_AGENT_TERM
   if (target === 'mock') {
@@ -162,7 +233,10 @@ function basePtyEnv(caseDir, target, teeFile) {
   return env
 }
 
-function prepareCaseDir(target, screen) {
+function prepareCaseDir(
+  target: Target,
+  screen: Screen,
+): { caseDir: string; workspace: string; home: string } {
   const caseDir = path.join(artifactsRoot, target, screen)
   fs.rmSync(caseDir, { recursive: true, force: true })
   const workspace = path.join(caseDir, 'workspace')
@@ -173,8 +247,8 @@ function prepareCaseDir(target, screen) {
   return { caseDir, workspace, home }
 }
 
-function pythonEnv() {
-  const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
+function pythonEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
   const extra = process.env.MOD_AGENT_PTY_PYTHONPATH
   if (extra) {
     const current = process.env.PYTHONPATH
@@ -183,9 +257,9 @@ function pythonEnv() {
   return env
 }
 
-function findPythonWithWinpty() {
+function findPythonWithWinpty(): PythonCandidate | undefined {
   const env = pythonEnv()
-  const candidates = [
+  const candidates: PythonCandidate[] = [
     { bin: 'python', args: [] },
     { bin: 'py', args: ['-3'] },
   ]
@@ -204,7 +278,7 @@ function findPythonWithWinpty() {
   return undefined
 }
 
-function detectBackend() {
+function detectBackend(): PtyBackend {
   if (process.platform === 'win32') {
     const python = findPythonWithWinpty()
     if (python) return { kind: 'python-winpty', python }
@@ -227,7 +301,7 @@ function detectBackend() {
   return { kind: 'posix-script' }
 }
 
-function writeMockConfig(workspace, home, baseUrl) {
+function writeMockConfig(home: string, baseUrl: string): void {
   const modDir = path.join(home, '.mod')
   fs.mkdirSync(modDir, { recursive: true })
   const settings = {
@@ -257,7 +331,7 @@ function writeMockConfig(workspace, home, baseUrl) {
   )
 }
 
-function buildCliArgs(target, workspace, screen) {
+function buildCliArgs(target: Target, workspace: string, screen: Screen): string[] {
   const args = ['-C', workspace, '--trust-workspace', '--theme', 'default']
   if (screen === 'scrollback') args.push('--scrollback')
   if (target === 'mock') {
@@ -269,8 +343,8 @@ function buildCliArgs(target, workspace, screen) {
   return args
 }
 
-function buildSteps(target, timeout, prompt) {
-  const completionWait =
+function buildSteps(target: Target, timeout: number, prompt: string): TuiStep[] {
+  const completionWait: TuiStep =
     target === 'mock'
       ? {
           action: 'wait',
@@ -303,7 +377,24 @@ function buildSteps(target, timeout, prompt) {
   ]
 }
 
-function runPosixPty({ caseDir, workspace, env, cliArgs, steps }) {
+function toList(value: string | string[] | undefined): string[] {
+  if (Array.isArray(value)) return value
+  return value ? [value] : []
+}
+
+function runPosixPty({
+  caseDir,
+  workspace,
+  env,
+  cliArgs,
+  steps,
+}: {
+  caseDir: string
+  workspace: string
+  env: NodeJS.ProcessEnv
+  cliArgs: string[]
+  steps: TuiStep[]
+}): Promise<PtyRunResult> {
   const wrapper = path.join(caseDir, 'run-cli.sh')
   const command = [process.execPath, cliEntry, ...cliArgs]
   fs.writeFileSync(
@@ -321,30 +412,23 @@ function runPosixPty({ caseDir, workspace, env, cliArgs, steps }) {
   const child = spawn('script', scriptArgs, {
     cwd: workspace,
     env,
-    stdio: ['pipe', 'pipe', 'pipe'],
   })
   let raw = ''
   let exited = false
   child.stdout.setEncoding('utf8')
   child.stderr.setEncoding('utf8')
-  child.stdout.on('data', (chunk) => (raw += chunk))
-  child.stderr.on('data', (chunk) => (raw += chunk))
+  child.stdout.on('data', (chunk: string) => (raw += chunk))
+  child.stderr.on('data', (chunk: string) => (raw += chunk))
   child.on('close', () => {
     exited = true
   })
 
-  const plainNow = () => stripAnsi(raw)
-  const waitFor = async (currentStep) => {
-    const contains = Array.isArray(currentStep.contains)
-      ? currentStep.contains
-      : currentStep.contains
-        ? [currentStep.contains]
-        : []
-    const anyOf = Array.isArray(currentStep.containsAny)
-      ? currentStep.containsAny
-      : currentStep.containsAny
-        ? [currentStep.containsAny]
-        : []
+  const plainNow = (): string => stripAnsi(raw)
+  const waitFor = async (
+    currentStep: Extract<TuiStep, { action: 'wait' }>,
+  ): Promise<string | undefined> => {
+    const contains = toList(currentStep.contains)
+    const anyOf = toList(currentStep.containsAny)
     const deadline = Date.now() + currentStep.timeoutMs
     while (Date.now() < deadline) {
       const plain = plainNow()
@@ -363,7 +447,7 @@ function runPosixPty({ caseDir, workspace, env, cliArgs, steps }) {
     }
     return `等待「${currentStep.name}」超时（${currentStep.timeoutMs}ms）`
   }
-  const typeText = async (currentStep) => {
+  const typeText = async (currentStep: Extract<TuiStep, { action: 'type' }>): Promise<void> => {
     for (const ch of currentStep.text) {
       if (exited) return
       child.stdin.write(ch)
@@ -376,11 +460,11 @@ function runPosixPty({ caseDir, workspace, env, cliArgs, steps }) {
   }
 
   return (async () => {
-    const stepReports = []
-    let failure
+    const stepReports: StepReport[] = []
+    let failure: string | undefined
     for (const currentStep of steps) {
       const started = Date.now()
-      let error
+      let error: string | undefined
       if (currentStep.action === 'wait') error = await waitFor(currentStep)
       else if (currentStep.action === 'type') await typeText(currentStep)
       else if (currentStep.action === 'sleep') await delay(currentStep.ms ?? 100)
@@ -389,7 +473,7 @@ function runPosixPty({ caseDir, workspace, env, cliArgs, steps }) {
         while (!exited && Date.now() < deadline) await delay(50)
         if (!exited) error = `进程在 ${currentStep.timeoutMs}ms 内没有退出`
       } else {
-        error = `不支持的步骤动作：${currentStep.action}`
+        error = `不支持的步骤动作：${String((currentStep as { action?: unknown }).action)}`
       }
       stepReports.push({
         name: currentStep.name,
@@ -413,7 +497,21 @@ function runPosixPty({ caseDir, workspace, env, cliArgs, steps }) {
   })()
 }
 
-function runPythonPty({ caseDir, workspace, env, cliArgs, steps, python }) {
+function runPythonPty({
+  caseDir,
+  workspace,
+  env,
+  cliArgs,
+  steps,
+  python,
+}: {
+  caseDir: string
+  workspace: string
+  env: NodeJS.ProcessEnv
+  cliArgs: string[]
+  steps: TuiStep[]
+  python: PythonCandidate
+}): Promise<PtyRunResult> {
   const rawFile = path.join(caseDir, 'pty-raw.txt')
   const configPath = path.join(caseDir, 'pty-config.json')
   const config = {
@@ -431,15 +529,14 @@ function runPythonPty({ caseDir, workspace, env, cliArgs, steps, python }) {
     const child = spawn(python.bin, [...python.args, pythonDriver, configPath], {
       cwd: repoRoot,
       env: pythonEnv(),
-      stdio: ['ignore', 'pipe', 'pipe'],
     })
     let stdout = ''
     let stderr = ''
     child.stdout.setEncoding('utf8')
     child.stderr.setEncoding('utf8')
-    child.stdout.on('data', (chunk) => (stdout += chunk))
-    child.stderr.on('data', (chunk) => (stderr += chunk))
-    child.on('error', (error) => {
+    child.stdout.on('data', (chunk: string) => (stdout += chunk))
+    child.stderr.on('data', (chunk: string) => (stderr += chunk))
+    child.on('error', (error: Error) => {
       resolve({ ok: false, error: `无法启动 Python PTY 驱动：${error.message}`, rawFile })
     })
     child.on('close', () => {
@@ -456,15 +553,15 @@ function runPythonPty({ caseDir, workspace, env, cliArgs, steps, python }) {
         return
       }
       try {
-        resolve(JSON.parse(line.slice('MOD_PTY_RESULT '.length)))
+        resolve(JSON.parse(line.slice('MOD_PTY_RESULT '.length)) as PtyRunResult)
       } catch (error) {
-        resolve({ ok: false, error: `解析 Python PTY 结果失败：${error.message}`, rawFile })
+        resolve({ ok: false, error: `解析 Python PTY 结果失败：${errorText(error)}`, rawFile })
       }
     })
   })
 }
 
-function extractFrames(teeText) {
+function extractFrames(teeText: string): Frame[] {
   const isInk = teeText.includes(INK_FRAME_PREFIX)
   const split = isInk ? INK_FRAME_PREFIX : LEGACY_FRAME_PREFIX
   return teeText
@@ -477,7 +574,7 @@ function extractFrames(teeText) {
     }))
 }
 
-function chooseFinalFrame(frames, target) {
+function chooseFinalFrame(frames: readonly Frame[], target: Target): Frame | undefined {
   for (let index = frames.length - 1; index >= 0; index -= 1) {
     const frame = frames[index]
     if (!frame) continue
@@ -489,11 +586,25 @@ function chooseFinalFrame(frames, target) {
   return frames[frames.length - 1]
 }
 
-function validateScrollback({ teeFile, target, prompt }) {
-  const checks = []
-  const check = (name, condition, detail) => {
-    checks.push({ name, ok: Boolean(condition), ...(condition ? {} : { detail }) })
+function makeChecker(
+  checks: CheckItem[],
+): (name: string, condition: unknown, detail?: string) => void {
+  return (name, condition, detail) => {
+    checks.push({ name, ok: Boolean(condition), ...(condition ? {} : { detail: detail ?? '' }) })
   }
+}
+
+function validateScrollback({
+  teeFile,
+  target,
+  prompt,
+}: {
+  teeFile: string
+  target: Target
+  prompt: string
+}): ValidationResult {
+  const checks: CheckItem[] = []
+  const check = makeChecker(checks)
   const teeText = fs.existsSync(teeFile) ? fs.readFileSync(teeFile, 'utf8') : ''
   const plain = stripAnsi(teeText).replace(/\r\n/g, '\n')
   const marker = '●'
@@ -557,14 +668,22 @@ function validateScrollback({ teeFile, target, prompt }) {
 
   const lines = plain.trimEnd().split('\n')
   const finalPlain = lines.slice(-40).join('\n')
-  return { checks, frames: 0, finalFrame: undefined, finalPlain }
+  return { checks, frames: [], finalFrame: undefined, finalPlain }
 }
 
-function validateFrames({ teeFile, target, prompt, ascii }) {
-  const checks = []
-  const check = (name, condition, detail) => {
-    checks.push({ name, ok: Boolean(condition), ...(condition ? {} : { detail }) })
-  }
+function validateFrames({
+  teeFile,
+  target,
+  prompt,
+  ascii,
+}: {
+  teeFile: string
+  target: Target
+  prompt: string
+  ascii: boolean
+}): ValidationResult {
+  const checks: CheckItem[] = []
+  const check = makeChecker(checks)
   const teeText = fs.existsSync(teeFile) ? fs.readFileSync(teeFile, 'utf8') : ''
   const frames = extractFrames(teeText)
   check('CLI 写出了可审计的整帧', frames.length > 0, `tee 文件 ${teeFile} 中未找到整帧标记`)
@@ -632,17 +751,18 @@ function validateFrames({ teeFile, target, prompt, ascii }) {
   return { checks, frames, finalFrame, finalPlain: plain }
 }
 
-async function main() {
-  let options
+async function main(): Promise<number> {
+  let options: ResolvedCliOptions
   try {
-    options = parseCliArgs()
+    const parsed = parseCliArgs()
+    if (parsed.help) {
+      console.log(helpText())
+      return 0
+    }
+    options = parsed
   } catch (error) {
-    console.error(fail(error.message))
+    console.error(fail(errorText(error)))
     return 2
-  }
-  if (options.help) {
-    console.log(helpText())
-    return 0
   }
   if (!fs.existsSync(cliEntry)) {
     console.error(
@@ -662,7 +782,8 @@ async function main() {
     return 0
   }
 
-  const screens = options.screen === 'all' ? ['fullscreen', 'scrollback'] : [options.screen]
+  const screens: Screen[] =
+    options.screen === 'all' ? ['fullscreen', 'scrollback'] : [options.screen]
   const backendLabel = backend.kind === 'posix-script' ? 'posix-script' : 'python-winpty'
   const prompt = options.target === 'mock' ? MOCK_PROMPT : REAL_PROMPT
   let allOk = true
@@ -680,8 +801,8 @@ async function main() {
       ),
     )
 
-    let mock
-    let runResult
+    let mock: MockServer | undefined
+    let runResult: PtyRunResult
     try {
       if (options.target === 'mock') {
         mock = startMockServer({
@@ -691,7 +812,7 @@ async function main() {
           logFile: path.join(caseDir, 'mock-requests.jsonl'),
         })
         const { url } = await mock.listen(0)
-        writeMockConfig(workspace, home, url)
+        writeMockConfig(home, url)
       }
       runResult =
         backend.kind === 'posix-script'
@@ -744,9 +865,9 @@ async function main() {
     fs.writeFileSync(path.join(caseDir, 'final-frame.txt'), validation.finalPlain, 'utf8')
 
     if (!runResult.ok) {
-      console.error(fail(`PTY 交互失败（${screen}）：${runResult.error}`))
+      console.error(fail(`PTY 交互失败（${screen}）：${runResult.error ?? ''}`))
       for (const item of runResult.steps ?? []) {
-        if (!item.ok) console.error(fail(`  ${item.name}：${item.error}`))
+        if (!item.ok) console.error(fail(`  ${item.name}：${item.error ?? ''}`))
       }
     }
     for (const item of checks) {

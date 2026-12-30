@@ -10,16 +10,16 @@
  * - 不碰真实 HOME：每个用例独立 `homeDir`（状态库也落在临时目录）；
  * - 不依赖 Vitest：`pnpm run eval` = 构建产物 + 本脚本，失败以退出码 1 收口。
  *
- * 用例放在 `evals/cases/<name>.json`（注册表，见 evals/lib/cases.mjs），可按
+ * 用例放在 `evals/cases/<name>.json`（注册表，见 evals/lib/cases.ts），可按
  * category / tag / 关键字筛选；报告留档到 artifacts/eval-history/e2e/，并与
- * `evals/baselines/e2e.json` 对比回归（见 evals/lib/results.mjs）。
+ * `evals/baselines/e2e.json` 对比回归（见 evals/lib/results.ts）。
  *
  * 用法：
  *   pnpm run eval
- *   node evals/run.mjs --list
- *   node evals/run.mjs --category=git,edit --tag=negative
- *   node evals/run.mjs --filter=json
- *   node evals/run.mjs --update-baseline
+ *   node evals/run.ts --list
+ *   node evals/run.ts --category=git,edit --tag=negative
+ *   node evals/run.ts --filter=json
+ *   node evals/run.ts --update-baseline
  *
  * stdout 是机器可读 JSON 摘要；人读摘要、失败原因与基线对比走 stderr。
  */
@@ -30,15 +30,24 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { parseArgs } from './lib/args.mjs'
-import { describeSelection, filterCases, hasFilter, loadCases } from './lib/cases.mjs'
+import type { createMemoryIo, runCli } from '../src/index.ts'
+import { parseArgs } from './lib/args.ts'
+import {
+  describeSelection,
+  filterCases,
+  hasFilter,
+  loadCases,
+  type CaseFilter,
+  type EvalCase,
+} from './lib/cases.ts'
 import {
   archiveReport,
   compareToBaseline,
   formatComparison,
   readBaseline,
   writeBaseline,
-} from './lib/results.mjs'
+  type BehaviorSummary,
+} from './lib/results.ts'
 
 const execFileAsync = promisify(execFile)
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
@@ -46,14 +55,68 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'
 const distEntry = path.join(repoRoot, 'dist', 'index.js')
 const SUITE = 'e2e'
 
-async function main() {
+/** 从 dist 动态加载出来的 CLI 入口（类型引用源码导出）。 */
+interface EvalDeps {
+  runCli: typeof runCli
+  createMemoryIo: typeof createMemoryIo
+}
+
+/** `--output-format json` 的 stdout 结果里本脚本会读到的字段。 */
+interface JsonResultDoc {
+  type?: unknown
+  result?: unknown
+  task_id?: unknown
+  total_cost_usd?: number
+  num_turns?: number
+  permission_denials?: Array<{ toolName?: string }>
+  validation?: { status?: string; checks?: unknown }
+  usage?: { repairRounds?: number }
+}
+
+/** `mod trace <taskId> --json` 输出里本脚本会读到的字段。 */
+interface TraceDoc {
+  trace?: {
+    totals?: Record<string, unknown>
+    configFingerprint?: unknown
+    promptVersion?: unknown
+  }
+  anomalies?: unknown
+}
+
+interface EvalCaseResult {
+  name: string
+  passed: boolean
+  exit: number
+  durationMs: number
+  turns?: number
+  costUsd?: number
+  validationStatus?: string
+  repairRounds?: number
+  behavior?: BehaviorSummary
+  stderrTail?: string
+  failures: string[]
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? (error.stack ?? error.message) : String(error)
+}
+
+async function main(): Promise<void> {
   const options = parseArgs(process.argv.slice(2), {
     booleans: ['list', 'update-baseline'],
     lists: ['category', 'tag'],
     values: ['filter', 'baseline'],
   })
   const allCases = await loadCases(repoRoot)
-  const selection = { categories: options.category, tags: options.tag, text: options.filter }
+  const selection: CaseFilter = {
+    categories: options.category,
+    tags: options.tag,
+    ...(options.filter !== undefined ? { text: options.filter } : {}),
+  }
   const cases = filterCases(allCases, selection)
 
   if (options.list) {
@@ -76,11 +139,15 @@ async function main() {
     throw new Error('找不到 dist/index.js：请先运行 pnpm run build（pnpm run eval 已包含）')
   }
 
-  const { runCli, createMemoryIo } = await import(pathToFileURL(distEntry).href)
+  const { runCli: runCliDist, createMemoryIo: createMemoryIoDist } = (await import(
+    pathToFileURL(distEntry).href
+  )) as EvalDeps
   const startedAt = Date.now()
-  const results = []
+  const results: EvalCaseResult[] = []
   for (const testCase of cases) {
-    results.push(await runCase(testCase, { runCli, createMemoryIo }))
+    results.push(
+      await runCase(testCase, { runCli: runCliDist, createMemoryIo: createMemoryIoDist }),
+    )
   }
   const passed = results.filter((result) => result.passed).length
   const totalCost = results.reduce((sum, result) => sum + (result.costUsd ?? 0), 0)
@@ -88,9 +155,12 @@ async function main() {
   const firstPass = validated.filter(
     (result) => result.validationStatus === 'passed' && result.repairRounds === 0,
   )
-  const withBehavior = results.filter((result) => result.behavior !== undefined)
-  const sumBehavior = (pick) => withBehavior.reduce((sum, result) => sum + pick(result.behavior), 0)
-  const metrics = {
+  const sumBehavior = (pick: (behavior: BehaviorSummary) => number): number =>
+    results.reduce(
+      (sum, result) => sum + (result.behavior !== undefined ? pick(result.behavior) : 0),
+      0,
+    )
+  const metrics: Record<string, number | null> = {
     taskSuccessRate: results.length > 0 ? passed / results.length : 0,
     firstPassValidationRate: validated.length > 0 ? firstPass.length / validated.length : null,
     costPerSuccessfulTask: passed > 0 ? totalCost / passed : null,
@@ -119,7 +189,7 @@ async function main() {
     comparison,
     cases: results,
   }
-  let baselineNote
+  let baselineNote: string | undefined
   if (options.updateBaseline) {
     const target = await writeBaseline(repoRoot, SUITE, results, metrics)
     baselineNote = `已更新基线：${path.relative(repoRoot, target).split(path.sep).join('/')}`
@@ -147,9 +217,9 @@ async function main() {
   if (passed !== results.length) process.exitCode = 1
 }
 
-async function runCase(testCase, deps) {
+async function runCase(testCase: EvalCase, deps: EvalDeps): Promise<EvalCaseResult> {
   const startedAt = Date.now()
-  const failures = []
+  const failures: string[] = []
   const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'mod-eval-'))
   const workspace = path.join(tempRoot, 'workspace')
   const homeDir = path.join(tempRoot, 'home')
@@ -175,7 +245,7 @@ async function runCase(testCase, deps) {
     // Eval workspaces are freshly generated fixtures controlled by this test runner.
     // Explicitly trust them so repository-owned settings remain part of each scenario.
     let exit = 1
-    let thrown
+    let thrown: unknown
     try {
       exit = await deps.runCli(
         [
@@ -207,19 +277,19 @@ async function runCase(testCase, deps) {
       // 抛错已经记过，后续断言继续执行以便一次看全问题
     }
 
-    let parsed
+    let parsed: JsonResultDoc | undefined
     try {
-      parsed = JSON.parse(io.stdoutText())
+      parsed = JSON.parse(io.stdoutText()) as JsonResultDoc
     } catch {
       failures.push(`stdout 不是单个 JSON 对象：${JSON.stringify(io.stdoutText().slice(0, 200))}`)
     }
     if (parsed) {
-      if (parsed.type !== 'result') failures.push(`stdout type 不是 result：${parsed.type}`)
+      if (parsed.type !== 'result') failures.push(`stdout type 不是 result：${String(parsed.type)}`)
       if (typeof parsed.task_id !== 'string' || parsed.task_id.length === 0) {
         failures.push('结果缺少 task_id')
       }
-      if (expect.resultContains && !String(parsed.result ?? '').includes(expect.resultContains)) {
-        failures.push(`结果未包含「${expect.resultContains}」：${parsed.result}`)
+      if (expect.resultContains && !textOf(parsed.result).includes(expect.resultContains)) {
+        failures.push(`结果未包含「${expect.resultContains}」：${textOf(parsed.result)}`)
       }
       if (typeof parsed.total_cost_usd !== 'number') {
         failures.push('结果缺少 total_cost_usd')
@@ -234,13 +304,13 @@ async function runCase(testCase, deps) {
         const actual = parsed.validation?.status
         if (actual !== expect.validationStatus) {
           failures.push(
-            `验证状态：期望 ${expect.validationStatus}，实际 ${actual}` +
+            `验证状态：期望 ${expect.validationStatus}，实际 ${String(actual)}` +
               `（${JSON.stringify(parsed.validation?.checks ?? [])}）`,
           )
         }
       }
       if (expect.validationSkipped === true && parsed.validation !== undefined) {
-        failures.push(`期望没有改动时跳过自动验证，实际得到 ${parsed.validation?.status}`)
+        failures.push(`期望没有改动时跳过自动验证，实际得到 ${String(parsed.validation?.status)}`)
       }
     }
 
@@ -288,8 +358,8 @@ async function runCase(testCase, deps) {
     }
 
     // Trace 摘要（P3）：通过数之外再看行为——步数、工具调用、token、异常与运行指纹
-    let behavior
-    if (typeof parsed?.task_id === 'string' && parsed.task_id.length > 0) {
+    let behavior: BehaviorSummary | undefined
+    if (parsed && typeof parsed.task_id === 'string' && parsed.task_id.length > 0) {
       behavior = await readTraceBehavior(deps, {
         workspace,
         homeDir,
@@ -303,18 +373,20 @@ async function runCase(testCase, deps) {
       passed: failures.length === 0,
       exit,
       durationMs: Date.now() - startedAt,
-      turns: parsed?.num_turns,
-      costUsd: parsed?.total_cost_usd,
-      validationStatus: parsed?.validation?.status,
-      repairRounds: parsed?.usage?.repairRounds,
+      ...(parsed?.num_turns !== undefined ? { turns: parsed.num_turns } : {}),
+      ...(parsed?.total_cost_usd !== undefined ? { costUsd: parsed.total_cost_usd } : {}),
+      ...(parsed?.validation?.status !== undefined
+        ? { validationStatus: parsed.validation.status }
+        : {}),
+      ...(parsed?.usage?.repairRounds !== undefined
+        ? { repairRounds: parsed.usage.repairRounds }
+        : {}),
       ...(behavior !== undefined ? { behavior } : {}),
       ...(failures.length > 0 ? { stderrTail: io.stderrText().slice(-1_000) } : {}),
       failures,
     }
   } catch (err) {
-    failures.push(
-      `用例执行失败：${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
-    )
+    failures.push(`用例执行失败：${errorText(err)}`)
     return {
       name: testCase.name,
       passed: false,
@@ -331,12 +403,20 @@ async function runCase(testCase, deps) {
  * 用 `mod trace <taskId> --json` 读回本用例的 Trace 摘要（P3 跨版本回归）。
  *
  * 返回的字段写进用例结果与基线：`steps` / `modelCalls` / `toolCalls` / `toolFailures` /
- * `inputTokens` / `outputTokens` / `anomalies` 的漂移由 results.mjs 对比；
+ * `inputTokens` / `outputTokens` / `anomalies` 的漂移由 results.ts 对比；
  * `configFingerprint` / `promptVersion` 只入库存档，用来说明是哪版配置跑出来的。
  */
-async function readTraceBehavior(deps, { workspace, homeDir, taskId, failures }) {
+async function readTraceBehavior(
+  deps: EvalDeps,
+  {
+    workspace,
+    homeDir,
+    taskId,
+    failures,
+  }: { workspace: string; homeDir: string; taskId: string; failures: string[] },
+): Promise<BehaviorSummary | undefined> {
   const io = deps.createMemoryIo()
-  let exit
+  let exit: number
   try {
     exit = await deps.runCli(['trace', taskId, '--json'], {
       cwd: workspace,
@@ -352,35 +432,36 @@ async function readTraceBehavior(deps, { workspace, homeDir, taskId, failures })
     failures.push(`trace 汇总失败（退出码 ${exit}）：${io.stderrText().slice(0, 200)}`)
     return undefined
   }
-  let doc
+  let doc: TraceDoc
   try {
-    doc = JSON.parse(io.stdoutText())
+    doc = JSON.parse(io.stdoutText()) as TraceDoc
   } catch (err) {
     failures.push(`trace 输出不是合法 JSON：${err instanceof Error ? err.message : String(err)}`)
     return undefined
   }
-  const trace = doc?.trace ?? {}
+  const trace = doc.trace ?? {}
   const totals = trace.totals ?? {}
-  const anomalies = Array.isArray(doc?.anomalies) ? doc.anomalies : []
+  const anomalies = Array.isArray(doc.anomalies) ? doc.anomalies : []
+  const num = (value: unknown): number => (typeof value === 'number' ? value : 0)
   return {
-    steps: totals.steps ?? 0,
-    modelCalls: totals.modelCalls ?? 0,
-    toolCalls: totals.toolCalls ?? 0,
-    toolFailures: totals.toolFailures ?? 0,
-    inputTokens: totals.inputTokens ?? 0,
-    outputTokens: totals.outputTokens ?? 0,
-    anomalies: anomalies.map((item) => String(item?.code)).sort(),
-    configFingerprint: trace.configFingerprint ?? null,
-    promptVersion: trace.promptVersion ?? null,
+    steps: num(totals['steps']),
+    modelCalls: num(totals['modelCalls']),
+    toolCalls: num(totals['toolCalls']),
+    toolFailures: num(totals['toolFailures']),
+    inputTokens: num(totals['inputTokens']),
+    outputTokens: num(totals['outputTokens']),
+    anomalies: anomalies.map((item) => String(isRecord(item) ? item['code'] : item)).sort(),
+    configFingerprint: typeof trace.configFingerprint === 'string' ? trace.configFingerprint : null,
+    promptVersion: typeof trace.promptVersion === 'string' ? trace.promptVersion : null,
   }
 }
 
-function replaceTemplate(value, context) {
+function replaceTemplate(value: unknown, context: { root: string }): unknown {
   if (typeof value === 'string') {
     return value.replaceAll('{{root}}', context.root)
   }
   if (Array.isArray(value)) return value.map((item) => replaceTemplate(item, context))
-  if (value && typeof value === 'object') {
+  if (isRecord(value)) {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [key, replaceTemplate(item, context)]),
     )
@@ -388,7 +469,7 @@ function replaceTemplate(value, context) {
   return value
 }
 
-function safePath(root, rel) {
+function safePath(root: string, rel: string): string {
   const target = path.resolve(root, rel)
   if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
     throw new Error(`用例路径越界：${rel}`)
@@ -396,14 +477,17 @@ function safePath(root, rel) {
   return target
 }
 
-async function initGitRepo(dir) {
+async function initGitRepo(dir: string): Promise<void> {
   await git(dir, ['init'])
   await git(dir, ['config', 'user.name', 'mod-agent eval'])
   await git(dir, ['config', 'user.email', 'eval@mod-agent.local'])
   await git(dir, ['config', 'commit.gpgsign', 'false'])
 }
 
-async function git(cwd, args) {
+async function git(
+  cwd: string,
+  args: readonly string[],
+): Promise<{ stdout: string; stderr: string }> {
   return execFileAsync('git', args, {
     cwd,
     windowsHide: true,
@@ -413,7 +497,14 @@ async function git(cwd, args) {
   })
 }
 
-main().catch((err) => {
+/** 把 JSON 字段（unknown）安全转成展示用文本。 */
+function textOf(value: unknown): string {
+  if (typeof value === 'string') return value
+  if (value === undefined || value === null) return ''
+  return JSON.stringify(value) ?? ''
+}
+
+main().catch((err: unknown) => {
   process.stderr.write(`${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`)
   process.exitCode = 1
 })

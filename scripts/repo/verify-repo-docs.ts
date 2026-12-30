@@ -8,26 +8,26 @@
  * 2. 当前态段落（两份文档在 `<!-- repo-stats:historical-start -->` 之前的部分，
  *    跳过围栏代码块）里反引号标出的仓库路径必须真实存在；历史快照段落不受校验。
  *
- * 用法：node scripts/repo/verify-repo-docs.mjs
+ * 用法：node scripts/repo/verify-repo-docs.ts
  * 退出码：发现漂移或失效路径时为 1。
  */
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { buildCodebaseMapBlocks, CODEBASE_MAP_PATH } from './generate-codebase-map.mjs'
-import { buildRepoMapBlocks, REPO_MAP_PATH } from './generate-repo-map.mjs'
+import { buildCodebaseMapBlocks, CODEBASE_MAP_PATH } from './generate-codebase-map.ts'
+import { buildRepoMapBlocks, REPO_MAP_PATH } from './generate-repo-map.ts'
 import {
   applyBlocks,
   extractBlocks,
   formatBlockContent,
   HISTORICAL_MARKER,
   resolveMarkdownOptions,
-} from './markdown-blocks.mjs'
-import { fail, ok, paint } from '../lib/term.mjs'
-import { root, scanRepository } from './scan-repository.mjs'
+} from './markdown-blocks.ts'
+import { fail, ok, paint } from '../lib/term.ts'
+import { root, scanRepository, type RepositoryFacts } from './scan-repository.ts'
 
-const problems = []
+const problems: string[] = []
 
 /**
  * 文档里确实写了、但当前检出中不存在的路径。
@@ -42,7 +42,11 @@ const PATH_ALLOWLIST = new Map([
   ['.research', '本地研究数据目录（被 gitignore，不入库），文档仅说明它属于临时目录'],
 ])
 
-function firstDifferentLine(expected, actual) {
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
+}
+
+function firstDifferentLine(expected: string, actual: string): string {
   const a = expected.split('\n')
   const b = actual.split('\n')
   const max = Math.max(a.length, b.length)
@@ -56,7 +60,10 @@ function firstDifferentLine(expected, actual) {
 
 // ---- 1. 生成块必须与扫描结果一致 ----
 
-async function checkBlocks(docPath, expectedBlocks) {
+async function checkBlocks(
+  docPath: string,
+  expectedBlocks: ReadonlyMap<string, string>,
+): Promise<void> {
   const label = docPath.replace(root, '').replaceAll('\\', '/').replace(/^\//, '')
   const options = await resolveMarkdownOptions(docPath)
   const text = readFileSync(docPath, 'utf8')
@@ -64,7 +71,7 @@ async function checkBlocks(docPath, expectedBlocks) {
   try {
     existing = extractBlocks(text)
   } catch (error) {
-    problems.push(`${label}：${error.message}`)
+    problems.push(`${label}：${errorText(error)}`)
     return
   }
   for (const [name, expectedRaw] of expectedBlocks) {
@@ -94,7 +101,7 @@ async function checkBlocks(docPath, expectedBlocks) {
       problems.push(`${label}：生成块周边的换行/空行与生成结果不一致（运行 pnpm run repo:sync）`)
     }
   } catch (error) {
-    problems.push(`${label}：${error.message}`)
+    problems.push(`${label}：${errorText(error)}`)
   }
 }
 
@@ -133,23 +140,23 @@ const ROOT_FILES = new Set([
   'CODEOWNERS',
 ])
 
-function looksLikePath(token) {
+function looksLikePath(token: string): boolean {
   if (/[*{}<>|\s()[\]]/.test(token)) return false
   if (PATH_PREFIXES.some((prefix) => token.startsWith(prefix))) return true
   if (token.startsWith('.')) return true
   return ROOT_FILES.has(token)
 }
 
-function checkPaths(docPath) {
+function checkPaths(docPath: string): void {
   const label = docPath.replace(root, '').replaceAll('\\', '/').replace(/^\//, '')
   const raw = readFileSync(docPath, 'utf8')
   const historicalAt = raw.indexOf(HISTORICAL_MARKER)
   const live = historicalAt === -1 ? raw : raw.slice(0, historicalAt)
   const lines = live.split('\n')
   let inFence = false
-  const missing = new Map()
+  const missing = new Map<string, number>()
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i]
+    const line = lines[i] ?? ''
     if (/^\s*(`{3,}|~{3,})/.test(line)) {
       inFence = !inFence
       continue
@@ -157,7 +164,7 @@ function checkPaths(docPath) {
     if (inFence) continue
     for (const match of line.matchAll(/`([^`]+)`/g)) {
       // 去掉行内锚点与包裹用的末尾标点
-      const token = match[1]
+      const token = (match[1] ?? '')
         .trim()
         .replace(/[，。；、]+$/, '')
         .replace(/#.*$/, '')
@@ -182,10 +189,12 @@ function checkPaths(docPath) {
 
 const facts = scanRepository()
 
-for (const [docPath, buildBlocks] of [
+const DOC_TARGETS: ReadonlyArray<[string, (facts: RepositoryFacts) => Map<string, string>]> = [
   [REPO_MAP_PATH, buildRepoMapBlocks],
   [CODEBASE_MAP_PATH, buildCodebaseMapBlocks],
-]) {
+]
+
+for (const [docPath, buildBlocks] of DOC_TARGETS) {
   await checkBlocks(docPath, buildBlocks(facts))
   checkPaths(docPath)
 }

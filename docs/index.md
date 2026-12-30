@@ -160,7 +160,7 @@ flowchart LR
 
 | 想知道什么                                               | 唯一事实源                                                                                         | 冲突时以谁为准                                                                               |
 | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| 层次编号、每层能依赖谁、失败语义                         | [architecture-layers.md](./development/architecture-layers.md) §1.1                                | 八层编号以这篇为唯一口径；规则表与条文不一致时改文档并同步 `scripts/eslint/boundaries.mjs`   |
+| 层次编号、每层能依赖谁、失败语义                         | [architecture-layers.md](./development/architecture-layers.md) §1.1                                | 八层编号以这篇为唯一口径；规则表与条文不一致时改文档并同步 `scripts/eslint/boundaries.ts`    |
 | 为什么这样分层、整体调用关系、设计原则与 ADR             | [architecture.md](./development/architecture.md) §2                                                | 以 ADR 表为准；`docs/audit/` 里的旧 ADR 只是历史记录                                         |
 | 今天每个目录放什么、真实依赖、还欠什么                   | [codebase-map.md](./development/codebase-map.md)                                                   | §3、§5 的统计块由 `pnpm run repo:sync` 生成，不手改                                          |
 | 根配置、脚本、workflow、改它们要跑什么                   | [repo-map.md](./development/repo-map.md)                                                           | 统计块同上                                                                                   |

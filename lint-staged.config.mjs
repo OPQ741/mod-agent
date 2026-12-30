@@ -11,6 +11,6 @@ export default {
   '*.md': [
     'prettier --write',
     'markdownlint-cli2 --fix',
-    'node scripts/verify/verify-doc-links.mjs',
+    'node scripts/verify/verify-doc-links.ts',
   ],
 }
