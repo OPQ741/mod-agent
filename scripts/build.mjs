@@ -57,8 +57,11 @@ if (watchMode && (args.has('--types') || args.has('--all'))) {
 }
 
 /** 依赖一律 external：产物只装自己的代码，依赖由 node_modules 提供。 */
+const dependencyNames = Object.keys(pkg.dependencies ?? {})
 const external = [
-  ...Object.keys(pkg.dependencies ?? {}),
+  ...dependencyNames,
+  // 子路径导入（如 `react/jsx-runtime`）也必须 external，否则会打进第二份 React 运行时。
+  ...dependencyNames.map((name) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/`)),
   ...builtinModules,
   ...builtinModules.map((name) => `node:${name}`),
   /^node:/,

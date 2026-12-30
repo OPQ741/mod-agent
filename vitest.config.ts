@@ -34,7 +34,7 @@ const MODULE_THRESHOLDS: Record<string, { lines: number; branches: number }> = {
   'src/policy/**/*.ts': { lines: 97.7, branches: 88.8 },
   'src/sandbox/**/*.ts': { lines: 94.2, branches: 89.1 },
   'src/store/**/*.ts': { lines: 94.2, branches: 75.4 },
-  'src/cli/**/*.ts': { lines: 90.0, branches: 76.9 },
+  'src/cli/**/*.{ts,tsx}': { lines: 90.0, branches: 76.9 },
   'src/context/**/*.ts': { lines: 92.4, branches: 79.0 },
 }
 
@@ -91,7 +91,7 @@ export default defineConfig({
     __MOD_AGENT_VERSION__: JSON.stringify(pkg.version),
   },
   test: {
-    include: ['tests/**/*.test.ts', 'evals/**/*.test.ts'],
+    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'evals/**/*.test.ts'],
     environment: 'node',
     testTimeout: 30_000,
     hookTimeout: 30_000,
@@ -125,7 +125,7 @@ export default defineConfig({
       // 生成的覆盖率报告不属于源码，统一落到 gitignore 的 artifacts/ 下
       reportsDirectory: 'artifacts/coverage',
       reporter: ['text-summary', 'lcov'],
-      include: ['src/**/*.ts'],
+      include: ['src/**/*.{ts,tsx}'],
       // 纯 re-export 的门面文件没有可执行逻辑，计入分母只会让数字好看
       exclude: ['src/index.ts'],
       thresholds: {

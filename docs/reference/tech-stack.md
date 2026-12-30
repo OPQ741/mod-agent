@@ -1,9 +1,9 @@
 # 技术栈选型与落地
 
-一句话结论：外部推荐的这套栈共 22 项，其中 14 项已经在代码里跑着，4 项判定为不替换（T-06 / T-15 的官方 SDK 不当 transport、T-12 Drizzle、T-18 Pino），1 项已定但未开工（T-17 Playwright），1 项基线判定后降级为条件触发（T-10 FTS5），2 项设了触发条件暂缓（T-05 Ink、T-19 OTel）。缺口优先级：先把已有的检索排序修对，再谈索引，最后才是浏览器、trace 与 PTY。
+一句话结论：外部推荐的这套栈共 22 项，其中 15 项已经在代码里跑着（含 2026-12-30 采纳落地的 T-05 Ink 全屏 TUI），4 项判定为不替换（T-06 / T-15 的官方 SDK 不当 transport、T-12 Drizzle、T-18 Pino），1 项已定但未开工（T-17 Playwright），1 项基线判定后降级为条件触发（T-10 FTS5），1 项设了触发条件暂缓（T-19 OTel）。缺口优先级：先把已有的检索排序修对，再谈索引，最后才是浏览器、trace 与 PTY。
 
 - 基线：`master` @ `42f891a`（2026-12-14）
-- 运行时依赖事实：`package.json` 的 `dependencies` 只有 `commander`、`chalk`、`typescript`、`zod` 四项
+- 运行时依赖事实：`package.json` 的 `dependencies` 只有 `commander`、`chalk`、`ink`、`react`、`typescript`、`zod` 六项（`ink` / `react` 仅服务全屏 TUI）
 - 判断"某能力是否存在"以 `src/` 与 `tests/` 为准，不以本文为准；本文只做选型裁决与验收口径
 
 本文与 [architecture.md](../development/architecture.md) §4 的关系：§4 是"现在用什么"的速览表，本文是"为什么用它、换不换、怎么验收"的决策记录。结论变化时两处同时改。
@@ -22,30 +22,30 @@
 
 "证据"列指向代码位置；"裁决"只有四种：保持（已在用）、新增（有缺口且值得做）、暂缓（设触发条件）、不做。
 
-| #    | 领域     | 外部推荐                     | 仓库现状（证据）                                                                                                                         | 裁决                |
-| ---- | -------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------- |
-| T-01 | 运行时   | Node.js 22+                  | `engines.node >=22.12.0`、`.nvmrc` 22；`node:sqlite` 需 22.5+                                                                            | 保持                |
-| T-02 | 语言     | TypeScript                   | `tsc --noEmit` strict，`verify-tsconfig-guard` 守门                                                                                      | 保持                |
-| T-03 | 参数校验 | Zod                          | `config/settings.ts`、`shared/contracts.ts`、全部工具入参                                                                                | 保持                |
-| T-04 | CLI      | Commander                    | `cli/index.ts` 子命令注册 + `commands/`                                                                                                  | 保持                |
-| T-05 | TUI      | Ink                          | `cli/ui/tui.ts` 自研 ANSI 布局 + `cli/ui/color.ts` 的 Chalk 着色；`TuiIo` 接口 + 备用屏/scrollback 两套实现                              | 暂缓                |
-| T-06 | 模型     | Anthropic SDK、OpenAI SDK    | `model/providers/anthropic.ts`、`openai-compat.ts` 经 `provider-http` + `streaming` 手写 SSE；`@anthropic-ai/sdk` 仅在 devDependencies   | 不作 transport      |
-| T-07 | 流式     | AsyncIterable                | `model/providers/streaming.ts` + `runtime/loop/model-call.ts` 增量 flush                                                                 | 保持                |
-| T-08 | 代码分析 | TS Compiler API、Tree-sitter | `context/repo-map.ts`、`tools/builtin/symbols.ts` 用编译器 API                                                                           | TS 保持；语法制按需 |
-| T-09 | 搜索     | ripgrep                      | `tools/builtin/ripgrep.ts` 探测式调用 + 自研 `walk()` 回退，响应带 `engine`                                                              | 保持探测式          |
-| T-10 | 本地索引 | SQLite FTS5                  | 未实现；Node 22.23 实测 `CREATE VIRTUAL TABLE … USING fts5` 可用；T3.0 基线判定 `TOOLING_SUFFICIENT`，降级为条件触发                     | 条件触发            |
-| T-11 | 持久化   | SQLite                       | `store/sqlite.ts` 928 行 + 内建 `MIGRATIONS`；`store/driver.ts` 是唯一 `import('node:sqlite')` 的地方                                    | 保持                |
-| T-12 | ORM      | Drizzle（可选）              | 无                                                                                                                                       | 不做                |
-| T-13 | 沙箱     | Docker + OS Sandbox          | `sandbox/docker.ts` 与 `sandbox/restricted.ts` 双后端；`buildDockerArgs` 含 cap-drop / read-only / tmpfs / 限额；CI `docker-sandbox` job | 保持默认；补证据    |
-| T-14 | 进程     | child_process / PTY          | `sandbox/process-runner.ts` 走 `spawn(executable, args[])`，不经 shell                                                                   | 保持；PTY 可选      |
-| T-15 | MCP      | 官方 TypeScript SDK          | `mcp/client.ts` 自研；官方 SDK 当对端跑 `tests/mcp/mcp-conformance.test.ts`                                                              | 不作 transport      |
-| T-16 | 测试     | Vitest                       | 62 个测试文件；`--script` 离线回放，`pnpm test` 不烧 API                                                                                 | 保持                |
-| T-17 | E2E      | Playwright                   | `evals/` 39 个 CLI 子进程场景；无 Playwright                                                                                             | 新增（Phase 4）     |
-| T-18 | 日志     | Pino                         | `observability/logger.ts` 自研，写入口统一过 `redactSecrets` + `Metrics`                                                                 | 不引                |
-| T-19 | Trace    | OpenTelemetry                | `LogRecord.traceId` 已透传；无 SDK                                                                                                       | 暂缓（P2）          |
-| T-20 | Diff     | 自定义 Patch Engine          | `patch/edit.ts` + `patch/diff.ts`；read-before-edit / mtime / hash 校验是核心                                                            | 保持                |
-| T-21 | Git      | simple-git / Git CLI         | `worktree/index.ts` 用 `execFile('git', …)` + `--porcelain` 解析                                                                         | 保持 CLI            |
-| T-22 | 文档     | VitePress                    | `docs/` + `vitepress@2.0.0-alpha.21` + GitHub Pages 部署                                                                                 | 保持                |
+| #    | 领域     | 外部推荐                     | 仓库现状（证据）                                                                                                                                 | 裁决                |
+| ---- | -------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------- |
+| T-01 | 运行时   | Node.js 22+                  | `engines.node >=22.12.0`、`.nvmrc` 22；`node:sqlite` 需 22.5+                                                                                    | 保持                |
+| T-02 | 语言     | TypeScript                   | `tsc --noEmit` strict，`verify-tsconfig-guard` 守门                                                                                              | 保持                |
+| T-03 | 参数校验 | Zod                          | `config/settings.ts`、`shared/contracts.ts`、全部工具入参                                                                                        | 保持                |
+| T-04 | CLI      | Commander                    | `cli/index.ts` 子命令注册 + `commands/`                                                                                                          | 保持                |
+| T-05 | TUI      | Ink                          | `cli/ui/ink/`：`tui-io.ts` 实现全屏 `TuiIo` + `model.ts` 视图模型 + 7 个 React Ink 组件 + 行编辑/按键模块；滚动历史仍走 `cli/ui/tui.ts` 原生渲染 | 新增（已落地）      |
+| T-06 | 模型     | Anthropic SDK、OpenAI SDK    | `model/providers/anthropic.ts`、`openai-compat.ts` 经 `provider-http` + `streaming` 手写 SSE；`@anthropic-ai/sdk` 仅在 devDependencies           | 不作 transport      |
+| T-07 | 流式     | AsyncIterable                | `model/providers/streaming.ts` + `runtime/loop/model-call.ts` 增量 flush                                                                         | 保持                |
+| T-08 | 代码分析 | TS Compiler API、Tree-sitter | `context/repo-map.ts`、`tools/builtin/symbols.ts` 用编译器 API                                                                                   | TS 保持；语法制按需 |
+| T-09 | 搜索     | ripgrep                      | `tools/builtin/ripgrep.ts` 探测式调用 + 自研 `walk()` 回退，响应带 `engine`                                                                      | 保持探测式          |
+| T-10 | 本地索引 | SQLite FTS5                  | 未实现；Node 22.23 实测 `CREATE VIRTUAL TABLE … USING fts5` 可用；T3.0 基线判定 `TOOLING_SUFFICIENT`，降级为条件触发                             | 条件触发            |
+| T-11 | 持久化   | SQLite                       | `store/sqlite.ts` 928 行 + 内建 `MIGRATIONS`；`store/driver.ts` 是唯一 `import('node:sqlite')` 的地方                                            | 保持                |
+| T-12 | ORM      | Drizzle（可选）              | 无                                                                                                                                               | 不做                |
+| T-13 | 沙箱     | Docker + OS Sandbox          | `sandbox/docker.ts` 与 `sandbox/restricted.ts` 双后端；`buildDockerArgs` 含 cap-drop / read-only / tmpfs / 限额；CI `docker-sandbox` job         | 保持默认；补证据    |
+| T-14 | 进程     | child_process / PTY          | `sandbox/process-runner.ts` 走 `spawn(executable, args[])`，不经 shell                                                                           | 保持；PTY 可选      |
+| T-15 | MCP      | 官方 TypeScript SDK          | `mcp/client.ts` 自研；官方 SDK 当对端跑 `tests/mcp/mcp-conformance.test.ts`                                                                      | 不作 transport      |
+| T-16 | 测试     | Vitest                       | 62 个测试文件；`--script` 离线回放，`pnpm test` 不烧 API                                                                                         | 保持                |
+| T-17 | E2E      | Playwright                   | `evals/` 39 个 CLI 子进程场景；无 Playwright                                                                                                     | 新增（Phase 4）     |
+| T-18 | 日志     | Pino                         | `observability/logger.ts` 自研，写入口统一过 `redactSecrets` + `Metrics`                                                                         | 不引                |
+| T-19 | Trace    | OpenTelemetry                | `LogRecord.traceId` 已透传；无 SDK                                                                                                               | 暂缓（P2）          |
+| T-20 | Diff     | 自定义 Patch Engine          | `patch/edit.ts` + `patch/diff.ts`；read-before-edit / mtime / hash 校验是核心                                                                    | 保持                |
+| T-21 | Git      | simple-git / Git CLI         | `worktree/index.ts` 用 `execFile('git', …)` + `--porcelain` 解析                                                                                 | 保持 CLI            |
+| T-22 | 文档     | VitePress                    | `docs/` + `vitepress@2.0.0-alpha.21` + GitHub Pages 部署                                                                                         | 保持                |
 
 ## 2. 落地批次与验收清单 {#batches}
 
@@ -157,21 +157,20 @@ T3.0 基线（2026-12-14 实测，rg 15.2.0）：`evals/index-baseline.json` 20 
 
 ### P2 · 按需触发的能力 {#p2}
 
-这五项都不进 P0/P1，触发条件写清楚，避免"技术栈里列了就装一个"。
+这四项都不进 P0/P1，触发条件写清楚，避免"技术栈里列了就装一个"。
 
-| 项                    | 触发条件                                               | 验收口径                                                                                                                              |
-| --------------------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Playwright（T-17）    | 开始做 Phase 4 浏览器验证                              | 作为工具后端接入：trace 落 `artifacts/`、失败可复现、页面只读不写 workspace、取消即回收浏览器进程                                     |
-| OpenTelemetry（T-19） | 出现"跨进程对账 / 外部看板消费"需求                    | span 覆盖 turn / 工具调用 / 模型调用；未接 OTel 时用 noop api 保持零开销；退出 `forceFlush`；span 与 `task.*` 事件可对账              |
-| node-pty（T-14）      | 需要交互式命令（REPL、watch、ssh）                     | 以 optionalDependency + 运行时探测接入；未安装时 `pnpm install --frozen-lockfile`、构建、测试全绿；安装后 Ctrl-C 与超时能杀整棵进程树 |
-| Ink（T-05）           | 同时满足"≥2 个可交互区域 + 自定义布局 + diff 滚动视图" | 若采纳：`TuiIo` 契约不变、审批提示仍能抢占流式输出、`pnpm run bench:tui` 不劣化                                                       |
-| Tree-sitter（T-08）   | 出现非 TS 语言仓库，且编译器 API 给不出语义            | wasm + `worker_threads`，不进主线程；构建不引入 native 依赖，单文件产物形态不变                                                       |
+| 项                    | 触发条件                                    | 验收口径                                                                                                                              |
+| --------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Playwright（T-17）    | 开始做 Phase 4 浏览器验证                   | 作为工具后端接入：trace 落 `artifacts/`、失败可复现、页面只读不写 workspace、取消即回收浏览器进程                                     |
+| OpenTelemetry（T-19） | 出现"跨进程对账 / 外部看板消费"需求         | span 覆盖 turn / 工具调用 / 模型调用；未接 OTel 时用 noop api 保持零开销；退出 `forceFlush`；span 与 `task.*` 事件可对账              |
+| node-pty（T-14）      | 需要交互式命令（REPL、watch、ssh）          | 以 optionalDependency + 运行时探测接入；未安装时 `pnpm install --frozen-lockfile`、构建、测试全绿；安装后 Ctrl-C 与超时能杀整棵进程树 |
+| Tree-sitter（T-08）   | 出现非 TS 语言仓库，且编译器 API 给不出语义 | wasm + `worker_threads`，不进主线程；构建不引入 native 依赖，单文件产物形态不变                                                       |
 
 ## 3. 决策记录
 
 按"外部推荐 → 现状 → 结论"记录，包括被撤回的提议。留痕与结论同等重要。
 
-T-05 Ink 暂缓。`cli/ui/tui.ts` 已有 30 KB 原生实现，且 `TuiIo` 已经抽象出两套 IO，替换成本在"重写渲染层"，不是"装个库"。Ink 带 React reconciler，会和"审批提示必须抢在流式输出之间"的时序打架，对高频 token 追加也没有天然优势。设门槛，不否决：需要多面板可交互时再评估，且先在 `TuiIo` 后加一层 view model。
+T-05 Ink 已于 2026-12-30 采纳并落地（全屏 TUI）。2026-12-14 曾暂缓：当时判断替换成本全在重写渲染层、Ink 的 React reconciler 可能与审批抢占流式输出的时序打架、对高频 token 追加没有天然优势，要求先在 `TuiIo` 后加一层 view model。本轮按用户要求落地：`cli/ui/tui.ts` 拆出共享类型与纯函数到 `tui-shared.ts`，全屏渲染迁到 `cli/ui/ink/`——`model.ts` 纯函数把状态投影为 `ScreenModel`，`components/` 下 7 个 React Ink 组件只负责排版，`line-editor.ts` / `keys.ts` 收敛输入编辑，`tui-io.ts` 用 Ink `render`/`rerender`/`useInput`/`useCursor` 实现原 `TuiIo` 契约（导出名与接口不变，非 TTY 直通、scrollback 原生渲染均保留），审批菜单仍抢占输入区、40ms 合并帧与 50ms resize 去抖保持一致；测试补 `ink-model` / `ink-components` / `ink-interaction` 并改造原 `tui.test.ts` 的整帧断言。
 
 T-06 官方模型 SDK 不作 transport。真正的资产在 `provider-http` + `streaming` + `gateway`：重试要发成 `task/api_retry` 事件、`--base-url` 要能覆盖、出口要过 `mcp/http-security` 那套私网校验。SDK 自带 fetch / 超时 / 重试，等于把这三块的内部控制权交出去。要用就只取类型与工具 schema，或做可选 adapter 并用现成的 `--script` 回放通道跑行为一致性对比。
 

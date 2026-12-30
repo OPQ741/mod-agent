@@ -1,6 +1,6 @@
 # CLI 输出设计规范
 
-> 面向 `src/cli/` 的显示层：`ui/presenters/`、`ui/formatters/`、`ui/renderers/`、`ui/tui.ts`、`session.ts` 与新增的 `ui/output.ts`。本文规定事件如何被投影成显示项、如何划分通道、按什么顺序写出、终端异常时如何收场，是输出层重构（P2–P9）的验收依据。规则编号 `OUT-*` 在测试名与提交说明里直接引用。
+> 面向 `src/cli/` 的显示层：`ui/presenters/`、`ui/formatters/`、`ui/renderers/`、`ui/tui.ts`、`ui/ink/`、`session.ts` 与新增的 `ui/output.ts`。本文规定事件如何被投影成显示项、如何划分通道、按什么顺序写出、终端异常时如何收场，是输出层重构（P2–P9）的验收依据。规则编号 `OUT-*` 在测试名与提交说明里直接引用。
 >
 > 规范由 2026-12-17 专项体验审计的 §8 草案正式化（[DX_REVIEW_2026-12-17.md](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/DX_REVIEW_2026-12-17.md)），并写入两条已确认的决定：规范落在本文；text 模式的用量统计行从 stdout 移到 stderr。事件模型见 [data-and-events.md](../concepts/data-and-events.md)，分层边界见 [architecture-layers.md](./architecture-layers.md)。
 
@@ -18,9 +18,9 @@
 | OUT-GUARD-1 | Runtime 事件契约不变：`TASK_EVENT_TYPES`、`TaskEventPayloads`、`TransientUiEvent` 不改；显示层只读事件，不改写载荷、不增删事件 | `src/shared/contracts.ts`、`src/runtime/**` 不动                           | `tests/shared/event-contract.test.ts` 原样通过；深度冻结事件跑显示层后断言未变 |
 | OUT-GUARD-2 | `onEvent` / `onTransientEvent` 保持同步 `void` 签名；显示层不阻塞、不 `await`、不向 driver 抛异常                              | `renderers/types.ts`、`ui/output.ts`                                       | 注入抛错 writer 的任务仍成功，`exitCode` 不变                                  |
 | OUT-GUARD-3 | Tool / Assistant 先后顺序：助手段在任何工具、审批、终态行之前显式闭合（OUT-ORDER-2）                                           | 投影层产出 `assistant-closed`                                              | 顺序 fixture 断言（OUT-TEST-4）                                                |
-| OUT-GUARD-4 | 并发任务隔离：顺序、缓冲、去重状态一律按 `taskId` 分 lane；TUI 消息与看板键含 `taskId`                                         | `ui/output.ts` 的 `Map<taskId, Lane>`；`tui.ts` 消息键                     | 双任务交错事件无互串（OUT-TEST-6）                                             |
+| OUT-GUARD-4 | 并发任务隔离：顺序、缓冲、去重状态一律按 `taskId` 分 lane；TUI 消息与看板键含 `taskId`                                         | `ui/output.ts` 的 `Map<taskId, Lane>`；`ui/ink/tui-io.ts` 消息键           | 双任务交错事件无互串（OUT-TEST-6）                                             |
 | OUT-GUARD-5 | 输出背压：入队即返回；delta 合并、progress 取最新、fact 不丢；写端等 `drain`                                                   | `ui/output.ts`                                                             | 慢 stdout 下事件全部消费、结果与退出码不变（OUT-TEST-7）                       |
-| OUT-GUARD-6 | 终端 resize 与退出清理：宽度只在视图层参与；`close()` 幂等；退出按固定顺序还原终端                                             | `ui/tui.ts`、`ui/output.ts`、`io.ts`                                       | resize、`close()` 两次、SIGINT 两次（OUT-TEST-9）                              |
+| OUT-GUARD-6 | 终端 resize 与退出清理：宽度只在视图层参与；`close()` 幂等；退出按固定顺序还原终端                                             | `ui/tui.ts`、`ui/ink/tui-io.ts`、`ui/output.ts`、`io.ts`                   | resize、`close()` 两次、SIGINT 两次（OUT-TEST-9）                              |
 | OUT-GUARD-7 | stdout / stderr 职责：headless text 的 stdout 只放结果，过程与用量统计走 stderr；json 系 stdout 只有机器可读输出               | `DisplayChannel` 与 writer 路由（§3）                                      | memory io 分通道断言（OUT-TEST-8）                                             |
 | OUT-GUARD-8 | JSON 与 stream-json 兼容：两个 renderer 不经过投影与队列；输出与改造前逐字节一致                                               | `json-renderer.ts`、`stream-json-renderer.ts` 不改；`buildJsonResult` 不改 | fixture 基线逐字节对比；stream-json 行数 = 持久事件数 + 1（OUT-TEST-2）        |
 | OUT-GUARD-9 | 显示调整不得影响事件消费与任务执行：投影异常退化、写端降级，均不改变 `outcome`、`exitCode`、事件表                             | `project.ts` 兜底分支、`output.ts` 的 degraded 状态                        | 故障注入对照无 UI 基线（OUT-TEST-10）                                          |
@@ -46,11 +46,11 @@ flowchart LR
 
 ### 2.2 三层职责
 
-| 层   | 模块                                                                       | 输入 → 输出                                                  | 禁止                                                       |
-| ---- | -------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------- |
-| 投影 | `ui/presenters/project.ts`（配 `types.ts`、`vocabulary.ts`）               | 状态 + `TaskEvent` / `TransientUiEvent` → `ProjectionResult` | 触 IO、读时钟或环境、按宽度/颜色决策、修改事件对象、抛异常 |
-| 视图 | `ui/presenters/line.ts`（行式与滚动历史共用）、`tui.ts` 的视图适配（全屏） | `DisplayItem` → 文本行 / 屏幕元素                            | 判断业务语义、读事件类型、决定写到哪条流                   |
-| 传输 | `ui/output.ts`（行式 controller + writer）、`tui.ts` 的帧调度与清理        | `DisplayItem` 队列 → 写入与 `drain`；TUI 帧节流              | 改写显示项、按事件类型分支、等待底层流时阻塞事件回调       |
+| 层   | 模块                                                                                      | 输入 → 输出                                                  | 禁止                                                       |
+| ---- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------ | ---------------------------------------------------------- |
+| 投影 | `ui/presenters/project.ts`（配 `types.ts`、`vocabulary.ts`）                              | 状态 + `TaskEvent` / `TransientUiEvent` → `ProjectionResult` | 触 IO、读时钟或环境、按宽度/颜色决策、修改事件对象、抛异常 |
+| 视图 | `ui/presenters/line.ts`（行式与滚动历史共用）、`ui/ink/model.ts`（全屏视图模型）          | `DisplayItem` → 文本行 / 屏幕元素                            | 判断业务语义、读事件类型、决定写到哪条流                   |
+| 传输 | `ui/output.ts`（行式 controller + writer）、`ui/ink/tui-io.ts` 的帧调度与清理（Ink 渲染） | `DisplayItem` 队列 → 写入与 `drain`；TUI 帧节流              | 改写显示项、按事件类型分支、等待底层流时阻塞事件回调       |
 
 - **OUT-PIPE-1**：text 行式、scrollback TUI、fullscreen TUI 三个视图对同一事件的可观察结论（字段、词表、顺序）必须同源，都来自 `project.ts` 与 `vocabulary.ts`；视图只负责排版、配色、截断与符号降级。
 - **OUT-PIPE-2**：按 `event.type` 分支出文案只允许出现在 `project.ts` 的穷尽 `switch`（保留 `never` 哨兵）；其他模块不得再按事件类型拼人读文案。`task-board.ts` 只维护结构化计数与阶段，不生成行文案；“契约外事件”由投影统一产出 `generic` 项。
@@ -72,7 +72,7 @@ flowchart LR
 | `src/cli/ui/renderers/stream-json-renderer.ts`                                     | 不动                 | 每事件一行 JSON + 终态 result 行                                                                                                             |
 | `src/cli/ui/presenters/{task,tool,model,approval,validation,generic}-presenter.ts` | P3–P7 逐块变薄并删除 | 过渡期保留旧导出，内部委托投影                                                                                                               |
 | `src/cli/ui/presenters/result-presenter.ts`                                        | 拆分（P2/P3）        | `buildJsonResult` 保持不动；`formatUsageSummary` 在 `formatters/usage.ts`；`renderFinalText` 只返回 stdout 结果块（委托 `line.ts`）          |
-| `src/cli/ui/tui.ts`                                                                | P8–P9 改事件入口     | 两个 TUI 各持 per-task 投影状态，消费 `DisplayItem`；保留去重、看板、帧调度与清理                                                            |
+| `src/cli/ui/tui.ts` / `src/cli/ui/ink/tui-io.ts`                                   | P8–P9 改事件入口     | 两个 TUI 各持 per-task 投影状态，消费 `DisplayItem`；保留去重、看板、帧调度与清理（全屏由 Ink 渲染，滚动历史在 `tui.ts`）                    |
 | `src/cli/ui/render.ts`                                                             | 保持导出             | 门面；`renderEventText`、`presentTextEvent` 签名不变                                                                                         |
 
 ## 3. 通道与退出码契约
@@ -529,7 +529,7 @@ text 行式的终态结果块（stdout）按以下顺序输出；TUI 的 `final`
 - **OUT-TERM-4**：退出清理顺序——停全部 timer（spinner / retry / 心跳 / 帧调度）→ `flush` lane →（真实 TTY 且全屏）`SHOW_CURSOR + ALT_SCREEN_OFF` → `base.close()`；`close()` 幂等，重复调用无输出、无异常。
 - **OUT-TERM-5**：控制序列只对真实 TTY 输出：`restoreTerminal()` 保持 `process.stdout.isTTY` 判断；`createTuiIo` 的非 TTY 直通分支不动；非 TTY 输出不出现 ANSI / OSC（含终端标题）。
 - **OUT-TERM-6**：信号处理保持现状——首次 SIGINT：`abort()` + `io.close()`（挂起的 `ask()` 返回 `null`）；第二次：`restoreTerminal(); io.close(); process.exit(130)`；`finally` 中 `restoreTerminal()` + `io.close()`；`exitCode = interrupted ? 130 : code`。
-- **OUT-TERM-7**：全屏布局与主题——顶部在 `rows >= 22` 且 `columns >= logo 宽` 时显示大 logo（Unicode 块字 6 行 / ASCII 4 行，`palette.logo` 着色），否则退回单行标题；头部信息行与帮助行、底部三行圆角边框输入框（`symbols.box*`，ASCII 回退为 `+-|`）与常驻状态栏（`模型 · 模式 · CPU/内存 · /help 命令 · Ctrl-C 中断`）固定占位，正文按剩余行数从尾部取可见窗口并**顶部对齐**（不足一屏的空白留在底部），空行与看板行一律补齐到列宽（空格/样式化文本），避免新帧只写 `\r\n` 留下上一帧残影。整帧写入包在关闭自动折行（`\x1b[?7l` … `\x1b[?7h`）里，非输入状态写完后光标回到左上角并隐藏，防止末行写满时 Windows 控制台整屏上滚。用户输入以 `role: 'user'` 消息进对话区，渲染为整行 `palette.userBand` 背景带；助手回复无 `[assistant · …]` 等角色前缀，`agent.message_delta` 流式时行尾跟 `symbols.cursor`；`model.requested/responded`、`task.status_changed/started/environment`、`file.changed`、`validation.*`、`checkpoint.created`、`retry.api`、`task.plan_ready/updated`、`task.completed/failed/cancelled` 等内部生命周期事件只驱动看板、spinner 与终态摘要，不写入对话消息；`final()` 先收起看板再追加摘要。真实终端的输入行走 `CliIo.captureKeys` 自管行编辑（左/右/Home/End、Backspace/Delete、`Ctrl-U`、历史、`Ctrl-C` 发 SIGINT、`Ctrl-D` 结束），不再让 readline 在屏幕中部的输入框里发送 `\x1b[0J` 清屏；非真实终端仍走 `base.ask()`。CPU / 内存由 `ui/system-load.ts` 用 `os.cpus()` 差值与 `os.totalmem/freemem` 采样（默认 1s，`unref()`，`close()` 停止；测试可注入 `TuiOptions.systemLoad`）；`/theme` 经 `TuiIo.setTheme` 重建 palette 并整帧重绘。读输入时把光标定位到输入框提示符/行内光标处并显示，其余状态隐藏光标。
+- **OUT-TERM-7**：全屏布局与主题——顶部在 `rows >= 22` 且 `columns >= logo 宽` 时显示大 logo（Unicode 块字 6 行 / ASCII 4 行，`palette.logo` 着色），否则退回单行标题；头部信息行与帮助行、底部三行圆角边框输入框（`symbols.box*`，ASCII 回退为 `+-|`）与常驻状态栏（`模型 · 模式 · CPU/内存 · /help 命令 · Ctrl-C 中断`）固定占位，正文按剩余行数从尾部取可见窗口并**顶部对齐**（不足一屏的空白留在底部），空行与看板行一律补齐到列宽（空格/样式化文本），避免新帧只写 `\r\n` 留下上一帧残影。布局、备用屏幕、整帧重绘、自动折行与光标由 Ink 接管（`ui/ink/tui-io.ts` 以 `render(..., { alternateScreen: true, interactive: true })` 挂载 `App`，`ui/ink/model.ts` 纯函数负责宽度裁剪、视口收集、光标坐标与行补齐）；非输入状态隐藏光标，读输入时用 `useCursor().setCursorPosition()` 定位到输入框提示符/行内光标处。用户输入以 `role: 'user'` 消息进对话区，渲染为整行 `palette.userBand` 背景带；助手回复无 `[assistant · …]` 等角色前缀，`agent.message_delta` 流式时行尾跟 `symbols.cursor`；`model.requested/responded`、`task.status_changed/started/environment`、`file.changed`、`validation.*`、`checkpoint.created`、`retry.api`、`task.plan_ready/updated`、`task.completed/failed/cancelled` 等内部生命周期事件只驱动看板、spinner 与终态摘要，不写入对话消息；`final()` 先收起看板再追加摘要。真实终端的输入与审批选择菜单由 Ink `useInput` 接管（`ui/ink/keys.ts` 归一化按键、`ui/ink/line-editor.ts` 做行编辑：左/右/Home/End、Backspace/Delete、`Ctrl-U`、历史、`Ctrl-C` 发 SIGINT、`Ctrl-D` 结束；审批菜单支持 `↑/↓`、数字键与 `Esc`），不再让 readline 在屏幕中部的输入框里发送 `\x1b[0J` 清屏；输入流不支持 raw 模式（无 `isTTY` / `setRawMode`，如内存测试替身）时关闭 `useInput`，`ask` 回落 `base.ask('')`、`select` 回落 `base.select`。CPU / 内存由 `ui/system-load.ts` 用 `os.cpus()` 差值与 `os.totalmem/freemem` 采样（默认 1s，`unref()`，`close()` 停止；测试可注入 `TuiOptions.systemLoad`）；`/theme` 经 `TuiIo.setTheme` 重建 palette 并整帧重绘。
 
 ## 9. 测试与验收矩阵
 
@@ -566,14 +566,14 @@ text 行式的终态结果块（stdout）按以下顺序输出；TUI 的 `final`
 
 以 `b0b3a52` 为基线记录的现状与规范差距，由 P2–P9 逐项消除：
 
-| 现状（位置）                                                                                                                                                               | 违反规则                 | 消除阶段                                               |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------ |
-| text 终态把摘要与用量行一起写 stdout（`presenters/result-presenter.ts` 的 `renderFinalText`、`renderers/text-renderer.ts` 的 `final`）                                     | OUT-CHANNEL-2            | P3                                                     |
-| 状态、工具、模型、验证行输出裸枚举与原始工具名（`task-presenter.ts`、`tool-presenter.ts`、`model-presenter.ts`、`validation-presenter.ts`）                                | OUT-WORD-1/2/3           | P3–P6（task/model 已切换，tool/validation 待 P5–P6）   |
-| 每个 `task.status_changed` 迁移都出一行、`checkpoint.created` 每轮一行、`model.requested` 暴露上下文与工具计数、`model.responded` 带 `stopReason`                          | OUT-WORD-2、§5.3、§6     | P3–P6（status_changed/model 已切换，checkpoint 待 P5） |
-| text 与 TUI 各写一套终态摘要：`renderFinalText` 与 `tui.ts` 的 `buildFinalSummary` 字段、符号、阻塞文案不一致                                                              | OUT-PIPE-1、OUT-WORD-8/9 | P3                                                     |
-| 两条 TUI 各自按 `event.type` 写文案（`tui.ts` 的 scrollback 与 fullscreen 两个事件入口），仅 `describeTaskWarning` 共享                                                    | OUT-PIPE-1/2             | P8–P9                                                  |
-| `onEvent` 同步直写 `io.err` / `io.out`，无队列、无 `drain`、无 EPIPE 处理（`renderers/text-renderer.ts`、`io.ts`）                                                         | OUT-GUARD-5、§7          | P2                                                     |
-| scrollback TUI resize 监听与 fullscreen resize 去抖（已由 `ui/tui.ts` 补齐：订阅 resize 去抖 50ms，scrollback 按旧行数擦除后重画面板/半行；fullscreen 去抖后 `renderNow`） | OUT-TERM-1/2             | 已消除                                                 |
-| 行式 REPL 在 `final` 之后追加“任务被中断或卡在审批上…” / “任务未成功完成（退出码 N）”，与终态重复且不区分失败/取消/阻塞（`repl.ts`）                                       | OUT-WORD-8               | P3                                                     |
-| `json` / `stream-json` 模式下 stderr 默认不静默（模型解析 notes、`[worktree]`、`[恢复]`、配置警告直接写 `io.err`），`ExperimentalWarning` 未过滤                           | OUT-CHANNEL-3            | P3                                                     |
+| 现状（位置）                                                                                                                                                                              | 违反规则                 | 消除阶段                                               |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------------------------------------ |
+| text 终态把摘要与用量行一起写 stdout（`presenters/result-presenter.ts` 的 `renderFinalText`、`renderers/text-renderer.ts` 的 `final`）                                                    | OUT-CHANNEL-2            | P3                                                     |
+| 状态、工具、模型、验证行输出裸枚举与原始工具名（`task-presenter.ts`、`tool-presenter.ts`、`model-presenter.ts`、`validation-presenter.ts`）                                               | OUT-WORD-1/2/3           | P3–P6（task/model 已切换，tool/validation 待 P5–P6）   |
+| 每个 `task.status_changed` 迁移都出一行、`checkpoint.created` 每轮一行、`model.requested` 暴露上下文与工具计数、`model.responded` 带 `stopReason`                                         | OUT-WORD-2、§5.3、§6     | P3–P6（status_changed/model 已切换，checkpoint 待 P5） |
+| text 与 TUI 各写一套终态摘要：`renderFinalText` 与 `tui.ts` 的 `buildFinalSummary` 字段、符号、阻塞文案不一致                                                                             | OUT-PIPE-1、OUT-WORD-8/9 | P3                                                     |
+| 两条 TUI 各自按 `event.type` 写文案（`tui.ts` 的 scrollback 与 `ui/ink/tui-io.ts` 的 fullscreen 两个事件入口），仅 `describeTaskWarning` 共享                                             | OUT-PIPE-1/2             | P8–P9                                                  |
+| `onEvent` 同步直写 `io.err` / `io.out`，无队列、无 `drain`、无 EPIPE 处理（`renderers/text-renderer.ts`、`io.ts`）                                                                        | OUT-GUARD-5、§7          | P2                                                     |
+| scrollback TUI resize 监听与 fullscreen resize 去抖（scrollback 在 `ui/tui.ts` 订阅 resize 去抖 50ms，按旧行数擦除后重画面板/半行；fullscreen 在 `ui/ink/tui-io.ts` 去抖后触发 Ink 重绘） | OUT-TERM-1/2             | 已消除                                                 |
+| 行式 REPL 在 `final` 之后追加“任务被中断或卡在审批上…” / “任务未成功完成（退出码 N）”，与终态重复且不区分失败/取消/阻塞（`repl.ts`）                                                      | OUT-WORD-8               | P3                                                     |
+| `json` / `stream-json` 模式下 stderr 默认不静默（模型解析 notes、`[worktree]`、`[恢复]`、配置警告直接写 `io.err`），`ExperimentalWarning` 未过滤                                          | OUT-CHANNEL-3            | P3                                                     |

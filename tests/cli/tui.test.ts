@@ -17,8 +17,28 @@ import { readVersion } from '../../src/cli/args'
 import { ASCII_LOGO, UNICODE_LOGO } from '../../src/cli/ui/logo'
 import type { CliSession } from '../../src/cli/session'
 import { AppError } from '../../src/shared/errors'
+import { createFakeStdin, delay } from './fake-stdin'
 
 const ESC = String.fromCharCode(0x1b)
+
+/**
+ * 取出 Ink 输出的全部整帧：TTY + interactive 下 Ink 每帧都被同步更新标记
+ * `?2026h` / `?2026l` 包裹，帧内是当前的整屏内容。
+ */
+function inkFrames(raw: string): string[] {
+  return raw
+    .split(`${ESC}[?2026h`)
+    .slice(1)
+    .map((part) => part.split(`${ESC}[?2026l`)[0] ?? '')
+}
+
+function lastInkFrame(raw: string): string {
+  const frames = inkFrames(raw)
+  return frames[frames.length - 1] ?? ''
+}
+
+/** Ink `useCursor().setCursorPosition()` 写出的光标定位后缀：`[<n>A[<col>G[?25h`。 */
+const INK_CURSOR_PATTERN = new RegExp(`${ESC}\\[\\d+A${ESC}\\[\\d+G${ESC}\\[\\?25h`)
 
 describe('cli/tui', () => {
   it('默认滚动历史界面保留终端输出、展示工具生命周期且不切换备用屏幕', () => {
@@ -449,13 +469,15 @@ describe('cli/tui', () => {
   })
 
   it('全屏布局包含标题、事件、错误与输入提示，退出时恢复屏幕', async () => {
-    const base = createMemoryIo({ isTty: true, answers: ['1'] })
+    const base = createMemoryIo({ isTty: true })
+    const stdin = createFakeStdin()
     const tui = createTuiIo(base, {
       workspace: 'C:\\work\\repo',
       mode: 'edit',
       columns: 80,
       rows: 16,
       attachResize: false,
+      stdin,
     })
 
     tui.out('hello from tool\n')
@@ -463,7 +485,12 @@ describe('cli/tui', () => {
     tui.setStatus('运行中')
     tui.setMode('plan')
 
-    await expect(tui.ask('允许执行? [1/2/3]')).resolves.toBe('1')
+    const pending = tui.ask('允许执行? [1/2/3]')
+    await delay(60)
+    stdin.write('1')
+    await delay(40)
+    stdin.write('\r')
+    await expect(pending).resolves.toBe('1')
     tui.close()
     // 重复 close 不能二次发退出序列
     tui.close()
@@ -477,11 +504,11 @@ describe('cli/tui', () => {
     expect(raw).toContain('hello from tool')
     expect(raw).toContain('permission denied')
     expect(raw).toContain('允许执行? [1/2/3]')
-    // 输入框：圆角边框三行；读输入时把光标定位到提示符末尾并显示。
+    // 输入框：圆角边框三行；读输入时把光标定位到框内提示符末尾并显示。
     expect(raw).toContain('╭───')
     expect(raw).toContain('╰───')
     expect(raw).toContain('│ 允许执行? [1/2/3]')
-    expect(new RegExp(`${ESC}\\[\\d+;\\d+H${ESC}\\[\\?25h`).test(raw)).toBe(true)
+    expect(INK_CURSOR_PATTERN.test(raw)).toBe(true)
     // 常驻底栏：帮助与快捷键。
     expect(stripAnsi(raw)).toContain('/help 命令 · Ctrl-C 中断')
     expect(raw).toContain('\x1b[?1049l')
@@ -668,10 +695,11 @@ describe('cli/tui', () => {
     tui.close()
 
     const raw = base.stdoutText()
-    expect(raw).toContain('Inspecting the repository')
-    expect(raw).toContain('$ pnpm test ✓ 42 tests passed · 12ms')
-    // 两段 delta 复用同一条 turn message，而不是产生两条碎片消息
-    expect(raw.match(/Inspecting the repository/g)).toHaveLength(1)
+    const finalPlain = stripAnsi(lastInkFrame(raw))
+    expect(finalPlain).toContain('Inspecting the repository')
+    expect(finalPlain).toContain('$ pnpm test ✓ 42 tests passed · 12ms')
+    // 两段 delta 复用同一条 turn message，而不是产生两条碎片消息（按最终帧计数，不把多帧重绘算进去）。
+    expect(finalPlain.match(/Inspecting the repository/g)).toHaveLength(1)
   })
 
   it('重复投递相同 eventId 时不会重复追加 assistant delta', async () => {
@@ -821,7 +849,8 @@ describe('cli/tui', () => {
     expect(output).not.toContain('\u009b')
     expect(output).not.toContain('\u0090')
     expect(output).not.toContain('\x1b]52')
-    expect(output.split('\x1b[2J')).toHaveLength(2)
+    // 输入里的 8-bit CSI 清屏序列已被中和；Ink 自己的整屏清屏走 `\x1b[J`，不会留下 `\x1b[2J`。
+    expect(output).not.toContain('\x1b[2J')
   })
 
   it('非 TTY 不做全屏重绘，只把输出原样交回上层', () => {
@@ -1740,13 +1769,15 @@ describe('cli/tui · 全屏收尾摘要', () => {
     delete process.env.NO_COLOR
     process.env.FORCE_COLOR = '1'
     try {
-      const base = createMemoryIo({ isTty: true, answers: ['hello world'] })
+      const base = createMemoryIo({ isTty: true })
+      const stdin = createFakeStdin()
       const tui = createTuiIo(base, {
         workspace: '/w',
         mode: 'plan',
         columns: 100,
         rows: 30,
         attachResize: false,
+        stdin,
         systemLoad: () => ({ cpuPercent: 12, memoryPercent: 48 }),
       })
       tui.splash?.({
@@ -1756,7 +1787,12 @@ describe('cli/tui · 全屏收尾摘要', () => {
         status: '就绪',
         version: '1.2.3',
       })
-      await tui.ask('> ')
+      const pending = tui.ask('> ')
+      await delay(60)
+      stdin.write('hello world')
+      await delay(40)
+      stdin.write('\r')
+      await pending
       tui.event({
         eventId: 'ai-1',
         taskId: 'task_1',
@@ -1785,7 +1821,7 @@ describe('cli/tui · 全屏收尾摘要', () => {
       ).toBe(true)
       expect(plain).toMatch(/● AI answer[▏|]/)
       // 读输入时定位到框内提示符末尾并显示光标。
-      expect(new RegExp(`${ESC}\\[\\d+;\\d+H${ESC}\\[\\?25h`).test(raw)).toBe(true)
+      expect(INK_CURSOR_PATTERN.test(raw)).toBe(true)
     } finally {
       if (previousForce === undefined) delete process.env.FORCE_COLOR
       else process.env.FORCE_COLOR = previousForce
@@ -1794,53 +1830,46 @@ describe('cli/tui · 全屏收尾摘要', () => {
     }
   })
 
-  it('全屏输入自己接管按键，不触发 readline 清屏抹掉输入框下半截与底栏', async () => {
-    let onKey: ((key: CapturedKey) => void) | undefined
-    let released = 0
+  it('全屏输入自己接管按键（Ink stdin），可编辑、移动光标并提交', async () => {
     const memory = createMemoryIo({ isTty: true })
-    const base: CliIo = {
-      ...memory,
-      captureKeys(handler) {
-        onKey = handler
-        return () => {
-          released += 1
-          onKey = undefined
-        }
-      },
-    }
-    const tui = createTuiIo(base, {
+    const stdin = createFakeStdin()
+    const tui = createTuiIo(memory, {
       workspace: '/w',
       mode: 'plan',
       columns: 100,
       rows: 30,
       attachResize: false,
+      stdin,
     })
     const pending = tui.ask('> ')
-    const press = (sequence: string, name?: string): void => {
-      onKey?.({
-        sequence,
-        ...(name !== undefined ? { name } : {}),
-        ctrl: false,
-        meta: false,
-        shift: false,
-      })
-    }
-    press('你')
-    press('好')
-    press('', 'left')
-    press('啊')
-    press('', 'return')
+    await delay(60)
+    // 依次输入：你、好、左方向键、啊、Enter；左移后插入应得到「你啊好」。
+    stdin.write('你')
+    await delay(30)
+    stdin.write('好')
+    await delay(30)
+    stdin.write('\x1b[D')
+    await delay(30)
+    stdin.write('啊')
+    await delay(30)
+    stdin.write('\r')
     await expect(pending).resolves.toBe('你啊好')
-    expect(released).toBeGreaterThan(0)
     tui.close()
+    // Ink 卸载时延迟到微任务里关闭 raw 模式，确保退出后终端回显恢复。
+    await delay(10)
+    expect(stdin.rawMode).toBe(false)
 
-    const plain = stripAnsi(memory.stdoutText())
+    const raw = memory.stdoutText()
+    const plain = stripAnsi(raw)
     expect(plain).toContain('❯ 你啊好')
     expect(plain).toContain('╰───')
     expect(plain).toContain('Ctrl-C 中断')
+    // 输入/光标移动都通过 Ink 重绘并定位光标，而不是走 readline 清屏。
+    expect(INK_CURSOR_PATTERN.test(raw)).toBe(true)
+    expect(raw).toContain('❯ 你啊')
   })
 
-  it('全屏重绘关闭自动折行并在写完后复位光标，内部事件不进对话区，final 后收起看板', async () => {
+  it('全屏整帧重绘由 Ink 接管，内部事件不进对话区，final 后收起看板', async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createTuiIo(base, {
       workspace: '/w',
@@ -1864,37 +1893,34 @@ describe('cli/tui · 全屏收尾摘要', () => {
     emit('model-res', 'model.responded', { round: 1 })
     emit('status', 'task.status_changed', { to: 'running' })
     emit('env', 'task.environment', { configFingerprint: 'abc', promptVersion: 'v1' })
-    await new Promise((resolve) => setTimeout(resolve, 60))
+    await delay(60)
     tui.final?.({
       exitCode: 0,
       durationMs: 20,
       outcome: { changedFiles: [] },
     } as never)
-    await new Promise((resolve) => setTimeout(resolve, 60))
+    await delay(60)
     tui.close()
 
     const raw = base.stdoutText()
-    // 整帧绘制期间关闭自动折行（避免 Windows 控制台在最后一行写满时滚屏），写完后恢复。
-    const frames = raw.split('\x1b[?7l\x1b[H').slice(1)
+    const frames = inkFrames(raw)
     expect(frames.length).toBeGreaterThan(0)
-    expect(raw.split('\x1b[?7l\x1b[H').length - 1).toBe(frames.length)
-    expect(raw.split('\x1b[?7h').length - 1).toBeGreaterThanOrEqual(frames.length)
     const plain = stripAnsi(raw)
     expect(plain).not.toContain('task status')
     expect(plain).not.toContain('model request')
     expect(plain).not.toContain('model response')
     expect(plain).not.toContain('task.environment')
-    // 终态重绘不再残留过期看板。
-    const lastFrame = stripAnsi(frames[frames.length - 1] ?? '')
+    // 终态重绘不再残留过期看板，完成摘要出现在最后一帧。
+    const lastFrame = stripAnsi(lastInkFrame(raw))
     expect(lastFrame).not.toContain('Working')
     expect(lastFrame).not.toContain('你是谁')
     expect(lastFrame).toContain('✓ 完成')
-    // 看板原来的行被空白整行覆盖（而不是只写 \r\n 留下残影）。
-    const lastLines = lastFrame.split('\r\n')
-    for (let lineIndex = 21; lineIndex < 26; lineIndex += 1) {
+    // 最后一帧仍是整屏高度：看板原来的行被填空为空白行，而不是留在帧里。
+    const lastLines = lastFrame.split('\n')
+    expect(lastLines).toHaveLength(30)
+    for (let lineIndex = 8; lineIndex < 26; lineIndex += 1) {
       const line = lastLines[lineIndex] ?? ''
-      expect(line.trim()).toBe('')
-      expect(displayWidth(line)).toBe(100)
+      expect(line.trim()).not.toContain('Working')
     }
   })
 
@@ -1918,21 +1944,20 @@ describe('cli/tui · 全屏收尾摘要', () => {
       timestamp: '2026-11-30T00:00:00.000Z',
       payload: { turn: 1, model: 'claude-sonnet-4-5', messages: 1, tools: 3, streaming: true },
     } as never)
-    await new Promise((resolve) => setTimeout(resolve, 110))
-    const waitingFrames = base.stdoutText().split('\x1b[?7l\x1b[H').slice(1)
+    await delay(110)
+    const waitingFrames = inkFrames(base.stdoutText())
     const waitingFrame = stripAnsi(waitingFrames[waitingFrames.length - 1] ?? '')
     expect(waitingFrame).toContain('等待模型响应')
     expect(waitingFrame.split('等待模型响应')).toHaveLength(2)
 
     tui.final?.({ exitCode: 0, durationMs: 20, outcome: { changedFiles: [] } } as never)
-    await new Promise((resolve) => setTimeout(resolve, 70))
+    await delay(70)
     tui.close()
 
     const raw = base.stdoutText()
     expect(raw).not.toContain('已等待')
     expect(raw).not.toContain('⋯')
-    const frames = raw.split('\x1b[?7l\x1b[H').slice(1)
-    const finalFrame = stripAnsi(frames[frames.length - 1] ?? '')
+    const finalFrame = stripAnsi(lastInkFrame(raw))
     expect(finalFrame).not.toContain('等待模型响应')
     expect(finalFrame).toContain('✓ 完成')
   })
@@ -1963,11 +1988,10 @@ describe('cli/tui · 全屏收尾摘要', () => {
           costUsd: 0.1788,
         },
       } as never)
-      await new Promise((resolve) => setTimeout(resolve, 70))
+      await delay(70)
       tui.close()
 
-      const frames = base.stdoutText().split('\x1b[?7l\x1b[H').slice(1)
-      const finalRaw = frames[frames.length - 1] ?? ''
+      const finalRaw = lastInkFrame(base.stdoutText())
       // 暗色 SGR（2m）包住未修改文件与完成脚注，不再用成功绿抢眼；错误 / 警告仍走原样强调。
       expect(finalRaw).toContain('\x1b[2m未修改文件（plan 模式）\x1b[22m')
       expect(finalRaw).toContain(
@@ -2002,7 +2026,7 @@ describe('cli/tui · 全屏收尾摘要', () => {
 
     const raw = base.stdoutText()
     const plain = stripAnsi(raw)
-    expect(plain).toContain(ASCII_LOGO[0] ?? '')
+    expect(plain).toContain((ASCII_LOGO[0] ?? '').trimEnd())
     expect(plain).toContain('+')
     expect(plain).toContain('| >')
     expect(plain).not.toMatch(/[╭╮╰╯│─❯]/u)

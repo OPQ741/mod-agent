@@ -157,16 +157,16 @@ pnpm run test:watch -- tests/runtime/output-style-runtime.test.ts
 
 ### 3.4 CLI、MCP 与平台
 
-| ID     | 测试场景                               | 通过标准                                              | 当前覆盖                                                   |
-| ------ | -------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------- |
-| CLI-01 | --help / --version / 非法参数          | 帮助内容正确；错误退出码非 0；不意外创建任务          | `tests/cli/cli.test.ts`                                    |
-| CLI-02 | text / json / stream-json              | stdout 保持约定格式；诊断与提示走 stderr              | `tests/cli/cli.test.ts`、`tests/model/streaming.test.ts`   |
-| CLI-03 | --bare                                 | 不加载仓库规则、不自动发现验证命令                    | `tests/cli/cli.test.ts`                                    |
-| CLI-04 | TUI / 非 TTY                           | 退出时终端恢复；非 TTY 不进行全屏重绘                 | `tests/cli/tui.test.ts`、`tests/cli/cli-io.test.ts`        |
-| CLI-05 | worktree 隔离 / 恢复 / 清理            | 主检出不受任务写入影响；脏 worktree 不被默认删除      | `tests/worktree/worktree.test.ts`、`tests/cli/cli.test.ts` |
-| MCP-01 | stdio / Streamable HTTP 工具注册与调用 | 工具 schema 正确；结果回灌；失败可诊断                | `tests/mcp/mcp.test.ts`                                    |
-| MCP-02 | MCP 工具副作用权限                     | MCP 连接成功不代表工具自动获得调用权限                | `tests/mcp/mcp.test.ts`、`tests/policy/policy.test.ts`     |
-| SYS-01 | Linux + Windows                        | 全量测试和子进程行为都通过，不依赖 POSIX 专属路径假设 | GitHub Actions CI                                          |
+| ID     | 测试场景                               | 通过标准                                                                        | 当前覆盖                                                                                                                                                     |
+| ------ | -------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CLI-01 | --help / --version / 非法参数          | 帮助内容正确；错误退出码非 0；不意外创建任务                                    | `tests/cli/cli.test.ts`                                                                                                                                      |
+| CLI-02 | text / json / stream-json              | stdout 保持约定格式；诊断与提示走 stderr                                        | `tests/cli/cli.test.ts`、`tests/model/streaming.test.ts`                                                                                                     |
+| CLI-03 | --bare                                 | 不加载仓库规则、不自动发现验证命令                                              | `tests/cli/cli.test.ts`                                                                                                                                      |
+| CLI-04 | TUI / 非 TTY                           | 退出时终端恢复；非 TTY 不进行全屏重绘；Ink 组件/视图模型/输入与审批菜单交互覆盖 | `tests/cli/tui.test.ts`、`tests/cli/ink-model.test.ts`、`tests/cli/ink-components.test.tsx`、`tests/cli/ink-interaction.test.ts`、`tests/cli/cli-io.test.ts` |
+| CLI-05 | worktree 隔离 / 恢复 / 清理            | 主检出不受任务写入影响；脏 worktree 不被默认删除                                | `tests/worktree/worktree.test.ts`、`tests/cli/cli.test.ts`                                                                                                   |
+| MCP-01 | stdio / Streamable HTTP 工具注册与调用 | 工具 schema 正确；结果回灌；失败可诊断                                          | `tests/mcp/mcp.test.ts`                                                                                                                                      |
+| MCP-02 | MCP 工具副作用权限                     | MCP 连接成功不代表工具自动获得调用权限                                          | `tests/mcp/mcp.test.ts`、`tests/policy/policy.test.ts`                                                                                                       |
+| SYS-01 | Linux + Windows                        | 全量测试和子进程行为都通过，不依赖 POSIX 专属路径假设                           | GitHub Actions CI                                                                                                                                            |
 
 ## 4. 本轮新增的 Output Style 回归测试
 

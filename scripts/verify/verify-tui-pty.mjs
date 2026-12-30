@@ -50,7 +50,10 @@ const MOCK_PROMPT = '请回复一段测试文本'
 const REAL_PROMPT = '请只回复一行：REAL_TUI_OK，不要调用任何工具。'
 // eslint-disable-next-line no-control-regex
 const ANSI_RE = /\x1b\][^\x07]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|\x1b[@-_]/g
-const FRAME_PREFIX = '\x1b[?7l\x1b[H'
+// Ink（interactive + TTY）每帧被同步更新标记 ?2026h / ?2026l 包裹；旧手写整帧重绘的前缀保留作兜底。
+const INK_FRAME_PREFIX = '\x1b[?2026h'
+const INK_FRAME_SUFFIX = '\x1b[?2026l'
+const LEGACY_FRAME_PREFIX = '\x1b[?7l\x1b[H'
 
 function helpText() {
   return `真实 PTY 全屏 TUI 验证
@@ -451,10 +454,13 @@ function runPythonPty({ caseDir, workspace, env, cliArgs, steps, python }) {
 }
 
 function extractFrames(teeText) {
+  const isInk = teeText.includes(INK_FRAME_PREFIX)
+  const split = isInk ? INK_FRAME_PREFIX : LEGACY_FRAME_PREFIX
   return teeText
-    .split(FRAME_PREFIX)
+    .split(split)
     .slice(1)
-    .map((raw) => ({
+    .map((raw) => ({ raw: isInk ? (raw.split(INK_FRAME_SUFFIX)[0] ?? '') : raw }))
+    .map(({ raw }) => ({
       raw,
       plain: stripAnsi(raw).replace(/\r\n/g, '\n'),
     }))

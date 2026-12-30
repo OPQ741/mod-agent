@@ -52,6 +52,8 @@ const REQUIRED_OPTIONS = [
   ['verbatimModuleSyntax', true],
   ['isolatedModules', true],
   ['forceConsistentCasingInFileNames', true],
+  // 全屏 TUI 用 React Ink（JSX）渲染；JSX 变换必须保持自动运行时，别退回 classic（需要 React 全局）。
+  ['jsx', ts.JsxEmit.ReactJSX],
 ]
 
 /** 必须被类型检查覆盖的目录（相对仓库根）。 */
@@ -68,7 +70,7 @@ function collectTsFiles(dir) {
     const full = join(dir, name)
     const stat = statSync(full)
     if (stat.isDirectory()) out.push(...collectTsFiles(full))
-    else if (/\.(ts|mts|cts)$/.test(name)) out.push(full)
+    else if (/\.(ts|mts|cts|tsx)$/.test(name)) out.push(full)
   }
   return out
 }

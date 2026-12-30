@@ -43,7 +43,7 @@ export default tseslint.config(
 
   // 所有 JS/TS 源文件：Node 环境
   {
-    files: ['**/*.{js,mjs,cjs,ts,mts,cts}'],
+    files: ['**/*.{js,mjs,cjs,ts,mts,cts,tsx}'],
     languageOptions: {
       ecmaVersion: 2023,
       sourceType: 'module',
@@ -55,7 +55,7 @@ export default tseslint.config(
 
   // TypeScript 源文件：接入类型信息
   {
-    files: ['**/*.{ts,mts,cts}'],
+    files: ['**/*.{ts,mts,cts,tsx}'],
     languageOptions: {
       parserOptions: {
         /**
@@ -117,13 +117,13 @@ export default tseslint.config(
    * 测试里大量用于构造 fixture（`rows[0]!`），不在这里制造噪音。
    */
   {
-    files: ['src/**/*.ts'],
+    files: ['src/**/*.{ts,tsx}'],
     rules: {
       '@typescript-eslint/no-non-null-assertion': 'error',
     },
   },
   {
-    files: ['tests/**/*.ts', 'docs/.vitepress/**/*.ts'],
+    files: ['tests/**/*.{ts,tsx}', 'docs/.vitepress/**/*.ts'],
     rules: {
       '@typescript-eslint/no-non-null-assertion': 'off',
     },
