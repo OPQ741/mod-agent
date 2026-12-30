@@ -4,6 +4,10 @@ import { defineConfig } from 'vitepress'
 // VitePress 会自动给 themeConfig.logo 等主题资源加 base 前缀，
 // 但 head 里的 <link> 是原样注入，需要手动拼 base。
 const base = process.env.NODE_ENV === 'production' ? '/mod-agent/' : '/'
+// GitHub Pages 站点的绝对地址。社交平台的 og:image / twitter:image 要求绝对 URL，
+// 不能用带 base 的相对路径，否则抓取器无法解析。
+const siteUrl = 'https://opq741.github.io/mod-agent'
+const socialPreviewUrl = `${siteUrl}/social-preview.png`
 
 export default defineConfig({
   base,
@@ -36,6 +40,22 @@ export default defineConfig({
   head: [
     // 源文件在 docs/public/favicon.svg，随构建一起产出；head 里的 href 需手动拼 base。
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}favicon.svg` }],
+    // 社交预览图（docs/public/social-preview.png，1200x600）。
+    // 选 PNG 而非同目录的 SVG：X / Facebook / LinkedIn / Slack / 微信等抓取器不支持 SVG 作为 og:image。
+    ['meta', { property: 'og:type', content: 'website' }],
+    ['meta', { property: 'og:site_name', content: 'mod-agent' }],
+    ['meta', { property: 'og:title', content: 'mod-agent' }],
+    ['meta', { property: 'og:description', content: 'AI Coding Agent 设计文档' }],
+    ['meta', { property: 'og:locale', content: 'zh_CN' }],
+    ['meta', { property: 'og:image', content: socialPreviewUrl }],
+    ['meta', { property: 'og:image:type', content: 'image/png' }],
+    ['meta', { property: 'og:image:width', content: '1200' }],
+    ['meta', { property: 'og:image:height', content: '600' }],
+    ['meta', { property: 'og:image:alt', content: 'mod-agent — AI Coding Agent CLI' }],
+    ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
+    ['meta', { name: 'twitter:title', content: 'mod-agent' }],
+    ['meta', { name: 'twitter:description', content: 'AI Coding Agent 设计文档' }],
+    ['meta', { name: 'twitter:image', content: socialPreviewUrl }],
   ],
   themeConfig: {
     logo: '/logo.svg',

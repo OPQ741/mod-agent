@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> `src/` 共 179 个 TS 文件、39,215 行；`tests/` 99 个测试文件（另有 2 个 fixture）、34,733 行。
+> `src/` 共 179 个 TS 文件、39,260 行；`tests/` 99 个测试文件（另有 2 个 fixture）、34,728 行。
 > <!-- repo-stats:end -->
 >
 > 测试运行快照（人工维护、不进自动校验，2026-12-12 实测）：`pnpm run test:coverage` 记录 1,167 通过 / 5 跳过 / 0 失败（共 1,172 条），行覆盖 91.04%。§1–§5 是"地图"，随代码更新；§6–§7 是带日期的快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](https://github.com/OPQ741/mod-agent/blob/51071b0/docs/audit/CURRENT_REVIEW_2026-12-01.md)。
@@ -39,22 +39,22 @@
 
 | 目录                 | TS 文件 | 非空行 | 最大的文件（行）                      |
 | -------------------- | ------- | ------ | ------------------------------------- |
-| `src/cli/`           | 69      | 11,044 | `cli/ui/tui/fullscreen/io.ts`（923）  |
+| `src/cli/`           | 69      | 11,057 | `cli/ui/tui/fullscreen/io.ts`（923）  |
 | `src/config/`        | 2       | 1,164  | `config/settings.ts`（856）           |
 | `src/context/`       | 4       | 1,477  | `context/repo-map.ts`（556）          |
 | `src/mcp/`           | 4       | 1,559  | `mcp/client.ts`（1,063）              |
 | `src/model/`         | 14      | 2,603  | `model/providers/anthropic.ts`（549） |
-| `src/observability/` | 5       | 1,724  | `observability/trace.ts`（938）       |
+| `src/observability/` | 5       | 1,736  | `observability/trace.ts`（938）       |
 | `src/patch/`         | 3       | 1,017  | `patch/apply.ts`（424）               |
 | `src/plugins/`       | 2       | 208    | `plugins/discovery.ts`（182）         |
 | `src/policy/`        | 5       | 1,656  | `policy/engine.ts`（546）             |
-| `src/runtime/`       | 23      | 5,949  | `runtime/loop/tools.ts`（1,049）      |
+| `src/runtime/`       | 23      | 5,951  | `runtime/loop/tools.ts`（1,049）      |
 | `src/sandbox/`       | 9       | 1,557  | `sandbox/docker.ts`（451）            |
 | `src/sdk/`           | 1       | 112    | `sdk/index.ts`（112）                 |
-| `src/shared/`        | 17      | 2,267  | `shared/contracts.ts`（867）          |
+| `src/shared/`        | 17      | 2,276  | `shared/contracts.ts`（872）          |
 | `src/skills/`        | 1       | 297    | `skills/loader.ts`（297）             |
 | `src/store/`         | 4       | 1,571  | `store/sqlite.ts`（1,029）            |
-| `src/tools/`         | 13      | 4,218  | `tools/builtin/repo.ts`（1,012）      |
+| `src/tools/`         | 13      | 4,227  | `tools/builtin/repo.ts`（1,012）      |
 | `src/validation/`    | 1       | 201    | `validation/runner.ts`（201）         |
 | `src/worktree/`      | 1       | 466    | `worktree/index.ts`（466）            |
 | `src/*.ts`           | 1       | 125    | `index.ts`（125）                     |
