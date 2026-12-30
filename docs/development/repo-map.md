@@ -1,10 +1,10 @@
 # Repo Map · 仓库地图
 
-> 基线口径：包管理器 pnpm（唯一），Node 22。下面的计数与清单由 `pnpm run repo:sync` 在推送前扫描生成，正文不写死提交号与扫描日期，生成块请勿手改；架构说明为人工维护。
+> 基线口径：包管理器 pnpm（唯一），Node 22。下面的计数与清单由 `pnpm run repo:sync` 按需扫描生成，正文不写死提交号与扫描日期，生成块请勿手改；架构说明为人工维护。
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> 仓库 464 个受版本控制的文件，`src/` 179 个 TS 文件。
+> 仓库 462 个受版本控制的文件，`src/` 179 个 TS 文件。
 > <!-- repo-stats:end -->
 
 这份文档回答三个问题：仓库里每个位置是什么、谁在消费它、改它要跑什么校验。
@@ -88,7 +88,7 @@ flowchart LR
 | `tests/`             | 99 个测试文件（另有 2 个 fixture）         |
 | `evals/cases/`       | 39 个端到端场景                            |
 | `docs/`              | 31 篇正文 · 2 份档案 · 5 个 `public/` 文件 |
-| `scripts/`           | 21 个 `.mjs` 脚本                          |
+| `scripts/`           | 20 个 `.mjs` 脚本                          |
 | `.github/workflows/` | 12 个 workflow                             |
 
 <!-- repo-stats:end -->
@@ -102,7 +102,7 @@ flowchart LR
 | `scripts/`        | 构建 / 校验（`verify/`）/ 压测（`bench/`）/ ESLint 边界规则（`eslint/`）/ 仓库地图（`repo/`）脚本                                                                                                                 | `package.json` scripts、`.husky`、CI                |
 | `infra/docker/`   | 沙箱镜像 `Dockerfile`（只服务 `sandbox.backend: docker`）                                                                                                                                                         | `docker-image.yml`、`pnpm run doctor` 提示          |
 | `.github/`        | workflow + 复合 action + 模板 + release-please 配置 + CODEOWNERS（§5）                                                                                                                                            | GitHub Actions、issue / PR 表单                     |
-| `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）、`pre-push`（统计同步）                                                                                                                                   | 本地 `git commit` / `git push`                      |
+| `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）                                                                                                                                                           | 本地 `git commit`                                   |
 | `.devcontainer/`  | Codespaces / 容器开发环境（Node 22 + pnpm 12）                                                                                                                                                                    | README 的 Codespaces 徽章                           |
 | `.vscode/`        | 团队共享的 `settings.json` / `extensions.json`                                                                                                                                                                    | 编辑器                                              |
 | `.mod/`           | 运行时产物（交付报告等）；只有 `.mod/settings.json` 入库                                                                                                                                                          | CLI 运行时                                          |
@@ -140,24 +140,23 @@ flowchart LR
 
 ## 4. `scripts/` 清单
 
-| 脚本                                                       | 入口                                                                                | 失败意味着                                                                                           |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `build.mjs`                                                | `pnpm run build` / `build:watch` / `build:types` / `build:all`                      | 打包或类型展平坏了；末尾另有 5 条自检                                                                |
-| `check-bundle-size.mjs`                                    | CI `build` job                                                                      | 产物 gzip 体积超预算（先查 external 与新增依赖）                                                     |
-| `verify/verify-doc-links.mjs`                              | `pnpm run lint:links`、pre-commit 的 `*.md`                                         | 文档页内 / 跨页锚点失效（按 VitePress slug 规则）                                                    |
-| `verify/verify-ai-config.mjs`                              | `pnpm run lint:ai`                                                                  | AI 入口被复制正文、`.claude/skills` 与 `.agents/skills` 不一致、入口文件里的命令失效                 |
-| `verify/verify-tsconfig-guard.mjs`                         | `pnpm run lint:tsconfig`                                                            | 严格档位被改小，或有源文件没进编译列表                                                               |
-| `verify/verify-type-escapes.mjs`                           | `pnpm run lint:types`                                                               | 出现 `@ts-ignore` / `@ts-nocheck` / `src/` 里的 `any` 逃逸                                           |
-| `verify/verify-package-contract.mjs`                       | `pnpm run lint:package`                                                             | 入口字段、engines、lint 汇总或 pnpm 契约不一致                                                       |
-| `verify/verify-package-manager.mjs`                        | `preinstall`（任何包管理器装依赖时先跑）                                            | 不是 pnpm，或仓库里出现第二份锁文件                                                                  |
-| `bench/bench-tui.mjs` / `bench-agent.mjs`                  | `pnpm run bench:tui` / `bench:agent`、tui-benchmark                                 | 事件分发或端到端链路性能回退                                                                         |
-| `bench/bench-search.mjs`                                   | `pnpm run bench:search`                                                             | 检索排序 / 召回偏离基线（数据集在 `evals/`）                                                         |
-| `eslint/boundaries.mjs`                                    | 被 `eslint.config.mjs` 通过 `...boundaryConfigs()` 展开                             | 分层依赖方向越界（谁不能 import 谁）                                                                 |
-| `repo/scan-repository.mjs`                                 | 被 `generate-*` / `verify-repo-docs` / `pre-push-sync` 导入；直接运行打印 JSON 摘要 | 读不到仓库文件或 git 不可用                                                                          |
-| `repo/markdown-blocks.mjs`                                 | 被 `generate-*` / `verify-repo-docs` 导入（标记块读写与 Prettier 格式化）           | 标记块缺少结束标记、重名，或与脚本维护的块集合不一致                                                 |
-| `repo/generate-repo-map.mjs` / `generate-codebase-map.mjs` | `pnpm run repo:sync`（`pre-push` 自动调用）                                         | 文档缺少 `repo-stats` 标记块或出现未知块                                                             |
-| `repo/verify-repo-docs.mjs`                                | `pnpm run lint:repo`、CI lint job                                                   | 生成块与仓库实际不一致，或当前态段落里的仓库路径不存在                                               |
-| `repo/pre-push-sync.mjs`                                   | `.husky/pre-push` 调用                                                              | 统计落后时同步并 amend 当前提交（随后中止本次 push）；不适合改历史时只保留工作区并中止，提示手动提交 |
+| 脚本                                                       | 入口                                                                      | 失败意味着                                                                           |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `build.mjs`                                                | `pnpm run build` / `build:watch` / `build:types` / `build:all`            | 打包或类型展平坏了；末尾另有 5 条自检                                                |
+| `check-bundle-size.mjs`                                    | CI `build` job                                                            | 产物 gzip 体积超预算（先查 external 与新增依赖）                                     |
+| `verify/verify-doc-links.mjs`                              | `pnpm run lint:links`、pre-commit 的 `*.md`                               | 文档页内 / 跨页锚点失效（按 VitePress slug 规则）                                    |
+| `verify/verify-ai-config.mjs`                              | `pnpm run lint:ai`                                                        | AI 入口被复制正文、`.claude/skills` 与 `.agents/skills` 不一致、入口文件里的命令失效 |
+| `verify/verify-tsconfig-guard.mjs`                         | `pnpm run lint:tsconfig`                                                  | 严格档位被改小，或有源文件没进编译列表                                               |
+| `verify/verify-type-escapes.mjs`                           | `pnpm run lint:types`                                                     | 出现 `@ts-ignore` / `@ts-nocheck` / `src/` 里的 `any` 逃逸                           |
+| `verify/verify-package-contract.mjs`                       | `pnpm run lint:package`                                                   | 入口字段、engines、lint 汇总或 pnpm 契约不一致                                       |
+| `verify/verify-package-manager.mjs`                        | `preinstall`（任何包管理器装依赖时先跑）                                  | 不是 pnpm，或仓库里出现第二份锁文件                                                  |
+| `bench/bench-tui.mjs` / `bench-agent.mjs`                  | `pnpm run bench:tui` / `bench:agent`、tui-benchmark                       | 事件分发或端到端链路性能回退                                                         |
+| `bench/bench-search.mjs`                                   | `pnpm run bench:search`                                                   | 检索排序 / 召回偏离基线（数据集在 `evals/`）                                         |
+| `eslint/boundaries.mjs`                                    | 被 `eslint.config.mjs` 通过 `...boundaryConfigs()` 展开                   | 分层依赖方向越界（谁不能 import 谁）                                                 |
+| `repo/scan-repository.mjs`                                 | 被 `generate-*` / `verify-repo-docs` 导入；直接运行打印 JSON 摘要         | 读不到仓库文件或 git 不可用                                                          |
+| `repo/markdown-blocks.mjs`                                 | 被 `generate-*` / `verify-repo-docs` 导入（标记块读写与 Prettier 格式化） | 标记块缺少结束标记、重名，或与脚本维护的块集合不一致                                 |
+| `repo/generate-repo-map.mjs` / `generate-codebase-map.mjs` | `pnpm run repo:sync`（手动运行）                                          | 文档缺少 `repo-stats` 标记块或出现未知块                                             |
+| `repo/verify-repo-docs.mjs`                                | `pnpm run lint:repo`、CI lint job                                         | 生成块与仓库实际不一致，或当前态段落里的仓库路径不存在                               |
 
 `scripts/repo/` 下各脚本的非空行清单由生成块维护：
 
@@ -175,7 +174,6 @@ flowchart LR
 | `scripts/repo/generate-codebase-map.mjs`     | 92     |
 | `scripts/repo/generate-repo-map.mjs`         | 78     |
 | `scripts/repo/markdown-blocks.mjs`           | 106    |
-| `scripts/repo/pre-push-sync.mjs`             | 93     |
 | `scripts/repo/scan-repository.mjs`           | 251    |
 | `scripts/repo/verify-repo-docs.mjs`          | 187    |
 | `scripts/verify/pty-tee.mjs`                 | 34     |
@@ -256,7 +254,7 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 2. `docs/index.md` 的「文档导航」表；
 3. `docs/public/llms.txt` 的页面清单与命令段。
 
-`scripts/repo/scan-repository.mjs` 统计正文篇数时按 `docs/` 下递归 `.md` 计（排除 `docs/audit/`、`docs/public/`、`docs/.vitepress/`）；`scripts/repo/*` 里 `CODEBASE_MAP_PATH`、`REPO_MAP_PATH`、`pre-push-sync.mjs` 的 `DOCS` 都指向本目录下的两份地图，移动它们要一起改。
+`scripts/repo/scan-repository.mjs` 统计正文篇数时按 `docs/` 下递归 `.md` 计（排除 `docs/audit/`、`docs/public/`、`docs/.vitepress/`）；`scripts/repo/*` 里 `CODEBASE_MAP_PATH`、`REPO_MAP_PATH` 都指向本目录下的两份地图，移动它们要一起改。
 
 `audit/` 的约定：文件带日期，记录当时的结论与当时的命令写法，后续不回改内容；引用其中数字前先核对基线日期。所以历史页里的 `npm run` 字样是存档，不是现在的命令面。档案不需要登记到上面三处——它不是站点页面，只在 [index.md 的「评审存档」](../index.md#评审存档) 里按目录整体指过去。
 
@@ -287,7 +285,7 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 
 ## 9. 维护这份地图
 
-- **统计数字**（文件数、行数、依赖边、脚本 / workflow / 文档清单）→ 不要手改：AI 编码流程不要主动运行 `pnpm run repo:sync` 或编辑 `repo-stats` 生成块；`pre-push` 钩子会在推送前自动同步生成块并把它 amend 进当前提交，CI 的 `pnpm run lint:repo` 兜底。本地 `pnpm run lint` 不包含 `lint:repo`，不会触发统计同步。带基线日期的历史快照段落（[codebase-map.md](./codebase-map.md) §6 之后）不受校验；
+- **统计数字**（文件数、行数、依赖边、脚本 / workflow / 文档清单）→ 不要手改：AI 编码流程不要主动运行 `pnpm run repo:sync` 或编辑 `repo-stats` 生成块；需要更新时由维护者手动运行 `pnpm run repo:sync`（不再由 `pre-push` 钩子自动同步），CI 的 `pnpm run lint:repo` 校验漂移。本地 `pnpm run lint` 不包含 `lint:repo`，不会触发统计同步。带基线日期的历史快照段落（[codebase-map.md](./codebase-map.md) §6 之后）不受校验；
 - **新增 / 删除顶层目录或根配置文件** → 改 §2 §3；
 - **新增脚本** → 改 §4，并挂进 `lint` 汇总（会被 `lint:package` 拦）；
 - **新增 workflow** → 改 §5，并考虑是否需要 `permissions` 最小化与 `timeout-minutes`；

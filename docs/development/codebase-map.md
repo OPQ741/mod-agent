@@ -1,6 +1,6 @@
 # Codebase Map · 代码库地图与结构体检
 
-> 基线口径：目录、行数、依赖边由 `scripts/repo/scan-repository.mjs` 扫描仓库生成（行数计非空行，`pnpm run repo:sync` 在推送前写入），正文不写死提交号与扫描日期，生成块请勿手改。
+> 基线口径：目录、行数、依赖边由 `scripts/repo/scan-repository.mjs` 扫描仓库生成（行数计非空行，`pnpm run repo:sync` 按需手动写入），正文不写死提交号与扫描日期，生成块请勿手改。
 >
 > <!-- repo-stats:begin name="counts" -->
 >
