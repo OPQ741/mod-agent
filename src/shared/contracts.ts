@@ -22,7 +22,7 @@ export const OUTPUT_STYLES = ['default', 'proactive', 'concise', 'explanatory', 
 export const OutputStyleSchema = z.enum(OUTPUT_STYLES)
 export type OutputStyle = z.infer<typeof OutputStyleSchema>
 
-/** 终端主题名；具体 token 表见 `src/cli/ui/theme.ts`，两者共用一个名字清单。 */
+/** 终端主题名；具体 token 表见 `src/cli/ui/shared/theme.ts`，两者共用一个名字清单。 */
 export const UI_THEMES = ['default', 'high-contrast', 'mono'] as const
 export const UiThemeSchema = z.enum(UI_THEMES)
 export type UiTheme = z.infer<typeof UiThemeSchema>

@@ -13,15 +13,15 @@ import {
   chalkLevelForColor,
   detectTerminalCapabilities,
   type CapabilityInput,
-} from '../../src/cli/ui/capabilities'
-import { createPalette, createPaletteFor } from '../../src/cli/ui/color'
+} from '../../src/cli/ui/shared/capabilities'
+import { createPalette, createPaletteFor } from '../../src/cli/ui/shared/color'
 import {
   ASCII_SYMBOLS,
   UNICODE_SYMBOLS,
   localizeDisplaySymbols,
   selectSymbols,
-} from '../../src/cli/ui/symbols'
-import { THEME_NAMES, resolveTheme } from '../../src/cli/ui/theme'
+} from '../../src/cli/ui/shared/symbols'
+import { THEME_NAMES, resolveTheme } from '../../src/cli/ui/shared/theme'
 
 const tty: CapabilityInput = { env: {}, platform: 'linux', isTty: true, isOutputTty: true }
 const piped: CapabilityInput = { env: {}, platform: 'linux', isTty: false, isOutputTty: false }

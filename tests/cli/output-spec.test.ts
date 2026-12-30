@@ -15,12 +15,12 @@ import {
   projectEvent,
   projectFinal,
   projectTransient,
-} from '../../src/cli/ui/presenters/project'
+} from '../../src/cli/ui/output/presenters/project'
 import type {
   DisplayItem,
   ProjectionContext,
   TaskPresentationState,
-} from '../../src/cli/ui/presenters/types'
+} from '../../src/cli/ui/output/presenters/types'
 import type { DriveResult } from '../../src/runtime/driver'
 import type { LoopOutcome } from '../../src/runtime/loop/index'
 import {

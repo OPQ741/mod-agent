@@ -289,8 +289,9 @@ function buildSteps(target, timeout, prompt) {
       action: 'wait',
       name: '启动画面就绪',
       contains: ['输入任务开始', '/help 查看命令'],
-      // Ink 依赖（es-toolkit/compat 等）在 Windows 冷启动时可能耗时 20–30s，留足余量。
-      timeoutMs: 60_000,
+      // Ink 已打包进产物（不再运行时解析 es-toolkit/compat），冷启动通常是秒级；
+      // 仍留 30s 余量覆盖 CI / 慢盘的首次加载。
+      timeoutMs: 30_000,
     },
     // 初始帧会先以占位符渲染一次，稍等片刻让 REPL 真正接管按键输入。
     { action: 'sleep', name: '等待输入接管', ms: 500 },

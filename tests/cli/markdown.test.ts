@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createPalette } from '../../src/cli/ui/color'
-import { createMarkdownStream, renderMarkdown } from '../../src/cli/ui/markdown'
+import { createPalette } from '../../src/cli/ui/shared/color'
+import { createMarkdownStream, renderMarkdown } from '../../src/cli/ui/tui/markdown'
 
 describe('cli/ui/markdown', () => {
   it('渲染标题、列表、代码块与行内语法，去掉原始 Markdown 标记', () => {

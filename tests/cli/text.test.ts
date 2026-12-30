@@ -1,5 +1,5 @@
 /**
- * 终端文本度量 / 裁剪工具的单测（`src/cli/ui/text.ts`）。
+ * 终端文本度量 / 裁剪工具的单测（`src/cli/ui/shared/text.ts`）。
  *
  * 覆盖 ANSI 清洗、CJK / emoji 显示宽度、按列宽截断补齐、带样式折行与路径缩写。
  */
@@ -12,10 +12,22 @@ import {
   fitAnsi,
   formatWorkspacePath,
   stripAnsi,
+  truncatePathTail,
   truncateToWidth,
   wrapAnsi,
   wrapPlain,
-} from '../../src/cli/ui/text'
+} from '../../src/cli/ui/shared/text'
+
+describe('cli/ui/shared/text: truncatePathTail', () => {
+  it('空间足够时原样返回，空间不足时保留尾部路径并补省略号', () => {
+    expect(truncatePathTail('C:\\repo\\workspace', 30)).toBe('C:\\repo\\workspace')
+    expect(truncatePathTail('C:\\repo\\workspace', 10)).toBe('…workspace')
+    expect(displayWidth(truncatePathTail('C:\\仓库\\长路径\\workspace', 12))).toBeLessThanOrEqual(
+      12,
+    )
+    expect(truncatePathTail('abc', 1)).toBe('…')
+  })
+})
 
 describe('cli/ui/text: stripAnsi', () => {
   it('剥离 OSC / DCS / CSI / 两字节 ESC 与控制字符，并把 tab 变成空格', () => {

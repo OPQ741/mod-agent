@@ -14,9 +14,9 @@ import {
   projectEvent,
   projectFinal,
   projectTransient,
-} from '../../src/cli/ui/presenters/project'
-import type { DisplayItem, ProjectionContext } from '../../src/cli/ui/presenters/types'
-import { renderEventText } from '../../src/cli/ui/render'
+} from '../../src/cli/ui/output/presenters/project'
+import type { DisplayItem, ProjectionContext } from '../../src/cli/ui/output/presenters/types'
+import { renderEventText } from '../../src/cli/ui/output/render'
 import type { DriveResult } from '../../src/runtime/driver'
 import { TASK_EVENT_TYPES, type TaskEvent, type TaskEventType } from '../../src/shared/contracts'
 

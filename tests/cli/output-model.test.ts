@@ -11,7 +11,7 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { createMemoryIo } from '../../src/cli/io'
-import { createRenderer } from '../../src/cli/ui/renderers/index'
+import { createRenderer } from '../../src/cli/ui/output/renderers/index'
 import type { DriveResult } from '../../src/runtime/driver'
 import type { TaskEvent } from '../../src/shared/contracts'
 

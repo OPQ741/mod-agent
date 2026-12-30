@@ -68,7 +68,7 @@ CLI 全屏 TUI 直接消费结构化 `TaskEvent`，不先把事件格式化成�
 
 `tool.started` 可带 `argsHash`（`sha256(stableStringify(args))` 前 16 位，入参非法 JSON 或旧事件流没有该字段）：只用于事后异常检测判定「相同参数重复调用」，不回显参数原文，也不进提示或终端摘要。
 
-`file.changed` 记录"改了什么"：载荷是 `{ path, additions?, deletions?, diff? }`。diff 由 `patch/diff.ts` 从改动前后的内容算出，来源是写文件工具经 `ToolExecutionContext.trackChange` 上报的 before/after。它不走 `tool.output`，因为那里会原样进模型上下文，几百行 diff 会白白消耗 token。写入事件表前再经 `formatUnifiedDiffBounded()` 按 120 行 / 8 KB 双上限截断，超出时末尾显式写 `… 省略 N 行 diff`，避免读者把它当成完整改动。两个落点：交互 TUI 用它更新看板的改动步骤与最终摘要的文件列表和增删总计，不在运行中逐文件内联 diff（完整 diff 用 `/diff` 查看，`/diff --stat` 只看统计）；`--output-format text` 只多一段 `+N/-M` 统计，不打印 diff 正文（否则脚本按行解析会失败）。`cli/ui/diff.ts` 仍保留终端 diff 渲染工具供后续面板复用。
+`file.changed` 记录"改了什么"：载荷是 `{ path, additions?, deletions?, diff? }`。diff 由 `patch/diff.ts` 从改动前后的内容算出，来源是写文件工具经 `ToolExecutionContext.trackChange` 上报的 before/after。它不走 `tool.output`，因为那里会原样进模型上下文，几百行 diff 会白白消耗 token。写入事件表前再经 `formatUnifiedDiffBounded()` 按 120 行 / 8 KB 双上限截断，超出时末尾显式写 `… 省略 N 行 diff`，避免读者把它当成完整改动。两个落点：交互 TUI 用它更新看板的改动步骤与最终摘要的文件列表和增删总计，不在运行中逐文件内联 diff（完整 diff 用 `/diff` 查看，`/diff --stat` 只看统计）；`--output-format text` 只多一段 `+N/-M` 统计，不打印 diff 正文（否则脚本按行解析会失败）。`cli/ui/shared/diff.ts` 仍保留终端 diff 渲染工具供后续面板复用。
 
 一次真实任务在流水账上的样子（这几行就是当时发生了什么的全部记录）：
 

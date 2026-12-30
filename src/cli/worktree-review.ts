@@ -1,5 +1,5 @@
 import type { CliIo } from './io'
-import { createPalette, detectColorSupport } from './ui/color'
+import { createPalette, detectColorSupport } from './ui/shared/color'
 import {
   findRepoRoot,
   listWorktrees,

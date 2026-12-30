@@ -17,7 +17,7 @@ import { EXIT_ERROR } from '../runtime/driver'
 import type { CliIo } from './io'
 import { normalizeProviderId } from './provider'
 import { readAgentVersion } from '../shared/version'
-import { createPalette, detectColorSupport } from './ui/color'
+import { createPalette, detectColorSupport } from './ui/shared/color'
 import type { CliSession } from './session'
 
 /** 根命令上的全局选项。子命令从 `program.opts()` 取同一份。 */

@@ -11,8 +11,8 @@
 import { describe, expect, it } from 'vitest'
 
 import { createMemoryIo } from '../../src/cli/io'
-import { createRenderer } from '../../src/cli/ui/renderers/index'
-import { stripAnsi } from '../../src/cli/ui/text'
+import { createRenderer } from '../../src/cli/ui/output/renderers/index'
+import { stripAnsi } from '../../src/cli/ui/shared/text'
 import { createScrollbackTuiIo } from '../../src/cli/ui/tui'
 import type { BudgetUsage, TaskEvent } from '../../src/shared/contracts'
 import type { DriveResult } from '../../src/runtime/driver'

@@ -21,11 +21,11 @@ import type { TuiIo } from './tui'
 import type { CliSession } from '../session'
 import { profileBaseUrl } from '../../model/profiles'
 import { readVersion } from '../args'
-import { createPaletteFor, detectUiCapabilities, type Palette } from './color'
-import { selectSymbols, type Symbols } from './symbols'
-import { THEME_NAMES, resolveTheme, type ThemeName } from './theme'
-import { formatChangedFiles, formatUsageSummary } from './presenters/result-presenter'
-import { formatWorkspacePath } from './text'
+import { createPaletteFor, detectUiCapabilities, type Palette } from './shared/color'
+import { selectSymbols, type Symbols } from './shared/symbols'
+import { THEME_NAMES, resolveTheme, type ThemeName } from './shared/theme'
+import { formatChangedFiles, formatUsageSummary } from './output/presenters/result-presenter'
+import { formatWorkspacePath } from './shared/text'
 
 interface ReplOptions {
   session: CliSession

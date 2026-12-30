@@ -15,8 +15,8 @@ import type { Budget, OutputStyle, TaskMode, TransientUiEvent } from '../shared/
 import type { ModelProvider } from '../model/types'
 import type { Settings } from '../config/settings'
 import type { CliIo } from './io'
-import { createRenderer } from './ui/renderers/index'
-import type { OutputFormat } from './ui/renderers/types'
+import { createRenderer } from './ui/output/renderers/index'
+import type { OutputFormat } from './ui/output/renderers/types'
 import { createDenyResolver, createMcpStartupApprover } from './approval'
 import {
   formatMissingCredentials,
@@ -26,7 +26,7 @@ import {
 } from './provider'
 import { AppError } from '../shared/errors'
 import { formatDoctorReport, styleDoctorReport } from './doctor'
-import type { Palette } from './ui/color'
+import type { Palette } from './ui/shared/color'
 import type { ModelProfile } from '../model/profiles'
 import {
   activeProfileSettingsPatch,

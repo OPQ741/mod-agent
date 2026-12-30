@@ -2,7 +2,7 @@ import { PassThrough } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import { createMemoryIo, type CliIo, type CliSelectOption } from '../../src/cli/io'
 import { createScrollbackTuiIo, createTuiIo } from '../../src/cli/ui/tui'
-import { stripAnsi } from '../../src/cli/ui/text'
+import { stripAnsi } from '../../src/cli/ui/shared/text'
 import { createFakeStdin, delay, type FakeStdin } from './fake-stdin'
 
 const ESC = String.fromCharCode(0x1b)

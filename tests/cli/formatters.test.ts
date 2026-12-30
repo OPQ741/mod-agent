@@ -11,12 +11,15 @@ import {
   formatApprovalReason,
   formatTaskFailure,
   formatToolFailure,
-} from '../../src/cli/ui/formatters/error'
-import { validationCheckLabel, validationStatusLabel } from '../../src/cli/ui/formatters/validation'
-import { payloadOf } from '../../src/cli/ui/event-view'
+} from '../../src/cli/ui/output/formatters/error'
+import {
+  validationCheckLabel,
+  validationStatusLabel,
+} from '../../src/cli/ui/output/formatters/validation'
+import { payloadOf } from '../../src/cli/ui/output/event-view'
 import type { TaskEvent } from '../../src/shared/contracts'
 
-describe('cli/ui/formatters/error: formatToolFailure', () => {
+describe('cli/ui/output/formatters/error: formatToolFailure', () => {
   it('INVALID_INPUT 对计划工具的固定错误给出可操作提示', () => {
     expect(
       formatToolFailure(
@@ -103,7 +106,7 @@ describe('cli/ui/formatters/error: formatToolFailure', () => {
   })
 })
 
-describe('cli/ui/formatters/error: formatTaskFailure', () => {
+describe('cli/ui/output/formatters/error: formatTaskFailure', () => {
   it('BUDGET_EXCEEDED 解析出维度与用量，未知维度保留原键名', () => {
     expect(
       formatTaskFailure('BUDGET_EXCEEDED', 'Budget exceeded on toolCalls: used 30, limit 20'),
@@ -185,7 +188,7 @@ describe('cli/ui/formatters/error: formatTaskFailure', () => {
   })
 })
 
-describe('cli/ui/formatters/error: formatApprovalReason', () => {
+describe('cli/ui/output/formatters/error: formatApprovalReason', () => {
   it('空原因返回“未说明”', () => {
     expect(formatApprovalReason(undefined)).toBe('未说明')
     expect(formatApprovalReason('')).toBe('未说明')
@@ -215,7 +218,7 @@ describe('cli/ui/formatters/error: formatApprovalReason', () => {
   })
 })
 
-describe('cli/ui/formatters/validation', () => {
+describe('cli/ui/output/formatters/validation', () => {
   it('validationStatusLabel 覆盖全部状态', () => {
     expect(validationStatusLabel('passed')).toBe('通过')
     expect(validationStatusLabel('failed')).toBe('未通过')

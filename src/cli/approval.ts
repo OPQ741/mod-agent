@@ -17,8 +17,8 @@ import type { CliIo } from './io'
 import type { ApprovalResolution, ApprovalResolver, PendingApproval } from '../runtime/driver'
 import type { McpServerStartupRequest } from '../mcp/trust'
 import { TrustStore } from '../config/trust-store'
-import { createPalette, detectColorSupport } from './ui/color'
-import { formatApprovalReason } from './ui/render'
+import { createPalette, detectColorSupport } from './ui/shared/color'
+import { formatApprovalReason } from './ui/output/render'
 
 export function createInteractivePrompter(io: CliIo): ApprovalResolver {
   const palette = createPalette(detectColorSupport(io))

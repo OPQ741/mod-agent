@@ -5,8 +5,8 @@ import {
   formatSandboxUnavailableReport,
   styleDoctorReport,
 } from '../../src/cli/doctor'
-import { createPalette } from '../../src/cli/ui/color'
-import { stripAnsi } from '../../src/cli/ui/text'
+import { createPalette } from '../../src/cli/ui/shared/color'
+import { stripAnsi } from '../../src/cli/ui/shared/text'
 import type { DoctorReport } from '../../src/runtime/runtime'
 import type { SandboxIsolationFacts } from '../../src/sandbox/types'
 import type { ProviderAuth } from '../../src/cli/provider'

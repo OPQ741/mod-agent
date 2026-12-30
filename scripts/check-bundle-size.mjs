@@ -26,11 +26,16 @@ import { fail, heading, ok, paint } from './lib/term.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-/** 预算：gzip 后字节数。2026-12-14 实测基线：139 KB / 141 KB / 5.9 KB / 56 KB。 */
+/**
+ * 预算：gzip 后字节数。2026-12-30 实测基线：305 KB / 307 KB / 159 KB / 50 KB。
+ *
+ * 本轮起把 ink + react（及其传递依赖）打进产物，避免运行时解析 es-toolkit/compat
+ * 桶文件导致 Windows 冷启动 15–30s；main / tui 体积因此上涨约 150 KB gzip（已确认）。
+ */
 const BUDGETS = {
-  'dist/cli/main.js': 156_000,
-  'dist/index.js': 158_000,
-  'dist/cli/tui.js': 9_000,
+  'dist/cli/main.js': 340_000,
+  'dist/index.js': 345_000,
+  'dist/cli/tui.js': 175_000,
   'dist/index.d.ts': 64_000,
 }
 

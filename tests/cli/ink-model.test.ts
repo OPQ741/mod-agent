@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { createPaletteFor } from '../../src/cli/ui/color'
-import type { TerminalCapabilities } from '../../src/cli/ui/capabilities'
-import { classifyEditorKey, type TuiKey } from '../../src/cli/ui/ink/keys'
-import { LineEditor } from '../../src/cli/ui/ink/line-editor'
-import { buildScreenModel, type InputSnapshot, type ScreenInput } from '../../src/cli/ui/ink/model'
-import { selectSymbols } from '../../src/cli/ui/symbols'
-import { createTaskBoard, type TaskBoardState } from '../../src/cli/ui/task-board'
-import type { TuiEntry } from '../../src/cli/ui/tui-shared'
+import { createPaletteFor } from '../../src/cli/ui/shared/color'
+import type { TerminalCapabilities } from '../../src/cli/ui/shared/capabilities'
+import { classifyEditorKey, type TuiKey } from '../../src/cli/ui/tui/input/keys'
+import { LineEditor } from '../../src/cli/ui/tui/input/line-editor'
+import {
+  buildScreenModel,
+  type InputSnapshot,
+  type ScreenInput,
+} from '../../src/cli/ui/tui/fullscreen/model'
+import { displayWidth } from '../../src/cli/ui/shared/text'
+import { selectSymbols } from '../../src/cli/ui/shared/symbols'
+import { createTaskBoard, type TaskBoardState } from '../../src/cli/ui/tui/task-board'
+import type { TuiEntry } from '../../src/cli/ui/tui/shared'
 
 const CAPS: TerminalCapabilities = {
   color: 'none',
@@ -178,6 +183,10 @@ describe('buildScreenModel', () => {
     expect(model.header.join('\n')).toContain('mod-agent')
     expect(model.header.join('\n')).toContain('输入任务开始，/help 查看命令')
     expect(model.inputBox?.middle).toContain(`❯ 输入任务开始，/help 查看命令`)
+    // 整行不越过终端列宽；长工作区路径只收窄路径尾部，固定引导文案保持完整。
+    for (const line of [...model.header, model.footer, ...model.body.map((item) => item.text)]) {
+      expect(displayWidth(line)).toBeLessThanOrEqual(model.columns)
+    }
     expect(model.cursor).toBeUndefined()
     expect(model.footer).toContain('/help 命令 · Ctrl-C 中断')
     expect(model.body).toHaveLength(model.bodyRows)

@@ -6,7 +6,7 @@ import {
   boardFileTotals,
   createTaskBoard,
   type TaskBoardState,
-} from '../../src/cli/ui/task-board'
+} from '../../src/cli/ui/tui/task-board'
 
 function event(type: string, payload: Record<string, unknown>) {
   return {

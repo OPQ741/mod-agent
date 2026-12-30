@@ -21,7 +21,7 @@ import type { TaskMode } from '../shared/contracts'
 import type { CliIo } from './io'
 import { displayCredentialsPath, saveCredentials, type StoredProviderId } from './credentials'
 import { resolveProvider, type ProviderResolution } from './provider'
-import { createPalette, detectColorSupport, type Palette } from './ui/color'
+import { createPalette, detectColorSupport, type Palette } from './ui/shared/color'
 
 interface FirstRunSetupOptions {
   io: CliIo

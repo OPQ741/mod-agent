@@ -8,7 +8,7 @@ import path from 'node:path'
 
 import { EXIT_ERROR, EXIT_OK } from '../../runtime/driver'
 import type { CliIo } from '../io'
-import { createPalette, detectColorSupport, type Palette } from '../ui/color'
+import { createPalette, detectColorSupport, type Palette } from '../ui/shared/color'
 
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)

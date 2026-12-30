@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> `src/` 共 179 个 TS 文件、39,175 行；`tests/` 99 个测试文件（另有 2 个 fixture）、34,708 行。
+> `src/` 共 179 个 TS 文件、39,215 行；`tests/` 99 个测试文件（另有 2 个 fixture）、34,733 行。
 > <!-- repo-stats:end -->
 >
 > 测试运行快照（人工维护、不进自动校验，2026-12-12 实测）：`pnpm run test:coverage` 记录 1,167 通过 / 5 跳过 / 0 失败（共 1,172 条），行覆盖 91.04%。§1–§5 是"地图"，随代码更新；§6–§7 是带日期的快照，读结论前先看基线。历史评审见 [audit/CURRENT_REVIEW_2026-12-01.md](https://github.com/OPQ741/mod-agent/blob/51071b0/docs/audit/CURRENT_REVIEW_2026-12-01.md)。
@@ -39,7 +39,7 @@
 
 | 目录                 | TS 文件 | 非空行 | 最大的文件（行）                      |
 | -------------------- | ------- | ------ | ------------------------------------- |
-| `src/cli/`           | 69      | 11,004 | `cli/ui/ink/tui-io.ts`（923）         |
+| `src/cli/`           | 69      | 11,044 | `cli/ui/tui/fullscreen/io.ts`（923）  |
 | `src/config/`        | 2       | 1,164  | `config/settings.ts`（856）           |
 | `src/context/`       | 4       | 1,477  | `context/repo-map.ts`（556）          |
 | `src/mcp/`           | 4       | 1,559  | `mcp/client.ts`（1,063）              |
@@ -69,7 +69,7 @@
 | `sdk/`      | `query()`：与 CLI 同一内核，只换入参与出参形状（ADR-10）                                                           |
 | `index.ts`  | 包的公共导出面，分层 re-export                                                                                     |
 
-`cli/` 的分工：`index.ts` 只做装配与解析（122 行）；`commands/` 按根命令 / doctor / trust / config / worktree 分五个注册模块，`execute/` 放对应的执行体（`main.ts` 355 行、`diagnostics.ts` 294 行、`worktree.ts` 226 行），`args.ts` 收全局选项、参数解析与错误分流；`session.ts` 把 runtime 与 `driveTask` 组装成一次会话；`repl.ts` 是交互壳；`tui.ts` 只保留 TUI 的稳定导出面，全屏与滚动历史实现都拆在 `ui/ink/`（`tui-io.ts` 实现全屏并接 Ink 的 `render`/`rerender`/`useInput`/`useCursor`，`scrollback.tsx` 用 `<Static>` + 动态区实现滚动历史与 `useInput` 输入，`terminal.ts` 提供 `TerminalOutput` / raw mode 判断，`model.ts` 纯函数视图模型，`components/` 放 7 个 React Ink 组件，`line-editor.ts` / `keys.ts` 管输入），共享类型与摘要格式在 `ui/tui-shared.ts`（颜色走 `color.ts`、diff 块走 `diff.ts`、宽度与裁剪在 `text.ts`，三处都不依赖事件结构）；`approval.ts`、`io.ts`、`render.ts` 分别是审批、I/O 抽象、输出格式；`provider.ts`、`credentials.ts`、`setup.ts`、`set-key.ts` 是"第一次怎么跑起来"这条链；`doctor.ts`、`worktree-review.ts`、`models-command.ts` 是三个独立子命令。`main.ts` 只有 9 行，`process` 相关都收在这一层。
+`cli/` 的分工：`index.ts` 只做装配与解析（122 行）；`commands/` 按根命令 / doctor / trust / config / worktree 分五个注册模块，`execute/` 放对应的执行体（`main.ts` 355 行、`diagnostics.ts` 294 行、`worktree.ts` 226 行），`args.ts` 收全局选项、参数解析与错误分流；`session.ts` 把 runtime 与 `driveTask` 组装成一次会话；`repl.ts` 是交互壳；`ui/` 按职责分三层：`shared/` 放通用终端基础（`color.ts`、`theme.ts`、`symbols.ts`、`text.ts`、`capabilities.ts`、`diff.ts`），`output/` 放行式输出与投影（`controller.ts`、`render.ts`、`event-view.ts`、`formatters/`、`presenters/`、`renderers/`），`tui/` 放全部 TUI（`index.ts` 只保留稳定导出面，`shared.ts` 放共享类型与摘要格式，`logo.ts` / `markdown.ts` / `task-board.ts` / `system-load.ts` / `terminal.ts` 为 TUI 共用能力；`input/` 放 `keys.ts` / `line-editor.ts`；`fullscreen/` 放 `io.ts`、`model.ts` 与 7 个 React Ink 组件；`scrollback/` 放 `index.tsx`，用 `<Static>` + 动态区实现滚动历史与 `useInput` 输入）；`approval.ts`、`io.ts` 分别是审批与 I/O 抽象；`provider.ts`、`credentials.ts`、`setup.ts`、`set-key.ts` 是"第一次怎么跑起来"这条链；`doctor.ts`、`worktree-review.ts`、`models-command.ts` 是三个独立子命令。`main.ts` 只有 9 行，`process` 相关都收在这一层。
 
 ### 3.2 内核
 

@@ -168,8 +168,8 @@ flowchart LR
 | `scripts/bench/bench-agent.mjs`              | 155    |
 | `scripts/bench/bench-search.mjs`             | 250    |
 | `scripts/bench/bench-tui.mjs`                | 94     |
-| `scripts/build.mjs`                          | 295    |
-| `scripts/check-bundle-size.mjs`              | 71     |
+| `scripts/build.mjs`                          | 315    |
+| `scripts/check-bundle-size.mjs`              | 76     |
 | `scripts/eslint/boundaries.mjs`              | 175    |
 | `scripts/lib/term.mjs`                       | 48     |
 | `scripts/repo/generate-codebase-map.mjs`     | 92     |
@@ -184,7 +184,7 @@ flowchart LR
 | `scripts/verify/verify-package-contract.mjs` | 135    |
 | `scripts/verify/verify-package-manager.mjs`  | 73     |
 | `scripts/verify/verify-tsconfig-guard.mjs`   | 121    |
-| `scripts/verify/verify-tui-pty.mjs`          | 733    |
+| `scripts/verify/verify-tui-pty.mjs`          | 734    |
 | `scripts/verify/verify-type-escapes.mjs`     | 86     |
 
 <!-- repo-stats:end -->

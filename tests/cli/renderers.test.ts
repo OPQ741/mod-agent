@@ -7,8 +7,8 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import { createMemoryIo } from '../../src/cli/io'
-import { createRenderer } from '../../src/cli/ui/renderers/index'
-import type { JsonResult } from '../../src/cli/ui/render'
+import { createRenderer } from '../../src/cli/ui/output/renderers/index'
+import type { JsonResult } from '../../src/cli/ui/output/render'
 import type { TuiFinalInfo, TuiIo } from '../../src/cli/ui/tui'
 import type { DriveResult } from '../../src/runtime/driver'
 import type { LoopOutcome } from '../../src/runtime/loop/index'

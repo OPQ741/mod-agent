@@ -18,7 +18,7 @@ import {
 } from '../config/settings'
 import { loadCredentials, saveProfileCredential } from './credentials'
 import type { CliIo } from './io'
-import { createPalette, detectColorSupport } from './ui/color'
+import { createPalette, detectColorSupport } from './ui/shared/color'
 import { normalizeProviderId } from './provider'
 import { getMcpHttp, postMcpHttp } from '../mcp/http-security'
 import {

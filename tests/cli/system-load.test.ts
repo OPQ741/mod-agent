@@ -10,8 +10,8 @@ import {
   createSystemLoadSampler,
   memoryUsedPercent,
   type SystemLoadSource,
-} from '../../src/cli/ui/system-load'
-import { ASCII_LOGO, UNICODE_LOGO, logoFor, logoHeight, logoWidth } from '../../src/cli/ui/logo'
+} from '../../src/cli/ui/tui/system-load'
+import { ASCII_LOGO, UNICODE_LOGO, logoFor, logoHeight, logoWidth } from '../../src/cli/ui/tui/logo'
 
 function cpuTimes(user: number, sys: number, idle: number): CpuInfo {
   return {

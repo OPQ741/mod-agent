@@ -3,7 +3,7 @@
  * 打包脚本：把 TypeScript 源码打成**自包含的 ESM 单文件**。
  *
  * 四种模式：
- * - `node scripts/build.mjs`——只打 JS（三个入口，约 15s），日常改代码用这条；
+ * - `node scripts/build.mjs`——只打 JS（三个入口，约 20–40s），日常改代码用这条；
  * - `node scripts/build.mjs --types`——只生成 `dist/index.d.ts`；
  * - `node scripts/build.mjs --all`——JS + 类型，CI 与 `prepack` 用这条；
  * - `node scripts/build.mjs --watch`——监听 JS 源码并自动重打三个入口，
@@ -56,8 +56,20 @@ if (watchMode && (args.has('--types') || args.has('--all'))) {
   process.exit(1)
 }
 
-/** 依赖一律 external：产物只装自己的代码，依赖由 node_modules 提供。 */
-const dependencyNames = Object.keys(pkg.dependencies ?? {})
+/**
+ * 依赖默认一律 external：产物只装自己的代码，依赖由 node_modules 提供。
+ *
+ * 例外：`ink` 及其 React 运行时一起打进产物。ink 在运行时经
+ * `es-toolkit/compat` 的桶文件导入 `throttle`，Node ESM 会逐个加载数百个模块，
+ * Windows 冷启动实测 15–30s；交给打包器后启动只加载产物本身。react 必须和
+ * ink 一起打包，否则 bundler 会把 react-reconciler 按生产模式裁剪、却去加载
+ * external 的 react 开发版（包内按 NODE_ENV 分支），两套运行时混用会让 Ink 渲染空树。
+ * chalk、commander、zod、typescript 等其余直接依赖仍 external。
+ */
+const bundledDependencies = new Set(['ink', 'react'])
+const dependencyNames = Object.keys(pkg.dependencies ?? {}).filter(
+  (name) => !bundledDependencies.has(name),
+)
 const external = [
   ...dependencyNames,
   // 子路径导入（如 `react/jsx-runtime`）也必须 external，否则会打进第二份 React 运行时。
@@ -69,7 +81,7 @@ const external = [
 
 /** 不产出类型声明的入口，只有 SDK 入口需要 `.d.ts`。 */
 const cliTarget = { entry: 'src/cli/main.ts', output: 'cli/main.js' }
-const tuiTarget = { entry: 'src/cli/ui/tui.ts', output: 'cli/tui.js' }
+const tuiTarget = { entry: 'src/cli/ui/tui/index.ts', output: 'cli/tui.js' }
 const sdkTarget = { entry: 'src/index.ts', output: 'index.js' }
 
 function viteConfig(target, { declarations = false, watch = false } = {}) {
@@ -77,7 +89,11 @@ function viteConfig(target, { declarations = false, watch = false } = {}) {
     configFile: false,
     root,
     logLevel: 'warn',
-    define: { __MOD_AGENT_VERSION__: JSON.stringify(pkg.version) },
+    define: {
+      __MOD_AGENT_VERSION__: JSON.stringify(pkg.version),
+      // 与打包进来的 react / react-reconciler 配套；两者必须采用同一档位。
+      'process.env.NODE_ENV': JSON.stringify('production'),
+    },
     plugins: declarations
       ? [
           dts({
@@ -110,6 +126,10 @@ function viteConfig(target, { declarations = false, watch = false } = {}) {
       rollupOptions: {
         external,
         output: {
+          // 打包进来的 CJS 依赖（signal-exit 等）内部会 require 内置模块；
+          // ESM 产物没有全局 require，这里注入一个基于当前文件的 createRequire。
+          intro:
+            'import { createRequire as __modCreateRequire } from "node:module"; const require = __modCreateRequire(import.meta.url);',
           // 内核里有 `await import('./system-prompt')` 这类内部动态导入。
           // 不显式关掉代码分割，rolldown 会把它拆成 chunk，产物就不再是单文件了。
           codeSplitting: false,

@@ -588,8 +588,10 @@ describe('主循环 · tool.progress', () => {
     expect(repositoryCheckKind('pnpm run eval')).toBe('eval')
     expect(repositoryCheckKind('pnpm run verify')).toBe('verify')
     expect(repositoryCheckKind('pnpm exec vitest run tests/cli/tui.test.ts')).toBeUndefined()
-    expect(repositoryCheckKind('pnpm exec eslint src/cli/ui/tui.ts')).toBeUndefined()
-    expect(repositoryCheckKind('pnpm exec prettier src/cli/ui/tui.ts --write')).toBeUndefined()
+    expect(repositoryCheckKind('pnpm exec eslint src/cli/ui/tui/index.ts')).toBeUndefined()
+    expect(
+      repositoryCheckKind('pnpm exec prettier src/cli/ui/tui/index.ts --write'),
+    ).toBeUndefined()
   })
 
   it('同一任务重复跑仓库级 Lint 时，给模型的工具结果追加改用定向检查的提醒', async () => {

@@ -16,10 +16,10 @@ import {
   type CliOutputEvent,
   type CliOutputStream,
 } from '../../src/cli/io'
-import { createOutputController } from '../../src/cli/ui/output'
-import { renderDisplayItem } from '../../src/cli/ui/presenters/line'
-import type { DisplayItem, RenderedLine } from '../../src/cli/ui/presenters/types'
-import { createRenderer } from '../../src/cli/ui/renderers/index'
+import { createOutputController } from '../../src/cli/ui/output/controller'
+import { renderDisplayItem } from '../../src/cli/ui/output/presenters/line'
+import type { DisplayItem, RenderedLine } from '../../src/cli/ui/output/presenters/types'
+import { createRenderer } from '../../src/cli/ui/output/renderers/index'
 import type { DriveResult } from '../../src/runtime/driver'
 import type { LoopOutcome } from '../../src/runtime/loop/index'
 import { TASK_EVENT_TYPES, type TaskEvent, type TransientUiEvent } from '../../src/shared/contracts'

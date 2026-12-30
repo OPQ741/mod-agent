@@ -12,8 +12,8 @@ import type { Settings } from '../config/settings'
 import type { SandboxContainerUser, SandboxResourceLimits } from '../sandbox/types'
 import { resolveContextWindowTokens, resolveModelProfile } from '../model/catalog'
 import type { ProviderAuth } from './provider'
-import type { Palette } from './ui/color'
-import { displayWidth } from './ui/text'
+import type { Palette } from './ui/shared/color'
+import { displayWidth } from './ui/shared/text'
 
 const DOCTOR_LABEL_WIDTH = 12
 const DOCTOR_WARN_LABELS = new Set(['安全警告', '安全提示', '建议', '修复'])
