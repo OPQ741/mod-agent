@@ -176,7 +176,7 @@ flowchart LR
 
 ## 评审存档
 
-`docs/audit/` 存带日期的归档快照：记录当时的结论与命令写法，后续不回改，也不参与本站构建（`config.mts` 的 `srcExclude: ['audit/**']`）。早先的 ADR 与代码审查已在 `c7c814c`（"删除过时的审计ADR文档"）中移出仓库，只保留在 git 历史里；正文提到某条架构决策时，以 [architecture.md](./development/architecture.md) §2 的 ADR 表为准。
+`docs/audit/` 存带日期的归档快照：记录当时的结论与命令写法，后续不回改，也不参与本站构建（`config.ts` 的 `srcExclude: ['audit/**']`）。早先的 ADR 与代码审查已在 `c7c814c`（"删除过时的审计ADR文档"）中移出仓库，只保留在 git 历史里；正文提到某条架构决策时，以 [architecture.md](./development/architecture.md) §2 的 ADR 表为准。
 
 - [结构债快照（2026-12-18）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/REVIEW_2026-12-18_STRUCTURE_DEBT.md)：原 `codebase-map` 的结构债章节，含覆盖率 ratchet 过程与当时的数字
 - [已关闭阶段（2026-12-18）](https://github.com/OPQ741/mod-agent/blob/master/docs/audit/ROADMAP_2026-12-18_CLOSED_PHASES.md)：Phase 0–8 的实现史、建议开发顺序与沙箱证据的实跑记录

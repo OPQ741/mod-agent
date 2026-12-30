@@ -45,8 +45,7 @@
     "eslint.config.ts",
     "commitlint.config.ts",
     "lint-staged.config.ts",
-    "docs/.vitepress/**/*.ts",
-    "docs/.vitepress/**/*.mts"
+    "docs/.vitepress/**/*.ts"
   ],
   "exclude": ["node_modules", "dist", "docs/.vitepress/cache", "docs/.vitepress/dist"]
 }

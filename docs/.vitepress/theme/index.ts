@@ -4,7 +4,7 @@ import { nextTick, onMounted, watch } from 'vue'
 import './mermaid-zoom.css'
 
 /**
- * 读取 config.mts 写进属性的 URIs 编码源码。
+ * 读取 config.ts 写进属性的 URIs 编码源码。
  * 直接读 textContent 不可靠：模板编译会把换行折成空格，Mermaid 就会按一行解析失败。
  */
 function mermaidSource(node: HTMLElement): string {
