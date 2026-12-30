@@ -632,7 +632,7 @@ describe('tools/builtin: repo 工具（ACI 纪律）', () => {
       const out = (await tool.execute(
         { path: ws.root, maxDepth: 3, limit: 200 },
         makeToolContext({ workspace: ws }),
-      )) as { files: Array<{ path: string; bytes: number }> }
+      )) as { files: { path: string; bytes: number }[] }
       expect(out.files.map((f) => f.path).sort()).toEqual(['src/a.ts', 'src/b.log'])
       expect(out.files[0]!.bytes).toBeGreaterThan(0)
     })
@@ -726,7 +726,7 @@ describe('tools/builtin: repo 工具（ACI 纪律）', () => {
           caseSensitive: false,
         },
         makeToolContext({ workspace: ws }),
-      )) as { hits: Array<{ file: string; count: number; lines: string[] }>; totalMatches: number }
+      )) as { hits: { file: string; count: number; lines: string[] }[]; totalMatches: number }
       expect(out.hits.map((h) => h.count).sort()).toEqual([1, 2])
       expect(out.totalMatches).toBe(3)
       // 不带 withLines 绝不能把正文行塞进上下文
@@ -751,7 +751,7 @@ describe('tools/builtin: repo 工具（ACI 纪律）', () => {
           caseSensitive: false,
         },
         makeToolContext({ workspace: ws }),
-      )) as { hits: Array<{ file: string; count: number }> }
+      )) as { hits: { file: string; count: number }[] }
       // 字母序会把 src/a.ts 排前面；字母序与相关性无关（基线 @3 仅 25%）
       expect(out.hits.map((hit) => hit.file)).toEqual(['src/z.ts', 'src/a.ts'])
     })
@@ -776,7 +776,7 @@ describe('tools/builtin: repo 工具（ACI 纪律）', () => {
             caseSensitive: false,
           },
           makeToolContext({ workspace: ws }),
-        )) as { hits: Array<{ file: string; count: number }> }
+        )) as { hits: { file: string; count: number }[] }
         return out.hits.map((hit) => hit.file)
       }
 
@@ -803,7 +803,7 @@ describe('tools/builtin: repo 工具（ACI 纪律）', () => {
           caseSensitive: false,
         },
         makeToolContext({ workspace: ws }),
-      )) as { hits: Array<{ file: string; lines: string[] }> }
+      )) as { hits: { file: string; lines: string[] }[] }
       expect(out.hits[0]!.lines[0]).toContain('needle')
     })
   })
@@ -849,8 +849,7 @@ describe('tools/builtin: repo 工具（ACI 纪律）', () => {
         makeToolContext({ workspace: ws, runCommand: runner }),
       )) as { commit: string }
 
-      const calls = (runner as unknown as { calls: Array<{ executable: string; args: string[] }> })
-        .calls
+      const calls = (runner as unknown as { calls: { executable: string; args: string[] }[] }).calls
       expect(out.commit).toBe('abc123')
       // 真实执行过的 git 子命令里不能出现 add / push / --amend
       for (const call of calls) {
@@ -880,8 +879,7 @@ describe('tools/builtin: repo 工具（ACI 纪律）', () => {
           makeToolContext({ workspace: ws, runCommand: runner }),
         ),
       ).rejects.toThrow(/Nothing is staged/)
-      const calls = (runner as unknown as { calls: Array<{ executable: string; args: string[] }> })
-        .calls
+      const calls = (runner as unknown as { calls: { executable: string; args: string[] }[] }).calls
       expect(calls.some((c) => c.args[0] === 'commit')).toBe(false)
     })
   })

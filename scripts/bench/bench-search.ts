@@ -122,7 +122,7 @@ function rgCounts(term: string, dirs: readonly string[]): Map<string, number> {
   return counts
 }
 
-function intersect(termCounts: ReadonlyArray<Map<string, number>>): RankedFile[] {
+function intersect(termCounts: readonly Map<string, number>[]): RankedFile[] {
   const first = termCounts[0] ?? new Map<string, number>()
   const files = [...first.keys()].filter((file) => termCounts.every((counts) => counts.has(file)))
   return files.map((file) => ({
@@ -215,14 +215,14 @@ async function main(): Promise<void> {
     durations.push(median)
   }
 
-  const control: Array<{
+  const control: {
     id: string
     terms: string[]
     expected: string
     hits: number
     passed: boolean
     found: string[]
-  }> = []
+  }[] = []
   for (const probe of dataset.controls) {
     const hits = intersect(probe.terms.map((term) => rgCounts(term, ['src'])))
     control.push({

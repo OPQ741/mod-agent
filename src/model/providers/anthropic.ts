@@ -162,7 +162,7 @@ function buildAnthropicBody(
     ...(stream ? { stream: true } : {}),
   }
   if (input.tools.length > 0) {
-    const tools: Array<Record<string, unknown>> = input.tools.map((tool) => ({
+    const tools: Record<string, unknown>[] = input.tools.map((tool) => ({
       name: tool.name,
       description: tool.description,
       input_schema: tool.inputSchema,
@@ -182,7 +182,7 @@ const EPHEMERAL_CACHE = { type: 'ephemeral' } as const
  * 不传断点时视为全部工具可缓存（压缩、子任务等没有 MCP 追加工具的调用点），断点落在最后一条。
  */
 function applyToolCacheBreakpoint(
-  tools: Array<Record<string, unknown>>,
+  tools: Record<string, unknown>[],
   breakpoint: number | undefined,
 ): void {
   const requested = breakpoint !== undefined && breakpoint > 0 ? breakpoint : tools.length
@@ -197,7 +197,7 @@ function applyToolCacheBreakpoint(
  *
  * 只认 `text` / `tool_result`：`thinking` 块对 `cache_control` 的支持因版本而异，可能返回 400。
  */
-function markMessageCacheTail(messages: Array<Record<string, unknown>>): void {
+function markMessageCacheTail(messages: Record<string, unknown>[]): void {
   const last = messages.at(-1)
   if (!last) return
   const content = last.content
@@ -208,8 +208,8 @@ function markMessageCacheTail(messages: Array<Record<string, unknown>>): void {
   }
   if (!Array.isArray(content)) return
   for (let index = content.length - 1; index >= 0; index -= 1) {
-    const block = content[index] as Record<string, unknown> | undefined
-    if (!block) continue
+    const block: unknown = content[index]
+    if (!isRecord(block)) continue
     if (block.type !== 'text' && block.type !== 'tool_result') continue
     content[index] = { ...block, cache_control: { ...EPHEMERAL_CACHE } }
     return
@@ -250,7 +250,7 @@ export function toAnthropicMessage(message: ModelMessage): Record<string, unknow
     return { role: message.role, content: message.content }
   }
 
-  const blocks: Array<Record<string, unknown>> = []
+  const blocks: Record<string, unknown>[] = []
   for (const block of message.content) {
     switch (block.type) {
       case 'text':
@@ -380,7 +380,7 @@ async function* parseAnthropicStream(
   let requestId: string | undefined
   let stopReason: string | undefined
   const usage: Record<string, unknown> = {}
-  const blocks: Array<StreamBlock | undefined> = []
+  const blocks: (StreamBlock | undefined)[] = []
 
   try {
     for await (const event of readSseEvents(body)) {
@@ -500,7 +500,7 @@ function blockIndex(json: Record<string, unknown>, fallback: number): number {
 }
 
 function ensureTextBlock(
-  blocks: Array<StreamBlock | undefined>,
+  blocks: (StreamBlock | undefined)[],
   index: number,
 ): Extract<StreamBlock, { kind: 'text' }> {
   const existing = blocks[index]
@@ -536,7 +536,7 @@ function finalizeToolBlock(block: StreamBlock | undefined): void {
  */
 function interruptedStreamError(
   err: unknown,
-  blocks: ReadonlyArray<StreamBlock | undefined>,
+  blocks: readonly (StreamBlock | undefined)[],
 ): AppError {
   const original: AppError =
     err instanceof AppError

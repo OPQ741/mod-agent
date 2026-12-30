@@ -42,9 +42,9 @@ interface RepoProfile {
   packageManagers: string[]
   frameworks: string[]
   monorepo: boolean
-  packages: Array<{ name: string; path: string; scripts: Record<string, string> }>
-  checks: Array<{ id: string; command: string[]; confidence: number }>
-  ruleFiles: Array<{ path: string; sha256: string }>
+  packages: { name: string; path: string; scripts: Record<string, string> }[]
+  checks: { id: string; command: string[]; confidence: number }[]
+  ruleFiles: { path: string; sha256: string }[]
   indexVersion: string
 }
 ```

@@ -23,7 +23,7 @@ import { profileBaseUrl } from '../../model/profiles'
 import { readVersion } from '../args'
 import { createPaletteFor, detectUiCapabilities, type Palette } from './shared/color'
 import { selectSymbols, type Symbols } from './shared/symbols'
-import { THEME_NAMES, resolveTheme, type ThemeName } from './shared/theme'
+import { THEME_NAMES, isThemeName, resolveTheme, type ThemeName } from './shared/theme'
 import { formatChangedFiles, formatUsageSummary } from './output/presenters/result-presenter'
 import { formatWorkspacePath } from './shared/text'
 
@@ -86,7 +86,7 @@ export async function runRepl(options: ReplOptions): Promise<number> {
     ? { ...capabilities, unicode: false, hyperlinks: false }
     : capabilities
   const symbols: Symbols = selectSymbols(effectiveCapabilities)
-  let themeName: ThemeName = resolveTheme(options.theme).id as ThemeName
+  let themeName: ThemeName = resolveTheme(options.theme).id
   let palette: Palette = createPaletteFor(effectiveCapabilities, themeName)
   /** 写已知安全的彩色文本：TUI 保留 SGR，纯文本 io 直接输出。 */
   const emit = (text: string): void => {
@@ -262,13 +262,13 @@ export async function runRepl(options: ReplOptions): Promise<number> {
           return 'continue'
         }
         const next = argument.toLowerCase()
-        if (!(THEME_NAMES as readonly string[]).includes(next)) {
+        if (!isThemeName(next)) {
           emitErr(
             `${palette.error(symbols.fail)} ${palette.warn('用法：')}${palette.accent(`/theme ${THEME_NAMES.join(' | ')}`)}`,
           )
           return 'continue'
         }
-        themeName = next as ThemeName
+        themeName = next
         palette = createPaletteFor(effectiveCapabilities, themeName)
         tui?.setTheme?.(themeName)
         emit(`${palette.success(symbols.ok)} 主题已切换为 ${palette.accent(themeName)}`)

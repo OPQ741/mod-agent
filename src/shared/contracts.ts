@@ -618,9 +618,9 @@ export interface TaskEnvironmentPayload {
   /** 未激活的延迟工具名（排序）。 */
   deferredTools: string[]
   /** 已加载的项目技能与正文指纹（按名称、指纹排序）。 */
-  skills: Array<{ name: string; fingerprint: string }>
+  skills: { name: string; fingerprint: string }[]
   /** 本任务注入的规则文件与内容 sha256（路径相对工作区根，按路径排序）。 */
-  rules: Array<{ path: string; sha256: string }>
+  rules: { path: string; sha256: string }[]
   /** `.mod/MEMORY.md` 的内容 sha256（没有该文件时省略）。 */
   projectMemorySha256?: string
   /** 已连接的 MCP server 名（排序）。 */
@@ -629,6 +629,12 @@ export interface TaskEnvironmentPayload {
   checks: string[]
   /** 静态系统提示词字符数（诊断用，不参与指纹计算）。 */
   promptChars: number
+}
+
+/** 一次被策略或审批拦下的工具调用：交付摘要、终态事件与循环状态共用同一形状。 */
+export interface PermissionDenial {
+  toolName: string
+  reason: string
 }
 
 export interface TaskEventPayloads {
@@ -744,7 +750,7 @@ export interface TaskEventPayloads {
     validationStatus: ValidationReport['status'] | 'not_run'
     changedFiles: string[]
     turns: number
-    permissionDenials: Array<{ toolName: string; reason: string }>
+    permissionDenials: PermissionDenial[]
   }
   'task.failed': { code: string; message: string; diagnosis?: string }
   'task.cancelled': { reason: string; phase?: 'requested' }

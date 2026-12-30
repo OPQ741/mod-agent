@@ -18,6 +18,7 @@ import type {
   CommandRequestInput,
   CommandResult,
   Decision,
+  PermissionDenial,
   PermissionMode,
   TaskEvent,
   CommandOutputChunk,
@@ -112,7 +113,7 @@ export interface LoopOptions {
   dynamicContext: (round: number, plan?: ExecutionPlan) => string
   signal?: AbortSignal
   /** 验收条件，用于交付报告的 acceptance 映射。 */
-  acceptanceCriteria?: ReadonlyArray<{ id: string; description: string }>
+  acceptanceCriteria?: readonly { id: string; description: string }[]
   /** 交付前的验证命令（省略则跳过验证，并在报告里明确标注）。 */
   validationChecks?: readonly ValidationCheck[]
   /** 是否开启压缩。 */
@@ -158,7 +159,7 @@ export interface LoopOutcome {
   summary?: string
   turns: number
   /** 本轮被拒清单（data-and-events.md §1.3 ③）。 */
-  permissionDenials: Array<{ toolName: string; reason: string }>
+  permissionDenials: PermissionDenial[]
   validation?: ValidationReport
   changedFiles: string[]
 }

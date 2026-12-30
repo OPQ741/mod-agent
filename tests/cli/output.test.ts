@@ -85,7 +85,7 @@ const modelResponded = evt('model.responded', {
 })
 
 interface ScriptedIo extends CliIo {
-  readonly writes: Array<{ stream: CliOutputStream; text: string }>
+  readonly writes: { stream: CliOutputStream; text: string }[]
   throwing: boolean
   stdoutText(): string
   stderrText(): string
@@ -96,7 +96,7 @@ interface ScriptedIo extends CliIo {
 }
 
 function createScriptedIo(): ScriptedIo {
-  const writes: Array<{ stream: CliOutputStream; text: string }> = []
+  const writes: { stream: CliOutputStream; text: string }[] = []
   const listeners = new Map<string, Set<() => void>>()
   let saturated: CliOutputStream | undefined
   const key = (stream: CliOutputStream, event: CliOutputEvent): string => `${stream}:${event}`

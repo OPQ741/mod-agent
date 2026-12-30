@@ -24,12 +24,12 @@ export function checkBudget(
   usage: BudgetUsage,
   now: number = Date.now(),
 ): BudgetViolation | undefined {
-  const checks: Array<{
+  const checks: {
     dimension: BudgetDimension
     limit: number
     actual: number
     format: (n: number) => string
-  }> = [
+  }[] = [
     {
       dimension: 'rounds',
       limit: budget.maxRounds,

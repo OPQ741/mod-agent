@@ -50,6 +50,11 @@ export interface CliIo {
   /** 可选结构化事件通道；全屏 TUI 用它维护消息 / 工具调用生命周期。 */
   event?(event: TaskEvent): void
   /**
+   * 可选：写错误通道里由本层生成、已确认安全的彩色文本（TUI 用来保留 SGR）。
+   * 不提供时调用方退回 `err`。
+   */
+  richErr?(text: string): void
+  /**
    * 问一行。返回 null 表示输入已结束（Ctrl-D / 非交互 / 已关闭），
    * 与用户直接回车（空输入）要区分：前者退出循环。
    */

@@ -8,7 +8,7 @@ interface DiffHunk {
   oldLines: number
   newStart: number
   newLines: number
-  lines: Array<{ type: 'context' | 'add' | 'remove'; text: string }>
+  lines: { type: 'context' | 'add' | 'remove'; text: string }[]
 }
 
 interface FileDiff {

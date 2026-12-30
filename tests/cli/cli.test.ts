@@ -375,11 +375,11 @@ describe('CLI · worktree 管理', { timeout: 60_000 }, () => {
 
     const listed = await run(['worktree', 'list', '--json'], { cwd, homeDir })
     expect(listed.code).toBe(EXIT_OK)
-    const items = JSON.parse(listed.stdout) as Array<{
+    const items = JSON.parse(listed.stdout) as {
       path: string
       branch: string
       status: { dirty: boolean; changedFiles: number; unmergedCommits: number }
-    }>
+    }[]
     expect(items.map((item) => item.path)).toContain(wtPath)
     expect(items[0]?.branch).toMatch(/^mod-agent\//)
     // 干净检出必须自报干净：list 的价值就是"能不能直接 clean"
@@ -404,7 +404,7 @@ describe('CLI · worktree 管理', { timeout: 60_000 }, () => {
     temps.push(wtPath)
 
     const listed = await run(['worktree', 'list', '--json'], { cwd, homeDir })
-    const items = JSON.parse(listed.stdout) as Array<{ branch: string }>
+    const items = JSON.parse(listed.stdout) as { branch: string }[]
     const taskId = (items[0]?.branch ?? '').replace(/^mod-agent\//, '')
     expect(taskId).not.toBe('')
 
@@ -436,13 +436,13 @@ describe('CLI · worktree 管理', { timeout: 60_000 }, () => {
     const wtPath = (/独立工作区：(.+)/.exec(first.stderr)?.[1] ?? '').trim()
     temps.push(wtPath)
     const listed = await run(['worktree', 'list', '--json'], { cwd, homeDir })
-    const items = JSON.parse(listed.stdout) as Array<{ branch: string }>
+    const items = JSON.parse(listed.stdout) as { branch: string }[]
     const taskId = (items[0]?.branch ?? '').replace(/^mod-agent\//, '')
     await fs.writeFile(path.join(wtPath, 'README.md'), '# changed by agent\n', 'utf8')
 
     const diff = await run(['worktree', 'diff', taskId, '--json'], { cwd, homeDir })
     const document = JSON.parse(diff.stdout) as {
-      files: Array<{ path: string; hunks: Array<{ patchHash: string }> }>
+      files: { path: string; hunks: { patchHash: string }[] }[]
     }
     const hunk = document.files.find((file) => file.path === 'README.md')?.hunks[0]
     expect(hunk?.patchHash).toMatch(/^[0-9a-f]{64}$/)
@@ -495,7 +495,7 @@ describe('CLI · worktree 管理', { timeout: 60_000 }, () => {
     expect(wtPath).not.toBe('')
 
     const listed = await run(['worktree', 'list', '--json'], { cwd, homeDir })
-    const branch = (JSON.parse(listed.stdout) as Array<{ branch: string }>)[0]?.branch
+    const branch = (JSON.parse(listed.stdout) as { branch: string }[])[0]?.branch
     expect(branch).toMatch(/^mod-agent\//)
 
     // 在 worktree 里提交一次：内容已离开工作区，但仍只存在于这条分支上
@@ -699,7 +699,7 @@ describe('CLI · doctor 与 config', () => {
     expect(result.code).toBe(EXIT_OK)
     const parsed = JSON.parse(result.stdout) as {
       settings: { mode?: string }
-      layers: Array<{ name: string }>
+      layers: { name: string }[]
     }
     expect(parsed.settings.mode).toBe('ask')
     expect(parsed.layers.map((l) => l.name)).toContain('project')
@@ -729,7 +729,7 @@ describe('CLI · doctor 与 config', () => {
     })
     expect(result.code).toBe(EXIT_OK)
     expect(result.stdout).not.toContain('MUST-NOT-PRINT')
-    const parsed = JSON.parse(result.stdout) as { layers: Array<Record<string, unknown>> }
+    const parsed = JSON.parse(result.stdout) as { layers: Record<string, unknown>[] }
     expect(parsed.layers.length).toBeGreaterThan(0)
     expect(parsed.layers.every((layer) => !('values' in layer))).toBe(true)
   })
@@ -1521,7 +1521,7 @@ describe('CLI · 审批', () => {
     )
     expect(result.code).toBe(EXIT_OK)
     const parsed = JSON.parse(result.stdout) as {
-      permission_denials: Array<{ toolName: string; reason: string }>
+      permission_denials: { toolName: string; reason: string }[]
     }
     expect(parsed.permission_denials.map((d) => d.toolName)).toContain('command.run')
     // 拒绝必须带理由，否则模型只能瞎猜为什么被拒

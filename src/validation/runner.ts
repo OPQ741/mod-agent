@@ -185,7 +185,7 @@ export async function runChecks(
 
 /** 把验收条件映射到报告（默认按检查结果推断，不做模型自评）。 */
 export function mapAcceptance(
-  acceptanceCriteria: ReadonlyArray<{ id: string; description: string }>,
+  acceptanceCriteria: readonly { id: string; description: string }[],
   report: ValidationReport,
 ): ValidationReport {
   const evidence = report.checks

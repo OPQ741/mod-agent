@@ -164,7 +164,7 @@ export function selectSymbols(capabilities: Pick<TerminalCapabilities, 'unicode'
  * 终态摘要沿用 `presenters/vocabulary.ts` 的 `DISPLAY_SYMBOLS`（投影层不感知终端）。
  * ASCII 模式下在视图层把其中的 Unicode 符号换成 ASCII 对应项，默认模式下原样返回。
  */
-const DISPLAY_GLYPH_TO_SYMBOL: ReadonlyArray<readonly [glyph: string, key: keyof Symbols]> = [
+const DISPLAY_GLYPH_TO_SYMBOL: readonly (readonly [glyph: string, key: keyof Symbols])[] = [
   ['✓', 'ok'],
   ['✗', 'fail'],
   ['⚠', 'warn'],

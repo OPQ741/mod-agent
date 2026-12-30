@@ -131,7 +131,7 @@ describe('repo.search_text 使用 rg 时的行为', () => {
         }),
       )) as {
         engine: string
-        hits: Array<{ file: string; count: number; lines: string[] }>
+        hits: { file: string; count: number; lines: string[] }[]
         totalMatches: number
       }
       expect(out.engine).toBe('ripgrep')
@@ -158,10 +158,10 @@ describe('repo.search_text 使用 rg 时的行为', () => {
           caseSensitive: false,
         },
         makeToolContext({ workspace: ws, runCommand: runner }),
-      )) as { engine: string; hits: Array<{ lines: string[] }> }
+      )) as { engine: string; hits: { lines: string[] }[] }
       expect(out.engine).toBe('ripgrep')
       expect(out.hits[0]!.lines).toEqual(['7: needle here'])
-      const lineCall = (runner as unknown as { calls: Array<{ args: string[] }> }).calls.find((c) =>
+      const lineCall = (runner as unknown as { calls: { args: string[] }[] }).calls.find((c) =>
         c.args.includes('-n'),
       )
       expect(lineCall?.args).toContain('src/a.ts')
@@ -204,7 +204,7 @@ describe('repo.search_text 使用 rg 时的行为', () => {
           caseSensitive: false,
         },
         makeToolContext({ workspace: ws, runCommand: rgRunner({ counts: 'ok\n' }) }),
-      )) as { engine: string; hits: Array<{ count: number }>; totalMatches: number }
+      )) as { engine: string; hits: { count: number }[]; totalMatches: number }
       expect(out.engine).toBe('builtin')
       expect(out.hits.map((h) => h.count).sort()).toEqual([1, 2])
       expect(out.totalMatches).toBe(3)

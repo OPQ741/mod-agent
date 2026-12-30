@@ -204,7 +204,7 @@ describe('Anthropic 协议契约（与官方 SDK 对拍）', () => {
     const ourBody = ourRecorder.calls[0]?.body
     expect(ourBody).toEqual(sdkRecorder.calls[0]?.body)
     // 断点只打在两处：最后一条被选中的工具 + 最后一条消息的最后一个可缓存块。
-    const tools = ourBody?.tools as Array<Record<string, unknown>> | undefined
+    const tools = ourBody?.tools as Record<string, unknown>[] | undefined
     expect(tools?.[1]?.cache_control).toEqual({ type: 'ephemeral' })
     expect(tools?.[0]?.cache_control).toBeUndefined()
   })

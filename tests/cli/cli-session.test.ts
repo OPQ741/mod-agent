@@ -21,7 +21,7 @@ describe('cli/session: 输出风格、活动任务与 diff', () => {
   it('outputStyle / setOutputStyle 透传 runtime；activeTaskId 仅在任务运行期间有值', async () => {
     const ws = await createTempWorkspace()
     try {
-      const observed: Array<string | undefined> = []
+      const observed: (string | undefined)[] = []
       const ref: { session?: CliSession } = {}
       const provider = new ScriptedProvider([final('ok')], {
         onRequest: () => {

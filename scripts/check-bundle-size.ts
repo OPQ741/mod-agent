@@ -42,8 +42,7 @@ const BUDGETS = {
 const fmt = (bytes: number): string => `${(bytes / 1024).toFixed(1)} KB`
 
 const problems: string[] = []
-const rows: Array<{ file: string; gzipped: number; budget: number; delta: number; over: boolean }> =
-  []
+const rows: { file: string; gzipped: number; budget: number; delta: number; over: boolean }[] = []
 
 for (const [file, budget] of Object.entries(BUDGETS)) {
   let raw

@@ -88,7 +88,7 @@ async function hasNativeAddon(root: string): Promise<boolean> {
   }
 
   let scanned = 0
-  const stack: Array<{ dir: string; depth: number }> = [{ dir: nodeModules, depth: 0 }]
+  const stack: { dir: string; depth: number }[] = [{ dir: nodeModules, depth: 0 }]
   while (stack.length > 0) {
     const current = stack.pop()
     if (!current) break

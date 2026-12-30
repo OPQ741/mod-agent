@@ -174,7 +174,7 @@ const BOUNDARIES: BoundaryRule[] = [
  */
 export function boundaryConfigs(): Linter.Config[] {
   return BOUNDARIES.map((entry) => {
-    const patterns: Array<{ group: string[]; message?: string }> = []
+    const patterns: { group: string[]; message?: string }[] = []
 
     for (const layer of entry.forbidLayers ?? []) {
       const message = entry.reason ?? `${layer} 不在本层允许的依赖范围内。`

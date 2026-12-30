@@ -50,7 +50,7 @@ export function initialDialect(model: string): OpenAIDialect {
 }
 
 /** 参数名 → 报错里的识别模式。 */
-const PARAM_PATTERNS: ReadonlyArray<[DegradableParam, RegExp]> = [
+const PARAM_PATTERNS: readonly [DegradableParam, RegExp][] = [
   ['stream_options', /stream_options|include_usage/i],
   ['max_tokens', /max_(?:completion_)?tokens/i],
   ['temperature', /\btemperature\b/i],

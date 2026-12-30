@@ -92,7 +92,7 @@ describe('sandbox/process-runner', () => {
   it('onOutput 逐块收到 stdout / stderr（长命令进度的事件源头）', async () => {
     const ws = await createTempWorkspace()
     try {
-      const chunks: Array<{ stream: string; text: string }> = []
+      const chunks: { stream: string; text: string }[] = []
       const result = await runProcess(
         req(NODE, ['-e', "console.log('out-line'); console.error('err-line')"], ws.root),
         {
@@ -833,7 +833,7 @@ describe('sandbox/docker: 超时与取消时清理容器', () => {
   })
 
   it('被超时打断时按容器名 docker rm -f，容器不会留下来', async () => {
-    const calls: Array<{ executable: string; args: string[] }> = []
+    const calls: { executable: string; args: string[] }[] = []
     const backend = backendWith(async (request) => {
       calls.push({ executable: request.executable, args: [...request.args] })
       if (request.args[0] === 'run') {
@@ -1602,9 +1602,9 @@ describe('store/sqlite: 版本化迁移', () => {
 
       const db = await rawDb(file)
       try {
-        const rows = db
-          .prepare('SELECT version FROM schema_migrations ORDER BY version')
-          .all() as Array<{ version?: unknown }>
+        const rows = db.prepare('SELECT version FROM schema_migrations ORDER BY version').all() as {
+          version?: unknown
+        }[]
         const versions = rows.map((row) => Number(row.version))
         // 版本号递增且不重复：重复执行迁移会把 DDL 反复跑一遍，也可能插入重复记录
         expect(versions).toEqual([...new Set(versions)].sort((a, b) => a - b))
@@ -1647,14 +1647,14 @@ describe('store/sqlite: 版本化迁移', () => {
 
       const db = await rawDb(file)
       try {
-        const columns = db.prepare('PRAGMA table_info(task_checkpoints)').all() as Array<{
+        const columns = db.prepare('PRAGMA table_info(task_checkpoints)').all() as {
           name?: unknown
-        }>
+        }[]
         expect(columns.map((column) => String(column.name))).toContain('changed_files_json')
         const versions = (
-          db.prepare('SELECT version FROM schema_migrations ORDER BY version').all() as Array<{
+          db.prepare('SELECT version FROM schema_migrations ORDER BY version').all() as {
             version?: unknown
-          }>
+          }[]
         ).map((row) => Number(row.version))
         expect(versions).toContain(2)
       } finally {

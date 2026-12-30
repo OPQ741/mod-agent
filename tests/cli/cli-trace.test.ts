@@ -140,12 +140,12 @@ describe('CLI · runs / trace', () => {
         taskId: string
         configFingerprint?: string
         promptVersion?: string
-        runs: Array<{
+        runs: {
           status: string
           configFingerprint?: string
           promptVersion?: string
-          steps: Array<{ type: string; tool?: string; argsHash?: string }>
-        }>
+          steps: { type: string; tool?: string; argsHash?: string }[]
+        }[]
       }
       anomalies: unknown[]
     }
@@ -181,7 +181,7 @@ describe('CLI · runs / trace', () => {
 
     const listed = await run(['runs', '--json'], { cwd, homeDir })
     expect(listed.code, listed.stderr).toBe(EXIT_OK)
-    const rows = JSON.parse(listed.stdout) as Array<Record<string, unknown>>
+    const rows = JSON.parse(listed.stdout) as Record<string, unknown>[]
     expect(rows).toHaveLength(1)
     expect(rows[0]).toMatchObject({
       taskId,
@@ -204,7 +204,7 @@ describe('CLI · runs / trace', () => {
     expect(JSON.parse(otherListed.stdout)).toEqual([])
     const allListed = await run(['runs', '--all', '--json'], { cwd: otherCwd, homeDir })
     expect(allListed.code).toBe(EXIT_OK)
-    expect((JSON.parse(allListed.stdout) as Array<{ taskId: string }>)[0]?.taskId).toBe(taskId)
+    expect((JSON.parse(allListed.stdout) as { taskId: string }[])[0]?.taskId).toBe(taskId)
 
     const badLimit = await run(['runs', '--limit', '0'], { cwd, homeDir })
     expect(badLimit.code).toBe(EXIT_ERROR)
@@ -255,7 +255,7 @@ describe('CLI · runs / trace', () => {
         }
         anomalies: { added: string[] }
       }
-      anomalies: { before: unknown[]; after: Array<{ code: string }> }
+      anomalies: { before: unknown[]; after: { code: string }[] }
     }
     expect(doc.diff.before.taskId).toBe(taskA)
     expect(doc.diff.after.taskId).toBe(taskB)

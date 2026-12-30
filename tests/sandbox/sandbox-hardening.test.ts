@@ -203,10 +203,10 @@ describe('sandbox/hardening: Docker 后端', () => {
     try {
       process.env.MOD_TEST_ENV_FLAG = '1'
       try {
-        const seen: Array<{
+        const seen: {
           args: string[]
           options: { signal?: AbortSignal; envAllowlist?: readonly string[] }
-        }> = []
+        }[] = []
         const controller = new AbortController()
         const chunks: string[] = []
         const backend = new DockerBackend({

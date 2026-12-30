@@ -131,8 +131,8 @@ export function createOutputController(
   let projectionErrors = 0
   let deltaTimer: ReturnType<typeof setTimeout> | undefined
   let drainUnsubscribe: (() => void) | undefined
-  const streamUnsubscribes: Array<() => void> = []
-  const flushWaiters: Array<() => void> = []
+  const streamUnsubscribes: (() => void)[] = []
+  const flushWaiters: (() => void)[] = []
 
   // 流错误（含 EPIPE）与提前关闭都降级为“丢弃显示输出”，任务本身继续跑（OUT-FLOW-4）。
   if (io.onOutputEvent) {

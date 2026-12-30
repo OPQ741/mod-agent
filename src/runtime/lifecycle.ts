@@ -46,7 +46,7 @@ export interface CreateTaskInput {
   mode?: TaskMode
   permissionMode?: PermissionMode
   budget?: Partial<Budget>
-  acceptanceCriteria?: Array<{ id: string; description: string }>
+  acceptanceCriteria?: { id: string; description: string }[]
 }
 
 /**

@@ -54,7 +54,7 @@ describe('cli/ui/system-load', () => {
       freemem: () => 400,
     }
     const sampler = createSystemLoadSampler({ intervalMs: 100, source })
-    const samples: Array<{ cpuPercent: number | undefined; memoryPercent: number }> = []
+    const samples: { cpuPercent: number | undefined; memoryPercent: number }[] = []
     sampler.start((load) => {
       tick += 1
       samples.push(load)

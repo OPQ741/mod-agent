@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { HttpUrlSchema } from './url'
-import { TransportFields, defaultAuthStyle } from './transport'
+import { TransportFields, defaultAuthStyle, type ModelAuthStyle } from './transport'
 
 export const ModelProtocolSchema = z.enum(['anthropic', 'openai-compat'])
 export type ModelProtocol = z.infer<typeof ModelProtocolSchema>
@@ -72,12 +72,16 @@ export function profileBaseUrl(profile: Pick<ModelProfile, 'provider' | 'baseUrl
 }
 
 /** 档案实际要求的鉴权策略（anthropic 一律需要 Key，openai-compat 默认允许匿名）。 */
-export function profileAuthRequired(profile: Pick<ModelProfile, 'provider' | 'authRequired'>) {
+export function profileAuthRequired(
+  profile: Pick<ModelProfile, 'provider' | 'authRequired'>,
+): boolean {
   if (profile.provider === 'anthropic') return true
   return profile.authRequired ?? false
 }
 
 /** 档案实际使用的鉴权风格（省略时按 provider 推导）。 */
-export function profileAuthStyle(profile: Pick<ModelProfile, 'provider' | 'authStyle'>) {
+export function profileAuthStyle(
+  profile: Pick<ModelProfile, 'provider' | 'authStyle'>,
+): ModelAuthStyle {
   return profile.authStyle ?? defaultAuthStyle(profile.provider)
 }

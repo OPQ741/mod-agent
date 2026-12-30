@@ -316,7 +316,7 @@ export function matchParam(rule: PermissionRule, args: Record<string, unknown>):
 /**
  * bypass-immune 高危路径（security.md §4.2）。`bypassPermissions` 下也不豁免。
  */
-const BYPASS_IMMUNE_PATH_GLOBS: ReadonlyArray<string> = [
+const BYPASS_IMMUNE_PATH_GLOBS: readonly string[] = [
   '**/.env',
   '**/.env.*',
   '**/id_rsa',
@@ -362,7 +362,7 @@ export function matchesBypassImmunePath(absolutePath: string): boolean {
 }
 
 /** bypass-immune 命令前缀：`bypassPermissions` 也拦。 */
-const BYPASS_IMMUNE_COMMANDS: ReadonlyArray<string> = [
+const BYPASS_IMMUNE_COMMANDS: readonly string[] = [
   'sudo',
   'su',
   'rm',

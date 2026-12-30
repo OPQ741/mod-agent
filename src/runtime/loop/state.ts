@@ -9,6 +9,7 @@
 import type {
   BudgetUsage,
   ExecutionPlan,
+  PermissionDenial,
   TaskEvent,
   TaskMode,
   ValidationReport,
@@ -50,7 +51,7 @@ export interface LoopState {
   /** 已经发过 `file.changed` 的文件，避免重复播报。 */
   emittedChangedFiles: Set<string>
   /** 本轮被拒清单，进交付报告。 */
-  permissionDenials: Array<{ toolName: string; reason: string }>
+  permissionDenials: PermissionDenial[]
   /** 累计轮次（跨 resume 接着数，否则 `maxRounds` 可被 resume 绕过）。 */
   turns: number
   /** 输出截断续写次数。 */

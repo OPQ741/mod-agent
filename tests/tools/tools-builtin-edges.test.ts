@@ -88,7 +88,7 @@ describe('repo.list_files · 扫描边界', () => {
       path: ws.root,
       extension: '.ts',
       maxDepth: 1,
-    })) as { files: Array<{ path: string }> }
+    })) as { files: { path: string }[] }
     // `.tsx` 的结尾不是 `.ts`，不能被当成命中
     expect(result.files.map((file) => file.path)).toEqual(['a.TS'])
   })
@@ -102,7 +102,7 @@ describe('repo.list_files · 扫描边界', () => {
         path: ws.root,
         maxDepth: 3,
       },
-    )) as { files: Array<{ path: string }> }
+    )) as { files: { path: string }[] }
     expect(result.files.map((file) => file.path)).toEqual(['src/index.ts'])
   })
 
@@ -120,7 +120,7 @@ describe('repo.list_files · 扫描边界', () => {
     const result = (await call(createListFilesTool(repoDeps()), {
       path: ws.root,
       maxDepth: 2,
-    })) as { files: Array<{ path: string }> }
+    })) as { files: { path: string }[] }
     expect(result.files).toEqual([])
   })
 
@@ -145,7 +145,7 @@ describe('repo.list_files · 扫描边界', () => {
     const result = (await call(createListFilesTool(repoDeps()), {
       path: ws.root,
       maxDepth: 2,
-    })) as { files: Array<{ path: string }> }
+    })) as { files: { path: string }[] }
     expect(result.files.map((file) => file.path)).toEqual(['real.txt'])
   })
 })
@@ -260,10 +260,7 @@ describe('repo.search_text · 预算与过滤', () => {
     await ws.write('a.ts', 'needle\n')
     await ws.write('z.ts', 'needle one\nneedle two\nneedle three\n')
     const result = await search({ pattern: 'needle' })
-    expect((result['hits'] as Array<{ file: string }>).map((hit) => hit.file)).toEqual([
-      'z.ts',
-      'a.ts',
-    ])
+    expect((result['hits'] as { file: string }[]).map((hit) => hit.file)).toEqual(['z.ts', 'a.ts'])
   })
 
   it('extension 过滤在扫描阶段生效：只读 .ts，不读 .md', async () => {
@@ -271,7 +268,7 @@ describe('repo.search_text · 预算与过滤', () => {
     await ws.write('b.md', 'needle here')
     const result = await search({ pattern: 'needle', extension: '.ts' })
     expect(result['matchedFiles']).toBe(1)
-    expect((result['hits'] as Array<{ file: string }>)[0]?.file).toBe('a.ts')
+    expect((result['hits'] as { file: string }[])[0]?.file).toBe('a.ts')
   })
 
   it('没有命中时给 "No matches found."；预算耗尽时换一条更具体的文案', async () => {
@@ -298,7 +295,7 @@ describe('repo.search_text · 预算与过滤', () => {
   it('withLines 返回命中行（含行号），并截断单行长度', async () => {
     await ws.write('a.ts', `first\nneedle ${'x'.repeat(300)}`)
     const result = await search({ pattern: 'needle', withLines: true })
-    const hit = (result['hits'] as Array<{ lines: string[] }>)[0]
+    const hit = (result['hits'] as { lines: string[] }[])[0]
     expect(hit?.lines[0]).toMatch(/^2: needle/u)
     expect(hit?.lines[0]?.length).toBeLessThan(230)
   })

@@ -200,7 +200,7 @@ const MIGRATIONS: readonly Migration[] = [
 
 /** 幂等补列。仅限迁移内部使用，标识符直接拼接，参数必须是本文件的字面量。 */
 function ensureColumnOn(db: DatabaseSyncLike, table: string, column: string, ddl: string): void {
-  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name?: unknown }>
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as { name?: unknown }[]
   if (rows.some((row) => String(row.name) === column)) return
   db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`)
 }
@@ -224,9 +224,9 @@ export class SqliteStore implements Store {
   /** 按版本顺序执行未应用的迁移，每条在单独事务里，失败回滚并抛出，由 `open()` 转成可读原因。 */
   private migrate(): void {
     this.db.exec(MIGRATIONS_TABLE)
-    const rows = this.db.prepare('SELECT version FROM schema_migrations').all() as Array<{
+    const rows = this.db.prepare('SELECT version FROM schema_migrations').all() as {
       version?: unknown
-    }>
+    }[]
     const applied = new Set(rows.map((row) => Number(row.version)))
 
     for (const migration of MIGRATIONS) {
@@ -446,9 +446,9 @@ export class SqliteStore implements Store {
 
   async listTasks(): Promise<TaskState[]> {
     this.assertOpen()
-    const rows = this.db.prepare(`SELECT id FROM coding_tasks ORDER BY created_at`).all() as Array<{
+    const rows = this.db.prepare(`SELECT id FROM coding_tasks ORDER BY created_at`).all() as {
       id: string
-    }>
+    }[]
     const out: TaskState[] = []
     for (const row of rows) {
       const task = await this.getTask(row.id)
@@ -610,7 +610,7 @@ export class SqliteStore implements Store {
     this.assertOpen()
     const rows = this.db
       .prepare(`SELECT role, content_json FROM session_messages WHERE task_id = ? ORDER BY seq`)
-      .all(taskId) as Array<{ role: string; content_json: string }>
+      .all(taskId) as { role: string; content_json: string }[]
     return rows.map((row) => {
       const message = parseJsonSchema(row.content_json, ModelMessageSchema)
       if (message === undefined) {

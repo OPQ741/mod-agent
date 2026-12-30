@@ -89,7 +89,7 @@ const agentSkillsDir = join(root, '.agents', 'skills')
 const claudeSkillsDir = join(root, '.claude', 'skills')
 
 if (!existsSync(agentsPath)) fail('缺少 AGENTS.md：所有工具的正文事实源都是它')
-const REQUIRED_ENTRIES: ReadonlyArray<readonly [string, string]> = [
+const REQUIRED_ENTRIES: readonly (readonly [string, string])[] = [
   [claudePath, 'Claude Code 只读根目录的 CLAUDE.md'],
   [agentSkillsDir, '团队技能正文应该放在 .agents/skills/<name>/SKILL.md'],
   [claudeSkillsDir, 'Claude Code 的技能入口是 .claude/skills'],

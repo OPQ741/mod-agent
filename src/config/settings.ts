@@ -603,7 +603,7 @@ export async function loadSettings(options: LoadSettingsOptions): Promise<Loaded
     } else warnings.push(`--settings could not be parsed: ${parsed.error}`)
   }
 
-  const candidates: Array<{ name: SettingsLayerName; file: string }> = [
+  const candidates: { name: SettingsLayerName; file: string }[] = [
     { name: 'team', file: path.join(options.cwd, '.mod', 'settings.json') },
     { name: 'user', file: path.join(homeDir, '.mod', 'settings.json') },
     { name: 'project', file: path.join(options.cwd, 'settings.local.json') },
@@ -699,7 +699,7 @@ export async function saveModelProfiles(
  * `mod models use` / `/models use` 的落盘补丁：
  * 只记录指针，并清掉顶层重复的连接字段，保证 settings.json 里只有一份配置。
  */
-export function activeProfileSettingsPatch(id: string) {
+export function activeProfileSettingsPatch(id: string): SettingsPatch {
   return {
     activeProfile: id,
     model: null,

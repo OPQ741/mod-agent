@@ -189,7 +189,7 @@ function checkPaths(docPath: string): void {
 
 const facts = scanRepository()
 
-const DOC_TARGETS: ReadonlyArray<[string, (facts: RepositoryFacts) => Map<string, string>]> = [
+const DOC_TARGETS: readonly [string, (facts: RepositoryFacts) => Map<string, string>][] = [
   [REPO_MAP_PATH, buildRepoMapBlocks],
   [CODEBASE_MAP_PATH, buildCodebaseMapBlocks],
 ]

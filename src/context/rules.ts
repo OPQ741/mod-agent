@@ -13,7 +13,7 @@ import { errnoCode } from '../shared/guards'
 import { stripInvisibleCharacters } from '../shared/sanitize'
 import { estimateTokens } from '../shared/tokens'
 
-export const RULE_FILE_NAMES: ReadonlyArray<string> = ['AGENTS.md', 'CLAUDE.md']
+export const RULE_FILE_NAMES: readonly string[] = ['AGENTS.md', 'CLAUDE.md']
 const MAX_IMPORT_DEPTH = 4
 
 interface LoadedRuleFile {
@@ -138,7 +138,7 @@ export async function collectRuleFiles(
   }
 
   const relative = path.relative(root, target)
-  const dirs: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }]
+  const dirs: { dir: string; depth: number }[] = [{ dir: root, depth: 0 }]
   let current = root
   const segments = relative.length === 0 ? [] : relative.split(path.sep)
   segments.forEach((segment, index) => {

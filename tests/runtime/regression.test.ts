@@ -62,7 +62,7 @@ async function workspace(files: Record<string, string> = {}): Promise<TempWorksp
   return ws
 }
 
-function reasons(events: ReadonlyArray<TaskEvent>): string[] {
+function reasons(events: readonly TaskEvent[]): string[] {
   return events
     .filter((event) => event.type === 'task.warning')
     .map((event) => (event.payload as TaskEventPayload<'task.warning'>).reason)

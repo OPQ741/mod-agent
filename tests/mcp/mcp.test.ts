@@ -370,7 +370,7 @@ describe('MCP · stdio 客户端', () => {
   })
 
   it('2026-07-28 无状态 server：initialize 失败后走 server/discover，请求自带协议头', async () => {
-    const seen: Array<{ method: string; protocol?: string; name?: string; session?: string }> = []
+    const seen: { method: string; protocol?: string; name?: string; session?: string }[] = []
     const server = createServer((req, res) => {
       let raw = ''
       req.on('data', (chunk: Buffer) => {
@@ -556,7 +556,7 @@ describe('MCP · 启动门禁', () => {
     const approvalRequested = new Promise<void>((resolve) => {
       notifyApprovalRequested = resolve
     })
-    const requests: Array<{ task: 'alpha' | 'beta' | 'unknown'; tools: string[] }> = []
+    const requests: { task: 'alpha' | 'beta' | 'unknown'; tools: string[] }[] = []
     const searchedTasks = new Set<string>()
     let approvalCalls = 0
     const respondByTask = (request: ModelRequest) => {

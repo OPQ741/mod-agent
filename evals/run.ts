@@ -68,7 +68,7 @@ interface JsonResultDoc {
   task_id?: unknown
   total_cost_usd?: number
   num_turns?: number
-  permission_denials?: Array<{ toolName?: string }>
+  permission_denials?: { toolName?: string }[]
   validation?: { status?: string; checks?: unknown }
   usage?: { repairRounds?: number }
 }

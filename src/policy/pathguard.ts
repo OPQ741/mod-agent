@@ -33,7 +33,7 @@ interface ResolvedPath {
  * "看着像数据、实则是代码"的高危清单（code-editing.md §3.2 / security.md §3.2）。
  * 命中即需要审批。
  */
-export const CODE_LIKE_PATHS: ReadonlyArray<string> = [
+export const CODE_LIKE_PATHS: readonly string[] = [
   '.git/config',
   '.git/hooks',
   '.git/info',

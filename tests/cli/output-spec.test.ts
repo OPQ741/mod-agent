@@ -348,7 +348,7 @@ describe('cli/output-spec · 投影状态机与视图字段', () => {
   })
 
   it('助手段在工具、模型响应、审批、失败、取消、完成与 final 之前显式闭合（OUT-PROJ-6）', () => {
-    const cases: Array<{ type: string; payload: unknown; ownKind: string | undefined }> = [
+    const cases: { type: string; payload: unknown; ownKind: string | undefined }[] = [
       { type: 'tool.started', payload: samples['tool.started'], ownKind: 'tool-started' },
       { type: 'model.responded', payload: samples['model.responded'], ownKind: 'model-round' },
       {
@@ -601,7 +601,7 @@ describe('cli/output-spec · 投影状态机与视图字段', () => {
   })
 
   it('畸形载荷不抛异常：字段按空串/省略处理', () => {
-    const malformed: Array<[string, unknown]> = [
+    const malformed: [string, unknown][] = [
       ['task.created', null],
       ['task.plan_ready', { plan: 'nope', steps: '3' }],
       ['tool.completed', { tool: 42, status: 'weird', durationMs: 'x' }],

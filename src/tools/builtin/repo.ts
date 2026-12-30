@@ -121,7 +121,7 @@ async function walk(
   const maxFiles = limits.maxFiles ?? 10_000
   const maxDirectories = limits.maxDirectories ?? 2_000
   const out: WalkEntry[] = []
-  const stack: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }]
+  const stack: { dir: string; depth: number }[] = [{ dir: root, depth: 0 }]
   let directoriesVisited = 0
   let truncated = false
 

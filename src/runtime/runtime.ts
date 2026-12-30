@@ -848,7 +848,7 @@ export interface DoctorReport {
   search?: { engine: 'ripgrep' | 'builtin'; version?: string }
   tools: string[]
   mcpServers: McpServerStatus[]
-  discoveredChecks: Array<{ id: string; command: string[] }>
+  discoveredChecks: { id: string; command: string[] }[]
   settingsLayers: {
     mode?: string
     permissionMode?: string

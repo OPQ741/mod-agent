@@ -6,7 +6,7 @@
  * renderers 只负责决定写到哪条流、是否缩进。
  */
 
-import type { BudgetUsage, TaskEvent } from '../../../../shared/contracts'
+import type { BudgetUsage, PermissionDenial, TaskEvent } from '../../../../shared/contracts'
 import type { MetricSnapshot } from '../../../../observability/logger'
 import type { LoopOutcome } from '../../../../runtime/loop/index'
 import type { PendingApproval } from '../../../../runtime/driver'
@@ -46,7 +46,7 @@ export interface JsonResult {
   total_cost_usd: number
   usage: BudgetUsage
   changed_files: string[]
-  permission_denials: Array<{ toolName: string; reason: string }>
+  permission_denials: PermissionDenial[]
   validation?: unknown
   /** 停在审批时的现场，供调用方决定是否人工介入。 */
   pending_approval?: PendingApproval

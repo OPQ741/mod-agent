@@ -285,16 +285,16 @@ export async function* runToolBatch(
   const maxParallelReads = 6
   const collectParallelReads = (
     start: number,
-  ): Array<{
+  ): {
     call: PreparedCall
     tool: NonNullable<ReturnType<ToolRegistry['get']>>
     index: number
-  }> => {
-    const group: Array<{
+  }[] => {
+    const group: {
       call: PreparedCall
       tool: NonNullable<ReturnType<ToolRegistry['get']>>
       index: number
-    }> = []
+    }[] = []
     for (let j = start; j < batch.length && group.length < maxParallelReads; j += 1) {
       const call = batch[j]
       if (!call || call.argsParseError || !availableToolNames.has(call.toolName)) break

@@ -33,9 +33,9 @@ export interface JsonSchemaObject {
   minItems?: number
   maxItems?: number
   pattern?: string
-  anyOf?: Array<JsonSchemaObject | boolean>
-  allOf?: Array<JsonSchemaObject | boolean>
-  oneOf?: Array<JsonSchemaObject | boolean>
+  anyOf?: (JsonSchemaObject | boolean)[]
+  allOf?: (JsonSchemaObject | boolean)[]
+  oneOf?: (JsonSchemaObject | boolean)[]
   not?: JsonSchemaObject | boolean
 }
 

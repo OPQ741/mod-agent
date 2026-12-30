@@ -22,10 +22,9 @@ import { formatApprovalReason } from './ui/output/render'
 
 export function createInteractivePrompter(io: CliIo): ApprovalResolver {
   const palette = createPalette(detectColorSupport(io))
-  const richErr = (io as CliIo & { richErr?: (text: string) => void }).richErr
   const show = (text: string): void => {
     const payload = text.endsWith('\n') ? text : `${text}\n`
-    if (richErr) richErr.call(io, payload)
+    if (io.richErr) io.richErr(payload)
     else io.err(payload)
   }
   return async (request: PendingApproval): Promise<ApprovalResolution> => {

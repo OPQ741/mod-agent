@@ -92,7 +92,7 @@ describe('store/sqlite: 失败路径与防御性分支', () => {
       try {
         const rows = check
           .prepare('SELECT version FROM schema_migrations ORDER BY version')
-          .all() as Array<{ version?: unknown }>
+          .all() as { version?: unknown }[]
         // 失败的迁移不能留下记账记录，否则下次启动会误以为它已经应用
         expect(rows.map((row) => Number(row.version))).toEqual([1, 3])
       } finally {

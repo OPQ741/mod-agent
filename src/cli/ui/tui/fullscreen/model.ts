@@ -270,7 +270,7 @@ export function buildScreenModel(screen: ScreenInput): ScreenModel {
   for (let index = entries.length - 1; index >= 0 && visible.length < bodyRows; index -= 1) {
     const entry = entries[index]
     if (!entry) continue
-    const lines: Array<{ text: string; rich: boolean; band: boolean }> = []
+    const lines: { text: string; rich: boolean; band: boolean }[] = []
     if (entry.kind === 'message' && entry.role === 'user') {
       // 用户输入：整行背景带，首行带提示符，续行缩进对齐。
       wrapPlain(entry.text, Math.max(4, width - 4)).forEach((line, lineIndex) => {

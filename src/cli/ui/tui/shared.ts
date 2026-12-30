@@ -12,6 +12,7 @@ import type { PendingApproval } from '../../../runtime/driver'
 import { localizeDisplaySymbols, type Symbols } from '../shared/symbols'
 import { stripAnsi } from '../shared/text'
 import type { Palette } from '../shared/color'
+import type { ThemeName } from '../shared/theme'
 import type { TerminalCapabilities } from '../shared/capabilities'
 import type { SystemLoad } from './system-load'
 import type { TaskBoardState } from './task-board'
@@ -78,8 +79,6 @@ export interface TuiIo extends CliIo {
   splash?(info: TuiSplashInfo): void
   /** 由本层生成的已知安全彩色文本（保留 SGR）；模型输出仍走剥离颜色的 out。 */
   rich?(text: string): void
-  /** 同 `rich`，写错误通道（斜杠命令的红色 ✗ 提示）。 */
-  richErr?(text: string): void
   /** 开始一个新任务：让底部实时看板显示任务标题与步骤。 */
   taskStarted?(title: string): void
   /** 运行中底部输入行：传入回调后接管单行输入；传 undefined 交还输入。 */
@@ -91,7 +90,7 @@ export interface TuiIo extends CliIo {
   /** 任务收尾摘要：TUI 自己排版与着色，避免和事件流重复打印错误原因。 */
   final?(info: TuiFinalInfo): void
   /** 切换配色主题（`/theme` 命令）；全屏立即整帧重绘，滚动模式影响后续输出。 */
-  setTheme?(name: string): void
+  setTheme?(name: ThemeName): void
 }
 
 export interface LogLine {
@@ -193,7 +192,7 @@ export function buildFinalSummary(
   mode: string,
   symbols: Symbols,
   quiet = false,
-): Array<{ text: string; error: boolean }> {
+): { text: string; error: boolean }[] {
   const state = {
     ...initialPresentationState(info.taskId ?? ''),
     // TUI 已把 assistant 正文显示在消息区，终态不再重复 summary。

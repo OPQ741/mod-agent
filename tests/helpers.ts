@@ -184,7 +184,7 @@ export async function collect<E, T>(
   return { events, outcome: step.value }
 }
 
-export function eventTypes(events: ReadonlyArray<{ type: string }>): string[] {
+export function eventTypes(events: readonly { type: string }[]): string[] {
   return events.map((e) => e.type)
 }
 
@@ -194,7 +194,7 @@ export function eventTypes(events: ReadonlyArray<{ type: string }>): string[] {
  * `ModelMessage.content` 既可能是字符串，也可能是内容块数组；直接 `String()`
  * 对块数组只会得到 `[object Object]`，断言会变成"永远命中不了"的假阴性。
  */
-export function messageText(messages: ReadonlyArray<{ content: unknown }> | undefined): string {
+export function messageText(messages: readonly { content: unknown }[] | undefined): string {
   return (messages ?? [])
     .map((message) =>
       typeof message.content === 'string' ? message.content : JSON.stringify(message.content),
@@ -211,14 +211,14 @@ type FakeCommandRunner = ((
   req: CommandRequestInput,
   options?: { onOutput?: (chunk: CommandOutputChunk) => void },
 ) => Promise<CommandResult>) & {
-  calls: Array<{ executable: string; args: string[] }>
+  calls: { executable: string; args: string[] }[]
 }
 
 /** 一个把结果记进内存的"命令运行器"，替代真实沙箱。 */
 export function fakeCommandRunner(
   result: Partial<CommandResult> | ((req: CommandRequestInput) => Partial<CommandResult>),
 ): FakeCommandRunner {
-  const calls: Array<{ executable: string; args: string[] }> = []
+  const calls: { executable: string; args: string[] }[] = []
   const fn = async (req: CommandRequestInput): Promise<CommandResult> => {
     calls.push({ executable: req.executable, args: req.args ?? [] })
     const partial = typeof result === 'function' ? result(req) : result

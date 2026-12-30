@@ -30,11 +30,11 @@ import {
  */
 interface ParallelToolUseStep {
   type: 'parallel_tool_use'
-  calls: ReadonlyArray<{
+  calls: readonly {
     toolName: string
     args: Record<string, unknown>
     callId?: string
-  }>
+  }[]
 }
 
 /**
@@ -46,11 +46,11 @@ interface ParallelToolUseStep {
 interface RawResponseStep {
   type: 'raw'
   text?: string
-  toolCalls?: ReadonlyArray<{
+  toolCalls?: readonly {
     toolName: string
     args: Record<string, unknown>
     callId?: string
-  }>
+  }[]
   stopReason: StopReason
   decisionHint?: 'ask'
 }
@@ -286,7 +286,7 @@ export function ask(question: string): Decision {
 
 /** 便捷构造器：一次响应里请求多个工具（验证并行调用链路）。 */
 export function parallelToolUse(
-  ...calls: ReadonlyArray<{ toolName: string; args: Record<string, unknown>; callId?: string }>
+  ...calls: readonly { toolName: string; args: Record<string, unknown>; callId?: string }[]
 ): ParallelToolUseStep {
   return { type: 'parallel_tool_use', calls }
 }

@@ -45,7 +45,7 @@ interface AssembledToolset {
   /** 延迟加载工具名（只给名字，不给 schema）。 */
   deferredNames: string[]
   /** 被过滤掉的工具名及原因，供审计。 */
-  filtered: Array<{ name: string; reason: string }>
+  filtered: { name: string; reason: string }[]
   /**
    * 缓存断点位置：内置工具之后的索引。
    * 动态挂接的 MCP 工具不能影响内置工具部分的前缀缓存命中（tools-and-extensions.md §1.1）。
@@ -112,7 +112,7 @@ export class ToolRegistry {
     return this.tools.size
   }
 
-  entries(): Array<{ name: string; tool: AgentTool; origin: string }> {
+  entries(): { name: string; tool: AgentTool; origin: string }[] {
     return [...this.tools.entries()].map(([name, entry]) => ({
       name,
       tool: entry.tool,
@@ -138,13 +138,13 @@ export class ToolRegistry {
    * plan / ask 模式直接不注册写工具，而不是注册后再由 policy 拒绝。
    */
   assemble(options: AssembleOptions): AssembledToolset {
-    const filtered: Array<{ name: string; reason: string }> = []
+    const filtered: { name: string; reason: string }[] = []
     const activated = options.activatedDeferred ?? new Set<string>()
 
     const all = this.entries()
 
     // ② 运行时过滤
-    const kept: Array<{ name: string; tool: AgentTool; origin: string }> = []
+    const kept: { name: string; tool: AgentTool; origin: string }[] = []
     for (const entry of all) {
       if (options.deniedTools?.has(entry.name)) {
         filtered.push({ name: entry.name, reason: 'denied by policy rule' })

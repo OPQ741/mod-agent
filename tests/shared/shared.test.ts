@@ -404,7 +404,7 @@ describe('shared/sanitize', () => {
   })
 
   it('redactSecrets 覆盖常见密钥形状', () => {
-    const cases: Array<[string, string]> = [
+    const cases: [string, string][] = [
       ['key sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAA is mine', 'ANTHROPIC_KEY'],
       ['token ghp_abcdefghijklmnop123456', 'GITHUB_TOKEN'],
       ['aws AKIAIOSFODNN7EXAMPLE', 'AWS_ACCESS_KEY'],

@@ -57,7 +57,7 @@ describe('repo.search_text 安全边界', () => {
       )) as {
         matchedFiles: number
         totalMatches: number
-        hits: Array<{ file: string; count: number; lines: string[] }>
+        hits: { file: string; count: number; lines: string[] }[]
         truncated: boolean
       }
 

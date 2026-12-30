@@ -94,6 +94,9 @@ export default tseslint.config(
       '@typescript-eslint/no-base-to-string': 'error',
       // 显式 any 一律不允许；收窄不了时用 unknown + 守卫
       '@typescript-eslint/no-explicit-any': 'error',
+      // 数组类型统一用简写：`T[]` / `readonly T[]`，不写 `Array<T>` / `ReadonlyArray<T>`
+      // （`new Array<T>(n)` 是构造调用，不受此规则约束）
+      '@typescript-eslint/array-type': ['error', { default: 'array', readonly: 'array' }],
 
       /**
        * `require-await` 关掉：本项目的 `Store` / `ModelAdapter` / 工具接口普遍用

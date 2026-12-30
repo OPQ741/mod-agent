@@ -56,13 +56,13 @@ export function progressTick(): Promise<void> {
  */
 export function takeProgress(
   queue: CommandOutputChunk[],
-): Array<{ stream: 'stdout' | 'stderr'; text: string }> {
+): { stream: 'stdout' | 'stderr'; text: string }[] {
   if (queue.length === 0) return []
   const byStream = new Map<'stdout' | 'stderr', string>()
   for (const chunk of queue.splice(0, queue.length)) {
     byStream.set(chunk.stream, (byStream.get(chunk.stream) ?? '') + chunk.text)
   }
-  const out: Array<{ stream: 'stdout' | 'stderr'; text: string }> = []
+  const out: { stream: 'stdout' | 'stderr'; text: string }[] = []
   for (const [stream, raw] of byStream) {
     // 只去掉行尾空白：行首缩进是输出格式的一部分（测试报告的缩进树、表格对齐）
     const text = stripAnsi(raw).replace(/\s+$/u, '')

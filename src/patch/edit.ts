@@ -54,7 +54,7 @@ interface EditOutcome {
  * 切原始字符串，长度变化会让后续下标整体偏移，导致替换落错位置。
  * 因此破折号统一映射成单个 `-`，`——` 与 `--` 仍可互认。
  */
-const CURLY_TO_STRAIGHT: ReadonlyArray<[RegExp, string]> = [
+const CURLY_TO_STRAIGHT: readonly [RegExp, string][] = [
   [/[‘’‛]/gu, "'"],
   [/[“”‟]/gu, '"'],
   [/[–—]/gu, '-'],

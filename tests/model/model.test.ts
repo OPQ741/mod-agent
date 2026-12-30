@@ -312,7 +312,7 @@ describe('model/anthropic: 请求与响应映射', () => {
       content: 'file content',
     } as never)
     expect(mapped.role).toBe('user')
-    const blocks = mapped.content as Array<Record<string, unknown>>
+    const blocks = mapped.content as Record<string, unknown>[]
     expect(blocks[0]).toMatchObject({
       type: 'tool_result',
       tool_use_id: 'call_1',
@@ -325,7 +325,7 @@ describe('model/anthropic: 请求与响应映射', () => {
       toolCallId: 'call_2',
       content: [{ type: 'tool_result', toolUseId: 'call_2', content: 'x', isError: true }],
     } as never)
-    expect((blockForm.content as Array<Record<string, unknown>>)[0]).toMatchObject({
+    expect((blockForm.content as Record<string, unknown>[])[0]).toMatchObject({
       type: 'tool_result',
       tool_use_id: 'call_2',
       is_error: true,
@@ -340,7 +340,7 @@ describe('model/anthropic: 请求与响应映射', () => {
         { type: 'tool_use', id: 'c1', name: 'repo.read_file', input: {} },
       ],
     } as never)
-    const blocks = mapped.content as Array<Record<string, unknown>>
+    const blocks = mapped.content as Record<string, unknown>[]
     expect(blocks[0]).toMatchObject({ type: 'thinking' })
     expect(blocks[1]).toMatchObject({ type: 'tool_use' })
   })
@@ -428,14 +428,14 @@ describe('model/anthropic: 请求与响应映射', () => {
 
     const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit] | undefined)?.[1]
     const body = requestBody(init)
-    const sentTools = body.tools as Array<Record<string, unknown>>
+    const sentTools = body.tools as Record<string, unknown>[]
 
     // 断点在第 1 条（内置工具）上：前缀 = tools[0] + system，缓存命中不受 MCP 追加影响
     expect(sentTools[0]?.cache_control).toEqual({ type: 'ephemeral' })
     expect(sentTools[1]).not.toHaveProperty('cache_control')
 
     // 末条消息也要有断点，否则整段会话历史每轮按全价重付
-    const messages = body.messages as Array<{ content: Array<Record<string, unknown>> }>
+    const messages = body.messages as { content: Record<string, unknown>[] }[]
     expect(messages.at(-1)?.content.at(-1)?.cache_control).toEqual({ type: 'ephemeral' })
     // system 仍是字符串：它已被第一个断点覆盖，不需要改成 block 数组
     expect(body.system).toBe('You are an agent')
@@ -469,9 +469,9 @@ describe('model/anthropic: 请求与响应映射', () => {
     )
 
     const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit] | undefined)?.[1]
-    const messages = requestBody(init).messages as Array<{
-      content: Array<Record<string, unknown>>
-    }>
+    const messages = requestBody(init).messages as {
+      content: Record<string, unknown>[]
+    }[]
     const last = messages.at(-1)
     expect(last?.content.at(-1)).toMatchObject({
       type: 'text',
@@ -502,9 +502,9 @@ describe('model/anthropic: 请求与响应映射', () => {
     )
 
     const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit] | undefined)?.[1]
-    const messages = requestBody(init).messages as Array<{
-      content: Array<Record<string, unknown>>
-    }>
+    const messages = requestBody(init).messages as {
+      content: Record<string, unknown>[]
+    }[]
     expect(messages.at(-1)?.content.at(-1)).not.toHaveProperty('cache_control')
   })
 
@@ -650,7 +650,7 @@ describe('model/gateway: 重试、退避、记账', () => {
   })
 
   it('每次重试都发一条 retry.api 事件（可观测要求）', async () => {
-    const events: Array<{ attempt: number; error: string }> = []
+    const events: { attempt: number; error: string }[] = []
     const gateway = new ModelGateway({
       provider: flakyProvider([new AppError('MODEL_RATE_LIMIT', 'HTTP 429')], okReply),
       maxRetries: 2,
@@ -962,7 +962,7 @@ describe('model: 消息映射的边角形状', () => {
         { type: 'unknown' as never },
       ],
     } as never)
-    const blocks = mapped.content as Array<Record<string, unknown>>
+    const blocks = mapped.content as Record<string, unknown>[]
     expect(blocks).toHaveLength(2)
     expect(blocks[0]).toEqual({ type: 'text', text: 'plain' })
     expect(blocks[1]).toEqual({
@@ -980,7 +980,7 @@ describe('model: 消息映射的边角形状', () => {
       toolCallId: 'c1',
       content: 'boom',
     } as never)
-    expect((mapped.content as Array<Record<string, unknown>>)[0]).toMatchObject({
+    expect((mapped.content as Record<string, unknown>[])[0]).toMatchObject({
       is_error: true,
     })
   })

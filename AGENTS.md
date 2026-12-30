@@ -110,6 +110,7 @@ TypeScript + Node.js 实现的 AI Coding Agent CLI，形态对标 Claude Code。
 - source map 的开关写在 `src/cli/main.ts`（`process.setSourceMapsEnabled(true)`），不要改成 `NODE_OPTIONS=--enable-source-maps`：那个环境变量会传给本 CLI 派生的每个子进程（命令执行、沙箱、测试），连别人的运行时行为一起改。
 - 禁止用 `--no-verify` 跳过 Git 钩子、或注释掉失败的检查来「让 CI 变绿」。
 - 禁止为了让类型检查通过而改小 `tsconfig.json` 的严格档位，或新增 `as any` / `@ts-ignore` / 裸 `@ts-expect-error`：前两者由 `scripts/verify/verify-tsconfig-guard.ts`、`scripts/verify/verify-type-escapes.ts` 拦截，确需放开时先改脚本并写明理由。
+- 数组类型统一写简写 `T[]` / `readonly T[]`，不写 `Array<T>` / `ReadonlyArray<T>`；`@typescript-eslint/array-type` 会拦截并自动修复。`new Array<T>(n)` 是构造调用（需要预分配长度），不受此限。
 - 事件类型与载荷以 `src/shared/contracts.ts` 的 `TASK_EVENT_TYPES` / `TaskEventPayloads` 为唯一来源：新增事件要同时登记类型、载荷与至少一个发送点，`tests/shared/event-contract.test.ts` 双向校验。
 - 文本文件统一 LF（见 `.gitattributes`），不要修改 git 的 `core.autocrlf` 设置。
 - 提交信息必须符合 Conventional Commits（`commit-msg` 钩子会拦，`release-please` 也依赖它）。

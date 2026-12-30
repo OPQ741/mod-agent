@@ -74,6 +74,16 @@ const DEPENDENCY_SECTIONS = [
 ] as const
 type DependencySection = (typeof DEPENDENCY_SECTIONS)[number]
 
+/** 构造四个依赖段的空表；用对象字面量写全，新增段时漏写会在编译期报错。 */
+function emptySections<T>(make: () => T): Record<DependencySection, T> {
+  return {
+    dependencies: make(),
+    devDependencies: make(),
+    peerDependencies: make(),
+    optionalDependencies: make(),
+  }
+}
+
 const IMPORT_PATTERNS: readonly RegExp[] = [
   /\bfrom\s*["']([^"'\n]+)["']/gu,
   /\bimport\s*\(\s*["']([^"'\n]+)["']\s*\)/gu,
@@ -100,7 +110,7 @@ function parseManifest(raw: unknown): PackageManifest {
   if (!isRecord(raw)) {
     throw new AppError('TOOL_FAILED', 'package.json must contain a JSON object')
   }
-  const sections = {} as Record<DependencySection, Map<string, string>>
+  const sections = emptySections(() => new Map<string, string>())
   for (const section of DEPENDENCY_SECTIONS) {
     const table = new Map<string, string>()
     const value = raw[section]
@@ -157,9 +167,9 @@ async function scanSourceFiles(
   root: string,
   excludeDirs: readonly string[],
   maxFiles: number,
-): Promise<{ files: Array<{ rel: string; abs: string }>; truncated: boolean }> {
+): Promise<{ files: { rel: string; abs: string }[]; truncated: boolean }> {
   const excludes = new Set([...DEFAULT_EXCLUDES, ...excludeDirs])
-  const files: Array<{ rel: string; abs: string }> = []
+  const files: { rel: string; abs: string }[] = []
   let truncated = false
 
   async function walk(relDir: string): Promise<void> {
@@ -269,8 +279,8 @@ export function buildDependencyReport(
   used.sort(compareEntry)
   missing.sort(compareEntry)
 
-  const declared = {} as Record<DependencySection, string[]>
-  const unused = {} as Record<DependencySection, string[]>
+  const declared = emptySections<string[]>(() => [])
+  const unused = emptySections<string[]>(() => [])
   for (const section of DEPENDENCY_SECTIONS) {
     const names = [...manifest.sections[section].keys()].sort()
     declared[section] = names

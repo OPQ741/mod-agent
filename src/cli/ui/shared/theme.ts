@@ -9,6 +9,9 @@
 import type { ChalkInstance } from 'chalk'
 import { UI_THEMES, type UiTheme } from '../../../shared/contracts'
 
+/** 可选主题名；与 `UI_THEMES` 同步。 */
+export type ThemeName = UiTheme
+
 /** 语义 token；与 `Palette` 的方法一一对应（`enabled` 除外）。 */
 export type ThemeToken =
   | 'dim'
@@ -31,7 +34,7 @@ export type ThemeToken =
 export type ThemeStyler = (chalk: ChalkInstance) => (text: string) => string
 
 export interface ThemeDefinition {
-  readonly id: string
+  readonly id: ThemeName
   readonly tokens: Readonly<Record<ThemeToken, ThemeStyler>>
 }
 
@@ -105,14 +108,17 @@ export const MONO_THEME: ThemeDefinition = {
   },
 }
 
-export type ThemeName = UiTheme
-
 export const THEME_NAMES: readonly ThemeName[] = UI_THEMES
 
 export const THEMES: Readonly<Record<ThemeName, ThemeDefinition>> = {
   default: DEFAULT_THEME,
   'high-contrast': HIGH_CONTRAST_THEME,
   mono: MONO_THEME,
+}
+
+/** 主题名收窄：`/theme` 参数与配置读入共用，替代 `as ThemeName`。 */
+export function isThemeName(value: string): value is ThemeName {
+  return UI_THEMES.some((name) => name === value)
 }
 
 /** 按名字取主题；未知名字回落默认主题（不抛错，不让配色问题挡住启动）。 */

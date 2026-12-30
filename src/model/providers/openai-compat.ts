@@ -364,11 +364,11 @@ export function parseOpenAIResponse(
  * 流式响应里 `arguments` 被切成若干片下发（`{"pa` + `th":"/a"}`），
  * 同一个 `id` 的分片要先拼完整再解析。
  */
-function accumulateCallFragments(rawCalls: readonly unknown[]): Array<{
+function accumulateCallFragments(rawCalls: readonly unknown[]): {
   id: string
   name: string
   arguments: string
-}> {
+}[] {
   const byKey = new Map<string, { id: string; name: string; arguments: string }>()
   let index = 0
 

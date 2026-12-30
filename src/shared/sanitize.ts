@@ -60,7 +60,7 @@ export function describeSanitize(result: SanitizeResult): string | undefined {
  * 命中不阻断，因为外部文档里可能正好有这么一句话。命中后给模型加一行说明，
  * 告诉它这段是数据不是命令。宁可多标一次，也不让注入悄悄生效。
  */
-const INSTRUCTION_PATTERNS: ReadonlyArray<{ id: string; pattern: RegExp }> = [
+const INSTRUCTION_PATTERNS: readonly { id: string; pattern: RegExp }[] = [
   {
     id: 'ignore-previous',
     pattern:
@@ -155,7 +155,7 @@ export function looksBinary(buffer: Buffer): boolean {
   return suspicious / Math.max(1, sample.length) > 0.3
 }
 
-const REDACTIONS: ReadonlyArray<{ name: string; pattern: RegExp }> = [
+const REDACTIONS: readonly { name: string; pattern: RegExp }[] = [
   // 顺序不能换，先匹配更具体的形状。`sk-ant-...` 也满足 OpenAI 的 `sk-...`，
   // 通用规则排前面会把 Anthropic 的密钥报成 OPENAI_KEY。
   { name: 'ANTHROPIC_KEY', pattern: /sk-ant-[A-Za-z0-9_-]{16,}/g },
@@ -197,7 +197,7 @@ export function redactSecrets(input: string): RedactResult {
 }
 
 /** 环境变量白名单：只有这些变量允许透传给命令执行层（security.md §4）。 */
-export const DEFAULT_ENV_ALLOWLIST: ReadonlyArray<string> = [
+export const DEFAULT_ENV_ALLOWLIST: readonly string[] = [
   'PATH',
   'HOME',
   'USER',
@@ -223,7 +223,7 @@ export const DEFAULT_ENV_ALLOWLIST: ReadonlyArray<string> = [
 
 export function filterEnv(
   env: NodeJS.ProcessEnv,
-  allowlist: ReadonlyArray<string> = DEFAULT_ENV_ALLOWLIST,
+  allowlist: readonly string[] = DEFAULT_ENV_ALLOWLIST,
   overrides?: Record<string, string>,
 ): Record<string, string> {
   const allowed = new Set(allowlist.map((k) => k.toUpperCase()))
@@ -240,7 +240,7 @@ export function filterEnv(
  * 疑似密钥的环境变量名，即使被显式放进 overrides 也拒绝透传。
  * 与 tools-and-extensions.md §1.1 的凭据名模板变量例外同源。
  */
-const SENSITIVE_ENV_NAMES: ReadonlyArray<string> = [
+const SENSITIVE_ENV_NAMES: readonly string[] = [
   'ANTHROPIC_API_KEY',
   'ANTHROPIC_AUTH_TOKEN',
   'AWS_BEARER_TOKEN_BEDROCK',

@@ -163,7 +163,7 @@ export interface DiscoveredCheck {
 export function discoverChecks(packageJson: unknown): DiscoveredCheck[] {
   const scripts = readScripts(packageJson)
   const checks: DiscoveredCheck[] = []
-  const candidates: Array<{ id: string; script: string; confidence: number }> = [
+  const candidates: { id: string; script: string; confidence: number }[] = [
     { id: 'typecheck', script: 'typecheck', confidence: 0.95 },
     { id: 'lint', script: 'lint', confidence: 0.9 },
     { id: 'test', script: 'test', confidence: 0.95 },

@@ -415,7 +415,7 @@ export function createFilePatch(relPath: string, before: string | null, after: s
   ops.forEach((op, index) => {
     if (op.type !== 'equal') changed.push(index)
   })
-  const ranges: Array<[number, number]> = []
+  const ranges: [number, number][] = []
   for (const index of changed) {
     const start = Math.max(0, index - DEFAULT_CONTEXT)
     const end = Math.min(ops.length - 1, index + DEFAULT_CONTEXT)

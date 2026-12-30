@@ -62,7 +62,7 @@ describe('repo.apply_patch · edits 模式', () => {
         applied: boolean
         dryRun: boolean
         diff: string
-        files: Array<{ relativePath: string; additions: number; deletions: number }>
+        files: { relativePath: string; additions: number; deletions: number }[]
       }
       expect(preview.applied).toBe(false)
       expect(preview.dryRun).toBe(true)
@@ -143,7 +143,7 @@ describe('repo.apply_patch · patch 模式', () => {
       await tool.validate?.(first, ctx)
       const result = (await tool.execute(first, ctx)) as {
         applied: boolean
-        files: Array<{ path: string; relativePath: string; additions: number; deletions: number }>
+        files: { path: string; relativePath: string; additions: number; deletions: number }[]
       }
       expect(result.applied).toBe(true)
       expect(result.files[0]).toMatchObject({
@@ -226,7 +226,7 @@ describe('repo.apply_patch · patch 模式', () => {
       await tool.validate?.(input, ctx)
       const result = (await tool.execute(input, ctx)) as {
         applied: boolean
-        files: Array<{ created: boolean; additions: number }>
+        files: { created: boolean; additions: number }[]
       }
       expect(result.applied).toBe(true)
       expect(result.files[0]).toMatchObject({ created: true, additions: 2 })

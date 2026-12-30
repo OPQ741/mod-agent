@@ -46,9 +46,9 @@ export interface TaskEnvironmentInput {
   tools: readonly ToolSpec[]
   /** 未激活的延迟工具名。 */
   deferredTools: readonly string[]
-  skills: ReadonlyArray<{ name: string; fingerprint: string }>
+  skills: readonly { name: string; fingerprint: string }[]
   /** 规则文件；路径应已归一化为相对工作区根。 */
-  rules: ReadonlyArray<{ path: string; sha256: string }>
+  rules: readonly { path: string; sha256: string }[]
   projectMemorySha256?: string
   mcpServers: readonly string[]
   sandbox: string

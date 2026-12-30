@@ -143,7 +143,7 @@ export class CliSession {
   }
 
   /** 列出用户级模型档案，供 REPL 的 /models 使用（附带 id 方便展示）。 */
-  async listModelProfiles(): Promise<Array<ModelProfile & { id: string }>> {
+  async listModelProfiles(): Promise<(ModelProfile & { id: string })[]> {
     const file = await loadModelProfiles(this.homeDir)
     return Object.entries(file.profiles).map(([id, profile]) => ({ id, ...profile }))
   }

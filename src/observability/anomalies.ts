@@ -42,6 +42,19 @@ export const DEFAULT_ANOMALY_THRESHOLDS: AnomalyThresholds = {
   budgetBurnTokens: 200_000,
 }
 
+/**
+ * 遍历阈值字段用的键表：`satisfies` 要求键与 `AnomalyThresholds` 一一对应，
+ * 新增字段漏写会在编译期报错，也省掉了对 `Object.keys` 结果做类型断言的写法。
+ */
+const THRESHOLD_KEYS = {
+  repeatCall: 'repeatCall',
+  searchStorm: 'searchStorm',
+  contextBloatRises: 'contextBloatRises',
+  noProgressSteps: 'noProgressSteps',
+  errorLoop: 'errorLoop',
+  budgetBurnTokens: 'budgetBurnTokens',
+} as const satisfies { [K in keyof AnomalyThresholds]: K }
+
 interface AnomalyBase {
   /** 触发时所在 run。 */
   runId: string
@@ -108,7 +121,7 @@ export function isSearchTool(toolName: string): boolean {
 
 function resolveThresholds(overrides?: Partial<AnomalyThresholds>): AnomalyThresholds {
   const resolved: AnomalyThresholds = { ...DEFAULT_ANOMALY_THRESHOLDS }
-  for (const key of Object.keys(resolved) as Array<keyof AnomalyThresholds>) {
+  for (const key of Object.values(THRESHOLD_KEYS)) {
     const value = overrides?.[key]
     if (typeof value === 'number' && Number.isFinite(value) && value >= 1) {
       resolved[key] = Math.floor(value)

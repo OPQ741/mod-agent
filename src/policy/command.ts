@@ -372,7 +372,7 @@ export function usesSudo(segment: CommandSegment): boolean {
  */
 const UNRESOLVABLE_EXECUTABLES: ReadonlySet<string> = new Set(['eval', 'exec', 'source', '.'])
 
-const UNRESOLVABLE_PATTERNS: ReadonlyArray<RegExp> = [
+const UNRESOLVABLE_PATTERNS: readonly RegExp[] = [
   /\b(sh|bash|zsh|fish|pwsh|powershell|cmd)(?:\.exe)?\s+(-c|-\/c|\/c)\b/i,
   // `-I{}` 与 `-I {}` 都要覆盖，`-I{}` 更常见。
   /\bxargs\s+-[A-Za-z0-9]*(?:[IJR]|n[0-9]?)[A-Za-z0-9]*/,

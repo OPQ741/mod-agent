@@ -102,7 +102,7 @@ export function wrapAnsi(text: string, width: number): string[] {
   const lines: string[] = []
   let current = ''
   let used = 0
-  const active: Array<{ sequence: string; group: string }> = []
+  const active: { sequence: string; group: string }[] = []
   const openStyles = (): string => active.map((entry) => entry.sequence).join('')
 
   const pushLine = (): void => {

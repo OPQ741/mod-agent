@@ -34,7 +34,7 @@ export interface McpHttpResponse {
 
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
-const LOCAL_IPV4_NETWORKS: ReadonlyArray<readonly [string, number]> = [
+const LOCAL_IPV4_NETWORKS: readonly (readonly [string, number])[] = [
   ['10.0.0.0', 8],
   ['100.64.0.0', 10],
   ['127.0.0.0', 8],
@@ -43,7 +43,7 @@ const LOCAL_IPV4_NETWORKS: ReadonlyArray<readonly [string, number]> = [
   ['192.168.0.0', 16],
 ]
 
-const ALWAYS_BLOCKED_IPV4_NETWORKS: ReadonlyArray<readonly [string, number]> = [
+const ALWAYS_BLOCKED_IPV4_NETWORKS: readonly (readonly [string, number])[] = [
   ['0.0.0.0', 8],
   ['192.0.0.0', 24],
   ['192.0.2.0', 24],
@@ -55,14 +55,14 @@ const ALWAYS_BLOCKED_IPV4_NETWORKS: ReadonlyArray<readonly [string, number]> = [
   ['240.0.0.0', 4],
 ]
 
-const LOCAL_IPV6_NETWORKS: ReadonlyArray<readonly [string, number]> = [
+const LOCAL_IPV6_NETWORKS: readonly (readonly [string, number])[] = [
   ['::1', 128],
   ['::ffff:0:0', 96],
   ['fc00::', 7],
   ['fe80::', 10],
 ]
 
-const ALWAYS_BLOCKED_IPV6_NETWORKS: ReadonlyArray<readonly [string, number]> = [
+const ALWAYS_BLOCKED_IPV6_NETWORKS: readonly (readonly [string, number])[] = [
   ['::', 128],
   ['64:ff9b::', 96],
   ['64:ff9b:1::', 48],
@@ -142,7 +142,7 @@ function matchesIpv6Subnet(address: string, network: string, prefix: number): bo
 function matchesAnySubnet(
   address: string,
   family: number,
-  networks: ReadonlyArray<readonly [string, number]>,
+  networks: readonly (readonly [string, number])[],
 ): boolean {
   return networks.some(([network, prefix]) =>
     family === 4

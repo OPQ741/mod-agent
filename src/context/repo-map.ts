@@ -85,7 +85,7 @@ interface RepoMapResult {
   /** 已渲染好的 `<repo-map>` 块；仓库太小或没有可索引文件时为空串。 */
   text: string
   files: RepoMapFile[]
-  ranked: Array<{ path: string; score: number }>
+  ranked: { path: string; score: number }[]
   tokenEstimate: number
   truncated: boolean
   stats: RepoMapStats

@@ -34,7 +34,7 @@ const configPath = join(root, 'tsconfig.json')
  * `true` / `false` 是"必须等于这个值"；`undefined` 表示 tsconfig 里没写时
  * 也接受（TypeScript 的默认值就是该语义）。
  */
-const REQUIRED_OPTIONS: ReadonlyArray<readonly [keyof ts.CompilerOptions, unknown]> = [
+const REQUIRED_OPTIONS: readonly (readonly [keyof ts.CompilerOptions, unknown])[] = [
   ['strict', true],
   ['noUncheckedIndexedAccess', true],
   ['noImplicitOverride', true],

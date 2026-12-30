@@ -103,7 +103,7 @@ describe('model/streaming: SSE 解析', () => {
       'data: [DONE]\n\n',
     ]).body
     expect(body).not.toBeNull()
-    const events: Array<{ event?: string; data: string }> = []
+    const events: { event?: string; data: string }[] = []
     for await (const event of readSseEvents(body as ReadableStream<Uint8Array>)) events.push(event)
 
     expect(events).toHaveLength(2)
@@ -729,7 +729,7 @@ describe('cli/session: 流式正文输出', () => {
 
 describe('model/openai-compat: stream_options', () => {
   it('流式请求默认带 stream_options.include_usage（否则永远拿不到账单口径的 usage）', async () => {
-    const bodies: Array<Record<string, unknown>> = []
+    const bodies: Record<string, unknown>[] = []
     const provider = new OpenAICompatProvider({
       baseUrl: 'https://example.test/v1',
       apiKey: 'k',
@@ -747,7 +747,7 @@ describe('model/openai-compat: stream_options', () => {
   })
 
   it('端点 400 拒绝该字段时降级重发一次，且后续请求不再带（不重复踩坑）', async () => {
-    const bodies: Array<Record<string, unknown>> = []
+    const bodies: Record<string, unknown>[] = []
     let calls = 0
     const provider = new OpenAICompatProvider({
       baseUrl: 'https://example.test/v1',

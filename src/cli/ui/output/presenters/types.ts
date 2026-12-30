@@ -6,7 +6,12 @@
  * 不再各自按 `event.type` 拼文案（OUT-PIPE-1/2）。
  */
 
-import type { BudgetUsage, TaskMode, ValidationReport } from '../../../../shared/contracts'
+import type {
+  BudgetUsage,
+  PermissionDenial,
+  TaskMode,
+  ValidationReport,
+} from '../../../../shared/contracts'
 import type { PendingApproval } from '../../../../runtime/driver'
 import type { ToolDisplayClass } from '../../tui/task-board'
 
@@ -52,7 +57,7 @@ export interface FinalSummaryView {
   omitSummary: boolean
   changedFiles: readonly ChangedFileView[]
   validation?: ValidationReport
-  permissionDenials: readonly { toolName: string; reason: string }[]
+  permissionDenials: readonly PermissionDenial[]
   pendingApproval?: PendingApproval
   failure?: { code: string; text: string }
   cancel?: { reasonText: string; checkpointVersion?: number }

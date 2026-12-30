@@ -259,7 +259,7 @@ interface ToolExecutionResult<T = unknown> {
   startedAt: string
   finishedAt: string
   durationMs: number
-  artifacts?: Array<{ kind: string; uri: string; sha256?: string }>
+  artifacts?: { kind: string; uri: string; sha256?: string }[]
   usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number }
 }
 ```
