@@ -31,7 +31,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          # 与根目录 commitlint.config.mjs 的 @commitlint/config-conventional 白名单保持一致。
+          # 与根目录 commitlint.config.ts 的 @commitlint/config-conventional 白名单保持一致。
           # 新增 type 时两处一起改，否则"本地 commit 过、PR 标题过不了"会变成常态。
           types: |
             feat

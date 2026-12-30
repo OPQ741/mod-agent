@@ -1,6 +1,7 @@
+import type { Configuration } from 'lint-staged'
+
 /**
  * lint-staged：仅对暂存区文件运行校验，避免全量扫描
- * @type {import('lint-staged').Configuration}
  */
 export default {
   // JS/TS：先 ESLint 自动修复，再 Prettier 格式化
@@ -13,4 +14,4 @@ export default {
     'markdownlint-cli2 --fix',
     'node scripts/verify/verify-doc-links.ts',
   ],
-}
+} satisfies Configuration

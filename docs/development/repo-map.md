@@ -121,11 +121,11 @@ flowchart LR
 | `pnpm-lock.yaml`                       | **唯一**锁文件（npm / yarn 会被 `preinstall` 拦下）                                       | CI `--frozen-lockfile`                              |
 | `pnpm-workspace.yaml`                  | pnpm 设置（`overrides`）；pnpm 11 起设置只从这里读                                        | `pnpm run lint:package`                             |
 | `tsconfig.json`                        | 15 项严格档位 + include 覆盖面（档位是契约，只许收紧）                                    | `pnpm run lint:tsconfig`、`typecheck`               |
-| `eslint.config.mjs`                    | flat config（类型感知规则 + 全局忽略）；分层规则经 `...boundaryConfigs()` 展开            | `pnpm run lint:eslint`                              |
+| `eslint.config.ts`                     | flat config（类型感知规则 + 全局忽略）；分层规则经 `...boundaryConfigs()` 展开            | `pnpm run lint:eslint`                              |
 | `.prettierrc.json` / `.prettierignore` | 格式口径（100 列、无分号、单引号、LF）                                                    | `pnpm run format:check`                             |
 | `.markdownlint-cli2.mjs`               | Markdown 规则（中文长行、HTML、锚点等按需放宽）                                           | `pnpm run lint:md`                                  |
-| `commitlint.config.mjs`                | 提交信息规范（Conventional Commits，header 120）                                          | `commit-msg` 钩子、`.github/workflows/pr-title.yml` |
-| `lint-staged.config.mjs`               | 暂存文件跑什么命令                                                                        | `.husky/pre-commit`                                 |
+| `commitlint.config.ts`                 | 提交信息规范（Conventional Commits，header 120）                                          | `commit-msg` 钩子、`.github/workflows/pr-title.yml` |
+| `lint-staged.config.ts`                | 暂存文件跑什么命令                                                                        | `.husky/pre-commit`                                 |
 | `vitest.config.ts`                     | 测试范围、超时、覆盖率阈值（全局 + 按模块 / 安全关键文件，只升不降）                      | `pnpm run test:coverage`                            |
 | `Makefile`                             | 跨语言统一入口（`make install/lint/check`），目标与 scripts 一一对应                      | 人工；改 scripts 时同步                             |
 | `.nvmrc`                               | Node 22；CI 用它装 Node                                                                   | `verify-package-contract.ts`、CI                    |
@@ -152,7 +152,7 @@ flowchart LR
 | `verify/verify-package-manager.ts`                       | `preinstall`（任何包管理器装依赖时先跑）                                  | 不是 pnpm，或仓库里出现第二份锁文件                                                  |
 | `bench/bench-tui.ts` / `bench-agent.ts`                  | `pnpm run bench:tui` / `bench:agent`、tui-benchmark                       | 事件分发或端到端链路性能回退                                                         |
 | `bench/bench-search.ts`                                  | `pnpm run bench:search`                                                   | 检索排序 / 召回偏离基线（数据集在 `evals/`）                                         |
-| `eslint/boundaries.ts`                                   | 被 `eslint.config.mjs` 通过 `...boundaryConfigs()` 展开                   | 分层依赖方向越界（谁不能 import 谁）                                                 |
+| `eslint/boundaries.ts`                                   | 被 `eslint.config.ts` 通过 `...boundaryConfigs()` 展开                    | 分层依赖方向越界（谁不能 import 谁）                                                 |
 | `repo/scan-repository.ts`                                | 被 `generate-*` / `verify-repo-docs` 导入；直接运行打印 JSON 摘要         | 读不到仓库文件或 git 不可用                                                          |
 | `repo/markdown-blocks.ts`                                | 被 `generate-*` / `verify-repo-docs` 导入（标记块读写与 Prettier 格式化） | 标记块缺少结束标记、重名，或与脚本维护的块集合不一致                                 |
 | `repo/generate-repo-map.ts` / `generate-codebase-map.ts` | `pnpm run repo:sync`（手动运行）                                          | 文档缺少 `repo-stats` 标记块或出现未知块                                             |

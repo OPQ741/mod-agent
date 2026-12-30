@@ -42,6 +42,9 @@
     "evals/**/*.ts",
     "scripts/**/*.ts",
     "vitest.config.ts",
+    "eslint.config.ts",
+    "commitlint.config.ts",
+    "lint-staged.config.ts",
     "docs/.vitepress/**/*.ts",
     "docs/.vitepress/**/*.mts"
   ],

@@ -2,7 +2,7 @@
  * 分层边界规则表（architecture.md §5、AGENTS.md §7、codebase-map.md §5）。
  *
  * 为什么单独成文件：13 个目录各一组 `no-restricted-imports`，写在 flat config 里会让
- * `eslint.config.mjs` 从 60 行涨到 430 行，反而看不出规则本身。这里用一张表描述
+ * `eslint.config.ts` 从 60 行涨到 430 行，反而看不出规则本身。这里用一张表描述
  * "谁不能依赖谁"，config 只负责 `...boundaryConfigs()`。
  *
  * 三条约定：
@@ -12,6 +12,8 @@
  * 3. `../x/*` 与 `../../x/*` 都要生成：`tools/builtin/` 比别的层深一层，只写单层前缀会漏掉
  *    `repo.ts`、`edit.ts` 这类文件。
  */
+
+import type { Linter } from 'eslint'
 
 /** 所有层。`shared` 之外的一切都不得被 `shared` 依赖。 */
 const ALL_LAYERS = [
@@ -170,19 +172,21 @@ const BOUNDARIES: BoundaryRule[] = [
  * `no-restricted-imports` 的 `patterns` 里，`node:fs` 这个模式同时覆盖 `node:fs/promises`，
  * 所以内置模块不要重复列，否则同一行会报两次。
  */
-export function boundaryConfigs() {
+export function boundaryConfigs(): Linter.Config[] {
   return BOUNDARIES.map((entry) => {
-    const patterns = []
+    const patterns: Array<{ group: string[]; message?: string }> = []
 
     for (const layer of entry.forbidLayers ?? []) {
       const message = entry.reason ?? `${layer} 不在本层允许的依赖范围内。`
       patterns.push({ group: [`../${layer}/*`, `../../${layer}/*`], message })
     }
     for (const name of entry.forbidBuiltins ?? []) {
-      patterns.push({ group: [name], message: entry.builtinReason ?? entry.reason })
+      const message = entry.builtinReason ?? entry.reason
+      patterns.push(message === undefined ? { group: [name] } : { group: [name], message })
     }
     for (const file of entry.forbidFiles ?? []) {
-      patterns.push({ group: [file], message: entry.fileReason ?? entry.reason })
+      const message = entry.fileReason ?? entry.reason
+      patterns.push(message === undefined ? { group: [file] } : { group: [file], message })
     }
 
     return {

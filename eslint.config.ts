@@ -1,4 +1,3 @@
-// @ts-check
 // ESLint v10 flat config
 // 文档：https://eslint.org/docs/latest/use/configure/configuration-files
 import js from '@eslint/js'
@@ -30,12 +29,13 @@ export default tseslint.config(
    *
    * 之前的配置只跑 `recommended`（纯语法规则），像 `no-floating-promises` 这类
    * 需要类型信息的规则一条都没生效。代价是 lint 必须能读到 tsconfig：
-   * `src/`、`scripts/`、`evals/`、`tests/` 的 TS 文件都在 tsconfig 的 include 里，
-   * 只有根配置文件（`.mjs` / `.cjs`）不在，仍按纯语法规则检查。
+   * `src/`、`scripts/`、`evals/`、`tests/` 与根 TS 配置（`eslint.config.ts` 等）
+   * 都在 tsconfig 的 include 里，剩下的 `.mjs` 根配置（`.markdownlint-cli2.mjs`）
+   * 不在，仍按纯语法规则检查。
    */
   ...tseslint.configs.recommendedTypeChecked,
 
-  // 根配置文件等 JS 文件（不在 tsconfig 里）：关掉所有类型规则，避免解析报错
+  // 不在 tsconfig 里的 JS/MJS/CJS 文件（如 `.markdownlint-cli2.mjs`）：关掉所有类型规则，避免解析报错
   {
     files: ['**/*.{js,mjs,cjs}'],
     ...tseslint.configs.disableTypeChecked,
