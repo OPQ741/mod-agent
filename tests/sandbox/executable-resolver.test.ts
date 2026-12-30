@@ -156,6 +156,51 @@ describe('sandbox/executable-resolver', () => {
     expect(resolved.viaCmdHost).toBe(false)
   })
 
+  it('Windows：显式带路径与扩展名时直接验证文件存在，不拼接 PATHEXT', async () => {
+    const dir = await tempDir()
+    const shim = path.join(dir, 'tool.cmd')
+    await fs.writeFile(shim, '@echo off\r\n', 'utf8')
+
+    const resolved = await resolveExecutable(shim, ['--flag'], {
+      platform: 'win32',
+      env: { PATHEXT: '.CMD', ComSpec: 'cmd.exe' },
+      cwd: dir,
+    })
+    expect(resolved.viaCmdHost).toBe(true)
+    expect(resolved.command).toBe('cmd.exe')
+    expect(resolved.args[3]).toContain(`"${shim}"`)
+    expect(resolved.args[3]).toContain('"--flag"')
+
+    const missing = await resolveExecutable(path.join(dir, 'missing.cmd'), [], {
+      platform: 'win32',
+      env: { PATHEXT: '.CMD' },
+      cwd: dir,
+    })
+    expect(missing.viaCmdHost).toBe(false)
+    expect(missing.command).toBe(path.join(dir, 'missing.cmd'))
+  })
+
+  it('Windows：查找目录不可读时按没找到处理，不把 ENOENT 抛给调用方', async () => {
+    const dir = await tempDir()
+    const missingDir = path.join(dir, 'not-there')
+
+    const resolved = await resolveExecutable('tool', [], {
+      platform: 'win32',
+      env: { PATH: missingDir, PATHEXT: '.CMD' },
+      cwd: missingDir,
+    })
+    expect(resolved.command).toBe('tool')
+    expect(resolved.viaCmdHost).toBe(false)
+  })
+
+  it('Windows：未显式提供 env/cwd 时回落到进程环境，不抛错', async () => {
+    const resolved = await resolveExecutable('mod-agent-not-installed-xyz', [], {
+      platform: 'win32',
+    })
+    expect(resolved.viaCmdHost).toBe(false)
+    expect(resolved.command).toBe('mod-agent-not-installed-xyz')
+  })
+
   it.runIf(isWindows)('端到端：真的能执行一个 .cmd fixture', async () => {
     const dir = await tempDir()
     await fs.writeFile(path.join(dir, 'hello.cmd'), '@echo off\r\necho hello-from-cmd\r\n', 'utf8')

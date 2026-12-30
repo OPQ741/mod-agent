@@ -159,6 +159,8 @@ export class DockerBackend implements SandboxBackend {
    * 直接构造的后端按 `workspaceRoot` 原样传。放在构造期，避免每条命令前都跑一次 `docker info`。
    */
   private readonly mountSource: string
+  /** 宿主平台；默认 `process.platform`，可注入以便在非 Windows 机器上覆盖 win32 分支。 */
+  private readonly platform: NodeJS.Platform
 
   constructor(
     private readonly options: {
@@ -174,12 +176,15 @@ export class DockerBackend implements SandboxBackend {
       cpus?: number
       memory?: string
       pidsLimit?: number
+      /** 平台；省略时用 `process.platform`。 */
+      platform?: NodeJS.Platform
     },
   ) {
     this.image = options.image ?? 'node:22-alpine'
     this.runner = options.runProcess ?? runProcess
     this.containerEnvNames = resolveContainerEnvNames(options.envAllowlist)
     this.mountSource = options.mountSource ?? options.workspaceRoot
+    this.platform = options.platform ?? process.platform
   }
 
   /** 探测 docker CLI / 守护进程：统一 cwd、超时、断网档位与输出上限。 */
@@ -216,7 +221,7 @@ export class DockerBackend implements SandboxBackend {
    * 在 `selectSandbox` 构造后端之前调用，解析失败属于 fail-closed，启动期就报出来。
    */
   async resolveMountSource(): Promise<string | undefined> {
-    if (process.platform !== 'win32') return undefined
+    if (this.platform !== 'win32') return undefined
     const probe = await this.probeDocker(
       ['info', '--format', '{{.OperatingSystem}}'],
       'probe docker daemon os for mount mapping',
@@ -238,7 +243,7 @@ export class DockerBackend implements SandboxBackend {
    * 不用跑容器，和 `exec` 拼 argv 用的是同一批值。
    */
   async describeIsolation(): Promise<SandboxIsolationFacts> {
-    const owner = await resolveWorkspaceOwner(this.options.workspaceRoot)
+    const owner = await resolveWorkspaceOwner(this.options.workspaceRoot, this.platform)
     return {
       backend: this.id,
       image: this.image,
@@ -261,7 +266,7 @@ export class DockerBackend implements SandboxBackend {
     const image = this.image
     // 默认网络档位在这里补（Docker 的默认是 `none`）。
     const req = normalizeCommandRequest(request, { networkProfile: this.defaultNetworkProfile })
-    const workspaceOwner = await resolveWorkspaceOwner(this.options.workspaceRoot)
+    const workspaceOwner = await resolveWorkspaceOwner(this.options.workspaceRoot, this.platform)
     // 每条命令一个唯一容器名。`docker run -i` 被父进程打断时容器收不到信号，
     // `--rm` 只在容器退出时生效，所以要靠名字 `docker rm -f` 找回来。
     const containerName = `${SANDBOX_CONTAINER_PREFIX}${randomUUID()}`
@@ -458,8 +463,9 @@ export function containerUserFor(
 
 async function resolveWorkspaceOwner(
   workspaceRoot: string,
+  platform: NodeJS.Platform = process.platform,
 ): Promise<{ uid: number; gid: number } | undefined> {
-  if (process.platform === 'win32') return undefined
+  if (platform === 'win32') return undefined
   try {
     const owner = await stat(workspaceRoot)
     return { uid: owner.uid, gid: owner.gid }

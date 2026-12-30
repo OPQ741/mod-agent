@@ -352,6 +352,31 @@ describe('tools/hooks: PostToolUse 与失败语义覆盖', () => {
     }
   })
 
+  it('后置钩子只替换输出时不附加 context', async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const registry = new ToolRegistry()
+      registry.register(echoTool())
+      const executor = makeExecutor(
+        [
+          {
+            name: 'replace-only',
+            kind: 'audit',
+            postToolUse: () => ({ replaceOutput: 'ONLY-REPLACED' }),
+          },
+        ],
+        registry,
+      )
+
+      const result = await runTool(executor, ws)
+      expect(result.status).toBe('succeeded')
+      expect(String(result.output)).toContain('ONLY-REPLACED')
+      expect(String(result.output)).not.toContain('echo:hi')
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
   it('后置钩子什么都没返回时输出保持原样', async () => {
     const ws = await createTempWorkspace()
     try {

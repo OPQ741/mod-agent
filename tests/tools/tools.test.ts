@@ -271,14 +271,31 @@ describe('tools/registry: 三层装配', () => {
     })
   })
 
-  it('isEnabled 返回 false 的工具被过滤并记录原因', async () => {
+  it('isEnabled 返回 false 或抛错的工具被过滤并记录原因', async () => {
     await withWorkspace(async (ws) => {
       const { registry } = makeToolRuntime({ workspace: ws })
       registry.register(echoTool({ name: 'off.tool', isEnabled: () => false }))
+      registry.register(
+        echoTool({
+          name: 'broken.tool',
+          isEnabled: () => {
+            throw new Error('boom')
+          },
+        }),
+      )
       const assembled = registry.assemble({ taskMode: 'edit', permissionMode: 'default' })
       expect(assembled.executable).toEqual([])
-      expect(assembled.filtered[0]!.reason).toMatch(/isEnabled/)
+      expect(assembled.filtered.map((f) => f.name).sort()).toEqual(['broken.tool', 'off.tool'])
+      for (const filtered of assembled.filtered) expect(filtered.reason).toMatch(/isEnabled/)
     })
+  })
+
+  it('disable / enable 未注册的工具名是无操作，不抛错', () => {
+    const registry = new ToolRegistry()
+    expect(() => {
+      registry.disable('missing')
+      registry.enable('missing')
+    }).not.toThrow()
   })
 })
 

@@ -62,6 +62,31 @@ describe('repo.impact · 导入图', () => {
     }
   })
 
+  it('circular imports do not re-enter changed files or loop forever', async () => {
+    const workspace = await createTempWorkspace('mod-impact-')
+    try {
+      await workspace.write(
+        'src/core.ts',
+        'import { feature } from "./feature"\nexport const core = feature\n',
+      )
+      await workspace.write(
+        'src/feature.ts',
+        'import { core } from "./core"\nexport const feature = core\n',
+      )
+      const tool = createRepoImpactTool({
+        workspaceRoot: workspace.root,
+        excludeDirs: [],
+      })
+      const result = (await tool.execute(
+        { changedPaths: ['src/core.ts'], maxDepth: 5, limit: 10 },
+        {} as never,
+      )) as { affected: { file: string }[] }
+      expect(result.affected.map((entry) => entry.file)).toEqual(['src/feature.ts'])
+    } finally {
+      await workspace.cleanup()
+    }
+  })
+
   it('reports unindexed changed paths and rejects workspace traversal', async () => {
     const workspace = await createTempWorkspace('mod-impact-')
     try {

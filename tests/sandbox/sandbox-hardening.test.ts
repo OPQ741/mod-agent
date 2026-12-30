@@ -198,6 +198,74 @@ describe('sandbox/hardening: Docker 后端', () => {
     }
   })
 
+  it('resolveMountSource：platform=win32 时问守护进程 OS，失败时 fail-closed', async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const calls: string[][] = []
+      const ok = new DockerBackend({
+        workspaceRoot: ws.root,
+        maxOutputChars: 4096,
+        maxTotalOutputBytes: 4096,
+        platform: 'win32',
+        runProcess: async (request) => {
+          calls.push([...request.args])
+          return fakeDockerResult({ stdout: 'Docker Desktop\n' })
+        },
+      })
+      expect(await ok.resolveMountSource()).toBe(ws.root)
+      expect(calls[0]).toEqual(['info', '--format', '{{.OperatingSystem}}'])
+
+      const failing = new DockerBackend({
+        workspaceRoot: ws.root,
+        maxOutputChars: 4096,
+        maxTotalOutputBytes: 4096,
+        platform: 'win32',
+        runProcess: async () => fakeDockerResult({ exitCode: 1 }),
+      })
+      await expect(failing.resolveMountSource()).rejects.toMatchObject({
+        code: 'SANDBOX_UNAVAILABLE',
+      })
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('describeIsolation：工作区不可 stat 时不猜 uid，按 root 如实报告', async () => {
+    const ws = await createTempWorkspace()
+    const backend = new DockerBackend({
+      workspaceRoot: ws.root,
+      maxOutputChars: 4096,
+      maxTotalOutputBytes: 4096,
+      // 走 Linux 属主解析路径才能命中 stat 失败的兜底分支
+      platform: 'linux',
+    })
+    await ws.cleanup()
+    const facts = await backend.describeIsolation()
+    expect(facts.containerUser).toEqual({ kind: 'root', reason: 'no-uid-mapping' })
+  })
+
+  it('exec：win32 平台不传 --user（拿不到宿主 uid，不能假装降权）', async () => {
+    const ws = await createTempWorkspace()
+    try {
+      const seen: string[][] = []
+      const backend = new DockerBackend({
+        workspaceRoot: ws.root,
+        maxOutputChars: 4096,
+        maxTotalOutputBytes: 4096,
+        platform: 'win32',
+        runProcess: async (request) => {
+          seen.push([...request.args])
+          return fakeDockerResult()
+        },
+      })
+      await backend.exec(req(NODE, ['-e', '1'], ws.root))
+      expect(seen[0]).toBeDefined()
+      expect(seen[0]).not.toContain('--user')
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
   it('exec 透传资源上限、环境变量白名单、取消信号与增量回调', async () => {
     const ws = await createTempWorkspace()
     try {

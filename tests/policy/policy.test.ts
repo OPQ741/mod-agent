@@ -86,6 +86,14 @@ describe('policy/command: 复合命令拆分', () => {
     expect(segments.length).toBeGreaterThanOrEqual(2)
   })
 
+  it('反斜杠转义后的操作符与引号不触发拆段', () => {
+    expect(splitCommandLine('echo a\\;b && echo c')).toEqual(['echo a\\;b', 'echo c'])
+    expect(splitCommandLine('echo "say \\"hi\\"" && echo done')).toEqual([
+      'echo "say \\"hi\\""',
+      'echo done',
+    ])
+  })
+
   it('tokenizeSegment 尊重引号与转义', () => {
     expect(tokenizeSegment(`echo "hello world"`)).toEqual(['echo', 'hello world'])
     expect(tokenizeSegment('echo a\\ b')).toEqual(['echo', 'a b'])
@@ -102,6 +110,16 @@ describe('policy/command: wrapper 剥离', () => {
 
   it('环境变量赋值前缀被跳过', () => {
     expect(stripWrappers(['FOO=bar', 'npm', 'test']).executable).toBe('npm')
+  })
+
+  it('timeout / env / nice 的非 flag 操作数（时长、赋值）连值跳过', () => {
+    expect(stripWrappers(['timeout', '5s', 'npm', 'test'])).toEqual({
+      executable: 'npm',
+      args: ['test'],
+      wrappers: ['timeout'],
+    })
+    expect(stripWrappers(['env', 'FOO=bar', 'npm', 'test']).executable).toBe('npm')
+    expect(stripWrappers(['nice', '10', 'npm', 'test']).executable).toBe('npm')
   })
 
   it('npx / docker exec / mise 不剥离 —— 真正执行的内容在参数里', () => {

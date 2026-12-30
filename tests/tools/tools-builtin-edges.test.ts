@@ -756,6 +756,39 @@ describe('test.run · 自动发现与失败摘要', () => {
     expect(result.hint).toContain('Do not edit tests to make them pass')
   })
 
+  it('execute：ctx.timeoutMs 与 onOutput 透传给 test.run，超时不超过外层剩余时间', async () => {
+    const seen: number[] = []
+    const chunks: string[] = []
+    const ctx = {
+      ...makeToolContext({ workspace: ws }),
+      timeoutMs: 250,
+      onOutput: (chunk: { text: string }) => chunks.push(chunk.text),
+      runCommand: async (
+        request: { timeoutMs?: number },
+        options?: { onOutput?: (c: { text: string }) => void },
+      ) => {
+        seen.push(request.timeoutMs ?? -1)
+        options?.onOutput?.({ text: 'chunk' })
+        return {
+          stdout: '',
+          stderr: '',
+          exitCode: 0,
+          durationMs: 1,
+          timedOut: false,
+          truncated: false,
+          cancelled: false,
+          outputLimitExceeded: false,
+        }
+      },
+    }
+    await call(
+      tool({ scripts: { test: 'vitest run' } }),
+      { cwd: ws.root, command: ['npm', 'run', 'test'] },
+      ctx as never,
+    )
+    expect(seen).toEqual([250])
+  })
+
   it('policyCommand 缺省为 npm test，filter 也参与判定', () => {
     const built = tool({}).policyCommand?.({ cwd: ws.root })
     expect(built).toMatchObject({ executable: 'npm', args: ['test'], networkProfile: 'none' })
@@ -776,6 +809,12 @@ describe('discoverChecks · 包管理器与容错', () => {
     ])
     expect(discoverChecks({ scripts, packageManager: 'bun@1' })[0]?.command).toEqual([
       'bun',
+      'run',
+      'test',
+    ])
+    // 声明 npm 时也走声明分支，不能误选成其他 runner
+    expect(discoverChecks({ scripts, packageManager: 'npm@10.0.0' })[0]?.command).toEqual([
+      'npm',
       'run',
       'test',
     ])

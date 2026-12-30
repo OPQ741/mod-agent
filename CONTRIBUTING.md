@@ -46,6 +46,7 @@ pnpm run build
 
 - **pre-commit**：对暂存文件跑 `eslint --fix`、`prettier --write`、`markdownlint-cli2 --fix` 与文档链接校验。
 - **commit-msg**：commitlint 校验提交信息符合 Conventional Commits。
+- **pre-push**：推送前运行 `pnpm run lint` 与 `pnpm run verify`（类型检查 + 全量测试），校验整个项目。
 
 禁止用 `--no-verify` 绕过钩子；紧急场景在 PR 描述里说明原因由维护者裁定。
 
