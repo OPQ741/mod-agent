@@ -5,7 +5,7 @@
 ## 环境要求
 
 - Node.js >= 22（`.nvmrc` 与 `package.json` 的 `engines` 为准）
-- pnpm >= 10
+- pnpm >= 12
 
 ## 本地开发
 

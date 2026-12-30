@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 /**
- * 校验 docs/ 下 Markdown 文档的页内/跨页锚点链接。
+ * 校验 docs/ 下 Markdown 文档的页内/跨页锚点链接与本地图片路径。
  *
  * 为什么需要这个脚本：
  * VitePress 没有使用 GitHub 的 heading slug 算法，而是自带 slugify
  * （数字开头加下划线、标点转横线、NFKD 归一化），markdownlint 的 MD051
  * 会误报这些链接。本脚本按 VitePress 1.x 的真实 slug 规则计算锚点，
- * 校验「#fragment」「./xxx.md#fragment」「/xxx#fragment」三类链接。
+ * 校验「#fragment」「./xxx.md#fragment」「/xxx#fragment」三类链接；
+ * 同时检查 Markdown 图片引用的本地文件是否存在（VitePress 构建不校验 public/ 路径）。
  *
  * 用法：node scripts/verify/verify-doc-links.ts
  * 退出码：存在失效链接时为 1。
@@ -116,6 +117,48 @@ interface DocLink {
 }
 
 const LINK_RE = /(?<!!)\[(?<text>[^\]]*)\]\(<?(?<url>[^)>\s]+)(?:\s+["'][^"']*["'])?>?\)/g
+const IMAGE_RE = /!\[(?<alt>[^\]]*)\]\(<?(?<url>[^)>\s]+)(?:\s+["'][^"']*["'])?>?\)/g
+
+/** 待校验的本地图片条目。 */
+interface DocImage {
+  line: number
+  url: string
+  alt: string
+}
+
+/** 提取文件中引用的图片（排除代码块、行内代码） */
+function collectImages(lines: readonly string[]): DocImage[] {
+  const images: DocImage[] = []
+  let inFence = false
+  let fenceMarker = ''
+
+  lines.forEach((line: string, idx: number) => {
+    const fenceMatch = /^(\s*)(`{3,}|~{3,})/.exec(line)
+    if (fenceMatch) {
+      const marker = (fenceMatch[2] ?? '')[0] ?? ''
+      if (!inFence) {
+        inFence = true
+        fenceMarker = marker
+      } else if (marker === fenceMarker) {
+        inFence = false
+        fenceMarker = ''
+      }
+      return
+    }
+    if (inFence) return
+
+    const content = stripInlineCode(line)
+    let m: RegExpExecArray | null
+    while ((m = IMAGE_RE.exec(content)) !== null) {
+      images.push({
+        line: idx + 1,
+        url: m.groups?.['url'] ?? '',
+        alt: m.groups?.['alt'] ?? '',
+      })
+    }
+  })
+  return images
+}
 
 /** 提取文件中需要校验的链接（排除代码块、行内代码、外部协议） */
 function collectLinks(lines: readonly string[]): DocLink[] {
@@ -184,6 +227,23 @@ function resolvePage(base: string, fromFile: string): string | null {
   return candidates.find((p) => existsSync(p) && statSync(p).isFile()) ?? null
 }
 
+// 本地图片：VitePress 里 `/foo.png` 指向 docs/public/foo.png（也兼容站点根下其它文件），
+// 相对路径按当前文档所在目录解析；URL 解码后再落盘检查。
+function resolveLocalImage(url: string, fromFile: string): string | null {
+  const cleanRaw = (url.split('#')[0] ?? '').split('?')[0] ?? ''
+  if (!cleanRaw) return null
+  let clean = cleanRaw
+  try {
+    clean = decodeURIComponent(cleanRaw)
+  } catch {
+    // 非法转义保持原样，交给存在性检查报错
+  }
+  const candidates = clean.startsWith('/')
+    ? [join(docsRoot, 'public', clean.slice(1)), join(docsRoot, clean.slice(1))]
+    : [resolve(dirname(fromFile), clean)]
+  return candidates.find((p) => existsSync(p) && statSync(p).isFile()) ?? null
+}
+
 // ---- 主流程 ----
 const files = walkMd(docsRoot)
 const slugCache = new Map<string, Set<string>>()
@@ -201,6 +261,13 @@ const EXTERNAL = /^(https?:|mailto:|tel:|vscode:|#$)/
 for (const file of files) {
   const rel = file.replace(docsRoot, 'docs').replace(/\\/g, '/')
   const lines = readFileSync(file, 'utf8').split(/\r?\n/)
+  for (const image of collectImages(lines)) {
+    if (EXTERNAL.test(image.url) || /^data:/i.test(image.url)) continue
+    if (!resolveLocalImage(image.url, file)) {
+      errors.push(`${rel}:${image.line} 本地图片不存在 ${image.url}（![${image.alt}]）`)
+    }
+  }
+
   for (const link of collectLinks(lines)) {
     const rawUrl = link.url
     if (EXTERNAL.test(rawUrl)) continue

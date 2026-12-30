@@ -144,7 +144,7 @@ flowchart LR
 | -------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `build.ts`                                               | `pnpm run build` / `build:watch` / `build:types` / `build:all`            | 打包或类型展平坏了；末尾另有 5 条自检                                                |
 | `check-bundle-size.ts`                                   | CI `build` job                                                            | 产物 gzip 体积超预算（先查 external 与新增依赖）                                     |
-| `verify/verify-doc-links.ts`                             | `pnpm run lint:links`、pre-commit 的 `*.md`                               | 文档页内 / 跨页锚点失效（按 VitePress slug 规则）                                    |
+| `verify/verify-doc-links.ts`                             | `pnpm run lint:links`、pre-commit 的 `*.md`                               | 文档页内 / 跨页锚点或本地图片路径失效（按 VitePress slug 规则）                      |
 | `verify/verify-ai-config.ts`                             | `pnpm run lint:ai`                                                        | AI 入口被复制正文、`.claude/skills` 与 `.agents/skills` 不一致、入口文件里的命令失效 |
 | `verify/verify-tsconfig-guard.ts`                        | `pnpm run lint:tsconfig`                                                  | 严格档位被改小，或有源文件没进编译列表                                               |
 | `verify/verify-type-escapes.ts`                          | `pnpm run lint:types`                                                     | 出现 `@ts-ignore` / `@ts-nocheck` / `src/` 里的 `any` 逃逸                           |
@@ -178,8 +178,8 @@ flowchart LR
 | `scripts/repo/verify-repo-docs.ts`          | 193    |
 | `scripts/verify/pty-tee.ts`                 | 41     |
 | `scripts/verify/verify-ai-config.ts`        | 230    |
-| `scripts/verify/verify-doc-links.ts`        | 213    |
-| `scripts/verify/verify-package-contract.ts` | 156    |
+| `scripts/verify/verify-doc-links.ts`        | 274    |
+| `scripts/verify/verify-package-contract.ts` | 164    |
 | `scripts/verify/verify-package-manager.ts`  | 75     |
 | `scripts/verify/verify-tsconfig-guard.ts`   | 124    |
 | `scripts/verify/verify-tui-pty.ts`          | 842    |
@@ -224,7 +224,7 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 
 ## 6. `docs/` 文档集
 
-文档集与配套计数由脚本生成（`public/` 放 logo、favicon、`llms.txt` 与社交预览图）：
+文档集与配套计数由脚本生成（`public/` 放 logo、favicon、`llms.txt` 与社交预览图；`social-preview.png` 用于 `og:image`，同目录 `social-preview.svg` 保留为设计源文件，不参与线上引用）：
 
 <!-- repo-stats:begin name="docs-inventory" -->
 

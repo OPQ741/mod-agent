@@ -63,7 +63,7 @@ pnpm run build:all   # 两者都跑；CI 与 prepack 用这条
 ## 环境要求
 
 - Node.js >= 22.18.0（以 `package.json` 的 `engines.node` 为准；`.nvmrc` 固定 Node.js 22 主版本）
-- pnpm >= 10
+- pnpm >= 12
 
 ## 文档站
 

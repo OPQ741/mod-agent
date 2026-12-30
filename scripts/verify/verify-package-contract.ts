@@ -131,13 +131,21 @@ if (existsSync(join(root, 'dist'))) {
 // ---- 5. 包管理器契约：唯一 pnpm ----
 // 这些字段决定"别人拿什么装依赖"。写错不会让本地测试变红，但会让 CI 用
 // --frozen-lockfile 装出一棵没被 review 过的树，或者让协作者多出一份锁文件。
+const pmMatch =
+  typeof pkg.packageManager === 'string' ? /^pnpm@(\d+)\.\d+\.\d+/.exec(pkg.packageManager) : null
 check(
-  typeof pkg.packageManager === 'string' && /^pnpm@\d+\.\d+\.\d+/.test(pkg.packageManager),
+  pmMatch !== null,
   `packageManager 为 ${String(pkg.packageManager)}，期望 pnpm@<semver>：Corepack 与 CI 都靠它`,
 )
 check(
   typeof pkg.engines?.pnpm === 'string',
   'engines.pnpm 必须声明（npm / yarn 装依赖时会读到这条提示，属 warns 级，硬拦截靠 preinstall 守卫）',
+)
+const enginesPnpmMin =
+  typeof pkg.engines?.pnpm === 'string' ? /^>=\s*(\d+)/.exec(pkg.engines.pnpm) : null
+check(
+  pmMatch !== null && enginesPnpmMin?.[1] === pmMatch[1],
+  `engines.pnpm 为 ${String(pkg.engines?.pnpm)}，主版本应与 packageManager（${String(pkg.packageManager)}）一致`,
 )
 check(
   scripts.preinstall === 'node scripts/verify/verify-package-manager.ts',

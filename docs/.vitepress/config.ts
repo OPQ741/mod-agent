@@ -15,6 +15,7 @@ export default defineConfig({
   description: 'AI Coding Agent 设计文档',
   lang: 'zh-CN',
   lastUpdated: true,
+  sitemap: { hostname: `${siteUrl}/` },
   markdown: {
     config(md) {
       const defaultFence = md.renderer.rules.fence
@@ -40,8 +41,6 @@ export default defineConfig({
     // 选 PNG 而非同目录的 SVG：X / Facebook / LinkedIn / Slack / 微信等抓取器不支持 SVG 作为 og:image。
     ['meta', { property: 'og:type', content: 'website' }],
     ['meta', { property: 'og:site_name', content: 'mod-agent' }],
-    ['meta', { property: 'og:title', content: 'mod-agent' }],
-    ['meta', { property: 'og:description', content: 'AI Coding Agent 设计文档' }],
     ['meta', { property: 'og:locale', content: 'zh_CN' }],
     ['meta', { property: 'og:image', content: socialPreviewUrl }],
     ['meta', { property: 'og:image:type', content: 'image/png' }],
@@ -49,10 +48,24 @@ export default defineConfig({
     ['meta', { property: 'og:image:height', content: '600' }],
     ['meta', { property: 'og:image:alt', content: 'mod-agent — AI Coding Agent CLI' }],
     ['meta', { name: 'twitter:card', content: 'summary_large_image' }],
-    ['meta', { name: 'twitter:title', content: 'mod-agent' }],
-    ['meta', { name: 'twitter:description', content: 'AI Coding Agent 设计文档' }],
     ['meta', { name: 'twitter:image', content: socialPreviewUrl }],
   ],
+  transformHead({ pageData }) {
+    const title = pageData.title ? `${pageData.title} | mod-agent` : 'mod-agent'
+    const description = pageData.description || 'AI Coding Agent 设计文档'
+    const cleanPath = pageData.relativePath
+      .replace(/(^|\/)index\.md$/, '$1')
+      .replace(/\.md$/, '.html')
+    const url = `${siteUrl}/${cleanPath}`
+    return [
+      ['link', { rel: 'canonical', href: url }],
+      ['meta', { property: 'og:title', content: title }],
+      ['meta', { property: 'og:description', content: description }],
+      ['meta', { property: 'og:url', content: url }],
+      ['meta', { name: 'twitter:title', content: title }],
+      ['meta', { name: 'twitter:description', content: description }],
+    ]
+  },
   themeConfig: {
     logo: '/logo.svg',
     search: { provider: 'local' },
