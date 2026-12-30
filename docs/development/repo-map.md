@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> 仓库 460 个受版本控制的文件，`src/` 179 个 TS 文件。
+> 仓库 461 个受版本控制的文件，`src/` 179 个 TS 文件。
 > <!-- repo-stats:end -->
 
 这份文档回答三个问题：仓库里每个位置是什么、谁在消费它、改它要跑什么校验。
@@ -82,14 +82,14 @@ flowchart LR
 
 <!-- repo-stats:begin name="root-sizes" -->
 
-| 路径                 | 实际数量                                   |
-| -------------------- | ------------------------------------------ |
-| `src/`               | 179 个 TS 文件                             |
-| `tests/`             | 99 个测试文件（另有 2 个 fixture）         |
-| `evals/cases/`       | 39 个端到端场景                            |
-| `docs/`              | 31 篇正文 · 0 份档案 · 5 个 `public/` 文件 |
-| `scripts/`           | 20 个 `.ts` 脚本                           |
-| `.github/workflows/` | 12 个 workflow                             |
+| 路径                 | 实际数量                           |
+| -------------------- | ---------------------------------- |
+| `src/`               | 179 个 TS 文件                     |
+| `tests/`             | 99 个测试文件（另有 2 个 fixture） |
+| `evals/cases/`       | 39 个端到端场景                    |
+| `docs/`              | 31 篇正文 · 5 个 `public/` 文件    |
+| `scripts/`           | 20 个 `.ts` 脚本                   |
+| `.github/workflows/` | 12 个 workflow                     |
 
 <!-- repo-stats:end -->
 
@@ -172,10 +172,10 @@ flowchart LR
 | `scripts/eslint/boundaries.ts`              | 189    |
 | `scripts/lib/term.ts`                       | 48     |
 | `scripts/repo/generate-codebase-map.ts`     | 92     |
-| `scripts/repo/generate-repo-map.ts`         | 78     |
+| `scripts/repo/generate-repo-map.ts`         | 75     |
 | `scripts/repo/markdown-blocks.ts`           | 124    |
-| `scripts/repo/scan-repository.ts`           | 304    |
-| `scripts/repo/verify-repo-docs.ts`          | 194    |
+| `scripts/repo/scan-repository.ts`           | 301    |
+| `scripts/repo/verify-repo-docs.ts`          | 193    |
 | `scripts/verify/pty-tee.ts`                 | 41     |
 | `scripts/verify/verify-ai-config.ts`        | 230    |
 | `scripts/verify/verify-doc-links.ts`        | 213    |
@@ -228,7 +228,7 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 
 <!-- repo-stats:begin name="docs-inventory" -->
 
-`docs/**/*.md` 正文 31 篇 · `docs/audit/*.md` 档案 0 份 · `docs/public/` 文件 5 个。
+`docs/**/*.md` 正文 31 篇 · `docs/public/` 文件 5 个。
 <!-- repo-stats:end -->
 
 `docs/` 只有一层站点正文：`docs/` 下的 `guide/`、`concepts/`、`development/`、`reference/` 与根下 4 篇（`docs/index.md`、`docs/research.md`、`docs/security.md`、`docs/roadmap.md`）随代码同步维护，进 sidebar、`index.md` 导航表与 `llms.txt`。早先的评审与 ADR 档案已移出仓库，只保留在 git 历史里。
