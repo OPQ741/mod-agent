@@ -105,7 +105,10 @@ function asTaskMode(value: string): TaskMode {
     : 'edit'
 }
 
-function paintSummaryLine(line: FinalSummaryLine, palette: Palette): string {
+function paintSummaryLine(line: FinalSummaryLine, palette: Palette, quiet = false): string {
+  // 全屏对话里正文才是主角：收尾摘要整体压暗（错误 / 警告仍保留强调），
+  // 避免“完成 · tokens · 耗时”这类脚注抢走助手回复的视觉重心。
+  if (quiet && !line.error) return palette.dim(line.text)
   switch (line.tone) {
     case 'success':
       return palette.success(line.text)
@@ -130,6 +133,7 @@ function buildFinalSummary(
   palette: Palette,
   mode: string,
   symbols: Symbols,
+  quiet = false,
 ): Array<{ text: string; error: boolean }> {
   const state = {
     ...initialPresentationState(info.taskId ?? ''),
@@ -153,7 +157,11 @@ function buildFinalSummary(
   const finalItem = finalized.items.find((item) => item.kind === 'final')
   if (!finalItem || finalItem.kind !== 'final') return []
   return renderFinalSummaryLines(finalItem.view).map((line) => ({
-    text: paintSummaryLine({ ...line, text: localizeDisplaySymbols(line.text, symbols) }, palette),
+    text: paintSummaryLine(
+      { ...line, text: localizeDisplaySymbols(line.text, symbols) },
+      palette,
+      quiet,
+    ),
     error: line.error,
   }))
 }
@@ -188,6 +196,8 @@ interface LogLine {
   kind: 'log'
   text: string
   tone: 'normal' | 'warn'
+  /** 由 TUI 自己上色的可信文本（终态摘要）；渲染时保留 SGR，不走 fit() 去色。 */
+  rich?: boolean
 }
 
 interface TuiMessage {
@@ -1409,10 +1419,11 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   const scheduleHeartbeat = (): void => {
     clearHeartbeat()
     if (!animate || closed || spinnerHeartbeatMs <= 0) return
+    // 心跳只负责驱动整帧重绘，让顶部/底部 spinner 的耗时持续刷新；
+    // 不再往对话区追加“⋯ 等待模型响应 · 已等待 10.0s”这类事后残留的日志行。
     spinnerHeartbeatTimer = setInterval(() => {
       if (!spinnerActive || closed) return
-      const elapsed = (Date.now() - spinnerStartedAt) / 1000
-      append(`⋯ ${spinnerLabel} · 已等待 ${formatElapsed(elapsed)}\n`, 'normal')
+      schedule()
     }, spinnerHeartbeatMs)
     spinnerHeartbeatTimer.unref?.()
   }
@@ -1558,7 +1569,7 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     return parts.join(' · ')
   }
 
-  const append = (text: string, tone: LogLine['tone']): void => {
+  const append = (text: string, tone: LogLine['tone'], rich = false): void => {
     const clean = text.replace(/\r/g, '')
     const parts = clean.split('\n')
     const endsWithNewline = clean.endsWith('\n')
@@ -1579,7 +1590,11 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       if (isFirst && lineOpen && previous?.kind === 'log' && previous.tone === tone) {
         previous.text = bounded
       } else {
-        entries.push({ kind: 'log', text: bounded, tone })
+        entries.push(
+          rich
+            ? { kind: 'log', text: bounded, tone, rich: true }
+            : { kind: 'log', text: bounded, tone },
+        )
       }
     }
 
@@ -1954,17 +1969,27 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
     const headerLines: string[] = []
     if (showLogo) {
       for (const line of logoLines) headerLines.push(palette.logo(fit(line, columns)))
-      const dot = palette.dim(' · ')
-      const metaLine = splashInfo
-        ? `${palette.dim(` v${splashInfo.version}`)} ${palette.dim('|')} model: ${palette.accent(splashInfo.model)}${dot}${palette.warn(splashInfo.mode)}${dot}${statusText}`
-        : ` model: ${palette.accent('默认模型')}${dot}${palette.warn(mode)}${dot}${statusText}`
-      headerLines.push(fitAnsi(metaLine, columns))
+      const sep = palette.dim(' · ')
+      const brand = splashInfo
+        ? `${palette.brand('mod-agent')} ${palette.dim(`v${splashInfo.version}`)}`
+        : palette.brand('mod-agent')
+      const modelName = splashInfo?.model ?? '默认模型'
+      const modeName = splashInfo?.mode ?? mode
+      const workspacePath = splashInfo?.workspace ?? options.workspace
+      // 与滚动历史启动横幅保持同一套两行标题：第一行品牌 / 模型 / 模式，
+      // 第二行工作区 / 状态 / 输入提示；不把模型名写成标签式参数列表。
       headerLines.push(
-        palette.dim(
-          fit(
-            ` ${symbols.prompt} /help 查看命令 · /exit 退出 · Ctrl-C 中断 · Ctrl-U 清空输入`,
-            columns,
-          ),
+        fitAnsi(
+          ` ${symbols.model} ${brand}${sep}${palette.accent(modelName)}${sep}${palette.warn(modeName)}`,
+          columns,
+        ),
+      )
+      headerLines.push(
+        fitAnsi(
+          ` ${symbols.folder} ${palette.path(workspacePath)}${sep}${statusText}${sep}${palette.dim(
+            '输入任务开始，/help 查看命令',
+          )}`,
+          columns,
         ),
       )
     } else {
@@ -2002,17 +2027,26 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           lines.push({ text: ` ${lead}${line}`, rich: false, band: true })
         })
       } else if (entry.kind === 'message' && entry.role === 'assistant') {
-        // 助手正文无前缀、直接按 Markdown 渲染；流式输出时行尾跟一个光标提示。
+        // 助手正文：首行用与用户提示符呼应的实心圆点 + 强调色，续行缩进对齐，
+        // 让回复在灰色用户消息带与弱化脚注之间一眼可辨；正文仍按 Markdown 渲染。
         const source = entry.status === 'streaming' ? `${entry.text}${symbols.cursor}` : entry.text
+        const marker = `${palette.accent(symbols.assistant)} `
+        let first = true
         renderMarkdown(source, palette, symbols).forEach((line) => {
-          for (const wrapped of wrapAnsi(line, columns)) {
-            lines.push({ text: wrapped, rich: true, band: false })
+          for (const wrapped of wrapAnsi(line, Math.max(4, columns - 2))) {
+            const prefix = first ? marker : '  '
+            first = false
+            lines.push({ text: `${prefix}${wrapped}`, rich: true, band: false })
           }
         })
       } else {
         const text = entry.text
-        for (const wrapped of wrapPlain(text.length === 0 ? ' ' : text, columns)) {
-          lines.push({ text: wrapped, rich: false, band: false })
+        const logRich = entry.kind === 'log' && entry.rich === true
+        const wrappedLines = logRich
+          ? wrapAnsi(text.length === 0 ? ' ' : text, columns)
+          : wrapPlain(text.length === 0 ? ' ' : text, columns)
+        for (const wrapped of wrappedLines) {
+          lines.push({ text: wrapped, rich: logRich, band: false })
         }
       }
       for (
@@ -2364,8 +2398,8 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       stopSpinner()
       // 终态收起任务看板：不留着过期的 “Working · 2m52s” 挂在输入框上方。
       board = createTaskBoard()
-      for (const entry of buildFinalSummary(info, board, palette, mode, symbols)) {
-        append(`${entry.text}\n`, entry.error ? 'warn' : 'normal')
+      for (const entry of buildFinalSummary(info, board, palette, mode, symbols, true)) {
+        append(`${entry.text}\n`, entry.error ? 'warn' : 'normal', true)
       }
       schedule()
     },

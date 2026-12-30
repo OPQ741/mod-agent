@@ -18,6 +18,8 @@ import { ASCII_LOGO, UNICODE_LOGO } from '../../src/cli/ui/logo'
 import type { CliSession } from '../../src/cli/session'
 import { AppError } from '../../src/shared/errors'
 
+const ESC = String.fromCharCode(0x1b)
+
 describe('cli/tui', () => {
   it('默认滚动历史界面保留终端输出、展示工具生命周期且不切换备用屏幕', () => {
     const base = createMemoryIo({ isTty: true })
@@ -479,8 +481,7 @@ describe('cli/tui', () => {
     expect(raw).toContain('╭───')
     expect(raw).toContain('╰───')
     expect(raw).toContain('│ 允许执行? [1/2/3]')
-    // eslint-disable-next-line no-control-regex
-    expect(raw).toMatch(/\x1b\[\d+;\d+H\x1b\[\?25h/)
+    expect(new RegExp(`${ESC}\\[\\d+;\\d+H${ESC}\\[\\?25h`).test(raw)).toBe(true)
     // 常驻底栏：帮助与快捷键。
     expect(stripAnsi(raw)).toContain('/help 命令 · Ctrl-C 中断')
     expect(raw).toContain('\x1b[?1049l')
@@ -612,14 +613,14 @@ describe('cli/tui', () => {
     tui.close()
 
     const raw = base.stdoutText()
-    // eslint-disable-next-line no-control-regex
-    expect(raw).toMatch(/\r\x1b\[\d+A\x1b\[J/)
+    expect(new RegExp(`\\r${ESC}\\[\\d+A${ESC}\\[J`).test(raw)).toBe(true)
     expect(raw).toContain('AI 回复')
     // 同一段助手回复只出现一次标题，不因半行刷新反复打印。
     expect(raw.match(/AI 回复/g)).toHaveLength(1)
     // 每次原位刷新的半行都已折到终端列宽内，不再依赖终端自动折行。
-    // eslint-disable-next-line no-control-regex
-    const partialRows = [...raw.matchAll(/\r\x1b\[2K([^\r\n]*)/g)].map((match) => match[1] ?? '')
+    const partialRows = [...raw.matchAll(new RegExp(`\\r${ESC}\\[2K([^\\r\\n]*)`, 'g'))].map(
+      (match) => match[1] ?? '',
+    )
     expect(partialRows.length).toBeGreaterThan(0)
     for (const row of partialRows) expect(displayWidth(row)).toBeLessThanOrEqual(24)
     expect(stripAnsi(raw)).toContain('下一段正常回复')
@@ -1769,22 +1770,22 @@ describe('cli/tui · 全屏收尾摘要', () => {
       const raw = base.stdoutText()
       const plain = stripAnsi(raw)
       expect(plain).toContain(UNICODE_LOGO[0] ?? '')
-      expect(plain).toContain('v1.2.3 | model: claude-sonnet-4-5 · plan · ✓ 就绪')
-      expect(plain).toContain('/help 查看命令 · /exit 退出 · Ctrl-C 中断 · Ctrl-U 清空输入')
+      expect(plain).toContain('mod-agent v1.2.3 · claude-sonnet-4-5 · plan')
+      expect(plain).toContain('📁 /w · ✓ 就绪 · 输入任务开始，/help 查看命令')
       expect(plain).toContain('╭')
       expect(plain).toContain('╰')
       expect(plain).toContain('│ ❯')
       expect(plain).toContain('CPU 12% · 内存 48% · /help 命令 · Ctrl-C 中断')
-      // 用户输入整行带背景色，AI 回复无前缀、保持普通背景并带流式光标。
+      // 用户输入整行带背景色；AI 回复用与提示符呼应的实心圆点开头，并带流式光标。
       expect(plain).toContain('❯ hello world')
-      expect(raw).toMatch(
-        // eslint-disable-next-line no-control-regex
-        /\x1b\[(?:40|48;5;\d+|48;2;[\d;]+)m(?:\x1b\[[0-9;]*m)*[^\r\n]*hello world/,
-      )
-      expect(plain).toMatch(/AI answer[▏|]/)
+      expect(
+        new RegExp(
+          `${ESC}\\[(?:40|48;5;\\d+|48;2;[\\d;]+)m(?:${ESC}\\[[0-9;]*m)*[^\\r\\n]*hello world`,
+        ).test(raw),
+      ).toBe(true)
+      expect(plain).toMatch(/● AI answer[▏|]/)
       // 读输入时定位到框内提示符末尾并显示光标。
-      // eslint-disable-next-line no-control-regex
-      expect(raw).toMatch(/\x1b\[\d+;\d+H\x1b\[\?25h/)
+      expect(new RegExp(`${ESC}\\[\\d+;\\d+H${ESC}\\[\\?25h`).test(raw)).toBe(true)
     } finally {
       if (previousForce === undefined) delete process.env.FORCE_COLOR
       else process.env.FORCE_COLOR = previousForce
@@ -1876,10 +1877,8 @@ describe('cli/tui · 全屏收尾摘要', () => {
     // 整帧绘制期间关闭自动折行（避免 Windows 控制台在最后一行写满时滚屏），写完后恢复。
     const frames = raw.split('\x1b[?7l\x1b[H').slice(1)
     expect(frames.length).toBeGreaterThan(0)
-    // eslint-disable-next-line no-control-regex
-    expect(raw.match(/\x1b\[\?7l\x1b\[H/g)?.length).toBe(frames.length)
-    // eslint-disable-next-line no-control-regex
-    expect(raw.match(/\x1b\[\?7h/g)?.length ?? 0).toBeGreaterThanOrEqual(frames.length)
+    expect(raw.split('\x1b[?7l\x1b[H').length - 1).toBe(frames.length)
+    expect(raw.split('\x1b[?7h').length - 1).toBeGreaterThanOrEqual(frames.length)
     const plain = stripAnsi(raw)
     expect(plain).not.toContain('task status')
     expect(plain).not.toContain('model request')
@@ -1896,6 +1895,89 @@ describe('cli/tui · 全屏收尾摘要', () => {
       const line = lastLines[lineIndex] ?? ''
       expect(line.trim()).toBe('')
       expect(displayWidth(line)).toBe(100)
+    }
+  })
+
+  it('全屏等待心跳只刷新整帧，不再把“已等待”日志留在对话区', async () => {
+    const base = createMemoryIo({ isTty: true })
+    const tui = createTuiIo(base, {
+      workspace: '/w',
+      mode: 'plan',
+      columns: 100,
+      rows: 30,
+      attachResize: false,
+      animate: true,
+      spinnerDelayMs: 1,
+      spinnerHeartbeatMs: 20,
+      systemLoad: () => ({ cpuPercent: 5, memoryPercent: 30 }),
+    })
+    tui.event({
+      eventId: 'm1',
+      taskId: 'task_1',
+      type: 'model.requested',
+      timestamp: '2026-11-30T00:00:00.000Z',
+      payload: { turn: 1, model: 'claude-sonnet-4-5', messages: 1, tools: 3, streaming: true },
+    } as never)
+    await new Promise((resolve) => setTimeout(resolve, 110))
+    const waitingFrames = base.stdoutText().split('\x1b[?7l\x1b[H').slice(1)
+    const waitingFrame = stripAnsi(waitingFrames[waitingFrames.length - 1] ?? '')
+    expect(waitingFrame).toContain('等待模型响应')
+    expect(waitingFrame.split('等待模型响应')).toHaveLength(2)
+
+    tui.final?.({ exitCode: 0, durationMs: 20, outcome: { changedFiles: [] } } as never)
+    await new Promise((resolve) => setTimeout(resolve, 70))
+    tui.close()
+
+    const raw = base.stdoutText()
+    expect(raw).not.toContain('已等待')
+    expect(raw).not.toContain('⋯')
+    const frames = raw.split('\x1b[?7l\x1b[H').slice(1)
+    const finalFrame = stripAnsi(frames[frames.length - 1] ?? '')
+    expect(finalFrame).not.toContain('等待模型响应')
+    expect(finalFrame).toContain('✓ 完成')
+  })
+
+  it('全屏收尾摘要整体弱化为暗色，不抢助手正文的视觉重心', async () => {
+    const previousForce = process.env.FORCE_COLOR
+    const previousNoColor = process.env.NO_COLOR
+    delete process.env.NO_COLOR
+    process.env.FORCE_COLOR = '1'
+    try {
+      const base = createMemoryIo({ isTty: true })
+      const tui = createTuiIo(base, {
+        workspace: '/w',
+        mode: 'plan',
+        columns: 100,
+        rows: 30,
+        attachResize: false,
+      })
+      tui.final?.({
+        exitCode: 0,
+        durationMs: 36_000,
+        outcome: { changedFiles: [] },
+        usage: {
+          rounds: 1,
+          toolCalls: 0,
+          inputTokens: 577,
+          outputTokens: 33,
+          costUsd: 0.1788,
+        },
+      } as never)
+      await new Promise((resolve) => setTimeout(resolve, 70))
+      tui.close()
+
+      const frames = base.stdoutText().split('\x1b[?7l\x1b[H').slice(1)
+      const finalRaw = frames[frames.length - 1] ?? ''
+      // 暗色 SGR（2m）包住未修改文件与完成脚注，不再用成功绿抢眼；错误 / 警告仍走原样强调。
+      expect(finalRaw).toContain('\x1b[2m未修改文件（plan 模式）\x1b[22m')
+      expect(finalRaw).toContain(
+        '\x1b[2m✓ 完成 · 模型调用 1 · 工具 0 · 输入 577 / 输出 33 tokens · $0.1788 · 36.0s\x1b[22m',
+      )
+    } finally {
+      if (previousForce === undefined) delete process.env.FORCE_COLOR
+      else process.env.FORCE_COLOR = previousForce
+      if (previousNoColor === undefined) delete process.env.NO_COLOR
+      else process.env.NO_COLOR = previousNoColor
     }
   })
 
@@ -1924,7 +2006,8 @@ describe('cli/tui · 全屏收尾摘要', () => {
     expect(plain).toContain('+')
     expect(plain).toContain('| >')
     expect(plain).not.toMatch(/[╭╮╰╯│─❯]/u)
-    expect(plain).toContain('model: claude-sonnet-4-5')
+    expect(plain).toContain('AI mod-agent v1.2.3 · claude-sonnet-4-5 · plan')
+    expect(plain).toContain('dir /w · + 就绪 · 输入任务开始，/help 查看命令')
   })
 
   it('小窗口不显示大 logo，退回单行标题，仍保留输入框与底栏', () => {

@@ -116,6 +116,8 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
           callback()
         },
       })
+      const inputRef = input as { ref?: () => void }
+      inputRef.ref?.()
       const iface = readline.createInterface({ input, output, terminal })
       rl = iface
       iface.on('close', () => {
@@ -138,6 +140,9 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
     isTTY?: boolean
     setRawMode?: (mode: boolean) => void
     resume?: () => void
+    pause?: () => void
+    ref?: () => void
+    unref?: () => void
     on?: (event: string, listener: (...args: unknown[]) => void) => unknown
     off?: (event: string, listener: (...args: unknown[]) => void) => unknown
     removeListener?: (event: string, listener: (...args: unknown[]) => void) => unknown
@@ -149,6 +154,7 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
     const stream = input as RawInput
     const canRaw = stream.isTTY === true && typeof stream.setRawMode === 'function'
     if (canRaw) stream.setRawMode?.(true)
+    stream.ref?.()
     stream.resume?.()
     readline.emitKeypressEvents(input)
     const listener = (...args: unknown[]): void => {
@@ -171,6 +177,9 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
       if (typeof stream.off === 'function') stream.off('keypress', listener)
       else stream.removeListener?.('keypress', listener)
       if (canRaw) stream.setRawMode?.(false)
+      // 这里只释放按键监听与 raw 模式，不 pause / unref：提示输入、忙碌期输入、
+      // 审批选择之间会反复释放再接管 stdin，若在释放时就 unref，Node 可能在
+      // 下一轮 ask 接管前的空档丢失唯一活引用而提前退出。真正退出统一走 close()。
       if (rawCleanup === cleanup) rawCleanup = undefined
     }
     rawCleanup = cleanup
@@ -305,6 +314,8 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
       // 不传 output，readline 不会回显输入；terminal:true 会把终端切到 raw 模式，
       // 避免终端驱动自己把字符打出来。
       writeOut(question)
+      const inputRef = input as { ref?: () => void }
+      inputRef.ref?.()
       const iface = readline.createInterface({ input, terminal: true })
       secretRl = iface
       return new Promise<string | null>((resolve) => {
@@ -333,9 +344,14 @@ export function createProcessIo(options: ProcessIoOptions = {}): CliIo {
       secretRl = undefined
       rl?.close()
       rl = undefined
-      // captureKeys 期间 stdin 被 resume；释放后如果不暂停，输入流会拖住 Node 事件循环，
-      // 导致全屏 TUI 收到 /exit 或 Ctrl-C 后进程不退出。
-      input.pause()
+      // captureKeys 期间 stdin 被 resume；释放后如果不暂停并 unref，input 句柄会拖住
+      // Node 事件循环，导致全屏 TUI 收到 /exit 或 Ctrl-C 后进程不退出。
+      const stream = input as {
+        pause?: () => void
+        unref?: () => void
+      }
+      stream.pause?.()
+      stream.unref?.()
     },
   }
 }
