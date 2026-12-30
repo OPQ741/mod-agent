@@ -95,12 +95,16 @@ export interface ScreenInput {
   load?: SystemLoad
 }
 
-function buildSelectLines(
-  screen: ScreenInput,
-  select: SelectSnapshot,
-  innerWidth: number,
-): string[] {
-  const { columns, symbols, palette } = screen
+export interface SelectLineStyle {
+  columns: number
+  symbols: Symbols
+  palette: Palette
+}
+
+/** 选择菜单的边框文本行（全屏输入框位置与滚动模式动态区共用同一套排版）。 */
+export function buildSelectMenuLines(style: SelectLineStyle, select: SelectSnapshot): string[] {
+  const { columns, symbols, palette } = style
+  const innerWidth = Math.max(4, columns - 4)
   const horizontal = symbols.boxHorizontal.repeat(Math.max(0, columns - 2))
   const border = (text: string): string => palette.dim(text)
   const middle = (body: string): string =>
@@ -222,7 +226,7 @@ export function buildScreenModel(screen: ScreenInput): ScreenModel {
   // ---- 输入区域：选择菜单抢占输入框位置 ----
   const innerWidth = Math.max(4, columns - 4)
   const selectLines = screen.input.select
-    ? buildSelectLines(screen, screen.input.select, innerWidth)
+    ? buildSelectMenuLines({ columns, symbols, palette }, screen.input.select)
     : undefined
   const inputLineCount = selectLines ? selectLines.length : 3
   const footerLineCount = 1

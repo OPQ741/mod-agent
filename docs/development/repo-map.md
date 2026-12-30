@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> 仓库 443 个受版本控制的文件，`src/` 173 个 TS 文件。
+> 仓库 464 个受版本控制的文件，`src/` 179 个 TS 文件。
 > <!-- repo-stats:end -->
 
 这份文档回答三个问题：仓库里每个位置是什么、谁在消费它、改它要跑什么校验。
@@ -84,11 +84,11 @@ flowchart LR
 
 | 路径                 | 实际数量                                   |
 | -------------------- | ------------------------------------------ |
-| `src/`               | 173 个 TS 文件                             |
-| `tests/`             | 97 个测试文件（另有 2 个 fixture）         |
+| `src/`               | 179 个 TS 文件                             |
+| `tests/`             | 99 个测试文件（另有 2 个 fixture）         |
 | `evals/cases/`       | 39 个端到端场景                            |
 | `docs/`              | 31 篇正文 · 2 份档案 · 5 个 `public/` 文件 |
-| `scripts/`           | 19 个 `.mjs` 脚本                          |
+| `scripts/`           | 21 个 `.mjs` 脚本                          |
 | `.github/workflows/` | 12 个 workflow                             |
 
 <!-- repo-stats:end -->
@@ -168,7 +168,7 @@ flowchart LR
 | `scripts/bench/bench-agent.mjs`              | 155    |
 | `scripts/bench/bench-search.mjs`             | 250    |
 | `scripts/bench/bench-tui.mjs`                | 94     |
-| `scripts/build.mjs`                          | 292    |
+| `scripts/build.mjs`                          | 295    |
 | `scripts/check-bundle-size.mjs`              | 71     |
 | `scripts/eslint/boundaries.mjs`              | 175    |
 | `scripts/lib/term.mjs`                       | 48     |
@@ -178,11 +178,13 @@ flowchart LR
 | `scripts/repo/pre-push-sync.mjs`             | 93     |
 | `scripts/repo/scan-repository.mjs`           | 251    |
 | `scripts/repo/verify-repo-docs.mjs`          | 187    |
+| `scripts/verify/pty-tee.mjs`                 | 34     |
 | `scripts/verify/verify-ai-config.mjs`        | 223    |
 | `scripts/verify/verify-doc-links.mjs`        | 201    |
 | `scripts/verify/verify-package-contract.mjs` | 135    |
 | `scripts/verify/verify-package-manager.mjs`  | 73     |
-| `scripts/verify/verify-tsconfig-guard.mjs`   | 119    |
+| `scripts/verify/verify-tsconfig-guard.mjs`   | 121    |
+| `scripts/verify/verify-tui-pty.mjs`          | 733    |
 | `scripts/verify/verify-type-escapes.mjs`     | 86     |
 
 <!-- repo-stats:end -->

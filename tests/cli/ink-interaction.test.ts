@@ -1,7 +1,7 @@
 import { PassThrough } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
 import { createMemoryIo, type CliIo, type CliSelectOption } from '../../src/cli/io'
-import { createTuiIo } from '../../src/cli/ui/tui'
+import { createScrollbackTuiIo, createTuiIo } from '../../src/cli/ui/tui'
 import { stripAnsi } from '../../src/cli/ui/text'
 import { createFakeStdin, delay, type FakeStdin } from './fake-stdin'
 
@@ -237,5 +237,100 @@ describe('createTuiIo（React Ink 全屏实现）交互', () => {
     expect(tui.getRunningStatus?.()).toContain('已运行')
     tui.setStatus('就绪')
     tui.close()
+  })
+})
+
+describe('createScrollbackTuiIo（React Ink 滚动历史实现）交互', () => {
+  function setupScrollback(): {
+    base: ReturnType<typeof createMemoryIo>
+    stdin: ReturnType<typeof createFakeStdin>
+    tui: ReturnType<typeof createScrollbackTuiIo>
+  } {
+    const base = createMemoryIo({ isTty: true })
+    const stdin = createFakeStdin()
+    const tui = createScrollbackTuiIo(base, {
+      workspace: '/w',
+      mode: 'edit',
+      columns: 100,
+      rows: 30,
+      attachResize: false,
+      stdin,
+    })
+    return { base, stdin, tui }
+  }
+
+  it('滚动模式读输入：Ink 输入行回显、用户输入进静态历史并支持上翻历史', async () => {
+    const { base, stdin, tui } = setupScrollback()
+    await delay(20)
+
+    const first = tui.ask('> ')
+    await delay(40)
+    expect(stripAnsi(base.stdoutText())).toContain('❯')
+    stdin.write('first task')
+    await delay(40)
+    stdin.write('\r')
+    await expect(first).resolves.toBe('first task')
+    await delay(50)
+    expect(stripAnsi(base.stdoutText())).toContain('❯ first task')
+
+    const second = tui.ask('> ')
+    await delay(40)
+    stdin.write(`${ESC}[A`)
+    await delay(40)
+    stdin.write('\r')
+    await expect(second).resolves.toBe('first task')
+    tui.close()
+  })
+
+  it('滚动模式选择菜单：↑/Enter 确认写入历史，Esc 取消', async () => {
+    const { base, stdin, tui } = setupScrollback()
+    await delay(20)
+
+    const pending = tui.select?.('允许执行命令?', SELECT_OPTIONS, 2)
+    await delay(60)
+    expect(stripAnsi(base.stdoutText())).toContain('❯ 3. 拒绝')
+    expect(stripAnsi(base.stdoutText())).toContain('允许执行命令?')
+    stdin.write(`${ESC}[A`)
+    await delay(50)
+    expect(stripAnsi(base.stdoutText())).toContain('❯ 2. 总是允许')
+    stdin.write('\r')
+    await expect(pending).resolves.toBe('2')
+    await delay(50)
+    expect(stripAnsi(base.stdoutText())).toContain('已选择 2 总是允许')
+
+    const cancelled = tui.select?.('取消测试?', SELECT_OPTIONS, 0)
+    await delay(50)
+    stdin.write(`${ESC}`)
+    await expect(cancelled).resolves.toBeNull()
+    await delay(50)
+    expect(stripAnsi(base.stdoutText())).toContain('已取消')
+    tui.close()
+  })
+
+  it('滚动模式普通提问提交后把提示与答案写入历史，Ctrl-C 结束等待', async () => {
+    const { base, stdin, tui } = setupScrollback()
+    await delay(20)
+
+    const answer = tui.ask('命名? ')
+    await delay(40)
+    stdin.write('demo')
+    await delay(30)
+    stdin.write('\r')
+    await expect(answer).resolves.toBe('demo')
+    await delay(50)
+    expect(stripAnsi(base.stdoutText())).toContain('命名? demo')
+
+    const onSigint = vi.fn()
+    process.once('SIGINT', onSigint)
+    try {
+      const pending = tui.ask('> ')
+      await delay(40)
+      stdin.write('\x03')
+      await expect(pending).resolves.toBeNull()
+      expect(onSigint).toHaveBeenCalledTimes(1)
+    } finally {
+      process.removeListener('SIGINT', onSigint)
+      tui.close()
+    }
   })
 })

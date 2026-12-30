@@ -1,18 +1,18 @@
 #!/usr/bin/env node
 /**
- * 真实 PTY 下的全屏 TUI 冒烟验证（可切换 mock / 真实大模型）。
+ * 真实 PTY 下的 TUI 冒烟验证（可切换 mock / 真实大模型）。
+ *
+ * 默认依次验证两种 Ink 界面：
+ * - fullscreen（默认备用屏）：整帧断言 logo、边框输入框、底栏与最终帧；
+ * - scrollback（`--scrollback` 主屏）：静态历史留在原生滚动缓冲，动态区刷新等待状态；
  *
  * 与内存 IO 单测不同，本脚本真的分配伪终端、以交互方式启动构建产物 CLI，
- * 逐字输入 prompt、等待模型回复、输入 /exit，并对应用实际写出的整帧做断言：
- * - 启动画面有大 logo、圆角输入框与底栏帮助 / 内存占用；
- * - 用户输入有背景带，助手回复以强调色圆点开头，不再是无标记正文；
- * - 等待模型期间的心跳只刷新状态，最终帧不残留 “已等待 / 等待模型响应” 日志行；
- * - 收尾摘要整体暗化，不抢助手正文视觉重心；
- * - /exit 能正常结束进程。
+ * 逐字输入 prompt、等待模型回复、输入 /exit，并对应用实际写出的整帧 / 输出做断言。
  *
  * 用法：
- *   pnpm run verify:tui-pty                  # 默认 mock 大模型（离线、无需 Key）
+ *   pnpm run verify:tui-pty                  # 默认 mock 大模型（离线、无需 Key），两种界面都跑
  *   pnpm run verify:tui-pty -- --llm real    # 用本机已配置的真实大模型（~/.mod 或环境变量）
+ *   pnpm run verify:tui-pty -- --screen scrollback
  *   node scripts/verify/verify-tui-pty.mjs --help
  *
  * PTY 后端（不新增仓库依赖）：
@@ -21,7 +21,7 @@
  *   MOD_AGENT_PTY_PYTHONPATH 指向额外模块目录（如 `pip install --target` 的结果）。
  *   缺少后端时默认明确跳过并退出 0；加 `--require-pty` 则视为失败（适合门禁）。
  *
- * 产物：artifacts/tui-pty/<target>/（report.json、final-frame.txt、app-stdout.tee、
+ * 产物：artifacts/tui-pty/<target>/<screen>/（report.json、final-frame.txt、app-stdout.tee、
  * pty-raw.txt、mock-requests.jsonl、workspace、home）。退出码：验证失败为 1。
  */
 import { spawn, spawnSync } from 'node:child_process'
@@ -56,14 +56,16 @@ const INK_FRAME_SUFFIX = '\x1b[?2026l'
 const LEGACY_FRAME_PREFIX = '\x1b[?7l\x1b[H'
 
 function helpText() {
-  return `真实 PTY 全屏 TUI 验证
+  return `真实 PTY TUI 验证（fullscreen / scrollback）
 
 选项：
-  --llm <mock|real>   使用本地 mock 大模型（默认）或本机配置的真实大模型
-  --timeout <ms>      等待模型完成 / 超时上限（默认 mock 30000，real 180000）
-  --require-pty       找不到 PTY 后端时判失败而不是跳过
-  --keep-tee          保留并打印 tee / 原始输出路径（产物本来就会落盘）
-  -h, --help          显示帮助
+  --llm <mock|real>       使用本地 mock 大模型（默认）或本机配置的真实大模型
+  --screen <all|fullscreen|scrollback>
+                          验证哪种界面（默认 all）
+  --timeout <ms>          等待模型完成 / 超时上限（默认 mock 30000，real 180000）
+  --require-pty           找不到 PTY 后端时判失败而不是跳过
+  --keep-tee              保留并打印 tee / 原始输出路径（产物本来就会落盘）
+  -h, --help              显示帮助
 
 环境变量：
   MOD_AGENT_PTY_PYTHONPATH  Windows 下额外的 Python 模块目录（pywinpty 所在处）
@@ -74,6 +76,7 @@ function parseCliArgs() {
   const parsed = parseArgs({
     options: {
       llm: { type: 'string', default: 'mock' },
+      screen: { type: 'string', default: 'all' },
       target: { type: 'string' },
       timeout: { type: 'string' },
       'require-pty': { type: 'boolean', default: false },
@@ -88,6 +91,10 @@ function parseCliArgs() {
   if (rawTarget !== 'mock' && rawTarget !== 'real') {
     throw new Error(`--llm 只能是 mock 或 real，收到 ${rawTarget}`)
   }
+  const screen = options.screen ?? 'all'
+  if (screen !== 'all' && screen !== 'fullscreen' && screen !== 'scrollback') {
+    throw new Error(`--screen 只能是 all / fullscreen / scrollback，收到 ${screen}`)
+  }
   const timeout =
     options.timeout === undefined
       ? rawTarget === 'real'
@@ -100,6 +107,7 @@ function parseCliArgs() {
   return {
     help: false,
     target: rawTarget,
+    screen,
     timeout,
     requirePty: options['require-pty'] === true,
     keepTee: options['keep-tee'] === true,
@@ -154,8 +162,8 @@ function basePtyEnv(caseDir, target, teeFile) {
   return env
 }
 
-function prepareCaseDir(target) {
-  const caseDir = path.join(artifactsRoot, target)
+function prepareCaseDir(target, screen) {
+  const caseDir = path.join(artifactsRoot, target, screen)
   fs.rmSync(caseDir, { recursive: true, force: true })
   const workspace = path.join(caseDir, 'workspace')
   const home = path.join(caseDir, 'home')
@@ -249,8 +257,9 @@ function writeMockConfig(workspace, home, baseUrl) {
   )
 }
 
-function buildCliArgs(target, workspace) {
+function buildCliArgs(target, workspace, screen) {
   const args = ['-C', workspace, '--trust-workspace', '--theme', 'default']
+  if (screen === 'scrollback') args.push('--scrollback')
   if (target === 'mock') {
     args.push('--mode', 'edit', '--permission-mode', 'acceptEdits')
   } else {
@@ -280,7 +289,8 @@ function buildSteps(target, timeout, prompt) {
       action: 'wait',
       name: '启动画面就绪',
       contains: ['输入任务开始', '/help 查看命令'],
-      timeoutMs: 20_000,
+      // Ink 依赖（es-toolkit/compat 等）在 Windows 冷启动时可能耗时 20–30s，留足余量。
+      timeoutMs: 60_000,
     },
     // 初始帧会先以占位符渲染一次，稍等片刻让 REPL 真正接管按键输入。
     { action: 'sleep', name: '等待输入接管', ms: 500 },
@@ -478,6 +488,77 @@ function chooseFinalFrame(frames, target) {
   return frames[frames.length - 1]
 }
 
+function validateScrollback({ teeFile, target, prompt }) {
+  const checks = []
+  const check = (name, condition, detail) => {
+    checks.push({ name, ok: Boolean(condition), ...(condition ? {} : { detail }) })
+  }
+  const teeText = fs.existsSync(teeFile) ? fs.readFileSync(teeFile, 'utf8') : ''
+  const plain = stripAnsi(teeText).replace(/\r\n/g, '\n')
+  const marker = '●'
+
+  check(
+    '未进入备用屏幕，保留终端原生滚动历史',
+    !teeText.includes('\x1b[?1049h') &&
+      !teeText.includes('\x1b[2J') &&
+      !teeText.includes('\x1b[3J'),
+    '滚动历史模式写了进入备用屏或全屏清屏序列',
+  )
+  check(
+    '启动横幅展示模型与模式信息',
+    plain.includes(`mod-agent v0.0.0 · ${MOCK_MODEL} · edit`) &&
+      plain.includes('输入任务开始，/help 查看命令') &&
+      plain.includes('✓ 就绪'),
+    '输出缺少模型 / 模式 / 输入提示 / 就绪状态',
+  )
+  check(
+    '用户输入行有提示符',
+    plain.includes(`❯ ${prompt}`) || plain.includes(`> ${prompt}`),
+    `输出找不到用户输入行「${prompt}」`,
+  )
+  check(
+    '用户输入行仍带背景带',
+    // eslint-disable-next-line no-control-regex
+    /\x1b\[(?:40|48;5;\d+|48;2;[\d;]+)m(?:\x1b\[[0-9;]*m)*[^\r\n]*❯/.test(teeText),
+    '用户输入行没有背景色 SGR',
+  )
+  if (target === 'mock') {
+    check(
+      '助手回复块保留强调圆点与完整正文',
+      plain.includes(`${marker} AI 回复`) && plain.includes('MOCK_TUI_REPLY'),
+      '输出找不到助手回复块标题或 MOCK_TUI_REPLY 正文',
+    )
+  } else {
+    check(
+      '助手回复块保留强调圆点',
+      plain.includes(`${marker} AI 回复`),
+      '输出找不到带强调圆点的助手回复块标题',
+    )
+  }
+  const completionAt = teeText.lastIndexOf('✓ 完成')
+  const summaryChunk =
+    completionAt >= 0 ? teeText.slice(Math.max(0, completionAt - 400), completionAt + 1) : ''
+  check(
+    '收尾摘要已弱化为暗色',
+    completionAt >= 0 && summaryChunk.includes('\x1b[2m'),
+    '完成摘要缺少暗色 SGR（2m）样式',
+  )
+  check(
+    '过程日志只留在动态区，不追加等待日志',
+    !plain.includes('已等待') && !plain.includes('⋯'),
+    '输出追加了等待日志 / 心跳行',
+  )
+  check(
+    '静态历史内容完整（保留动态刷新记录）',
+    plain.includes('MOCK_TUI_REPLY') && plain.length > 100,
+    '输出内容过短，可能未进入滚动历史 TUI',
+  )
+
+  const lines = plain.trimEnd().split('\n')
+  const finalPlain = lines.slice(-40).join('\n')
+  return { checks, frames: 0, finalFrame: undefined, finalPlain }
+}
+
 function validateFrames({ teeFile, target, prompt, ascii }) {
   const checks = []
   const check = (name, condition, detail) => {
@@ -580,107 +661,111 @@ async function main() {
     return 0
   }
 
-  const { caseDir, workspace, home } = prepareCaseDir(options.target)
-  const teeFile = path.join(caseDir, 'app-stdout.tee')
-  const env = basePtyEnv(caseDir, options.target, teeFile)
-  const prompt = options.target === 'mock' ? MOCK_PROMPT : REAL_PROMPT
-  const cliArgs = buildCliArgs(options.target, workspace)
-  const steps = buildSteps(options.target, options.timeout, prompt)
+  const screens = options.screen === 'all' ? ['fullscreen', 'scrollback'] : [options.screen]
   const backendLabel = backend.kind === 'posix-script' ? 'posix-script' : 'python-winpty'
-  console.log(
-    step(
-      `真实 PTY 验证：${options.target === 'mock' ? 'mock 大模型' : '真实大模型'} · ` +
-        `${backendLabel} · ${COLS}×${ROWS}`,
-    ),
-  )
+  const prompt = options.target === 'mock' ? MOCK_PROMPT : REAL_PROMPT
+  let allOk = true
 
-  let mock
-  let runResult
-  try {
-    if (options.target === 'mock') {
-      mock = startMockServer({
-        apiKey: MOCK_KEY,
-        workspace,
-        scenario: [{ text: MOCK_REPLY }],
-        logFile: path.join(caseDir, 'mock-requests.jsonl'),
-      })
-      const { url } = await mock.listen(0)
-      writeMockConfig(workspace, home, url)
+  for (const screen of screens) {
+    const { caseDir, workspace, home } = prepareCaseDir(options.target, screen)
+    const teeFile = path.join(caseDir, 'app-stdout.tee')
+    const env = basePtyEnv(caseDir, options.target, teeFile)
+    const cliArgs = buildCliArgs(options.target, workspace, screen)
+    const steps = buildSteps(options.target, options.timeout, prompt)
+    console.log(
+      step(
+        `真实 PTY 验证（${screen}）：${options.target === 'mock' ? 'mock 大模型' : '真实大模型'} · ` +
+          `${backendLabel} · ${COLS}×${ROWS}`,
+      ),
+    )
+
+    let mock
+    let runResult
+    try {
+      if (options.target === 'mock') {
+        mock = startMockServer({
+          apiKey: MOCK_KEY,
+          workspace,
+          scenario: [{ text: MOCK_REPLY }],
+          logFile: path.join(caseDir, 'mock-requests.jsonl'),
+        })
+        const { url } = await mock.listen(0)
+        writeMockConfig(workspace, home, url)
+      }
+      runResult =
+        backend.kind === 'posix-script'
+          ? await runPosixPty({ caseDir, workspace, env, cliArgs, steps })
+          : await runPythonPty({
+              caseDir,
+              workspace,
+              env,
+              cliArgs,
+              steps,
+              python: backend.python,
+            })
+    } finally {
+      if (mock) await mock.close()
     }
-    runResult =
-      backend.kind === 'posix-script'
-        ? await runPosixPty({ caseDir, workspace, env, cliArgs, steps })
-        : await runPythonPty({
-            caseDir,
-            workspace,
-            env,
-            cliArgs,
-            steps,
-            python: backend.python,
-          })
-  } finally {
-    if (mock) await mock.close()
-  }
 
-  const validation = validateFrames({
-    teeFile,
-    target: options.target,
-    prompt,
-    ascii: false,
-  })
-  const checks = validation.checks
-  const failedChecks = checks.filter((item) => !item.ok)
-  const overallOk = runResult.ok && failedChecks.length === 0
+    const validation =
+      screen === 'scrollback'
+        ? validateScrollback({ teeFile, target: options.target, prompt })
+        : validateFrames({ teeFile, target: options.target, prompt, ascii: false })
+    const checks = validation.checks
+    const failedChecks = checks.filter((item) => !item.ok)
+    const overallOk = runResult.ok && failedChecks.length === 0
+    allOk = allOk && overallOk
 
-  const report = {
-    target: options.target,
-    backend: backendLabel,
-    rows: ROWS,
-    cols: COLS,
-    prompt,
-    ok: overallOk,
-    run: runResult,
-    checks,
-    frames: validation.frames.length,
-    artifacts: {
-      report: path.join(caseDir, 'report.json'),
-      finalFrame: path.join(caseDir, 'final-frame.txt'),
-      appStdoutTee: teeFile,
-      ptyRaw: path.join(caseDir, 'pty-raw.txt'),
-    },
-  }
-  fs.mkdirSync(caseDir, { recursive: true })
-  fs.writeFileSync(
-    path.join(caseDir, 'report.json'),
-    `${JSON.stringify(report, null, 2)}\n`,
-    'utf8',
-  )
-  fs.writeFileSync(path.join(caseDir, 'final-frame.txt'), validation.finalPlain, 'utf8')
-
-  if (!runResult.ok) {
-    console.error(fail(`PTY 交互失败：${runResult.error}`))
-    for (const item of runResult.steps ?? []) {
-      if (!item.ok) console.error(fail(`  ${item.name}：${item.error}`))
+    const report = {
+      target: options.target,
+      screen,
+      backend: backendLabel,
+      rows: ROWS,
+      cols: COLS,
+      prompt,
+      ok: overallOk,
+      run: runResult,
+      checks,
+      frames: validation.frames.length,
+      artifacts: {
+        report: path.join(caseDir, 'report.json'),
+        finalFrame: path.join(caseDir, 'final-frame.txt'),
+        appStdoutTee: teeFile,
+        ptyRaw: path.join(caseDir, 'pty-raw.txt'),
+      },
     }
-  }
-  for (const item of checks) {
-    if (item.ok) console.log(ok(item.name))
-    else console.error(fail(`${item.name}${item.detail ? `（${item.detail}）` : ''}`))
-  }
-  if (options.keepTee) {
-    console.log(paint.dim(`  tee：${teeFile}`))
-    console.log(paint.dim(`  raw：${path.join(caseDir, 'pty-raw.txt')}`))
-  }
-  console.log(paint.dim(`  报告：${path.relative(repoRoot, path.join(caseDir, 'report.json'))}`))
-  if (!overallOk) {
-    if (validation.finalPlain) {
-      console.error(paint.dim('\n最终帧快照（截取最后 24 行）：'))
+    fs.mkdirSync(caseDir, { recursive: true })
+    fs.writeFileSync(
+      path.join(caseDir, 'report.json'),
+      `${JSON.stringify(report, null, 2)}\n`,
+      'utf8',
+    )
+    fs.writeFileSync(path.join(caseDir, 'final-frame.txt'), validation.finalPlain, 'utf8')
+
+    if (!runResult.ok) {
+      console.error(fail(`PTY 交互失败（${screen}）：${runResult.error}`))
+      for (const item of runResult.steps ?? []) {
+        if (!item.ok) console.error(fail(`  ${item.name}：${item.error}`))
+      }
+    }
+    for (const item of checks) {
+      if (item.ok) console.log(ok(item.name))
+      else console.error(fail(`${item.name}${item.detail ? `（${item.detail}）` : ''}`))
+    }
+    if (options.keepTee) {
+      console.log(paint.dim(`  tee：${teeFile}`))
+      console.log(paint.dim(`  raw：${path.join(caseDir, 'pty-raw.txt')}`))
+    }
+    console.log(paint.dim(`  报告：${path.relative(repoRoot, path.join(caseDir, 'report.json'))}`))
+    if (!overallOk && validation.finalPlain) {
+      console.error(paint.dim('\n最终快照（截取最后 24 行）：'))
       const lines = validation.finalPlain.split('\n')
       for (const line of lines.slice(-24)) console.error(paint.dim(`  ${line}`))
     }
-    return 1
   }
-  console.log(ok(`真实 PTY 验证通过（${options.target}）`))
+
+  if (!allOk) return 1
+  console.log(ok(`真实 PTY 验证通过（${options.target}：${screens.join(' + ')}）`))
   return 0
 }
 

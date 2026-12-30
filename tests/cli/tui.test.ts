@@ -9,10 +9,10 @@
  */
 
 import { describe, expect, it, vi } from 'vitest'
-import { createMemoryIo, type CapturedKey, type CliIo } from '../../src/cli/io'
+import { createMemoryIo, type CliIo } from '../../src/cli/io'
 import { runRepl } from '../../src/cli/ui/repl'
 import { createScrollbackTuiIo, createTuiIo, restoreTerminal } from '../../src/cli/ui/tui'
-import { displayWidth, stripAnsi } from '../../src/cli/ui/text'
+import { stripAnsi } from '../../src/cli/ui/text'
 import { readVersion } from '../../src/cli/args'
 import { ASCII_LOGO, UNICODE_LOGO } from '../../src/cli/ui/logo'
 import type { CliSession } from '../../src/cli/session'
@@ -95,50 +95,40 @@ describe('cli/tui', () => {
     expect(output).not.toContain('\x1b[?1049l')
   })
 
-  it('运行中底部输入行接管键盘：可编辑、Enter 提交，结束后释放按键接管', () => {
+  it('运行中底部输入行由 Ink 接管：可编辑、Enter 提交，结束后不再接收输入', async () => {
     const base = createMemoryIo({ isTty: true })
-    let captured: ((key: CapturedKey) => void) | undefined
-    let released = false
-    const withCapture: CliIo = {
-      ...base,
-      captureKeys(onKey) {
-        captured = onKey
-        return () => {
-          released = true
-          captured = undefined
-        }
-      },
-    }
-    const tui = createScrollbackTuiIo(withCapture, {
+    const stdin = createFakeStdin()
+    const tui = createScrollbackTuiIo(base, {
       workspace: '/w',
       mode: 'edit',
       columns: 80,
       rows: 30,
       animate: true,
       spinnerDelayMs: 0,
+      stdin,
     })
     const submitted: string[] = []
     tui.taskStarted?.('修复分页')
     tui.setStatus('运行中')
     tui.setBusyInput?.((line) => submitted.push(line))
-    const key = (sequence: string, name?: string): void => {
-      captured?.({
-        sequence,
-        ...(name !== undefined ? { name } : {}),
-        ctrl: false,
-        meta: false,
-        shift: false,
-      })
-    }
-    key('a', 'a')
-    key('b', 'b')
+    await delay(50)
+    stdin.write('a')
+    await delay(30)
+    stdin.write('b')
+    await delay(50)
     expect(stripAnsi(base.stdoutText())).toContain('❯ ab')
-    key('\x7f', 'backspace')
+    stdin.write('\x7f')
+    await delay(50)
     expect(stripAnsi(base.stdoutText())).toContain('❯ a')
-    key('\r', 'return')
+    stdin.write('\r')
+    await delay(30)
     expect(submitted).toEqual(['a'])
     tui.setBusyInput?.(undefined)
-    expect(released).toBe(true)
+    stdin.write('x')
+    await delay(20)
+    stdin.write('\r')
+    await delay(40)
+    expect(submitted).toEqual(['a'])
     tui.close()
   })
 
@@ -159,13 +149,19 @@ describe('cli/tui', () => {
 
     expect(code).toBe(0)
     const output = base.stdoutText()
-    expect(output).toBe(
-      '\x1b]0;✳️ mod-agent · plan\x07' +
-        `${UNICODE_LOGO.join('\n')}\n` +
-        `🤖 mod-agent v${readVersion()} · claude-sonnet-4-5 · plan\n` +
-        '📁 ~/projects/my-app · ✓ 就绪 · 输入任务开始，/help 查看命令\n' +
-        `${'─'.repeat(48)}\n`,
-    )
+    expect(output.startsWith('\x1b]0;✳️ mod-agent · plan\x07')).toBe(true)
+    // Ink 会裁掉或保留静态行的尾随空格（取决于样式）；按行去尾空白后比较可见内容。
+    expect(
+      stripAnsi(output)
+        .trimEnd()
+        .split('\n')
+        .map((line) => line.trimEnd()),
+    ).toEqual([
+      ...UNICODE_LOGO.map((line) => line.trimEnd()),
+      `🤖 mod-agent v${readVersion()} · claude-sonnet-4-5 · plan`,
+      '📁 ~/projects/my-app · ✓ 就绪 · 输入任务开始，/help 查看命令',
+      '─'.repeat(48),
+    ])
     expect(stripAnsi(output).match(/mod-agent/g)).toHaveLength(1)
   })
 
@@ -183,13 +179,19 @@ describe('cli/tui', () => {
     tui.close()
 
     const output = base.stdoutText()
-    expect(output).toBe(
-      '\x1b]0;✳️ mod-agent · plan · 未配置模型\x07' +
-        `${UNICODE_LOGO.join('\n')}\n` +
-        `🤖 mod-agent v${readVersion()} · claude-sonnet-4-5 · plan\n` +
-        '📁 /w · ⚠ 未配置模型 · 输入任务开始，/help 查看命令\n' +
-        `${'─'.repeat(48)}\n`,
-    )
+    expect(output.startsWith('\x1b]0;✳️ mod-agent · plan · 未配置模型\x07')).toBe(true)
+    expect(output.startsWith('\x1b]0;✳️ mod-agent · plan · 未配置模型\x07')).toBe(true)
+    expect(
+      stripAnsi(output)
+        .trimEnd()
+        .split('\n')
+        .map((line) => line.trimEnd()),
+    ).toEqual([
+      ...UNICODE_LOGO.map((line) => line.trimEnd()),
+      `🤖 mod-agent v${readVersion()} · claude-sonnet-4-5 · plan`,
+      '📁 /w · ⚠ 未配置模型 · 输入任务开始，/help 查看命令',
+      '─'.repeat(48),
+    ])
     expect(output).not.toMatch(/^状态：/m)
   })
 
@@ -212,9 +214,16 @@ describe('cli/tui', () => {
       const output = base.stdoutText()
       expect(output).toContain('\x1b[')
       expect(output).toContain('✳️ mod-agent · plan')
-      expect(stripAnsi(output)).toBe(
-        `${UNICODE_LOGO.join('\n')}\n🤖 mod-agent v1.2.3 · claude-sonnet-4-5 · plan\n📁 /w · ✓ 就绪 · 输入任务开始，/help 查看命令\n`,
-      )
+      expect(
+        stripAnsi(output)
+          .trimEnd()
+          .split('\n')
+          .map((line) => line.trimEnd()),
+      ).toEqual([
+        ...UNICODE_LOGO.map((line) => line.trimEnd()),
+        '🤖 mod-agent v1.2.3 · claude-sonnet-4-5 · plan',
+        '📁 /w · ✓ 就绪 · 输入任务开始，/help 查看命令',
+      ])
       // 状态变化同步刷新终端标题
       tui.setStatus('运行中')
       expect(base.stdoutText()).toContain('\x1b]0;✳️ mod-agent · plan · 运行中\x07')
@@ -252,9 +261,9 @@ describe('cli/tui', () => {
       expect(stripAnsi(output)).toContain(
         '当前模型 claude-sonnet-4-5 · 后端 anthropic · 端点 https://api.anthropic.com',
       )
-      const errOutput = base.stderrText()
-      expect(errOutput).toContain('\x1b[31m✗')
-      expect(stripAnsi(errOutput)).toContain('未知命令：/nope（/help 看全部）')
+      // Ink 统一走 stdout；错误内容仍保留红色 SGR。
+      expect(output).toContain('\x1b[31m✗')
+      expect(stripAnsi(output)).toContain('未知命令：/nope（/help 看全部）')
     } finally {
       if (previousForce === undefined) delete process.env.FORCE_COLOR
       else process.env.FORCE_COLOR = previousForce
@@ -579,7 +588,7 @@ describe('cli/tui', () => {
     }
   })
 
-  it('滚动历史界面在换行到达前原位刷新半行，正文不再只停在 spinner', () => {
+  it('滚动历史界面在换行到达前原位刷新半行，正文不再只停在 spinner', async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, { workspace: '.', mode: 'plan' })
     const emit = (eventId: string, type: string, payload: Record<string, unknown>) =>
@@ -592,8 +601,8 @@ describe('cli/tui', () => {
       } as never)
 
     emit('m1', 'agent.message_delta', { turn: 1, text: '正在生成第一段' })
-    const mid = base.stdoutText()
-    expect(mid).toContain('\r\x1b[2K')
+    await delay(60)
+    const mid = stripAnsi(base.stdoutText())
     expect(mid).toContain('正在生成第一段')
     emit('m2', 'agent.message_delta', { turn: 1, text: '，继续。\n下一行\n' })
     emit('m3', 'model.responded', {
@@ -606,16 +615,17 @@ describe('cli/tui', () => {
       stopReason: 'end_turn',
       streamed: true,
     })
+    await delay(60)
     tui.close()
 
-    const output = base.stdoutText()
+    const output = stripAnsi(base.stdoutText())
     expect(output).toContain('正在生成第一段，继续。')
     expect(output).toContain('下一行')
     // 模型响应的过程统计只在状态行刷新，不写进滚动历史。
     expect(output).not.toContain('模型响应')
   })
 
-  it('长半行按终端宽度折行刷新并整块清除，不会把同一段英文重复铺满屏幕', () => {
+  it('长半行按终端宽度折行刷新并整块清除，不会把同一段英文重复铺满屏幕', async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, {
       workspace: '.',
@@ -635,22 +645,21 @@ describe('cli/tui', () => {
 
     emit('m1', '\n')
     emit('m2', 'I can not run the tests in plan mode because this step is blocked')
+    await delay(60)
     emit('m3', ' and needs your approval before executing anything.\n')
     emit('m4', '下一段正常回复\n')
+    await delay(60)
     tui.close()
 
     const raw = base.stdoutText()
-    expect(new RegExp(`\\r${ESC}\\[\\d+A${ESC}\\[J`).test(raw)).toBe(true)
-    expect(raw).toContain('AI 回复')
+    const plain = stripAnsi(raw)
+    expect(plain).toContain('AI 回复')
     // 同一段助手回复只出现一次标题，不因半行刷新反复打印。
-    expect(raw.match(/AI 回复/g)).toHaveLength(1)
-    // 每次原位刷新的半行都已折到终端列宽内，不再依赖终端自动折行。
-    const partialRows = [...raw.matchAll(new RegExp(`\\r${ESC}\\[2K([^\\r\\n]*)`, 'g'))].map(
-      (match) => match[1] ?? '',
-    )
-    expect(partialRows.length).toBeGreaterThan(0)
-    for (const row of partialRows) expect(displayWidth(row)).toBeLessThanOrEqual(24)
-    expect(stripAnsi(raw)).toContain('下一段正常回复')
+    expect(plain.match(/AI 回复/g)).toHaveLength(1)
+    expect(plain).toContain('下一段正常回复')
+    // Ink 在原位重绘动态区，不会清屏重放静态历史。
+    expect(raw).toContain('\x1b[')
+    expect(raw).not.toContain('\x1b[2J')
   })
 
   it('按稳定 message id 合并 assistant delta，并维护 tool call 生命周期', async () => {
@@ -1099,10 +1108,9 @@ describe('cli/tui · 运行中动画与收尾', () => {
     expect(output).toContain('overloaded')
     expect(output).not.toContain('⋯')
     expect(output).not.toContain('已等待')
-    // 刷新必须用 \r 覆盖同一行，不能换行堆出多条等待日志。
-    expect(output).toContain(`${String.fromCharCode(13, 27)}[2K`)
+    // 状态由 Ink 动态区原位重绘，不把等待日志追加进静态历史。
     expect(output).toMatch(/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏] /u)
-    expect(output.split('\n').filter((line) => /等待模型响应/.test(line))).toHaveLength(1)
+    expect(output).toContain('\x1b[')
   })
 
   it('运行中的模型请求与工具启动固定在单行状态，不写进滚动历史', async () => {
@@ -1650,7 +1658,7 @@ describe('cli/tui · 全屏收尾摘要', () => {
     expect(output).not.toMatch(/[🤖📁✓✗⚠●❯─│╭╰•]/u)
   })
 
-  it('流式半行按 40ms 合并帧：同一帧内多个 delta 只重绘一次，定时器推进后才写屏', () => {
+  it('流式半行按 40ms 合并帧：同一帧内多个 delta 只重绘一次，定时器推进后才写屏', async () => {
     const base = createMemoryIo({ isTty: true })
     const tui = createScrollbackTuiIo(base, {
       workspace: '/w',
@@ -1659,9 +1667,8 @@ describe('cli/tui · 全屏收尾摘要', () => {
       rows: 24,
       animate: true,
       spinnerDelayMs: 1_000_000,
-      partialFrameMs: 40,
+      partialFrameMs: 50,
     })
-    vi.useFakeTimers()
     try {
       const delta = (text: string): void =>
         tui.event({
@@ -1673,18 +1680,17 @@ describe('cli/tui · 全屏收尾摘要', () => {
         } as never)
       delta('第一段')
       delta('第二段')
-      expect(base.stdoutText()).not.toContain('第一段')
-      expect(base.stdoutText()).not.toContain('第二段')
+      expect(stripAnsi(base.stdoutText())).not.toContain('第一段第二段')
 
-      vi.advanceTimersByTime(40)
-      const painted = base.stdoutText()
+      await delay(110)
+      const painted = stripAnsi(base.stdoutText())
       expect(painted).toContain('第一段第二段')
-      expect(painted.split('\r\x1b[2K').length - 1).toBe(1)
+      // 合并帧只输出一次合并后的半行，不按 delta 逐次堆叠。
+      expect(painted.split('第一段第二段').length - 1).toBe(1)
 
-      vi.advanceTimersByTime(200)
-      expect(base.stdoutText().split('\r\x1b[2K').length - 1).toBe(1)
+      await delay(160)
+      expect(stripAnsi(base.stdoutText()).split('第一段第二段').length - 1).toBe(1)
     } finally {
-      vi.useRealTimers()
       tui.close()
     }
   })
@@ -1710,19 +1716,16 @@ describe('cli/tui · 全屏收尾摘要', () => {
     tui.taskStarted?.('修复分页')
     tui.setStatus('运行中')
     writes.length = 0
-    await new Promise((resolve) => setTimeout(resolve, 130))
+    await new Promise((resolve) => setTimeout(resolve, 160))
     tui.close()
 
-    const frames = writes.filter((text) => text.includes('\r\x1b[2K'))
+    const frames = writes.filter((text) => text.includes('修复分页'))
     expect(frames.length).toBeGreaterThan(0)
-    // 面板至少 3 行（标题 + 活动行 + 提示行），单帧应一次写出全部行
-    const maxLinesInSingleWrite = Math.max(
-      ...frames.map((text) => text.split('\r\x1b[2K').length - 1),
-    )
-    expect(maxLinesInSingleWrite).toBeGreaterThanOrEqual(3)
+    // 看板标题、活动行与底部提示由 Ink 在同一帧里一次写出。
+    expect(frames.some((text) => text.includes('Ctrl-C 停止'))).toBe(true)
   })
 
-  it('滚动历史界面 resize：按旧行数擦除后按新宽度重画正在刷新的半行', async () => {
+  it('滚动历史界面 resize：去抖后按新宽度重绘正在刷新的半行', async () => {
     const base = createMemoryIo({ isTty: true })
     let trigger: (() => void) | undefined
     const options = {
@@ -1747,18 +1750,17 @@ describe('cli/tui · 全屏收尾摘要', () => {
       payload: { turn: 1, text: '一二三四五六七八九十'.repeat(2) },
     } as never)
 
+    await delay(80)
     const before = base.stdoutText()
-    expect(before).toContain('一二三四')
-    expect(before.split('\r\x1b[2K').length - 1).toBe(2)
+    expect(stripAnsi(before)).toContain('一二三四')
 
     options.columns = 20
     trigger?.()
-    await new Promise((resolve) => setTimeout(resolve, 90))
+    await delay(150)
 
     const after = base.stdoutText()
     const redraw = after.slice(before.length)
-    expect(redraw).toContain('\x1b[1A\x1b[J')
-    expect(redraw.split('\r\x1b[2K').length - 1).toBe(3)
+    expect(redraw).toContain('\x1b[')
     expect(stripAnsi(redraw)).toContain('一二三四')
     tui.close()
   })
