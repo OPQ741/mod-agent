@@ -34,7 +34,6 @@ const problems: string[] = []
  * 每一条都要写明原因，不允许为了让校验变绿而随意添加。
  */
 const PATH_ALLOWLIST = new Map([
-  ['docs/audit', '历史档案目录：带日期、冻结不回改，部分检出/分支里可能没有；不参与站点构建'],
   ['evals/math', '检索评测数据集目录：文档描述为检索基线的存放位置，部分检出里未随仓库分发'],
   ['.mod/settings.json', '运行时产物：只有本地初始化后才会生成，.mod/ 其余内容被 gitignore'],
   ['docker-install', '本机安装 Docker 时留下的日志目录（未入库，可随时删除），文档只是说明用途'],

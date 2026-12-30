@@ -207,7 +207,7 @@ jobs:
 
       # PR 阶段也能拿到可点的站点：下载 artifact 后本地起静态服务器即可。
       # 真正的在线预览需要外部托管（Ant Design 用 Surge），属于可选增强，
-      # 见 docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md。
+      # 设计取舍见 git 历史中的 GitHub 工程配置评审（51071b0）。
       - name: Upload built site
         uses: actions/upload-artifact@v4
         with:

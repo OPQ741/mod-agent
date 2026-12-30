@@ -43,7 +43,7 @@ mod-agent/
 │
 ├── tests/                        # 单元测试、集成测试
 ├── evals/                        # 端到端评测
-├── docs/                         # 文档站：guide/ concepts/ development/ reference/ + audit/
+├── docs/                         # 文档站：guide/ concepts/ development/ reference/ + public/
 ├── scripts/                      # 构建、检查（verify/）、Benchmark（bench/）、ESLint 边界规则（eslint/）
 ├── .github/                      # CI/CD
 ├── package.json
@@ -93,23 +93,23 @@ flowchart LR
 
 <!-- repo-stats:end -->
 
-| 路径              | 角色                                                                                                                                                                                                              | 谁消费                                              |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
-| `src/`            | 运行时实现（数量见上方生成块，结构见 [codebase-map](./codebase-map.md)）                                                                                                                                          | `scripts/build.ts`、`tests/`、`evals/`              |
-| `tests/`          | 测试文件（按模块分包，Vitest，离线）                                                                                                                                                                              | `pnpm test`、`pnpm run test:coverage`               |
-| `evals/`          | `cases/`（端到端场景注册表，一条一个 JSON）、`run.ts`、`lib/`（加载 / 筛选 / 基线对比）、`baselines/`、`mock-llm/`（Mock 模型 E2E）、检索基线数据集                                                               | `pnpm run eval`、`pnpm run eval:mock`、CI eval job  |
-| `docs/`           | VitePress 文档站：正文分 `guide/`（使用）、`concepts/`（原理与设计）、`development/`（开发者指南）、`reference/`（技术参考）四目录，根下留 index / research / security / roadmap；`audit/`（不进构建）+ `public/` | `pnpm run docs`、`pnpm run docs:build`、deploy-docs |
-| `scripts/`        | 构建 / 校验（`verify/`）/ 压测（`bench/`）/ ESLint 边界规则（`eslint/`）/ 仓库地图（`repo/`）脚本                                                                                                                 | `package.json` scripts、`.husky`、CI                |
-| `infra/docker/`   | 沙箱镜像 `Dockerfile`（只服务 `sandbox.backend: docker`）                                                                                                                                                         | `docker-image.yml`、CLI `doctor` 命令提示           |
-| `.github/`        | workflow + 复合 action + 模板 + release-please 配置 + CODEOWNERS（§5）                                                                                                                                            | GitHub Actions、issue / PR 表单                     |
-| `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）                                                                                                                                                           | 本地 `git commit`                                   |
-| `.devcontainer/`  | Codespaces / 容器开发环境（Node 22 + pnpm 12）                                                                                                                                                                    | README 的 Codespaces 徽章                           |
-| `.vscode/`        | 团队共享的 `settings.json` / `extensions.json`                                                                                                                                                                    | 编辑器                                              |
-| `.mod/`           | 运行时产物（交付报告等）；只有 `.mod/settings.json` 入库                                                                                                                                                          | CLI 运行时                                          |
-| `dist/`           | 构建产物（gitignore）                                                                                                                                                                                             | `bin` / `main` / `types`、evals、bench、CI 冒烟     |
-| `artifacts/`      | 本地生成产物（覆盖率报告、运行日志等，gitignore）                                                                                                                                                                 | `pnpm run test:coverage`、CI 上传 `coverage-lcov`   |
-| `node_modules/`   | pnpm 的虚拟存储与链接（gitignore）                                                                                                                                                                                | 所有工具链                                          |
-| `docker-install/` | 本机装 Docker 时留下的日志（`*.log` 被忽略，未入库）                                                                                                                                                              | 无（可随时删除）                                    |
+| 路径              | 角色                                                                                                                                                                                                                | 谁消费                                              |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- |
+| `src/`            | 运行时实现（数量见上方生成块，结构见 [codebase-map](./codebase-map.md)）                                                                                                                                            | `scripts/build.ts`、`tests/`、`evals/`              |
+| `tests/`          | 测试文件（按模块分包，Vitest，离线）                                                                                                                                                                                | `pnpm test`、`pnpm run test:coverage`               |
+| `evals/`          | `cases/`（端到端场景注册表，一条一个 JSON）、`run.ts`、`lib/`（加载 / 筛选 / 基线对比）、`baselines/`、`mock-llm/`（Mock 模型 E2E）、检索基线数据集                                                                 | `pnpm run eval`、`pnpm run eval:mock`、CI eval job  |
+| `docs/`           | VitePress 文档站：正文分 `guide/`（使用）、`concepts/`（原理与设计）、`development/`（开发者指南）、`reference/`（技术参考）四目录，根下留 index / research / security / roadmap；`public/` 放静态资源与 `llms.txt` | `pnpm run docs`、`pnpm run docs:build`、deploy-docs |
+| `scripts/`        | 构建 / 校验（`verify/`）/ 压测（`bench/`）/ ESLint 边界规则（`eslint/`）/ 仓库地图（`repo/`）脚本                                                                                                                   | `package.json` scripts、`.husky`、CI                |
+| `infra/docker/`   | 沙箱镜像 `Dockerfile`（只服务 `sandbox.backend: docker`）                                                                                                                                                           | `docker-image.yml`、CLI `doctor` 命令提示           |
+| `.github/`        | workflow + 复合 action + 模板 + release-please 配置 + CODEOWNERS（§5）                                                                                                                                              | GitHub Actions、issue / PR 表单                     |
+| `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）                                                                                                                                                             | 本地 `git commit`                                   |
+| `.devcontainer/`  | Codespaces / 容器开发环境（Node 22 + pnpm 12）                                                                                                                                                                      | README 的 Codespaces 徽章                           |
+| `.vscode/`        | 团队共享的 `settings.json` / `extensions.json`                                                                                                                                                                      | 编辑器                                              |
+| `.mod/`           | 运行时产物（交付报告等）；只有 `.mod/settings.json` 入库                                                                                                                                                            | CLI 运行时                                          |
+| `dist/`           | 构建产物（gitignore）                                                                                                                                                                                               | `bin` / `main` / `types`、evals、bench、CI 冒烟     |
+| `artifacts/`      | 本地生成产物（覆盖率报告、运行日志等，gitignore）                                                                                                                                                                   | `pnpm run test:coverage`、CI 上传 `coverage-lcov`   |
+| `node_modules/`   | pnpm 的虚拟存储与链接（gitignore）                                                                                                                                                                                  | 所有工具链                                          |
+| `docker-install/` | 本机装 Docker 时留下的日志（`*.log` 被忽略，未入库）                                                                                                                                                                | 无（可随时删除）                                    |
 
 ## 3. 根配置文件
 
@@ -231,12 +231,7 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 `docs/**/*.md` 正文 31 篇 · `docs/audit/*.md` 档案 0 份 · `docs/public/` 文件 5 个。
 <!-- repo-stats:end -->
 
-`docs/` 里有两层东西，边界由 `config.ts` 的 `srcExclude: ['audit/**']` 强制执行：
-
-| 层   | 范围                                                                                                                                                       | 是否进站点 | 维护方式                                                |
-| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- | ------------------------------------------------------- |
-| 正文 | `docs/` 下的 `guide/`、`concepts/`、`development/`、`reference/` 与根下 4 篇（`docs/index.md`、`docs/research.md`、`docs/security.md`、`docs/roadmap.md`） | 是         | 随代码同步改；进 sidebar、`index.md` 导航表、`llms.txt` |
-| 档案 | `docs/audit/*.md`（当前 0 份；历史档案仅保留在 git 历史）                                                                                                  | 否         | 写定即冻结，不回改；正文引用用 GitHub 绝对链接          |
+`docs/` 只有一层站点正文：`docs/` 下的 `guide/`、`concepts/`、`development/`、`reference/` 与根下 4 篇（`docs/index.md`、`docs/research.md`、`docs/security.md`、`docs/roadmap.md`）随代码同步维护，进 sidebar、`index.md` 导航表与 `llms.txt`。早先的评审与 ADR 档案已移出仓库，只保留在 git 历史里。
 
 目录按"读者要做什么"分，不按文件名堆在根下：
 
@@ -254,9 +249,7 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 2. `docs/index.md` 的「文档导航」表；
 3. `docs/public/llms.txt` 的页面清单与命令段。
 
-`scripts/repo/scan-repository.ts` 统计正文篇数时按 `docs/` 下递归 `.md` 计（排除 `docs/audit/`、`docs/public/`、`docs/.vitepress/`）；`scripts/repo/*` 里 `CODEBASE_MAP_PATH`、`REPO_MAP_PATH` 都指向本目录下的两份地图，移动它们要一起改。
-
-`audit/` 的约定：文件带日期，记录当时的结论与当时的命令写法，后续不回改内容；引用其中数字前先核对基线日期。所以历史页里的 `npm run` 字样是存档，不是现在的命令面。档案不需要登记到上面三处——它不是站点页面，只在 [index.md 的「评审存档」](../index.md#评审存档) 里按目录整体指过去。
+`scripts/repo/scan-repository.ts` 统计正文篇数时按 `docs/` 下递归 `.md` 计（排除 `docs/public/`、`docs/.vitepress/`）；`scripts/repo/*` 里 `CODEBASE_MAP_PATH`、`REPO_MAP_PATH` 都指向本目录下的两份地图，移动它们要一起改。
 
 ## 7. 不入库的生成物
 
@@ -277,7 +270,6 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 | `tests/` / `evals/`                      | `pnpm test` / `pnpm run eval`                          | `test`、`eval`                                                                                                       |
 | `docs/**/*.md`                           | `pnpm run lint:links` → `pnpm run lint`                | `lint`、`docs-build`                                                                                                 |
 | 新增 / 删除文档页                        | 上面三条 + sidebar / index / llms.txt 三处同步         | `lint`（链接）、`docs-build`                                                                                         |
-| `docs/audit/` 新增档案                   | 只跑 `pnpm run docs:build`（确认没产出对应的 html）    | `docs-build`                                                                                                         |
 | 根配置（tsconfig / eslint / scripts）    | 对应 `lint:*` 子命令                                   | `lint`                                                                                                               |
 | `.github/workflows/*`                    | 无法本地验（无 actionlint）；推送后看 Actions          | 自身；见 [评审](https://github.com/OPQ741/mod-agent/blob/51071b0/docs/audit/GITHUB_ENGINEERING_REVIEW_2026-12-14.md) |
 | `package.json` 脚本 / 依赖               | `pnpm run lint:package` → `pnpm install` 更新锁文件    | `lint`、`dependency-review`、`dependency-audit`                                                                      |

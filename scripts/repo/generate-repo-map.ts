@@ -41,10 +41,7 @@ export function buildRepoMapBlocks(facts: RepositoryFacts): Map<string, string> 
         ['`src/`', `${facts.src.tsFiles} 个 TS 文件`],
         ['`tests/`', `${facts.tests.files} 个测试文件（另有 ${facts.tests.fixtures} 个 fixture）`],
         ['`evals/cases/`', `${facts.evals.cases} 个端到端场景`],
-        [
-          '`docs/`',
-          `${facts.docs.pages} 篇正文 · ${facts.docs.audit} 份档案 · ${facts.docs.publicFiles} 个 \`public/\` 文件`,
-        ],
+        ['`docs/`', `${facts.docs.pages} 篇正文 · ${facts.docs.publicFiles} 个 \`public/\` 文件`],
         ['`scripts/`', `${facts.scripts.length} 个 \`.ts\` 脚本`],
         ['`.github/workflows/`', `${facts.workflows.length} 个 workflow`],
       ],
@@ -66,7 +63,7 @@ export function buildRepoMapBlocks(facts: RepositoryFacts): Map<string, string> 
 
   blocks.set(
     'docs-inventory',
-    `\`docs/**/*.md\` 正文 ${facts.docs.pages} 篇 · \`docs/audit/*.md\` 档案 ${facts.docs.audit} 份 · \`docs/public/\` 文件 ${facts.docs.publicFiles} 个。`,
+    `\`docs/**/*.md\` 正文 ${facts.docs.pages} 篇 · \`docs/public/\` 文件 ${facts.docs.publicFiles} 个。`,
   )
 
   return blocks

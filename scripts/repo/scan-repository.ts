@@ -72,7 +72,7 @@ export interface RepositoryFacts {
   trackedFiles: number
   src: { tsFiles: number; lines: number }
   tests: { files: number; fixtures: number; lines: number }
-  docs: { pages: number; audit: number; publicFiles: number }
+  docs: { pages: number; publicFiles: number }
   evals: { cases: number }
   workflows: string[]
   scripts: ScriptFact[]
@@ -244,16 +244,14 @@ export function scanRepository(): RepositoryFacts {
   const srcTsFiles = pick((f) => f.startsWith('src/') && f.endsWith('.ts'))
   const testFiles = pick((f) => /^tests\/.*\.test\.ts$/.test(f))
   const fixtureFiles = pick((f) => f.startsWith('tests/fixtures/'))
-  // 正文按目录拆进 guide/ concepts/ development/ reference/，根下另有 index 等页面；audit/ 单算
+  // 正文按目录拆进 guide/ concepts/ development/ reference/，根下另有 index 等页面
   const docsPages = pick(
     (f) =>
       f.startsWith('docs/') &&
       f.endsWith('.md') &&
-      !f.startsWith('docs/audit/') &&
       !f.startsWith('docs/public/') &&
       !f.startsWith('docs/.vitepress/'),
   )
-  const auditDocs = pick((f) => /^docs\/audit\/.*\.md$/.test(f))
   const publicFiles = pick((f) => f.startsWith('docs/public/'))
   const workflowFiles = pick((f) => /^\.github\/workflows\/.+\.ya?ml$/.test(f))
   const scriptFiles = pick((f) => /^scripts\/.+\.ts$/.test(f))
@@ -316,7 +314,6 @@ export function scanRepository(): RepositoryFacts {
     },
     docs: {
       pages: docsPages.length,
-      audit: auditDocs.length,
       publicFiles: publicFiles.length,
     },
     evals: { cases: evalCases },

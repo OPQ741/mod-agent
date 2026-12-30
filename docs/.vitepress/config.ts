@@ -15,10 +15,6 @@ export default defineConfig({
   description: 'AI Coding Agent 设计文档',
   lang: 'zh-CN',
   lastUpdated: true,
-  // audit/ 是仓库档案（带日期的 ADR / 评审 / 审计），不是站点内容：
-  // 它们按当时基线写成、后续不回改，发布成网页会与正文的"当前结论"混淆。
-  // 因此排除出构建，正文里引用时一律用 GitHub 绝对链接（见 docs/index.md「评审存档」）。
-  srcExclude: ['audit/**'],
   markdown: {
     config(md) {
       const defaultFence = md.renderer.rules.fence

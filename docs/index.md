@@ -4,11 +4,11 @@
 
 mod-agent 是一个基于 TypeScript + Node.js 的 AI Coding Agent CLI。它读取仓库代码和项目约定，根据任务执行分析、计划、文件修改与验证，并提供 diff 供开发者审阅。
 
-架构决策只保留在正文的 ADR 表（[architecture.md](./development/architecture.md) §2）；历史评审与审计快照已移出仓库、仅保留在 git 历史，见文末「评审存档」。想知道 `src/` 每个目录放什么、真实依赖怎么走、哪里还欠账，看 [codebase-map.md](./development/codebase-map.md)；想知道根配置文件、脚本、workflow 各自负责什么，看 [repo-map.md](./development/repo-map.md)。
+架构决策只保留在正文的 ADR 表（[architecture.md](./development/architecture.md) §2）；历史评审与审计快照已移出仓库、仅保留在 git 历史，见文末「历史评审」。想知道 `src/` 每个目录放什么、真实依赖怎么走、哪里还欠账，看 [codebase-map.md](./development/codebase-map.md)；想知道根配置文件、脚本、workflow 各自负责什么，看 [repo-map.md](./development/repo-map.md)。
 
 > 项目处于持续开发阶段。`src/` 和 `tests/` 反映当前实现；`docs/` 同时包含架构决策、目标设计和开发说明。文档中的规划能力不代表已经上线。描述当前行为时，以源码和测试为准；实现发生变化时，同步更新对应文档。
 
-> 文档分两层。本站正文（`docs/` 下 `guide/`、`concepts/`、`development/`、`reference/` 四个目录，以及根下 `research.md`、`security.md`、`roadmap.md`）随代码同步维护；`docs/audit/` 曾用于存放带日期的评审快照（结构债、已关闭阶段、ADR），当前档案已移出仓库、只保留在 git 历史，不随代码回改，也不参与本站构建。
+> 文档只有一层站点正文：`docs/` 下 `guide/`、`concepts/`、`development/`、`reference/` 四个目录，以及根下 `research.md`、`security.md`、`roadmap.md`，均随代码同步维护。早先的评审与 ADR 档案已移出仓库，只保留在 git 历史里，不参与本站构建。
 
 ## 先从这里开始
 
@@ -167,7 +167,7 @@ flowchart LR
 | 今天每个目录放什么、真实依赖、还欠什么                   | [codebase-map.md](./development/codebase-map.md)                                                   | §3、§5 的统计块由 `pnpm run repo:sync` 生成，不手改                                          |
 | 根配置、脚本、workflow、改它们要跑什么                   | [repo-map.md](./development/repo-map.md)                                                           | 统计块同上                                                                                   |
 | 用了什么、为什么、什么条件下重判                         | [tech-stack.md](./reference/tech-stack.md)                                                         | 其它页面只留与架构形状有关的结论                                                             |
-| 还没做的事、阶段状态、验收标准                           | [roadmap.md](./roadmap.md)                                                                         | 完成史不回改，已移出仓库（链接见文末「评审存档」）                                           |
+| 还没做的事、阶段状态、验收标准                           | [roadmap.md](./roadmap.md)                                                                         | 完成史不回改，已移出仓库（链接见文末「历史评审」）                                           |
 | 改一个工具 / Provider / 事件动哪儿、怎么调试、改完跑什么 | [development-guide.md](./development/development-guide.md)                                         | 改动入口与验证矩阵以这篇为准                                                                 |
 | 已实现了什么                                             | `src/` 与 `tests/`                                                                                 | 文档与代码冲突时以代码为准，然后修文档                                                       |
 | 命令、斜杠命令、配置字段                                 | `mod --help`、`/help` 与 [AGENTS.md](https://github.com/OPQ741/mod-agent/blob/master/AGENTS.md) §3 | [usage.md](./guide/usage.md) 是带解释的手册，以 `--help` 实际输出为准                        |
@@ -176,11 +176,11 @@ flowchart LR
 | CLI 输出通道、词表、显示项与事件映射                     | [cli-output-spec.md](./development/cli-output-spec.md)                                             | 机器格式以 `renderers/json-renderer.ts`、`stream-json-renderer.ts` 与 `buildJsonResult` 为准 |
 | 业界事实、基准与失败模式                                 | [research.md](./research.md)                                                                       | —                                                                                            |
 
-## 评审存档
+## 历史评审
 
-`docs/audit/` 约定存带日期的归档快照：记录当时的结论与命令写法，后续不回改，也不参与本站构建（`config.ts` 的 `srcExclude: ['audit/**']`）。当前仓库里已没有档案：早先的 ADR 与代码审查已在 `c7c814c` 中移出仓库，两份 2026-12-18 的评审也在 `55e1d9d` 后移出 `master`，都只保留在 git 历史里；正文提到某条架构决策时，以 [architecture.md](./development/architecture.md) §2 的 ADR 表为准。
+早先的 ADR、GitHub 工程评审与 2026-12-18 的结构债/已关闭阶段快照均已移出仓库，只保留在 git 历史里；正文提到某条架构决策时，以 [architecture.md](./development/architecture.md) §2 的 ADR 表为准。
 
-- [结构债快照（2026-12-18）](https://github.com/OPQ741/mod-agent/blob/7f10608/docs/audit/REVIEW_2026-12-18_STRUCTURE_DEBT.md)：原 `codebase-map` 的结构债章节，含覆盖率 ratchet 过程与当时的数字（已不在 master，链接指向删除前提交）
+- [结构债快照（2026-12-18）](https://github.com/OPQ741/mod-agent/blob/7f10608/docs/audit/REVIEW_2026-12-18_STRUCTURE_DEBT.md)：原 `codebase-map` 的结构债章节，含覆盖率 ratchet 过程与当时的数字（历史版本，链接指向删除前提交）
 - [已关闭阶段（2026-12-18）](https://github.com/OPQ741/mod-agent/blob/7f10608/docs/audit/ROADMAP_2026-12-18_CLOSED_PHASES.md)：Phase 0–8 的实现史、建议开发顺序与沙箱证据的实跑记录（同上）
 
 引用其中任何数字前，先核对文件头的归档日期；历史页里出现的 `npm run` 是存档写法，当前命令面以 [AGENTS.md](https://github.com/OPQ741/mod-agent/blob/master/AGENTS.md) 与 [repo-map.md](./development/repo-map.md) 为准。
