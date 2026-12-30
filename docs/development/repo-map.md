@@ -123,7 +123,7 @@ flowchart LR
 | `tsconfig.json`                        | 15 项严格档位 + include 覆盖面（档位是契约，只许收紧）                                    | `pnpm run lint:tsconfig`、`typecheck`               |
 | `eslint.config.mjs`                    | flat config（类型感知规则 + 全局忽略）；分层规则经 `...boundaryConfigs()` 展开            | `pnpm run lint:eslint`                              |
 | `.prettierrc.json` / `.prettierignore` | 格式口径（100 列、无分号、单引号、LF）                                                    | `pnpm run format:check`                             |
-| `.markdownlint-cli2.jsonc`             | Markdown 规则（中文长行、HTML、锚点等按需放宽）                                           | `pnpm run lint:md`                                  |
+| `.markdownlint-cli2.mjs`               | Markdown 规则（中文长行、HTML、锚点等按需放宽）                                           | `pnpm run lint:md`                                  |
 | `commitlint.config.mjs`                | 提交信息规范（Conventional Commits，header 120）                                          | `commit-msg` 钩子、`.github/workflows/pr-title.yml` |
 | `lint-staged.config.mjs`               | 暂存文件跑什么命令                                                                        | `.husky/pre-commit`                                 |
 | `vitest.config.ts`                     | 测试范围、超时、覆盖率阈值（全局 + 按模块 / 安全关键文件，只升不降）                      | `pnpm run test:coverage`                            |
