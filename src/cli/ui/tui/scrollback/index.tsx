@@ -20,17 +20,22 @@ import {
   type Key,
 } from 'ink'
 import { isRecord } from '../../../../shared/guards'
+import type { TaskMode } from '../../../../shared/contracts'
 import type { CliIo, CliSelectOption } from '../../../io'
 import { createPaletteFor, detectUiCapabilities, type Palette } from '../../shared/color'
 import { logoFor, logoWidth } from '../logo'
 import { selectSymbols, type Symbols } from '../../shared/symbols'
 import { createMarkdownStream, type MarkdownStream } from '../markdown'
-import { formatTaskFailure, formatToolFailure, validationStatusLabel } from '../../output/render'
-import { describeTaskWarning } from '../../output/presenters/vocabulary'
+import { formatToolFailure, validationStatusLabel } from '../../output/render'
+import {
+  initialPresentationState,
+  projectEvent,
+  projectTransient,
+} from '../../output/presenters/project'
+import type { TaskPresentationState } from '../../output/presenters/types'
 import {
   applyBoardEvent,
   boardReadSummary,
-  classifyTool,
   createTaskBoard,
   type TaskBoardState,
   type TaskBoardStep,
@@ -143,6 +148,9 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   let closed = false
   let status = '就绪'
   let mode = options.mode
+  const presentationStates = new Map<string, TaskPresentationState>()
+  const projectionMode = (): TaskMode =>
+    mode === 'ask' || mode === 'plan' || mode === 'edit' || mode === 'autopilot' ? mode : 'edit'
   let titleReady = false
   let assistantOpen = false
   let assistantStream: MarkdownStream | undefined
@@ -1006,32 +1014,29 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
       const numberValue = (key: string): number | undefined =>
         typeof payload[key] === 'number' ? payload[key] : undefined
       board = applyBoardEvent(board, item)
-      const eventType: string = item.type
-      switch (item.type) {
-        case 'model.requested': {
-          activeTools.clear()
-          const turn = numberValue('turn') ?? 0
-          const model = stringValue('model', '模型')
-          const contextCount = numberValue('messages')
-          const toolCount = numberValue('tools')
-          const meta = [
-            model,
-            turn > 0 ? `第 ${turn} 轮` : undefined,
-            contextCount !== undefined ? `${contextCount} 条上下文` : undefined,
-            toolCount !== undefined ? `${toolCount} 个工具` : undefined,
-            payload.streaming === true ? '流式' : undefined,
-          ].filter((part): part is string => part !== undefined)
-          startSpinner('等待模型响应', meta.join(' · '))
-          return
-        }
-        case 'model.responded': {
-          closeAssistant()
-          stopSpinner()
-          return
-        }
-        case 'agent.message_delta': {
-          const delta = stringValue('text')
-          if (delta.length === 0) return
+      const taskId = item.taskId
+      const ctx = { mode: projectionMode(), verbose: false }
+      const previousState = presentationStates.get(taskId) ?? initialPresentationState(taskId)
+
+      if (item.type === 'agent.message_delta') {
+        const turn = numberValue('turn') ?? 0
+        const rawText = typeof payload.text === 'string' ? payload.text : ''
+        if (rawText.length === 0) return
+        const projected = projectTransient(
+          previousState,
+          {
+            taskId,
+            type: 'agent.message_delta',
+            timestamp: item.timestamp,
+            payload: { turn, text: rawText },
+          },
+          ctx,
+        )
+        presentationStates.set(taskId, projected.state)
+        for (const display of projected.items) {
+          if (display.kind !== 'assistant-delta') continue
+          const delta = stripAnsi(display.text)
+          if (delta.length === 0) continue
           if (!assistantStream) assistantStream = createMarkdownStream(palette, symbols)
           const rendered = assistantStream.push(delta)
           if (rendered.length > 0) {
@@ -1052,310 +1057,316 @@ export function createScrollbackTuiIo(base: CliIo, options: TuiOptions): TuiIo {
           } else {
             startSpinner('模型生成中')
           }
-          return
         }
-        case 'task.status_changed': {
-          if (stringValue('to') === 'running') startSpinner('等待模型响应')
-          return
+        return
+      }
+
+      // 视图侧只保留与投影无关的控制动作（spinner / 看板刷新 / 进度缓冲），文案一律交给 DisplayItem。
+      switch (item.type) {
+        case 'model.requested': {
+          activeTools.clear()
+          const turn = numberValue('turn') ?? 0
+          const model = stringValue('model', '模型')
+          const contextCount = numberValue('messages')
+          const toolCount = numberValue('tools')
+          const meta = [
+            model,
+            turn > 0 ? `第 ${turn} 轮` : undefined,
+            contextCount !== undefined ? `${contextCount} 条上下文` : undefined,
+            toolCount !== undefined ? `${toolCount} 个工具` : undefined,
+            payload.streaming === true ? '流式' : undefined,
+          ].filter((part): part is string => part !== undefined)
+          startSpinner('等待模型响应', meta.join(' · '))
+          break
         }
-        case 'tool.started': {
+        case 'model.responded':
           closeAssistant()
-          const callId = `${item.taskId}:${stringValue('callId', item.eventId)}`
-          progressByCall.delete(callId)
-          const tool = stringValue('tool', 'tool')
-          const detail = stringValue('detail')
-          const label = `${tool}${detail.length > 0 ? ` ${detail}` : ''}`
-          activeTools.set(callId, label)
-          toolDetailByCall.set(callId, detail)
-          const kind = classifyTool(tool)
-          if (board.title.length > 0) {
-            const friendly =
-              kind === 'read'
-                ? '检查代码'
-                : kind === 'edit'
-                  ? '修改代码'
-                  : kind === 'command'
-                    ? '运行命令'
-                    : `执行 ${label}`
-            startSpinner(currentToolSpinnerLabel(friendly), detail || undefined)
-          } else {
-            startSpinner(currentToolSpinnerLabel(`执行 ${label}`))
-          }
-          return
-        }
-        case 'tool.progress': {
-          const callId = `${item.taskId}:${stringValue('callId', item.eventId)}`
-          const stream = stringValue('stream') === 'stderr' ? 'stderr' : 'stdout'
-          consumeProgress(callId, stream, stringValue('text'))
-          return
-        }
-        case 'tool.completed': {
-          const callId = `${item.taskId}:${stringValue('callId', item.eventId)}`
-          activeTools.delete(callId)
-          const detail = stringValue('detail') || toolDetailByCall.get(callId) || ''
-          toolDetailByCall.delete(callId)
-          const payloadCommand = stringValue('command')
-          const resultSummary = stringValue('resultSummary')
-          const duration = numberValue('durationMs')
-          const failed = stringValue('status') !== 'succeeded'
-          const tool = stringValue('tool', 'tool')
-          const errorCode = stringValue('errorCode')
-          const kind = classifyTool(tool)
-          const durationText = duration === undefined ? '' : palette.dim(` · ${duration}ms`)
-          if (failed) {
-            if (kind === 'command') {
-              const command = payloadCommand || detail || tool
-              line(
-                `${palette.dim('$')} ${palette.accent(command)}  ${palette.error(`${symbols.fail} 失败`)}${durationText}`,
-                true,
-              )
-            } else {
-              line(
-                `${palette.error(symbols.fail)} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''}${palette.error(' · 失败')}${durationText}`,
-                true,
-              )
-            }
-            const reason = formatToolFailure(
-              errorCode || undefined,
-              stringValue('errorMessage') || undefined,
-            )
-            line(
-              `  ${palette.error(symbols.cause)} ${reason}${errorCode ? palette.dim(` · ${errorCode}`) : ''}`,
-              true,
-            )
-            flushProgress(callId, true)
-            startSpinner(
-              currentToolSpinnerLabel(board.title.length > 0 ? '处理中' : '等待模型响应'),
-            )
-            return
-          }
-          if (kind === 'read' || kind === 'edit') {
-            flushProgress(callId, false)
-            refreshPanel()
-            startSpinner(
-              currentToolSpinnerLabel(board.title.length > 0 ? '处理中' : '等待模型响应'),
-            )
-            return
-          }
-          if (kind === 'command') {
-            const command = payloadCommand || detail || tool
-            const summary = resultSummary.length > 0 ? ` ${palette.success(resultSummary)}` : ''
-            line(
-              `${palette.dim('$')} ${palette.accent(command)}  ${palette.success(symbols.ok)}${summary}${durationText}`,
-            )
-            flushProgress(callId, false)
-            startSpinner(
-              currentToolSpinnerLabel(board.title.length > 0 ? '处理中' : '等待模型响应'),
-            )
-            return
-          }
-          line(
-            `${palette.success(symbols.ok)} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''}${durationText}`,
-          )
-          flushProgress(callId, false)
-          startSpinner(currentToolSpinnerLabel(board.title.length > 0 ? '处理中' : '等待模型响应'))
-          return
-        }
+          stopSpinner()
+          break
+        case 'task.status_changed':
+          if (stringValue('to') === 'running') startSpinner('等待模型响应')
+          break
         case 'approval.required':
           stopSpinner()
           closeAssistant()
-          return
-        case 'approval.decided': {
-          const decision = stringValue('decision')
-          const allowed = decision === 'allowed'
-          const label = allowed ? '已允许' : decision === 'denied' ? '已拒绝' : decision || '已处理'
-          line(
-            `${allowed ? palette.success(symbols.ok) : palette.error(symbols.fail)} 审批：${palette.accent(stringValue('tool', 'tool'))} · ${label}`,
-          )
-          startSpinner('继续执行')
-          return
-        }
+          break
         case 'file.changed':
-          refreshPanel()
-          return
-        case 'validation.started': {
-          const ids = Array.isArray(payload.checks)
-            ? payload.checks.map((check) => stripAnsi(String(check)))
-            : []
-          startSpinner('运行验证', ids.length > 0 ? ids.join(' · ') : '检查项')
-          return
-        }
-        case 'validation.completed': {
-          refreshPanel()
-          const checkStatus = stringValue('status', 'not_run')
-          if (checkStatus === 'passed') return
-          const checks = numberValue('checks') ?? 0
-          const passed = numberValue('passed') ?? 0
-          const failed = numberValue('failed') ?? 0
-          const blocked = numberValue('blocked') ?? 0
-          const blockedIds = Array.isArray(payload.blockedChecks)
-            ? payload.blockedChecks.map((id) => stripAnsi(String(id)))
-            : []
-          const icon =
-            checkStatus === 'passed'
-              ? palette.success(symbols.ok)
-              : checkStatus === 'failed'
-                ? palette.error(symbols.fail)
-                : checkStatus === 'partial'
-                  ? palette.warn(symbols.warn)
-                  : palette.dim(symbols.waiting)
-          const detail = [
-            checks > 0 ? `${checks} 项` : undefined,
-            passed > 0 ? `通过 ${passed}` : undefined,
-            failed > 0 ? `失败 ${failed}` : undefined,
-            blocked > 0 ? `未授权 ${blocked}` : undefined,
-          ]
-            .filter((part): part is string => part !== undefined)
-            .join(palette.dim(' · '))
-          const label =
-            checkStatus === 'passed'
-              ? palette.success(`验证${validationStatusLabel('passed')}`)
-              : checkStatus === 'failed'
-                ? palette.error(`验证${validationStatusLabel('failed')}`)
-                : checkStatus === 'partial'
-                  ? palette.warn(`验证${validationStatusLabel('partial')}`)
-                  : palette.dim(`验证${validationStatusLabel('not_run')}`)
-          line(
-            `${icon} ${label}${detail ? palette.dim(' · ') + detail : ''}`,
-            checkStatus !== 'passed',
-          )
-          if (blockedIds.length > 0) {
-            line(
-              `  ${palette.dim('未授权：')}${blockedIds.join(', ')}${palette.dim('（在 permissions.allow 中放行后才会执行）')}`,
-            )
-          }
-          return
-        }
+        case 'validation.completed':
         case 'task.plan_ready':
-        case 'task.plan_updated': {
+        case 'task.plan_updated':
           refreshPanel()
-          if (eventType === 'task.plan_updated') return
-          const plan = isRecord(payload.plan) ? payload.plan : undefined
-          const steps = Array.isArray(plan?.steps) ? plan.steps : []
-          const summary = typeof plan?.summary === 'string' ? plan.summary : ''
-          const truncate = (value: string): string =>
-            value.length > 180 ? value.slice(0, 179) + '…' : value
-          const revision = numberValue('revision') ?? 0
-          const done = numberValue('done') ?? 0
-          const verb = item.type === 'task.plan_updated' ? '计划更新' : '计划'
-          const meta = [
-            revision > 0 ? `v${revision}` : undefined,
-            steps.length > 0 ? `${done}/${steps.length} 完成` : undefined,
-          ]
-            .filter((part): part is string => part !== undefined)
-            .join(' · ')
-          line(
-            `${palette.accent(symbols.plan)} ${verb}：${truncate(summary || `${numberValue('steps') ?? steps.length} 个步骤`)}${meta ? palette.dim(` · ${meta}`) : ''}`,
-          )
-          for (const [index, rawStep] of steps.slice(0, 20).entries()) {
-            if (!isRecord(rawStep)) continue
-            const objective =
-              typeof rawStep.objective === 'string'
-                ? stripAnsi(rawStep.objective)
-                : typeof rawStep.id === 'string'
-                  ? stripAnsi(rawStep.id)
-                  : '未命名步骤'
-            const risk =
-              rawStep.risk === 'high' || rawStep.risk === 'medium' || rawStep.risk === 'low'
-                ? rawStep.risk
-                : 'low'
-            const mark =
-              rawStep.status === 'done'
-                ? palette.success(symbols.ok)
-                : rawStep.status === 'blocked'
-                  ? palette.error('!')
-                  : rawStep.status === 'in_progress'
-                    ? palette.accent(symbols.pointer)
-                    : ' '
-            line(`  ${mark} ${index + 1}. ${truncate(objective)} · ${palette.dim(risk)}`)
-            const files = Array.isArray(rawStep.filesLikelyAffected)
-              ? rawStep.filesLikelyAffected.filter(
-                  (file): file is string => typeof file === 'string',
-                )
-              : []
-            if (files.length > 0) {
-              line(`     文件：${files.slice(0, 3).map(truncate).join(', ')}`)
-            }
-          }
-          if (steps.length > 20) line(`  … 还有 ${steps.length - 20} 个步骤未展开`)
-          const validations = Array.isArray(plan?.validation) ? plan.validation : []
-          for (const rawValidation of validations.slice(0, 5)) {
-            if (!isRecord(rawValidation) || !Array.isArray(rawValidation.command)) continue
-            const command = rawValidation.command.filter(
-              (part): part is string => typeof part === 'string',
-            )
-            if (command.length > 0) {
-              line(`  验证：${truncate(command.map((part) => stripAnsi(part)).join(' '))}`)
-            }
-          }
-          if (plan?.requiresApproval === true)
-            line(`  ${palette.warn(symbols.warn)} 该计划需要审批`)
-          return
-        }
-        case 'retry.api': {
-          const attempt = numberValue('attempt') ?? '?'
-          const maxRetries = numberValue('maxRetries') ?? '?'
-          const retryDelayMs = numberValue('retryDelayMs')
-          const retryReason = stringValue('error')
-          const retryLabel = `请求失败，等待重试（${attempt}/${maxRetries}）`
-          const detail = [
-            retryReason || undefined,
-            retryDelayMs !== undefined ? `等待 ${retryDelayMs}ms` : undefined,
-          ]
-            .filter((part): part is string => part !== undefined)
-            .join(' · ')
-          startSpinner(retryLabel, detail)
-          if (retryDelayMs !== undefined && retryDelayMs >= 0) {
-            if (retryLabelTimer) clearTimeout(retryLabelTimer)
-            retryLabelTimer = setTimeout(() => {
-              retryLabelTimer = undefined
-              if (spinnerActive && spinnerLabel === retryLabel) {
-                updateSpinner(`等待模型响应（重试 ${attempt}/${maxRetries}）`)
-              }
-            }, retryDelayMs)
-            retryLabelTimer.unref?.()
-          }
-          return
-        }
-        case 'task.warning':
-          line(
-            `${palette.warn(symbols.warn)} ${stripAnsi(describeTaskWarning(item.payload))}`,
-            true,
-          )
-          return
-        case 'task.failed': {
-          stopSpinner()
-          closeAssistant()
-          activeTools.clear()
-          toolDetailByCall.clear()
-          flushAllProgress(false)
-          const code = stringValue('code')
-          const reason = formatTaskFailure(code || undefined, stringValue('message') || undefined)
-          line(
-            `${palette.error(`${symbols.fail} 任务失败`)} ${palette.error(reason)}${code ? palette.dim(` · ${code}`) : ''}`,
-            true,
-          )
-          return
-        }
+          break
+        case 'task.failed':
         case 'task.cancelled':
-          stopSpinner()
-          closeAssistant()
-          activeTools.clear()
-          toolDetailByCall.clear()
-          flushAllProgress(false)
-          line(
-            palette.warn(`${symbols.interrupt} 任务已取消：${stringValue('reason', '用户中断')}`),
-          )
-          return
         case 'task.completed':
           stopSpinner()
           closeAssistant()
           activeTools.clear()
           toolDetailByCall.clear()
           flushAllProgress(false)
-          return
+          break
         default:
-          return
+          break
+      }
+
+      const projected = projectEvent(previousState, item, ctx)
+      if (
+        item.type === 'task.completed' ||
+        item.type === 'task.failed' ||
+        item.type === 'task.cancelled'
+      ) {
+        presentationStates.delete(taskId)
+      } else {
+        presentationStates.set(taskId, projected.state)
+      }
+
+      for (const display of projected.items) {
+        switch (display.kind) {
+          case 'tool-started': {
+            const callId = `${taskId}:${display.callId || item.eventId}`
+            progressByCall.delete(callId)
+            const detail = stripAnsi(display.detail ?? '')
+            const label = `${display.tool}${detail.length > 0 ? ` ${detail}` : ''}`
+            activeTools.set(callId, label)
+            toolDetailByCall.set(callId, detail)
+            const kind = display.category
+            if (board.title.length > 0) {
+              const friendly =
+                kind === 'read'
+                  ? '检查代码'
+                  : kind === 'edit'
+                    ? '修改代码'
+                    : kind === 'command'
+                      ? '运行命令'
+                      : `执行 ${label}`
+              startSpinner(currentToolSpinnerLabel(friendly), detail || undefined)
+            } else {
+              startSpinner(currentToolSpinnerLabel(`执行 ${label}`))
+            }
+            break
+          }
+          case 'tool-progress': {
+            const callId = `${taskId}:${display.callId || item.eventId}`
+            consumeProgress(callId, display.stream, stripAnsi(display.text))
+            break
+          }
+          case 'tool-finished': {
+            const callId = `${taskId}:${display.callId || item.eventId}`
+            activeTools.delete(callId)
+            const detail = stripAnsi(display.detail ?? '') || toolDetailByCall.get(callId) || ''
+            toolDetailByCall.delete(callId)
+            const resultSummary = stripAnsi(display.resultSummary ?? '')
+            const duration = display.durationMs > 0 ? display.durationMs : undefined
+            const failed = display.status !== 'succeeded'
+            const tool = display.tool || 'tool'
+            const errorCode = stripAnsi(display.errorCode ?? '')
+            const errorMessage = stripAnsi(display.errorText ?? '')
+            const payloadCommand = stripAnsi(display.command ?? '')
+            const kind = display.category
+            const durationText = duration === undefined ? '' : palette.dim(` · ${duration}ms`)
+            if (failed) {
+              if (kind === 'command') {
+                const command = payloadCommand || detail || tool
+                line(
+                  `${palette.dim('$')} ${palette.accent(command)}  ${palette.error(`${symbols.fail} 失败`)}${durationText}`,
+                  true,
+                )
+              } else {
+                line(
+                  `${palette.error(symbols.fail)} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''}${palette.error(' · 失败')}${durationText}`,
+                  true,
+                )
+              }
+              const reason = formatToolFailure(errorCode || undefined, errorMessage || undefined)
+              line(
+                `  ${palette.error(symbols.cause)} ${reason}${errorCode ? palette.dim(` · ${errorCode}`) : ''}`,
+                true,
+              )
+              flushProgress(callId, true)
+              startSpinner(
+                currentToolSpinnerLabel(board.title.length > 0 ? '处理中' : '等待模型响应'),
+              )
+              break
+            }
+            if (kind === 'read' || kind === 'edit') {
+              flushProgress(callId, false)
+              refreshPanel()
+              startSpinner(
+                currentToolSpinnerLabel(board.title.length > 0 ? '处理中' : '等待模型响应'),
+              )
+              break
+            }
+            if (kind === 'command') {
+              const command = payloadCommand || detail || tool
+              const summary = resultSummary.length > 0 ? ` ${palette.success(resultSummary)}` : ''
+              line(
+                `${palette.dim('$')} ${palette.accent(command)}  ${palette.success(symbols.ok)}${summary}${durationText}`,
+              )
+              flushProgress(callId, false)
+              startSpinner(
+                currentToolSpinnerLabel(board.title.length > 0 ? '处理中' : '等待模型响应'),
+              )
+              break
+            }
+            line(
+              `${palette.success(symbols.ok)} ${palette.accent(tool)}${detail.length > 0 ? palette.dim(` ${detail}`) : ''}${durationText}`,
+            )
+            flushProgress(callId, false)
+            startSpinner(
+              currentToolSpinnerLabel(board.title.length > 0 ? '处理中' : '等待模型响应'),
+            )
+            break
+          }
+          case 'approval-decided': {
+            const allowed = display.allowed
+            const decision = display.decision
+            const label = allowed
+              ? '已允许'
+              : decision === 'denied'
+                ? '已拒绝'
+                : decision || '已处理'
+            line(
+              `${allowed ? palette.success(symbols.ok) : palette.error(symbols.fail)} 审批：${palette.accent(display.tool || 'tool')} · ${label}`,
+            )
+            startSpinner('继续执行')
+            break
+          }
+          case 'validation-started': {
+            const ids = display.checkIds.map((check) => stripAnsi(check))
+            startSpinner('运行验证', ids.length > 0 ? ids.join(' · ') : '检查项')
+            break
+          }
+          case 'validation-finished': {
+            const checkStatus = display.status
+            if (checkStatus === 'passed') break
+            const checks = display.checks
+            const passed = display.passed
+            const failed = display.failed
+            const blocked = display.blocked
+            const blockedIds = display.blockedChecks.map((id) => stripAnsi(id))
+            const icon =
+              checkStatus === 'failed'
+                ? palette.error(symbols.fail)
+                : checkStatus === 'partial'
+                  ? palette.warn(symbols.warn)
+                  : palette.dim(symbols.waiting)
+            const detail = [
+              checks > 0 ? `${checks} 项` : undefined,
+              passed > 0 ? `通过 ${passed}` : undefined,
+              failed > 0 ? `失败 ${failed}` : undefined,
+              blocked > 0 ? `未授权 ${blocked}` : undefined,
+            ]
+              .filter((part): part is string => part !== undefined)
+              .join(palette.dim(' · '))
+            const label =
+              checkStatus === 'failed'
+                ? palette.error(`验证${validationStatusLabel('failed')}`)
+                : checkStatus === 'partial'
+                  ? palette.warn(`验证${validationStatusLabel('partial')}`)
+                  : palette.dim(`验证${validationStatusLabel('not_run')}`)
+            line(`${icon} ${label}${detail ? palette.dim(' · ') + detail : ''}`, true)
+            if (blockedIds.length > 0) {
+              line(
+                `  ${palette.dim('未授权：')}${blockedIds.join(', ')}${palette.dim('（在 permissions.allow 中放行后才会执行）')}`,
+              )
+            }
+            break
+          }
+          case 'plan': {
+            if (display.updated) break
+            const steps = display.steps
+            const summary = display.summary ?? ''
+            const truncate = (value: string): string =>
+              value.length > 180 ? value.slice(0, 179) + '…' : value
+            const revision = display.revision
+            const done = display.done
+            const meta = [
+              revision > 0 ? `v${revision}` : undefined,
+              steps.length > 0 ? `${done}/${steps.length} 完成` : undefined,
+            ]
+              .filter((part): part is string => part !== undefined)
+              .join(' · ')
+            const stepCount = display.stepCount > 0 ? display.stepCount : steps.length
+            line(
+              `${palette.accent(symbols.plan)} 计划：${truncate(summary || `${stepCount} 个步骤`)}${meta ? palette.dim(` · ${meta}`) : ''}`,
+            )
+            for (const [index, step] of steps.slice(0, 20).entries()) {
+              const objective = step.objective.length > 0 ? stripAnsi(step.objective) : '未命名步骤'
+              const risk = step.risk
+              const mark =
+                step.status === 'done'
+                  ? palette.success(symbols.ok)
+                  : step.status === 'blocked'
+                    ? palette.error('!')
+                    : step.status === 'in_progress'
+                      ? palette.accent(symbols.pointer)
+                      : ' '
+              line(`  ${mark} ${index + 1}. ${truncate(objective)} · ${palette.dim(risk)}`)
+              if (step.files.length > 0) {
+                line(`     文件：${step.files.slice(0, 3).map(truncate).join(', ')}`)
+              }
+            }
+            if (steps.length > 20) line(`  … 还有 ${steps.length - 20} 个步骤未展开`)
+            for (const command of display.validationCommands.slice(0, 5)) {
+              if (command.length > 0) {
+                line(`  验证：${truncate(command.map((part) => stripAnsi(part)).join(' '))}`)
+              }
+            }
+            if (display.requiresApproval) line(`  ${palette.warn(symbols.warn)} 该计划需要审批`)
+            break
+          }
+          case 'retry': {
+            const attempt = display.attempt > 0 ? display.attempt : '?'
+            const maxRetries = display.maxRetries > 0 ? display.maxRetries : '?'
+            const retryDelayMs = display.delayMs > 0 ? display.delayMs : undefined
+            const retryReason = stripAnsi(display.errorText)
+            const retryLabel = `请求失败，等待重试（${attempt}/${maxRetries}）`
+            const detail = [
+              retryReason || undefined,
+              retryDelayMs !== undefined ? `等待 ${retryDelayMs}ms` : undefined,
+            ]
+              .filter((part): part is string => part !== undefined)
+              .join(' · ')
+            startSpinner(retryLabel, detail)
+            if (retryDelayMs !== undefined) {
+              if (retryLabelTimer) clearTimeout(retryLabelTimer)
+              retryLabelTimer = setTimeout(() => {
+                retryLabelTimer = undefined
+                if (spinnerActive && spinnerLabel === retryLabel) {
+                  updateSpinner(`等待模型响应（重试 ${attempt}/${maxRetries}）`)
+                }
+              }, retryDelayMs)
+              retryLabelTimer.unref?.()
+            }
+            break
+          }
+          case 'warning':
+            line(`${palette.warn(symbols.warn)} ${stripAnsi(display.text)}`, true)
+            break
+          case 'failure': {
+            const code = display.code
+            line(
+              `${palette.error(`${symbols.fail} 任务失败`)} ${palette.error(display.text)}${code ? palette.dim(` · ${code}`) : ''}`,
+              true,
+            )
+            break
+          }
+          case 'cancelled': {
+            const reasonText = display.reasonText || '用户中断'
+            line(palette.warn(`${symbols.interrupt} 任务已取消：${reasonText}`))
+            break
+          }
+          case 'assistant-closed':
+          case 'assistant-delta':
+          case 'status-line':
+          case 'model-round':
+          case 'approval-requested':
+          case 'approval-expired':
+          case 'file-changed':
+          case 'generic':
+          case 'final':
+            break
+        }
       }
     },
     setStatus(next) {

@@ -124,6 +124,8 @@ export type DisplayItemVariant =
       blocked: number
       planFilePath: string | null
       requiresApproval: boolean
+      /** 计划里声明的验证命令（已过滤空命令），供视图展开。 */
+      validationCommands: readonly (readonly string[])[]
     }
   | {
       kind: 'approval-requested'

@@ -175,6 +175,17 @@ function parsePlanSteps(plan: unknown): PlanStepView[] {
   return steps
 }
 
+function parseValidationCommands(value: unknown): string[][] {
+  if (!Array.isArray(value)) return []
+  const commands: string[][] = []
+  for (const raw of value) {
+    const entry = fieldsOf(raw)
+    const command = stringList(entry['command'])
+    if (command.length > 0) commands.push(command)
+  }
+  return commands
+}
+
 function planItemFields(
   payload: Fields,
   updated: boolean,
@@ -188,6 +199,7 @@ function planItemFields(
   blocked: number
   planFilePath: string | null
   requiresApproval: boolean
+  validationCommands: readonly (readonly string[])[]
 } {
   const planFields = fieldsOf(payload['plan'])
   const summary = optString(planFields['summary'])
@@ -201,6 +213,7 @@ function planItemFields(
     blocked: num(payload['blocked']),
     planFilePath: typeof payload['planFilePath'] === 'string' ? payload['planFilePath'] : null,
     requiresApproval: bool(planFields['requiresApproval']),
+    validationCommands: parseValidationCommands(planFields['validation']),
   }
 }
 

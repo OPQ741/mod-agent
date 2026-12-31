@@ -326,6 +326,24 @@ describe('cli/output-spec · 投影状态机与视图字段', () => {
     ])
     expect(edit.state.lastPlanRevision).toBe(1)
 
+    const withValidation = evt('task.plan_ready', {
+      revision: 1,
+      steps: 2,
+      plan: {
+        summary: '带验证命令的计划',
+        validation: [
+          { command: ['pnpm', 'test'] },
+          { command: [] },
+          { command: [42, 'lint'] },
+          'not-a-record',
+        ],
+      },
+    })
+    const validated = projectEvent(initialPresentationState('task_1'), withValidation, ctx)
+    expect(
+      (validated.items[0] as Extract<DisplayItem, { kind: 'plan' }>).validationCommands,
+    ).toEqual([['pnpm', 'test'], ['lint']])
+
     const planMode = projectEvent(initialPresentationState('task_1'), event, {
       mode: 'plan',
       verbose: false,

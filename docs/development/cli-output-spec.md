@@ -559,7 +559,7 @@ text 行式的终态结果块（stdout）按以下顺序输出；TUI 的 `final`
 | P5   | S3 工具与文件（`tool.*`、`file.changed`、`checkpoint.created`）                                                        | §5.2、§6（tool/file 行）         | 中文显示名；写类工具成功不重复出行                                                   |
 | P6   | S4 计划、审批、验证、重试、警告、失败、取消                                                                            | §5.5、§6（其余行）               | 文案与词表收口；失败/取消/阻塞三套互斥                                               |
 | P7   | 旧域 presenter 与 `presenters/index.ts` 已删除；`renderEventText` 直接委托 `presentSingleEventText`                    | §2                               | 现有导出与调用方不变                                                                 |
-| P8   | scrollback TUI 改为消费 `DisplayItem`，补 resize 监听（未开始）                                                        | §6、§8                           | 词表与 text 同源；resize、close、SIGINT 回归通过                                     |
+| P8   | scrollback TUI 已改为消费 `projectEvent` / `projectTransient` 产出的 `DisplayItem`（resize 监听已完成）                | §6、§8                           | 词表与 text 同源；resize、close、SIGINT 回归通过                                     |
 | P9   | fullscreen TUI 已改为消费 `projectEvent` 产出的 `DisplayItem`（resize 去抖与清理顺序已完成）                           | §6、§8                           | 去重、40ms 节流、resize、清理回归通过                                                |
 
 ## 11. 现状差异
