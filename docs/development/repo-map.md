@@ -4,7 +4,7 @@
 >
 > <!-- repo-stats:begin name="counts" -->
 >
-> 仓库 461 个受版本控制的文件，`src/` 179 个 TS 文件。
+> 仓库 454 个受版本控制的文件。
 > <!-- repo-stats:end -->
 
 这份文档回答三个问题：仓库里每个位置是什么、谁在消费它、改它要跑什么校验。
@@ -59,14 +59,14 @@ flowchart LR
 
 <!-- repo-stats:begin name="root-sizes" -->
 
-| 路径                 | 实际数量                           |
-| -------------------- | ---------------------------------- |
-| `src/`               | 179 个 TS 文件                     |
-| `tests/`             | 99 个测试文件（另有 2 个 fixture） |
-| `evals/cases/`       | 39 个端到端场景                    |
-| `docs/`              | 31 篇正文 · 5 个 `public/` 文件    |
-| `scripts/`           | 20 个 `.ts` 脚本                   |
-| `.github/workflows/` | 12 个 workflow                     |
+| 路径                 | 实际数量                                      |
+| -------------------- | --------------------------------------------- |
+| `src/`               | 172 个 TS 文件 · 39,202 行                    |
+| `tests/`             | 99 个测试文件（另有 2 个 fixture）· 34,965 行 |
+| `evals/cases/`       | 39 个端到端场景                               |
+| `docs/`              | 31 篇正文 · 5 个 `public/` 文件               |
+| `scripts/`           | 20 个 `.ts` 脚本                              |
+| `.github/workflows/` | 12 个 workflow                                |
 
 <!-- repo-stats:end -->
 
@@ -133,7 +133,7 @@ flowchart LR
 | `repo/scan-repository.ts`                                | 被 `generate-*` / `verify-repo-docs` 导入；直接运行打印 JSON 摘要         | 读不到仓库文件或 git 不可用                                                          |
 | `repo/markdown-blocks.ts`                                | 被 `generate-*` / `verify-repo-docs` 导入（标记块读写与 Prettier 格式化） | 标记块缺少结束标记、重名，或与脚本维护的块集合不一致                                 |
 | `repo/generate-repo-map.ts` / `generate-codebase-map.ts` | `pnpm run repo:sync`（手动运行）                                          | 文档缺少 `repo-stats` 标记块或出现未知块                                             |
-| `repo/verify-repo-docs.ts`                               | `pnpm run lint:repo`、CI lint job                                         | 生成块与仓库实际不一致，或当前态段落里的仓库路径不存在                               |
+| `repo/verify-repo-docs.ts`                               | `pnpm run lint:repo`（手动运行）                                          | 生成块与仓库实际不一致，或当前态段落里的仓库路径不存在                               |
 
 `scripts/repo/` 下各脚本的非空行清单由生成块维护：
 
@@ -146,17 +146,17 @@ flowchart LR
 | `scripts/bench/bench-tui.ts`                | 128    |
 | `scripts/build.ts`                          | 346    |
 | `scripts/check-bundle-size.ts`              | 76     |
-| `scripts/eslint/boundaries.ts`              | 189    |
+| `scripts/eslint/boundaries.ts`              | 199    |
 | `scripts/lib/term.ts`                       | 48     |
-| `scripts/repo/generate-codebase-map.ts`     | 92     |
+| `scripts/repo/generate-codebase-map.ts`     | 78     |
 | `scripts/repo/generate-repo-map.ts`         | 75     |
 | `scripts/repo/markdown-blocks.ts`           | 124    |
-| `scripts/repo/scan-repository.ts`           | 301    |
+| `scripts/repo/scan-repository.ts`           | 272    |
 | `scripts/repo/verify-repo-docs.ts`          | 193    |
 | `scripts/verify/pty-tee.ts`                 | 41     |
 | `scripts/verify/verify-ai-config.ts`        | 230    |
 | `scripts/verify/verify-doc-links.ts`        | 274    |
-| `scripts/verify/verify-package-contract.ts` | 164    |
+| `scripts/verify/verify-package-contract.ts` | 167    |
 | `scripts/verify/verify-package-manager.ts`  | 75     |
 | `scripts/verify/verify-tsconfig-guard.ts`   | 124    |
 | `scripts/verify/verify-tui-pty.ts`          | 842    |
@@ -164,7 +164,7 @@ flowchart LR
 
 <!-- repo-stats:end -->
 
-约定：新增本地校验脚本必须挂进 `package.json` 的 `lint` 汇总，否则 `verify/verify-package-contract.ts` 会拦——"有脚本没人跑"等于没有；生成块校验 `lint:repo` 例外，只在 CI / 手动维护仓库统计时运行。仓库统计数字（文件数、行数、依赖边、清单）一律由 `pnpm run repo:sync` 写入 [repo-map.md](./repo-map.md) 与 [codebase-map.md](./codebase-map.md) 的 `repo-stats` 生成块，不要手改；AI 编码流程不要主动运行 `repo:sync` 或修改这些生成块，`pnpm run lint:repo` 在 CI 拦截漂移。
+约定：新增本地校验脚本必须挂进 `package.json` 的 `lint` 汇总，否则 `verify/verify-package-contract.ts` 会拦——"有脚本没人跑"等于没有；生成块校验 `lint:repo` 例外，只在手动维护仓库统计时运行。仓库统计数字（文件数、行数、依赖边、清单）一律由 `pnpm run repo:sync` 写入 [repo-map.md](./repo-map.md) 与 [codebase-map.md](./codebase-map.md) 的 `repo-stats` 生成块，不要手改；AI 编码流程不要主动运行 `repo:sync` 或修改这些生成块，`pnpm run lint:repo` 可手动核对漂移（不接入 CI）。
 
 ## 5. `.github/`
 
@@ -254,7 +254,7 @@ workflow 按"拦住什么"分类（实际清单由脚本生成）：
 
 ## 9. 维护这份地图
 
-- **统计数字**（文件数、行数、依赖边、脚本 / workflow / 文档清单）→ 不要手改：AI 编码流程不要主动运行 `pnpm run repo:sync` 或编辑 `repo-stats` 生成块；需要更新时由维护者手动运行 `pnpm run repo:sync`（不再由 `pre-push` 钩子自动同步），CI 的 `pnpm run lint:repo` 校验漂移。本地 `pnpm run lint` 不包含 `lint:repo`，不会触发统计同步；
+- **统计数字**（文件数、行数、依赖边、脚本 / workflow / 文档清单）→ 不要手改：AI 编码流程不要主动运行 `pnpm run repo:sync` 或编辑 `repo-stats` 生成块；需要更新时由维护者手动运行 `pnpm run repo:sync`（不再由 `pre-push` 钩子自动同步），CI 不校验统计块漂移。本地 `pnpm run lint` 与 CI 都不包含 `lint:repo`，不会触发统计同步；
 - **新增 / 删除顶层目录或根配置文件** → 改 §2 §3；
 - **新增脚本** → 改 §4，并挂进 `lint` 汇总（会被 `lint:package` 拦）；
 - **新增 workflow** → 改 §5，并考虑是否需要 `permissions` 最小化与 `timeout-minutes`；

@@ -105,7 +105,7 @@ pnpm run docs:build  # 构建静态产物到 docs/.vitepress/dist
   - SVG 不在格式化范围内：Prettier 没有 SVG parser，显式传路径会报 `No parser could be inferred`
 - **commit-msg**：commitlint 校验提交信息是否符合 [Conventional Commits](https://www.conventionalcommits.org/)。
 - **pre-push**：推送前校验整个项目：`pnpm run lint` + `pnpm run verify`（类型检查与全量测试）。
-- **不自动同步仓库统计**：`docs/development/repo-map.md` / `docs/development/codebase-map.md` 的 `repo-stats` 生成块不再由 `git push` 钩子自动更新；统计变化时手动运行 `pnpm run repo:sync`，CI 的 `pnpm run lint:repo` 校验漂移。
+- **不自动同步仓库统计**：`docs/development/repo-map.md` / `docs/development/codebase-map.md` 的 `repo-stats` 生成块不再由 `git push` 钩子自动更新；统计变化时手动运行 `pnpm run repo:sync`；CI 与 Git 钩子均不校验统计块漂移，`pnpm run lint:repo` 仅用于手动核对。
 
 不要用 `--no-verify` 绕过检查。确有紧急情况需要跳过时，在 PR 描述中说明原因和补充验证方式。
 

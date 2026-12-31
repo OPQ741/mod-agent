@@ -22,7 +22,7 @@
 
 | 目录                 | TS 文件 | 非空行 | 最大的文件（行）                      |
 | -------------------- | ------- | ------ | ------------------------------------- |
-| `src/cli/`           | 69      | 11,057 | `cli/ui/tui/fullscreen/io.ts`（923）  |
+| `src/cli/`           | 62      | 10,986 | `cli/ui/tui/fullscreen/io.ts`（961）  |
 | `src/config/`        | 2       | 1,164  | `config/settings.ts`（856）           |
 | `src/context/`       | 4       | 1,477  | `context/repo-map.ts`（556）          |
 | `src/mcp/`           | 4       | 1,559  | `mcp/client.ts`（1,063）              |
@@ -37,7 +37,7 @@
 | `src/shared/`        | 17      | 2,276  | `shared/contracts.ts`（872）          |
 | `src/skills/`        | 1       | 297    | `skills/loader.ts`（297）             |
 | `src/store/`         | 4       | 1,571  | `store/sqlite.ts`（1,029）            |
-| `src/tools/`         | 13      | 4,227  | `tools/builtin/repo.ts`（1,012）      |
+| `src/tools/`         | 13      | 4,234  | `tools/builtin/repo.ts`（1,019）      |
 | `src/validation/`    | 1       | 201    | `validation/runner.ts`（201）         |
 | `src/worktree/`      | 1       | 466    | `worktree/index.ts`（466）            |
 | `src/*.ts`           | 1       | 125    | `index.ts`（125）                     |
