@@ -96,6 +96,100 @@ describe('repo.symbols / repo.definition', () => {
     ])
   })
 
+  it('缓存有效期内的重复查询直接复用缓存，不重新扫描目录', async () => {
+    const ws = await createTempWorkspace()
+    workspaces.push(ws)
+    await ws.write('src/a.ts', 'export function alpha(): void {}')
+    const service = createSymbolIndexService({
+      workspaceRoot: ws.root,
+      pathGuard: {} as never,
+      excludeDirs: [],
+      cacheTtlMs: 60_000,
+    })
+
+    expect((await service.symbols({ query: 'alpha', limit: 10 })).symbols).toHaveLength(1)
+    await ws.write('src/b.ts', 'export function beta(): void {}')
+    expect((await service.symbols({ query: 'beta', limit: 10 })).symbols).toHaveLength(0)
+  })
+
+  it('同一排序档位按文件路径稳定排序', async () => {
+    const ws = await createTempWorkspace()
+    workspaces.push(ws)
+    await ws.write('src/z.ts', 'export function sharedHandler(): void {}')
+    await ws.write('src/a.ts', 'export function sharedOther(): void {}')
+    const service = createSymbolIndexService({
+      workspaceRoot: ws.root,
+      pathGuard: {} as never,
+      excludeDirs: [],
+      cacheTtlMs: 1,
+    })
+
+    const result = await service.symbols({ query: 'shared', limit: 10 })
+    expect(result.symbols.map((symbol) => symbol.name)).toEqual(['sharedOther', 'sharedHandler'])
+  })
+
+  it('索引 type / enum 声明，跳过非标识符成员名与排除目录', async () => {
+    const ws = await createTempWorkspace()
+    workspaces.push(ws)
+    await ws.write(
+      'src/kinds.ts',
+      [
+        'export type Alias = string',
+        'export enum Color { Red }',
+        'export default function (): void {}',
+        'export class Box {',
+        "  'quoted-key'(): void {}",
+        '  value = 1',
+        '}',
+      ].join('\n'),
+    )
+    await ws.write('src/readme.md', 'not a source file')
+    await ws.write('.git/hooks/pre-commit.ts', 'export function gitHook(): void {}')
+    await ws.write('node_modules/pkg/index.ts', 'export function fromNodeModules(): void {}')
+    await ws.write('generated/out.ts', 'export function fromGenerated(): void {}')
+    const service = createSymbolIndexService({
+      workspaceRoot: ws.root,
+      pathGuard: {} as never,
+      excludeDirs: ['generated'],
+      cacheTtlMs: 1,
+    })
+
+    expect(
+      (await service.symbols({ query: 'Alias', kind: 'type', limit: 10 })).symbols.map(
+        (symbol) => symbol.name,
+      ),
+    ).toEqual(['Alias'])
+    expect(
+      (await service.symbols({ query: 'Color', kind: 'enum', limit: 10 })).symbols.map(
+        (symbol) => symbol.name,
+      ),
+    ).toEqual(['Color'])
+    for (const skipped of ['quoted-key', 'gitHook', 'fromNodeModules', 'fromGenerated']) {
+      expect((await service.symbols({ query: skipped, limit: 10 })).symbols).toEqual([])
+    }
+  })
+
+  it('前一个文件刚好用满全局符号预算后，后续文件不再索引', async () => {
+    const ws = await createTempWorkspace()
+    workspaces.push(ws)
+    const declarations = (prefix: string) =>
+      Array.from(
+        { length: 1_000 },
+        (_, index) => `export function ${prefix}${index}(): void {}`,
+      ).join('\n')
+    await ws.write('src/a.ts', declarations('a'))
+    await ws.write('src/b.ts', declarations('b'))
+    await ws.write('src/c.ts', 'export function laterSymbol(): void {}')
+    const service = createSymbolIndexService({
+      workspaceRoot: ws.root,
+      pathGuard: {} as never,
+      excludeDirs: [],
+      cacheTtlMs: 1,
+    })
+
+    expect((await service.symbols({ query: 'laterSymbol', limit: 10 })).symbols).toEqual([])
+  })
+
   it('索引导出声明、类成员与变量，definition 能按 Class.method 定位', async () => {
     const ws = await createTempWorkspace()
     workspaces.push(ws)

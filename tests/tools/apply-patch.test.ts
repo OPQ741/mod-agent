@@ -9,10 +9,10 @@ import { promises as fs } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 import { EditEngine } from '../../src/patch/edit'
-import { createApplyPatchTool } from '../../src/tools/builtin/patch'
+import { createApplyPatchTool, toWorkspaceRelative } from '../../src/tools/builtin/patch'
 import { ToolExecutor } from '../../src/tools/executor'
 import { ToolRegistry } from '../../src/tools/registry'
-import type { ToolExecutionContext } from '../../src/shared/contracts'
+import type { FileChangeDetail, ToolExecutionContext } from '../../src/shared/contracts'
 import {
   createTempWorkspace,
   makePathGuard,
@@ -26,6 +26,20 @@ async function recordRead(engine: EditEngine, file: string): Promise<string> {
   const stat = await fs.stat(file)
   engine.recordRead(file, stat.mtimeMs, content)
   return content
+}
+
+async function expectFailure(
+  promise: Promise<unknown>,
+  code: string,
+  message: RegExp,
+): Promise<void> {
+  const error = await promise.then(
+    () => undefined,
+    (err: unknown) => err as { code?: string; message?: string },
+  )
+  expect(error).toBeDefined()
+  expect(error?.code).toBe(code)
+  expect(error?.message).toMatch(message)
 }
 
 function setup(ws: TempWorkspace): {
@@ -312,6 +326,222 @@ describe('repo.apply_patch · patch 模式', () => {
         edits: [{ path: file, oldString: 'alpha', newString: 'ALPHA' }],
       })
       await expect(tool.validate?.(both, ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' })
+    } finally {
+      await ws.cleanup()
+    }
+  })
+})
+
+describe('repo.apply_patch · 边界与预检分支', () => {
+  it('toWorkspaceRelative 统一分隔符并拒绝指不到具体文件的路径', () => {
+    expect(toWorkspaceRelative('src\\a\\b.ts')).toBe('src/a/b.ts')
+    expect(() => toWorkspaceRelative('.')).toThrow(/stay inside the workspace/u)
+    expect(() => toWorkspaceRelative('src/../../outside.ts')).toThrow(/workspace-relative/u)
+  })
+
+  it('同一文件出现多个 patch 段时拒绝（必须合并成一段）', async () => {
+    const ws = await createTempWorkspace('mod-patch-')
+    try {
+      const file = await ws.write('src/a.ts', 'one\n')
+      const { tool, ctx, engine } = setup(ws)
+      await recordRead(engine, file)
+      const patch = [
+        '--- a/src/a.ts',
+        '+++ b/src/a.ts',
+        '@@ -1 +1 @@',
+        '-one',
+        '+two',
+        '--- a/src/a.ts',
+        '+++ b/src/a.ts',
+        '@@ -1 +1 @@',
+        '-two',
+        '+three',
+        '',
+      ].join('\n')
+      const input = parseInput(tool, { patch })
+      await expect(tool.validate?.(input, ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' })
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('读取后文件 mtime 漂移时 validate 拒绝应用', async () => {
+    const ws = await createTempWorkspace('mod-patch-')
+    try {
+      const file = await ws.write('src/a.ts', 'one\n')
+      const { tool, ctx, engine } = setup(ws)
+      await recordRead(engine, file)
+      const stat = await fs.stat(file)
+      const future = new Date(stat.mtimeMs + 5_000)
+      await fs.utimes(file, future, future)
+      const input = parseInput(tool, {
+        patch: '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-one\n+two\n',
+      })
+      await expect(tool.validate?.(input, ctx)).rejects.toMatchObject({ code: 'MTIME_CHANGED' })
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('dryRun 预览不要求目标文件存在或已读（validate 直接放行）', async () => {
+    const ws = await createTempWorkspace('mod-patch-')
+    try {
+      const { tool, ctx } = setup(ws)
+      const input = parseInput(tool, {
+        patch: '--- a/src/missing.ts\n+++ b/src/missing.ts\n@@ -1 +1 @@\n-a\n+b\n',
+        dryRun: true,
+      })
+      await expect(tool.validate?.(input, ctx)).resolves.toBeUndefined()
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('新建文件补丁命中已存在文件：validate 与 execute 都拒绝覆盖', async () => {
+    const ws = await createTempWorkspace('mod-patch-')
+    try {
+      await ws.write('src/exists.ts', 'alpha\n')
+      const { tool, ctx } = setup(ws)
+      const input = parseInput(tool, {
+        patch: '--- /dev/null\n+++ b/src/exists.ts\n@@ -0,0 +1 @@\n+beta\n',
+      })
+      await expect(tool.validate?.(input, ctx)).rejects.toMatchObject({ code: 'PATCH_CONFLICT' })
+      await expectFailure(tool.execute(input, ctx), 'PATCH_CONFLICT', /already exists/u)
+      expect(await ws.read('src/exists.ts')).toBe('alpha\n')
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('常规补丁指向不存在的文件：validate 与 execute 都提示用 /dev/null 新建', async () => {
+    const ws = await createTempWorkspace('mod-patch-')
+    try {
+      const { tool, ctx } = setup(ws)
+      const input = parseInput(tool, {
+        patch: '--- a/src/missing.ts\n+++ b/src/missing.ts\n@@ -1 +1 @@\n-a\n+b\n',
+      })
+      await expectFailure(tool.validate?.(input, ctx), 'PATCH_CONFLICT', /\/dev\/null/u)
+      await expect(tool.execute(input, ctx)).rejects.toMatchObject({ code: 'PATCH_CONFLICT' })
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('patch 与 edits 目标落在需要审批的位置时都抛 TOOL_PERMISSION_DENIED', async () => {
+    const ws = await createTempWorkspace('mod-patch-')
+    try {
+      const file = await ws.write('.github/workflows/ci.yml', 'name: ci\n')
+      const { tool, ctx } = setup(ws)
+      const patchInput = parseInput(tool, {
+        patch:
+          '--- a/.github/workflows/ci.yml\n+++ b/.github/workflows/ci.yml\n@@ -1 +1 @@\n-name: ci\n+name: hacked\n',
+      })
+      await expect(tool.validate?.(patchInput, ctx)).rejects.toMatchObject({
+        code: 'TOOL_PERMISSION_DENIED',
+      })
+      await expect(tool.execute(patchInput, ctx)).rejects.toMatchObject({
+        code: 'TOOL_PERMISSION_DENIED',
+      })
+
+      const editsInput = parseInput(tool, {
+        edits: [{ path: file, oldString: 'name: ci', newString: 'name: hacked' }],
+      })
+      await expect(tool.validate?.(editsInput, ctx)).rejects.toMatchObject({
+        code: 'TOOL_PERMISSION_DENIED',
+      })
+      await expect(tool.execute(editsInput, ctx)).rejects.toMatchObject({
+        code: 'TOOL_PERMISSION_DENIED',
+      })
+      expect(await ws.read('.github/workflows/ci.yml')).toBe('name: ci\n')
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('edits 模式下绕过 validate 直接执行：重复条目与缺失文件仍被拒绝', async () => {
+    const ws = await createTempWorkspace('mod-patch-')
+    try {
+      const file = await ws.write('src/a.ts', 'a = 1\nb = 2\n')
+      const { tool, ctx, engine } = setup(ws)
+      await recordRead(engine, file)
+
+      const duplicate = parseInput(tool, {
+        edits: [
+          { path: file, oldString: 'a = 1', newString: 'a = 10' },
+          { path: file, oldString: 'b = 2', newString: 'b = 20' },
+        ],
+      })
+      await expect(tool.execute(duplicate, ctx)).rejects.toMatchObject({ code: 'INVALID_INPUT' })
+
+      const missing = parseInput(tool, {
+        edits: [{ path: ws.abs('src/missing.ts'), oldString: 'a', newString: 'b' }],
+      })
+      await expect(tool.validate?.(missing, ctx)).rejects.toMatchObject({
+        code: 'READ_BEFORE_EDIT',
+      })
+      await expectFailure(tool.execute(missing, ctx), 'READ_BEFORE_EDIT', /File not found/u)
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('edits 模式把 JSON 改坏时在 plan 阶段拒绝，不留下半应用的改动', async () => {
+    const ws = await createTempWorkspace('mod-patch-')
+    try {
+      const file = await ws.write('config.json', '{\n  "a": 1\n}\n')
+      const { tool, ctx, engine } = setup(ws)
+      await recordRead(engine, file)
+      const input = parseInput(tool, {
+        edits: [{ path: file, oldString: '"a": 1', newString: '"a": 1,' }],
+      })
+      await expectFailure(tool.execute(input, ctx), 'PATCH_CONFLICT', /Nothing was written/u)
+      expect(await ws.read('config.json')).toBe('{\n  "a": 1\n}\n')
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('写盘时通过 trackChange 上报前后内容：新建文件 before 为空串', async () => {
+    const ws = await createTempWorkspace('mod-patch-')
+    try {
+      const file = await ws.write('src/a.ts', 'one\n')
+      const { tool, engine } = setup(ws)
+      await recordRead(engine, file)
+      const changes: FileChangeDetail[] = []
+      const ctx: ToolExecutionContext = {
+        ...makeToolContext({ workspace: ws, readTracker: engine }),
+        trackChange: (change) => changes.push(change),
+      }
+
+      const created = parseInput(tool, {
+        patch: '--- /dev/null\n+++ b/src/created.ts\n@@ -0,0 +1 @@\n+export const x = 1\n',
+      })
+      await tool.execute(created, ctx)
+      expect(changes[0]).toEqual({
+        path: ws.abs('src/created.ts'),
+        before: '',
+        after: 'export const x = 1\n',
+      })
+
+      const patched = parseInput(tool, {
+        patch: '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-one\n+two\n',
+      })
+      await tool.execute(patched, ctx)
+      expect(changes[1]).toEqual({ path: file, before: 'one\n', after: 'two\n' })
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('policyPaths 在缺少目标或补丁非法时返回空列表，而不是抛错', async () => {
+    const ws = await createTempWorkspace('mod-patch-')
+    try {
+      const { tool } = setup(ws)
+      expect(tool.policyPaths?.(parseInput(tool, {}))).toEqual([])
+      const illegal = parseInput(tool, {
+        patch: '--- a/../outside.ts\n+++ b/../outside.ts\n@@ -1 +1 @@\n-a\n+b\n',
+      })
+      expect(tool.policyPaths?.(illegal)).toEqual([])
     } finally {
       await ws.cleanup()
     }

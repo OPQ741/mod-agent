@@ -22,6 +22,7 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
  *   `clamp(3 条可执行行折算的百分点, 1pp, 3pp)` —— 至少 1pp；小文件按行数比例放大，
  *   但封顶 3pp，避免门槛形同虚设。2026-12-17 P1/P2 补测后已按新实测值上调一轮
  *   （policy 98.79/89.89、sandbox 95.21/90.19、store 95.20/76.43、runtime 90.58/76.40）。
+ *   2026-12-31 补齐 `src/tools` 分支用例后再次上调 tools 模块门槛（实测 95.49/90.92）。
  *   门禁在 ubuntu CI 上跑，首轮合入后按 CI 上传的 lcov 复核。
  * - 与全局门槛同规则：只升不降，不开 `autoUpdate`。
  * - glob 必须至少匹配到一个文件：空匹配在 Vitest 里按 100% 通过，等于门槛静默失效；
@@ -30,7 +31,7 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 const MODULE_THRESHOLDS: Record<string, { lines: number; branches: number }> = {
   'src/runtime/**/*.ts': { lines: 89.5, branches: 75.4 },
   'src/model/**/*.ts': { lines: 92.6, branches: 77.8 },
-  'src/tools/**/*.ts': { lines: 91.0, branches: 83.2 },
+  'src/tools/**/*.ts': { lines: 94.4, branches: 89.9 },
   'src/policy/**/*.ts': { lines: 97.7, branches: 88.8 },
   'src/sandbox/**/*.ts': { lines: 94.2, branches: 89.1 },
   'src/store/**/*.ts': { lines: 94.2, branches: 75.4 },
@@ -65,7 +66,7 @@ const SECURITY_CRITICAL_THRESHOLDS: Record<string, { lines: number; branches: nu
   'src/sandbox/select.ts': { lines: 94.0, branches: 88.2 },
   'src/sandbox/tiered.ts': { lines: 93.4, branches: 81.3 },
   // 命令执行
-  'src/tools/executor.ts': { lines: 86.5, branches: 84.1 },
+  'src/tools/executor.ts': { lines: 91.7, branches: 95.0 },
   'src/tools/builtin/command.ts': { lines: 91.5, branches: 89.9 },
   'src/tools/hooks.ts': { lines: 97.0, branches: 91.7 },
   // 任务恢复
@@ -129,11 +130,11 @@ export default defineConfig({
       // 纯 re-export 的门面文件没有可执行逻辑，计入分母只会让数字好看
       exclude: ['src/index.ts'],
       thresholds: {
-        // 2026-12-17 P1/P2 后实测：语句 89.70% / 分支 79.69% / 函数 91.88% / 行 92.51%
-        statements: 89.0,
-        branches: 79.0,
-        functions: 91.2,
-        lines: 91.9,
+        // 2026-12-31 补测 src/tools 后实测：语句 90.55% / 分支 80.67% / 函数 92.89% / 行 93.49%
+        statements: 90.1,
+        branches: 80.2,
+        functions: 92.4,
+        lines: 93.0,
         // 按模块 + 安全关键文件的第二道门禁（见文件顶部两张表）
         ...MODULE_THRESHOLDS,
         ...SECURITY_CRITICAL_THRESHOLDS,

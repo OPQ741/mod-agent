@@ -117,6 +117,9 @@ describe('repo.impact · 导入图', () => {
           {} as never,
         ),
       ).rejects.toThrow(/inside the workspace/)
+      await expect(
+        tool.execute({ changedPaths: ['.'], maxDepth: 2, limit: 10 }, {} as never),
+      ).rejects.toThrow(/invalid workspace-relative path/)
     } finally {
       await workspace.cleanup()
     }

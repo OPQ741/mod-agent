@@ -12,6 +12,7 @@ import {
   parseRipgrepCounts,
   parseRipgrepLines,
   probeRipgrep,
+  searchWithRipgrep,
 } from '../../src/tools/builtin/ripgrep'
 import { createSearchTextTool } from '../../src/tools/builtin/repo'
 import {
@@ -110,6 +111,85 @@ describe('ripgrep 参数与解析', () => {
     expect(await probeRipgrep(fake, process.cwd())).toBe(false)
     const real = fakeCommandRunner(RG_VERSION)
     expect(await probeRipgrep(real, process.cwd())).toBe(true)
+  })
+})
+
+describe('ripgrep 解析与回退的剩余分支', () => {
+  function rgInput(
+    runCommand: ReturnType<typeof fakeCommandRunner>,
+    overrides: Partial<{ extension: string; withLines: boolean; maxResults: number }> = {},
+  ) {
+    return {
+      runCommand,
+      root: process.cwd(),
+      pattern: 'needle',
+      caseSensitive: false,
+      excludeDirs: [],
+      maxResults: 100,
+      withLines: false,
+      ...overrides,
+    }
+  }
+
+  it('计数解析：非数字计数视为不可解析，0 计数直接跳过', () => {
+    expect(parseRipgrepCounts('src/a.ts:x\n')).toBeUndefined()
+    const counts = parseRipgrepCounts('src/a.ts:0\nsrc/b.ts:2\n')
+    expect(counts).toBeDefined()
+    expect([...counts!.entries()]).toEqual([['src/b.ts', 2]])
+  })
+
+  it('正文解析：缺少第二个冒号或行号非数字都返回 undefined', () => {
+    expect(parseRipgrepLines('src/a.ts:3\n')).toBeUndefined()
+    expect(parseRipgrepLines('src/a.ts:x:needle\n')).toBeUndefined()
+  })
+
+  it('探测在退出码非零时返回 false', async () => {
+    expect(await probeRipgrep(fakeCommandRunner({ exitCode: 1 }), process.cwd())).toBe(false)
+  })
+
+  it('计数输出被截断时按命中过多处理，要求调用方收窄', async () => {
+    const runner = fakeCommandRunner({ exitCode: 0, truncated: true, stdout: 'src/a.ts:1\n' })
+    expect(await searchWithRipgrep(rgInput(runner))).toEqual({
+      hits: [],
+      capped: true,
+      truncated: true,
+    })
+  })
+
+  it('没有任何命中时直接返回空结果，而不是回退内置实现', async () => {
+    const runner = fakeCommandRunner({ stdout: '' })
+    expect(await searchWithRipgrep(rgInput(runner))).toEqual({
+      hits: [],
+      capped: false,
+      truncated: false,
+    })
+  })
+
+  it('rg 超时或取消时视为这条路走不通（undefined）', async () => {
+    expect(await searchWithRipgrep(rgInput(fakeCommandRunner({ timedOut: true })))).toBeUndefined()
+    expect(await searchWithRipgrep(rgInput(fakeCommandRunner({ cancelled: true })))).toBeUndefined()
+  })
+
+  it('带 extension 时两轮 rg 都带白名单；第二轮输出不可解析时保留计数、正文为空', async () => {
+    const runner = fakeCommandRunner((req) =>
+      (req.args ?? []).includes('-c') ? { stdout: 'src/a.ts:2\n' } : { stdout: 'garbage\n' },
+    )
+    const result = await searchWithRipgrep(rgInput(runner, { extension: '.ts', withLines: true }))
+    expect(result).toEqual({
+      hits: [{ file: 'src/a.ts', count: 2, lines: [] }],
+      capped: false,
+      truncated: false,
+    })
+    expect(runner.calls).toHaveLength(2)
+    for (const call of runner.calls) expect(call.args).toContain('*.ts')
+  })
+
+  it('第二轮取正文失败（退出码 2）时保留计数、正文为空', async () => {
+    const runner = fakeCommandRunner((req) =>
+      (req.args ?? []).includes('-c') ? { stdout: 'src/a.ts:2\n' } : { exitCode: 2 },
+    )
+    const result = await searchWithRipgrep(rgInput(runner, { withLines: true }))
+    expect(result?.hits).toEqual([{ file: 'src/a.ts', count: 2, lines: [] }])
   })
 })
 

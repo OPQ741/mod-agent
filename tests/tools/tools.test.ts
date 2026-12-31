@@ -590,6 +590,144 @@ describe('tools/executor: 八阶段生命周期', () => {
   })
 })
 
+describe('tools/executor: 边界分支', () => {
+  it('Pre-Tool Hook 阻断未给理由时使用固定说明；改写出非法入参返回 TOOL_SCHEMA_INVALID', async () => {
+    await withWorkspace(async (ws) => {
+      const { registry } = makeToolRuntime({ workspace: ws })
+      registry.register(echoTool())
+      const noReason = new ToolExecutor({
+        registry,
+        policyVersion: 'v1',
+        hooks: { preToolUse: async () => ({ block: true }) },
+      })
+      const blocked = await runTool(noReason, 'test.echo', { message: 'hi' })
+      expect(blocked.error?.code).toBe('TOOL_PERMISSION_DENIED')
+      expect(blocked.error?.message).toContain('no reason given')
+
+      const invalidRewrite = new ToolExecutor({
+        registry,
+        policyVersion: 'v1',
+        hooks: { preToolUse: async () => ({ updatedInput: { message: 42 } }) },
+      })
+      const invalid = await runTool(invalidRewrite, 'test.echo', { message: 'hi' })
+      expect(invalid.error?.code).toBe('TOOL_SCHEMA_INVALID')
+      expect(invalid.error?.message).toContain('PreToolUse hook returned invalid input')
+    })
+  })
+
+  it('Pre-Tool Hook 改写入参后重新运行业务校验：不合格的改写被拒', async () => {
+    await withWorkspace(async (ws) => {
+      const { registry } = makeToolRuntime({ workspace: ws })
+      registry.register(
+        echoTool({
+          validate: (input) => {
+            if (input.message === 'forbidden') {
+              throw new AppError('INVALID_INPUT', 'rewritten input rejected')
+            }
+          },
+        }),
+      )
+      const executor = new ToolExecutor({
+        registry,
+        policyVersion: 'v1',
+        hooks: { preToolUse: async () => ({ updatedInput: { message: 'forbidden' } }) },
+      })
+      const result = await runTool(executor, 'test.echo', { message: 'hi' })
+      expect(result.status).toBe('failed')
+      expect(result.error?.code).toBe('INVALID_INPUT')
+      expect(result.error?.message).toBe('rewritten input rejected')
+    })
+  })
+
+  it('超时参数非正或非有限时直接执行，不挂定时器', async () => {
+    await withWorkspace(async (ws) => {
+      const { registry, executor } = makeToolRuntime({ workspace: ws })
+      registry.register(echoTool({ name: 'zero.tool', timeoutMs: 0 }))
+      registry.register(echoTool({ name: 'default.tool' }))
+      registry.register(echoTool({ name: 'nan.tool', timeoutMs: Number.NaN }))
+
+      const zeroCtx = makeToolContext({ workspace: ws })
+      zeroCtx.timeoutMs = 0
+      const zero = await executor.execute({
+        toolName: 'zero.tool',
+        args: { message: 'ok' },
+        ctx: zeroCtx,
+        taskMode: 'edit',
+        permissionMode: 'default',
+      })
+      expect(zero.result.status).toBe('succeeded')
+      expect(zero.result.output).toBe('echo:ok')
+
+      // ctx.timeoutMs 为 0 时回退到工具自身声明的超时
+      const fallback = await executor.execute({
+        toolName: 'default.tool',
+        args: { message: 'ok' },
+        ctx: zeroCtx,
+        taskMode: 'edit',
+        permissionMode: 'default',
+      })
+      expect(fallback.result.status).toBe('succeeded')
+
+      const nanCtx = makeToolContext({ workspace: ws })
+      nanCtx.timeoutMs = Number.NaN
+      const nan = await executor.execute({
+        toolName: 'nan.tool',
+        args: { message: 'ok' },
+        ctx: nanCtx,
+        taskMode: 'edit',
+        permissionMode: 'default',
+      })
+      expect(nan.result.status).toBe('succeeded')
+    })
+  })
+
+  it('工具返回 null 时输出原样保留；根级 schema 错误不带空前缀', async () => {
+    await withWorkspace(async (ws) => {
+      const { registry, executor } = makeToolRuntime({ workspace: ws })
+      registry.register(echoTool({ name: 'null.tool', execute: async () => null }))
+      const nullResult = await runTool(executor, 'null.tool', { message: 'x' })
+      expect(nullResult.status).toBe('succeeded')
+      expect(nullResult.output).toBeNull()
+
+      const strictEmpty = z.object({}).strict()
+      const strictTool: AgentTool<z.infer<typeof strictEmpty>> = {
+        name: 'strict.empty',
+        description: 'accepts nothing',
+        inputSchema: strictEmpty,
+        risk: 'read',
+        idempotency: 'safe',
+        timeoutMs: 1_000,
+        isReadOnly: true,
+        async execute() {
+          return 'ok'
+        },
+      }
+      registry.register(strictTool)
+      const invalid = await runTool(executor, 'strict.empty', { extra: true })
+      expect(invalid.error?.code).toBe('TOOL_SCHEMA_INVALID')
+      expect(invalid.error?.message).toContain('Unrecognized key')
+      expect(invalid.error?.message).toMatch(/^Invalid arguments: Unrecognized key/u)
+    })
+  })
+
+  it('renderCommandResult 标注超时与取消', () => {
+    const base = {
+      exitCode: 0,
+      stdout: 'out',
+      stderr: '',
+      durationMs: 15,
+      timedOut: false,
+      truncated: false,
+      cancelled: false,
+      outputLimitExceeded: false,
+    }
+    expect(renderCommandResult({ ...base, timedOut: true }).text).toContain(
+      '[exit: timed out after 15ms]',
+    )
+    expect(renderCommandResult({ ...base, cancelled: true }).text).toContain('[exit: cancelled]')
+  })
+})
+
 describe('tools/executor: 渲染辅助', () => {
   it('空输出统一文案 —— 让模型分清「没有输出」和「忘了给输出」', async () => {
     await withWorkspace(async (_ws) => {

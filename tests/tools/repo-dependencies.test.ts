@@ -53,6 +53,10 @@ describe('repo.dependencies · 说明符归并', () => {
     expect(toPackageName('@/utils')).toBeUndefined()
     expect(toPackageName('~/foo')).toBeUndefined()
     expect(toPackageName('#internal')).toBeUndefined()
+    expect(toPackageName('')).toBeUndefined()
+    // 带子路径的内置模块：说明符本身不在内置表里，归并出的包名 'fs' 在
+    expect(toPackageName('fs/promises')).toBeUndefined()
+    expect(toPackageName('node:fs/promises')).toBeUndefined()
   })
 
   it('extractImportSpecifiers 覆盖静态导入、副作用导入、动态 import 与 require', () => {
@@ -212,6 +216,76 @@ describe('repo.dependencies · 报告生成', () => {
       expect(report.counts.sourceFilesScanned).toBe(1)
       expect(report.counts.filesTruncated).toBe(true)
       expect(report.truncated).toBe(true)
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('package.json 顶层不是对象时明确报错；版本号非字符串的依赖按未声明处理', async () => {
+    const ws = await createTempWorkspace('mod-deps-')
+    try {
+      const tool = createRepoDependenciesTool({ pathGuard: makePathGuard(ws), excludeDirs: [] })
+      await ws.write('package.json', '[]')
+      const error = await tool.execute(tool.inputSchema.parse({ path: ws.root }), {} as never).then(
+        () => undefined,
+        (err: unknown) => err as { code?: string; message?: string },
+      )
+      expect(error).toBeDefined()
+      expect(error?.code).toBe('TOOL_FAILED')
+      expect(error?.message).toContain('JSON object')
+
+      await ws.write(
+        'package.json',
+        JSON.stringify({
+          packageManager: 'pnpm@9.0.0',
+          dependencies: { malformed: 123 },
+          devDependencies: null,
+        }),
+      )
+      await ws.write('src/a.ts', "import 'malformed'\n")
+      const report = (await tool.execute(
+        tool.inputSchema.parse({ path: ws.root }),
+        {} as never,
+      )) as DependencyReport
+
+      // 没有 name / version 时 package 里不出现这两个字段，失败版本号的条目不算已声明
+      expect(report.package).toEqual({ packageManager: 'pnpm@9.0.0' })
+      expect(report.declared.dependencies).toEqual([])
+      expect(report.missing.map((entry) => entry.name)).toEqual(['malformed'])
+      expect(report.missing[0]).toMatchObject({ section: null })
+      expect(report.missing[0]?.version).toBeUndefined()
+    } finally {
+      await ws.cleanup()
+    }
+  })
+
+  it('跳过默认排除目录、隐藏目录、自定义 excludeDirs、非源码与超大文件', async () => {
+    const ws = await createTempWorkspace('mod-deps-')
+    try {
+      await ws.write('package.json', JSON.stringify({ name: 'demo' }))
+      await ws.write('node_modules/pkg/index.ts', "import 'from-node-modules'\n")
+      await ws.write('.hidden/a.ts', "import 'from-hidden'\n")
+      await ws.write('dist/a.ts', "import 'from-dist'\n")
+      await ws.write('generated/a.ts', "import 'from-generated'\n")
+      await ws.write('src/readme.md', "import 'from-markdown'\n")
+      await ws.write('src/big.ts', `import 'from-big'\n${'x'.repeat(600 * 1024)}`)
+      await ws.write('src/ok.ts', "import 'kept-pkg'\n")
+
+      const tool = createRepoDependenciesTool({
+        pathGuard: makePathGuard(ws),
+        excludeDirs: ['generated'],
+      })
+      const report = (await tool.execute(
+        tool.inputSchema.parse({ path: ws.root }),
+        {} as never,
+      )) as DependencyReport
+
+      expect(report.counts.sourceFilesScanned).toBe(1)
+      expect(report.missing.map((entry) => entry.name)).toEqual(['kept-pkg'])
+      expect(report.truncated).toBe(false)
+      // 省略 path 时 policyPaths 默认指向工作区根
+      expect(tool.policyPaths?.(tool.inputSchema.parse({}))).toEqual([ws.root])
+      expect(tool.policyPaths?.(tool.inputSchema.parse({ path: ws.root }))).toEqual([ws.root])
     } finally {
       await ws.cleanup()
     }
