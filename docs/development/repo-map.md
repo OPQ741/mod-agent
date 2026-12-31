@@ -1,6 +1,6 @@
 # Repo Map · 仓库地图
 
-> 基线口径：包管理器 pnpm（唯一），Node 22。下面的计数与清单由 `pnpm run repo:sync` 按需扫描生成，正文不写死提交号与扫描日期，生成块请勿手改；架构说明为人工维护。
+> 基线口径：包管理器 pnpm（唯一），Node 26。下面的计数与清单由 `pnpm run repo:sync` 按需扫描生成，正文不写死提交号与扫描日期，生成块请勿手改；架构说明为人工维护。
 >
 > <!-- repo-stats:begin name="counts" -->
 >
@@ -80,7 +80,7 @@ flowchart LR
 | `infra/docker/`   | 沙箱镜像 `Dockerfile`（只服务 `sandbox.backend: docker`）                                                                                                                                                           | `docker-image.yml`、CLI `doctor` 命令提示           |
 | `.github/`        | workflow + 复合 action + 模板 + release-please 配置 + CODEOWNERS（§5）                                                                                                                                              | GitHub Actions、issue / PR 表单                     |
 | `.husky/`         | `pre-commit`（lint-staged）、`commit-msg`（commitlint）、`pre-push`（lint + verify）                                                                                                                                | 本地 `git commit` / `git push`                      |
-| `.devcontainer/`  | Codespaces / 容器开发环境（Node 22 + pnpm 12）                                                                                                                                                                      | README 的 Codespaces 徽章                           |
+| `.devcontainer/`  | Codespaces / 容器开发环境（Node 26 + pnpm 12）                                                                                                                                                                      | README 的 Codespaces 徽章                           |
 | `.vscode/`        | 团队共享的 `settings.json` / `extensions.json`                                                                                                                                                                      | 编辑器                                              |
 | `.mod/`           | 运行时产物（交付报告等）；只有 `.mod/settings.json` 入库                                                                                                                                                            | CLI 运行时                                          |
 | `dist/`           | 构建产物（gitignore）                                                                                                                                                                                               | `bin` / `main` / `types`、evals、bench、CI 冒烟     |
@@ -105,7 +105,7 @@ flowchart LR
 | `lint-staged.config.ts`                | 暂存文件跑什么命令                                                                        | `.husky/pre-commit`                                 |
 | `vitest.config.ts`                     | 测试范围、超时、覆盖率阈值（全局 + 按模块 / 安全关键文件，只升不降）                      | `pnpm run test:coverage`                            |
 | `Makefile`                             | 跨语言统一入口（`make install/lint/check`），目标与 scripts 一一对应                      | 人工；改 scripts 时同步                             |
-| `.nvmrc`                               | Node 22；CI 用它装 Node                                                                   | `verify-package-contract.ts`、CI                    |
+| `.nvmrc`                               | Node 26；CI 用它装 Node                                                                   | `verify-package-contract.ts`、CI                    |
 | `.gitattributes`                       | 文本统一 LF（Windows 脚本除外）                                                           | 人工                                                |
 | `.editorconfig`                        | 编辑器缩进 / 换行基线                                                                     | 编辑器                                              |
 | `AGENTS.md`                            | 给 AI 编码代理的操作手册（任务→入口对照、硬性边界）                                       | `pnpm run lint:ai`                                  |

@@ -27,7 +27,7 @@ Coding Agent 的测试要覆盖整条链路。一次真实任务会经过 CLI、
 
 ### 2.1 环境要求
 
-- Node.js 22.5 或更高版本，pnpm 10 或更高版本。
+- Node.js 26 或更高版本，pnpm 10 或更高版本。
 - Git；Windows 测试建议使用 Git for Windows。
 - 至少 2 GB 可用空间用于依赖、构建产物和测试临时目录。
 - 运行单元测试和离线 eval 不需要 API Key，也不需要 Docker。

@@ -180,7 +180,7 @@ export class DockerBackend implements SandboxBackend {
       platform?: NodeJS.Platform
     },
   ) {
-    this.image = options.image ?? 'node:22-alpine'
+    this.image = options.image ?? 'node:26-alpine'
     this.runner = options.runProcess ?? runProcess
     this.containerEnvNames = resolveContainerEnvNames(options.envAllowlist)
     this.mountSource = options.mountSource ?? options.workspaceRoot

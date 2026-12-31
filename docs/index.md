@@ -55,12 +55,12 @@ flowchart LR
 
 只列四条与“能不能跑起来”直接相关的；完整选型与每项的裁决过程只在 [tech-stack.md](./reference/tech-stack.md) 维护，本文不复制。
 
-| 层次          | 当前实现                    | 说明                                                               |
-| ------------- | --------------------------- | ------------------------------------------------------------------ |
-| 语言 / 运行时 | TypeScript + Node.js 22.18+ | ESM；本地存储用 Node 内置 `node:sqlite`                            |
-| LLM 接入      | Model Gateway               | Anthropic Messages 与 OpenAI-compatible 两个适配器，共用流式与重试 |
-| 命令执行      | 受限子进程；可选 Docker     | Docker 需显式启用；未启用时不提供文件系统与网络隔离                |
-| 工作区隔离    | Git Worktree（可选）        | 默认不创建；支持创建、查看、清理，不自动合并                       |
+| 层次          | 当前实现                   | 说明                                                               |
+| ------------- | -------------------------- | ------------------------------------------------------------------ |
+| 语言 / 运行时 | TypeScript + Node.js 26.0+ | ESM；本地存储用 Node 内置 `node:sqlite`                            |
+| LLM 接入      | Model Gateway              | Anthropic Messages 与 OpenAI-compatible 两个适配器，共用流式与重试 |
+| 命令执行      | 受限子进程；可选 Docker    | Docker 需显式启用；未启用时不提供文件系统与网络隔离                |
+| 工作区隔离    | Git Worktree（可选）       | 默认不创建；支持创建、查看、清理，不自动合并                       |
 
 > 远期方向（MVP 不做）：把单 CLI 扩展为 Web 控制台 + BFF + PostgreSQL + 队列的团队平台（多租户、RBAC、PR/Issue 集成）。相关设计见 `roadmap.md` Phase 5。
 

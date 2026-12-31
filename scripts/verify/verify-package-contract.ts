@@ -88,7 +88,7 @@ const enginesNode = typeof pkg.engines?.node === 'string' ? pkg.engines.node : '
 if (existsSync(nvmrcPath)) {
   const nvmMajor = readFileSync(nvmrcPath, 'utf8').trim().replace(/^v/, '').split('.')[0]
   const engineMatch = /^>=\s*(\d+)/.exec(enginesNode)
-  check(Boolean(engineMatch), `engines.node 为 ${String(pkg.engines?.node)}，期望形如 >=22.18.0`)
+  check(Boolean(engineMatch), `engines.node 为 ${String(pkg.engines?.node)}，期望形如 >=26.0.0`)
   check(
     engineMatch?.[1] === nvmMajor,
     `.nvmrc 写的是 Node ${nvmMajor}，engines.node 写的是 ${String(pkg.engines?.node)}：` +

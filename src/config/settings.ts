@@ -242,7 +242,7 @@ export const SettingsSchema = z.object({
       networkMode: z.enum(['full', 'limited']).default('limited'),
       /**
        * 容器镜像覆盖。省略时按项目清单探测（`src/sandbox/image.ts`），
-       * 探测不到用 `node:22-alpine`。
+       * 探测不到用 `node:26-alpine`。
        */
       image: z.string().optional(),
       /**

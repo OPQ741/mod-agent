@@ -1,7 +1,7 @@
 /**
  * 容器镜像选择（security.md §3 / 沙箱分层）。
  *
- * 镜像按项目类型选择，不再固定用 `node:22-alpine`：
+ * 镜像按项目类型选择，不再固定用 `node:26-alpine`：
  * - 带原生扩展的项目在 musl 上装不上或跑不起来（alpine 没有 glibc）；
  * - Python / Go / Rust 项目在 Node 镜像里没有解释器，命令会 `exit 127`。
  *
@@ -21,9 +21,9 @@ interface SandboxImageChoice {
   reason: string
 }
 
-const NODE_ALPINE = 'node:22-alpine'
+const NODE_ALPINE = 'node:26-alpine'
 /** glibc 版：原生扩展（`.node`）在 musl 上不可用时的退路。 */
-const NODE_GLIBC = 'node:22-bookworm-slim'
+const NODE_GLIBC = 'node:26-bookworm-slim'
 
 const MAX_SCAN_ENTRIES = 500
 const MAX_SCAN_DEPTH = 4

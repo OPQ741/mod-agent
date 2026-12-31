@@ -474,8 +474,15 @@ function searchInWorker(
       }
       finish(() => resolve({ hits: parsed.hits, capped: parsed.capped }))
     })
-    worker.once('error', (error) => {
-      finish(() => reject(new AppError('TOOL_FAILED', `Search worker failed: ${error.message}`)))
+    worker.once('error', (error: unknown) => {
+      finish(() =>
+        reject(
+          new AppError(
+            'TOOL_FAILED',
+            `Search worker failed: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        ),
+      )
     })
     worker.once('exit', (code) => {
       if (!settled) {

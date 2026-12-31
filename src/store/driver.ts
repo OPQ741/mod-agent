@@ -28,7 +28,7 @@ type OpenDatabaseResult =
   { db: DatabaseSyncLike; reason?: undefined } | { db?: undefined; reason: string }
 
 /** 驱动不可用时的版本提示。和 `package.json` 的 `engines.node` 一起看。 */
-const MIN_NODE_HINT = '需要 Node >= 22.5'
+const MIN_NODE_HINT = '需要 Node >= 26'
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err)

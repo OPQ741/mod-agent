@@ -128,7 +128,7 @@ jobs:
         run: docker info
 
       - name: Pull sandbox image
-        run: docker pull node:22-alpine
+        run: docker pull node:26-alpine
 
       - name: Verify real OS-level isolation
         env:

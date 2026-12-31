@@ -3,7 +3,7 @@
 # 这是**给 `sandbox.backend: docker` 用的容器环境**，不是 CLI 自身的发布物：
 # CLI 以 npm 包分发，容器里跑的是被 Agent 调起的项目命令（npm test、pytest、make …）。
 #
-# 为什么需要自定义镜像而不是直接 `node:22-alpine`：
+# 为什么需要自定义镜像而不是直接 `node:26-alpine`：
 # - musl 装不了带原生扩展的依赖，glibc 版才有 `build-essential` 的用武之地；
 # - `git` / `ripgrep` 是 mod-agent 自己的工具链依赖（`repo.git_status`、
 #   `repo.search_text` 的 rg 快速路径），官方 node 镜像里都没有；
@@ -13,7 +13,7 @@
 
 # syntax=docker/dockerfile:1
 
-FROM node:22-bookworm-slim
+FROM node:26-bookworm-slim
 
 LABEL org.opencontainers.image.title="mod-agent sandbox" \
       org.opencontainers.image.description="Sandbox runtime image for mod-agent command execution (node, git, ripgrep)" \
