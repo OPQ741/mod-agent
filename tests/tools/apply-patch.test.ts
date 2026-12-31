@@ -29,11 +29,11 @@ async function recordRead(engine: EditEngine, file: string): Promise<string> {
 }
 
 async function expectFailure(
-  promise: Promise<unknown>,
+  promise: Promise<unknown> | void | undefined,
   code: string,
   message: RegExp,
 ): Promise<void> {
-  const error = await promise.then(
+  const error = await Promise.resolve(promise).then(
     () => undefined,
     (err: unknown) => err as { code?: string; message?: string },
   )
