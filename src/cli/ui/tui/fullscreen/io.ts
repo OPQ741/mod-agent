@@ -11,15 +11,20 @@
 
 import { createElement } from 'react'
 import { render as renderInk, type Instance, type Key } from 'ink'
-import type { TaskEvent } from '../../../../shared/contracts'
+import type { TaskEvent, TaskMode } from '../../../../shared/contracts'
 import { isRecord } from '../../../../shared/guards'
 import type { CliIo, CliSelectOption } from '../../../io'
 import { createPaletteFor, detectUiCapabilities, type Palette } from '../../shared/color'
 import { createSystemLoadSampler, type SystemLoad, type SystemLoadSampler } from '../system-load'
 import { selectSymbols, type Symbols } from '../../shared/symbols'
 import { applyBoardEvent, classifyTool, createTaskBoard, type TaskBoardState } from '../task-board'
-import { formatApprovalReason, formatToolFailure } from '../../output/render'
-import { describeTaskWarning } from '../../output/presenters/vocabulary'
+import { formatToolFailure } from '../../output/render'
+import {
+  initialPresentationState,
+  projectEvent,
+  projectTransient,
+} from '../../output/presenters/project'
+import type { TaskPresentationState } from '../../output/presenters/types'
 import { stripAnsi } from '../../shared/text'
 import {
   LINE_TRUNCATION_MARKER,
@@ -99,6 +104,9 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
   }
   const entries: TuiEntry[] = []
   const messages = new Map<string, TuiMessage>()
+  const presentationStates = new Map<string, TaskPresentationState>()
+  const projectionMode = (): TaskMode =>
+    mode === 'ask' || mode === 'plan' || mode === 'edit' || mode === 'autopilot' ? mode : 'edit'
   let board: TaskBoardState = createTaskBoard()
   let entryOffset = 0
   // 模型流式 delta 通常按 token/小片段到达；把同一行的连续片段合并，
@@ -430,142 +438,192 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         break
     }
 
+    const ctx = { mode: projectionMode(), verbose: false }
+
     if (item.type === 'agent.message_delta') {
       const turn = typeof payload.turn === 'number' ? payload.turn : 0
       const id = `assistant:${taskPrefix}:${turn}`
       const current = messages.get(id)
-      const delta = typeof payload.text === 'string' ? payload.text : ''
+      const deltaText = typeof payload.text === 'string' ? payload.text : ''
+      if (deltaText.length === 0) return
+      const previousState =
+        presentationStates.get(taskPrefix) ?? initialPresentationState(taskPrefix)
+      const projectedDelta = projectTransient(
+        previousState,
+        {
+          taskId: taskPrefix,
+          type: 'agent.message_delta',
+          timestamp: item.timestamp,
+          payload: { turn, text: deltaText },
+        },
+        ctx,
+      )
+      presentationStates.set(taskPrefix, projectedDelta.state)
       upsertMessage({
         kind: 'message',
         id,
         role: 'assistant',
         status: 'streaming',
         tone: 'normal',
-        text: (current?.text ?? '') + delta,
+        text: (current?.text ?? '') + deltaText,
       })
       return
     }
 
-    if (
-      item.type === 'tool.started' ||
-      item.type === 'tool.progress' ||
-      item.type === 'tool.completed'
-    ) {
-      const callId = typeof payload.callId === 'string' ? payload.callId : item.eventId
-      const id = `tool:${taskPrefix}:${callId}`
-      const current = messages.get(id)
-      const tool = typeof payload.tool === 'string' ? payload.tool : 'tool'
-      const kind = classifyTool(tool)
+    const previousState = presentationStates.get(taskPrefix) ?? initialPresentationState(taskPrefix)
+    const projected = projectEvent(previousState, item, ctx)
+    presentationStates.set(taskPrefix, projected.state)
 
-      // 内部只读与写文件不刷日志：读取聚合到底部看板，改动文件由最终摘要列出。
-      if (kind === 'read' || kind === 'edit') return
-
-      if (item.type === 'tool.started') {
-        for (const message of messages.values()) {
-          if (
-            message.id.startsWith(`assistant:${taskPrefix}:`) &&
-            message.role === 'assistant' &&
-            message.status === 'streaming'
-          ) {
-            message.status = 'completed'
-          }
-        }
-        const detail = typeof payload.detail === 'string' ? payload.detail : ''
-        upsertMessage({
-          kind: 'message',
-          id,
-          role: 'tool',
-          status: 'running',
-          tone: 'normal',
-          text:
-            kind === 'command'
-              ? `$ ${detail || tool}`
-              : `tool · ${tool} · running${detail ? ` · ${detail}` : ''}`,
-        })
-      } else if (item.type === 'tool.progress') {
-        if (!current) return
-        const stream = payload.stream === 'stderr' ? 'stderr' : 'stdout'
-        const chunk = typeof payload.text === 'string' ? payload.text : ''
-        upsertMessage({
-          kind: 'message',
-          id,
-          role: 'tool',
-          status: 'running',
-          tone: stream === 'stderr' ? 'warn' : 'normal',
-          text: current.text + chunk,
-        })
-      } else {
-        const succeeded = payload.status === 'succeeded'
-        const status = succeeded ? 'completed' : 'failed'
-        const duration = typeof payload.durationMs === 'number' ? ` · ${payload.durationMs}ms` : ''
-        const errorCode = typeof payload.errorCode === 'string' ? payload.errorCode : undefined
-        const errorMessage =
-          typeof payload.errorMessage === 'string' ? payload.errorMessage : undefined
-        const error = errorCode
-          ? `\n${formatToolFailure(errorCode, errorMessage)}${errorCode ? ` · ${errorCode}` : ''}`
-          : ''
-        if (kind === 'command') {
-          const detail = typeof payload.detail === 'string' ? payload.detail : ''
-          const command =
-            typeof payload.command === 'string' && payload.command.length > 0
-              ? payload.command
-              : detail || tool
-          const summary =
-            succeeded &&
-            typeof payload.resultSummary === 'string' &&
-            payload.resultSummary.length > 0
-              ? ` ${payload.resultSummary}`
-              : ''
-          upsertMessage({
-            kind: 'message',
-            id,
-            role: 'tool',
-            status,
-            tone: status === 'failed' ? 'warn' : 'normal',
-            text: succeeded
-              ? `$ ${command} ${symbols.ok}${summary}${duration}`
-              : `$ ${command} · 失败${duration}${error}`,
-          })
-        } else {
-          upsertMessage({
-            kind: 'message',
-            id,
-            role: 'tool',
-            status,
-            tone: status === 'failed' ? 'warn' : 'normal',
-            text:
-              (current?.text ?? `tool · ${tool}`) +
-              `\n${succeeded ? 'completed' : 'failed'}${duration}${error}`,
-          })
+    // 投影层已把事件里的业务语义统一成 DisplayItem；这里只负责把它们映射成全屏消息列表。
+    const markAssistantDone = (): void => {
+      const failedTask = item.type === 'task.failed' || item.type === 'task.cancelled'
+      for (const message of messages.values()) {
+        if (
+          message.id.startsWith(`assistant:${taskPrefix}:`) &&
+          message.role === 'assistant' &&
+          message.status === 'streaming'
+        ) {
+          message.status = failedTask ? 'failed' : 'completed'
         }
       }
-      return
     }
 
-    if (item.type === 'approval.required' || item.type === 'approval.decided') {
-      const approvalId = typeof payload.approvalId === 'string' ? payload.approvalId : item.eventId
-      const id = `approval:${taskPrefix}:${approvalId}`
-      const tool = typeof payload.tool === 'string' ? payload.tool : 'tool'
-      const decision =
-        payload.decision === 'allowed' ? 'approved' : payload.decision === 'denied' ? 'denied' : ''
-      const required = item.type === 'approval.required'
-      const reason =
-        item.type === 'approval.required'
-          ? formatApprovalReason(typeof payload.reason === 'string' ? payload.reason : undefined)
-          : undefined
-      upsertMessage({
-        kind: 'message',
-        id,
-        role: 'system',
-        status: required ? 'pending' : 'resolved',
-        tone: required || decision === 'denied' ? 'warn' : 'normal',
-        text: required
-          ? `${symbols.warn} 等待审批 · ${tool}${reason ? ` · ${reason}` : ''}`
-          : decision === 'denied'
-            ? `${symbols.fail} 已拒绝 · ${tool}`
-            : `${symbols.ok} 已批准 · ${tool}`,
-      })
-      return
+    for (const display of projected.items) {
+      switch (display.kind) {
+        case 'assistant-closed':
+          markAssistantDone()
+          break
+        case 'tool-started': {
+          // 内部只读与写文件不刷日志：读取聚合到底部看板，改动文件由最终摘要列出。
+          if (display.category === 'read' || display.category === 'edit') break
+          const messageId = `tool:${taskPrefix}:${display.callId || item.eventId}`
+          const detail = display.detail ?? ''
+          upsertMessage({
+            kind: 'message',
+            id: messageId,
+            role: 'tool',
+            status: 'running',
+            tone: 'normal',
+            text:
+              display.category === 'command'
+                ? `$ ${detail || display.tool}`
+                : `tool · ${display.tool} · running${detail ? ` · ${detail}` : ''}`,
+          })
+          break
+        }
+        case 'tool-progress': {
+          if (display.tool.length === 0 && display.text.length === 0) break
+          const messageId = `tool:${taskPrefix}:${display.callId || item.eventId}`
+          const current = messages.get(messageId)
+          if (!current) break
+          upsertMessage({
+            kind: 'message',
+            id: messageId,
+            role: 'tool',
+            status: 'running',
+            tone: display.stream === 'stderr' ? 'warn' : 'normal',
+            text: current.text + display.text,
+          })
+          break
+        }
+        case 'tool-finished': {
+          if (display.category === 'read' || display.category === 'edit') break
+          const messageId = `tool:${taskPrefix}:${display.callId || item.eventId}`
+          const current = messages.get(messageId)
+          const succeeded = display.status === 'succeeded'
+          const messageStatus = succeeded ? 'completed' : 'failed'
+          const duration = display.durationMs > 0 ? ` · ${display.durationMs}ms` : ''
+          const errorCode = display.errorCode
+          const error = errorCode
+            ? `\n${formatToolFailure(errorCode, display.errorText)}${errorCode ? ` · ${errorCode}` : ''}`
+            : ''
+          if (display.category === 'command') {
+            const command =
+              display.command && display.command.length > 0
+                ? display.command
+                : (display.detail ?? '') || display.tool
+            const summary =
+              succeeded && display.resultSummary && display.resultSummary.length > 0
+                ? ` ${display.resultSummary}`
+                : ''
+            upsertMessage({
+              kind: 'message',
+              id: messageId,
+              role: 'tool',
+              status: messageStatus,
+              tone: messageStatus === 'failed' ? 'warn' : 'normal',
+              text: succeeded
+                ? `$ ${command} ${symbols.ok}${summary}${duration}`
+                : `$ ${command} · 失败${duration}${error}`,
+            })
+          } else {
+            upsertMessage({
+              kind: 'message',
+              id: messageId,
+              role: 'tool',
+              status: messageStatus,
+              tone: messageStatus === 'failed' ? 'warn' : 'normal',
+              text:
+                (current?.text ?? `tool · ${display.tool}`) +
+                `\n${succeeded ? 'completed' : 'failed'}${duration}${error}`,
+            })
+          }
+          break
+        }
+        case 'approval-requested': {
+          const messageId = `approval:${taskPrefix}:${display.approvalId || item.eventId}`
+          upsertMessage({
+            kind: 'message',
+            id: messageId,
+            role: 'system',
+            status: 'pending',
+            tone: 'warn',
+            text: `${symbols.warn} 等待审批 · ${display.tool}${display.reasonText ? ` · ${display.reasonText}` : ''}`,
+          })
+          break
+        }
+        case 'approval-decided': {
+          const messageId = `approval:${taskPrefix}:${display.approvalId || item.eventId}`
+          upsertMessage({
+            kind: 'message',
+            id: messageId,
+            role: 'system',
+            status: 'resolved',
+            tone: display.allowed ? 'normal' : 'warn',
+            text: display.allowed
+              ? `${symbols.ok} 已批准 · ${display.tool}`
+              : display.decision === 'denied'
+                ? `${symbols.fail} 已拒绝 · ${display.tool}`
+                : `${symbols.ok} 已批准 · ${display.tool}`,
+          })
+          break
+        }
+        case 'warning':
+          // 与 text 模式共用同一份人话描述；先剥控制序列再写入消息列表。
+          upsertMessage({
+            kind: 'message',
+            id: `event:${item.eventId}`,
+            role: 'system',
+            status: 'completed',
+            tone: 'warn',
+            text: `${symbols.warn} ${stripAnsi(display.text)}`,
+          })
+          break
+        case 'approval-expired':
+        case 'assistant-delta':
+        case 'cancelled':
+        case 'failure':
+        case 'file-changed':
+        case 'final':
+        case 'generic':
+        case 'model-round':
+        case 'plan':
+        case 'retry':
+        case 'status-line':
+        case 'validation-finished':
+        case 'validation-started':
+          break
+      }
     }
 
     if (
@@ -582,28 +640,6 @@ export function createTuiIo(base: CliIo, options: TuiOptions): TuiIo {
         }
       }
     }
-    // 单行刷新 / 最终摘要会统一交代这些结果，不在这里逐条写日志。
-    if (item.type === 'task.completed') return
-    if (item.type === 'file.changed' || item.type === 'task.plan_updated') return
-    if (item.type === 'validation.completed' && payload.status === 'passed') return
-
-    if (item.type === 'task.warning') {
-      // 与 text 模式共用同一份人话描述；先剥控制序列再写入消息列表。
-      upsertMessage({
-        kind: 'message',
-        id: `event:${item.eventId}`,
-        role: 'system',
-        status: 'completed',
-        tone: 'warn',
-        text: `${symbols.warn} ${stripAnsi(describeTaskWarning(item.payload))}`,
-      })
-      return
-    }
-
-    // 其余都是内部生命周期事件（model.requested/responded、task.status_changed、task.started、
-    // task.environment、checkpoint.created、validation.*、retry.api、plan_ready/updated、
-    // task.failed/cancelled、task.completed 等）：它们只驱动看板、spinner 与终态摘要，不进对话区，
-    // 避免 `[system · completed] task status` 这类噪声把对话刷满。
   }
 
   // ---- 键盘处理：读输入 / 运行中快速输入 / 审批单选 ----
