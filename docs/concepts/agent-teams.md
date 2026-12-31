@@ -1,5 +1,7 @@
 # Agent Teams · 对等组队与跨会话安全
 
+> **状态：设计稿，尚未实现。** 本文描述的是 [roadmap.md](../roadmap.md) Phase 7/8 的规划能力，`src/` 中没有任何对应实现（`/goal`、`/loop`、`/bg`、`/schedule`、动态工作流、Agent Teams 目前都不可用）。文中引用的 Claude Code 命令、路径与环境变量仅作对标证据，不是 mod-agent 的现有行为。
+
 > Agent Teams 允许同级成员和不同会话之间交换消息。成员消息可以提供任务信息，但不能代替当前用户授予权限。
 
 [verification-and-multiagent.md](./verification-and-multiagent.md) 的子 Agent、[autonomy.md](./autonomy.md) 的协调器、[dynamic-workflows.md](./dynamic-workflows.md) 的脚本，都是由一个主体分派、汇总的关系：被派出去的成员完成工作后回传结果，彼此通常不直接通信。Agent Teams 改变的是这层关系：

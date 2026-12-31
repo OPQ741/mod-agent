@@ -1,16 +1,19 @@
 /**
- * 分层边界规则表（architecture.md §5、AGENTS.md §7、codebase-map.md §5）。
+ * 分层边界规则表（architecture-layers.md §2 / §4、AGENTS.md §7、codebase-map.md §5）。
  *
- * 为什么单独成文件：13 个目录各一组 `no-restricted-imports`，写在 flat config 里会让
+ * 为什么单独成文件：18 个目录各一组 `no-restricted-imports`，写在 flat config 里会让
  * `eslint.config.ts` 从 60 行涨到 430 行，反而看不出规则本身。这里用一张表描述
  * "谁不能依赖谁"，config 只负责 `...boundaryConfigs()`。
  *
- * 三条约定：
+ * 两条约定：
  * 1. 规则只覆盖**今天成立**的边。现状全部满足，以后谁写出反向依赖就会在 CI 红。
- * 2. 已知的 4 条借道（store→model、tools→model、validation→tools、model→config）故意留白，
- *    等它们被消除后再收紧；不要一边留着借道一边把规则写成"理想态"，那样 lint 永远是红的。
- * 3. `../x/*` 与 `../../x/*` 都要生成：`tools/builtin/` 比别的层深一层，只写单层前缀会漏掉
+ *    历史上留白的 4 条借道（store→model、tools→model、validation→tools、model→config）
+ *    已于 2026-12-15 全部消除并收紧，见 architecture-layers.md §4；以后新增跨层能力时
+ *    先看该节，不要直接把规则改松。
+ * 2. `../x/*` 与 `../../x/*` 都要生成：`tools/builtin/` 比别的层深一层，只写单层前缀会漏掉
  *    `repo.ts`、`edit.ts` 这类文件。
+ *
+ * `cli/` 没有反向依赖规则是刻意的：它是装配器，必须能触达各层（见 architecture-layers.md §4）。
  */
 
 import type { Linter } from 'eslint'
@@ -24,6 +27,7 @@ const ALL_LAYERS = [
   'model',
   'observability',
   'patch',
+  'plugins',
   'policy',
   'runtime',
   'sandbox',
@@ -152,6 +156,12 @@ const BOUNDARIES: BoundaryRule[] = [
       'validation',
     ),
     reason: 'sdk 与 CLI 平级：两者都只能经 runtime 内核（ADR-10）。',
+  },
+  {
+    files: ['src/plugins/**/*.ts'],
+    forbidLayers: except('shared', 'plugins', 'config', 'mcp'),
+    reason:
+      'plugins 只做声明式 bundle 的发现与合并：允许 shared / config / mcp，不得反向依赖 runtime / tools 等上层。',
   },
   {
     files: [

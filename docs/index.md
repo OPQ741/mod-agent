@@ -86,21 +86,21 @@ flowchart LR
 
 ### `concepts/` · 原理与设计
 
-| 文档                                                                        | 回答的问题                                                                     |
-| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| [agent-loop.md](./concepts/agent-loop.md)                                   | Agent Runtime：任务状态机、核心循环、停止/恢复/预算语义                        |
-| [context-engineering.md](./concepts/context-engineering.md)                 | 代码库理解、分层检索、上下文装配与压缩、注入防护                               |
-| [system-prompt.md](./concepts/system-prompt.md)                             | 系统提示词分层（静态/动态）、提示词写法、规则注入、缓存边界                    |
-| [tools-and-extensions.md](./concepts/tools-and-extensions.md)               | 工具契约、统一执行结果、延迟加载、并行执行、MCP、Skills、人工审批策略          |
-| [code-editing.md](./concepts/code-editing.md)                               | 文件读取与编辑策略、编辑安全校验、Worktree 隔离、用户变更保护、Diff 审核       |
-| [verification-and-multiagent.md](./concepts/verification-and-multiagent.md) | 验证流水线、错误分类、Repair Loop、子 Agent 协作模式与隔离                     |
-| [autonomy.md](./concepts/autonomy.md)                                       | 自治与续跑：目标追达（/goal）、定时/自排程（/loop）、动作自动批准（Auto Mode） |
-| [dynamic-workflows.md](./concepts/dynamic-workflows.md)                     | 动态工作流：确定性脚本编排、pipeline/parallel、结构化返回、三道上限、断点续跑  |
-| [agent-teams.md](./concepts/agent-teams.md)                                 | Agent 团队：对等组队、共享任务/记忆/产出、跨会话安全（用户权威不转移）         |
-| [background-fleet.md](./concepts/background-fleet.md)                       | 后台舰队：脱终端常驻、daemon 监管、子 agent 后台化、commit/push/draft PR 收尾  |
-| [data-and-events.md](./concepts/data-and-events.md)                         | EventStream 事件模型、SQLite 持久化、检查点、一致性规则                        |
-| [model-gateway.md](./concepts/model-gateway.md)                             | Provider 适配、模型路由、提示词版本管理、结构化输出                            |
-| [observability-evaluation.md](./concepts/observability-evaluation.md)       | Trace/指标/日志/成本，以及评测体系与发布门禁                                   |
+| 文档                                                                        | 回答的问题                                                                                                 |
+| --------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| [agent-loop.md](./concepts/agent-loop.md)                                   | Agent Runtime：任务状态机、核心循环、停止/恢复/预算语义                                                    |
+| [context-engineering.md](./concepts/context-engineering.md)                 | 代码库理解、分层检索、上下文装配与压缩、注入防护                                                           |
+| [system-prompt.md](./concepts/system-prompt.md)                             | 系统提示词分层（静态/动态）、提示词写法、规则注入、缓存边界                                                |
+| [tools-and-extensions.md](./concepts/tools-and-extensions.md)               | 工具契约、统一执行结果、延迟加载、并行执行、MCP、Skills、人工审批策略                                      |
+| [code-editing.md](./concepts/code-editing.md)                               | 文件读取与编辑策略、编辑安全校验、Worktree 隔离、用户变更保护、Diff 审核                                   |
+| [verification-and-multiagent.md](./concepts/verification-and-multiagent.md) | 验证流水线、错误分类、Repair Loop、子 Agent 协作模式与隔离                                                 |
+| [autonomy.md](./concepts/autonomy.md)                                       | **设计稿（未实现）**：自治与续跑——目标追达（/goal）、定时/自排程（/loop）；动作自动批准（Auto Mode）已实现 |
+| [dynamic-workflows.md](./concepts/dynamic-workflows.md)                     | **设计稿（未实现）**：动态工作流——确定性脚本编排、pipeline/parallel、结构化返回、三道上限、断点续跑        |
+| [agent-teams.md](./concepts/agent-teams.md)                                 | **设计稿（未实现）**：Agent 团队——对等组队、共享任务/记忆/产出、跨会话安全（用户权威不转移）               |
+| [background-fleet.md](./concepts/background-fleet.md)                       | **设计稿（未实现）**：后台舰队——脱终端常驻、daemon 监管、子 agent 后台化、commit/push/draft PR 收尾        |
+| [data-and-events.md](./concepts/data-and-events.md)                         | EventStream 事件模型、SQLite 持久化、检查点、一致性规则                                                    |
+| [model-gateway.md](./concepts/model-gateway.md)                             | Provider 适配、模型路由、提示词版本管理、结构化输出                                                        |
+| [observability-evaluation.md](./concepts/observability-evaluation.md)       | Trace/指标/日志/成本，以及评测体系与发布门禁                                                               |
 
 ### `development/` · 开发者指南
 

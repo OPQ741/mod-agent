@@ -4,7 +4,7 @@
 >
 > 分工：[architecture.md](./architecture.md) 讲为什么这样分层和 ADR 的依据；[codebase-map.md](./codebase-map.md) 讲每个目录放什么、多少行、结构债在哪；本文只讲层与层之间的契约，也是 [scripts/eslint/boundaries.ts](https://github.com/OPQ741/mod-agent/blob/master/scripts/eslint/boundaries.ts) 那张规则表的人读版本。层次编号（L1–L8）以本文 §1.1 为准，architecture.md 与 codebase-map.md 不引入第二套编号。
 >
-> 写作纪律：只写今天成立的契约。还没落地的能力进 §5，不混进正文冒充现状；规则表里故意留白的借道进 §4，不写成理想态，否则 lint 永远是红的。
+> 写作纪律：只写今天成立的契约。还没落地的能力进 §5，不混进正文冒充现状；边界规则必须与 `scripts/eslint/boundaries.ts` 同步：历史借道与覆盖范围记在 §4。
 
 ## 1. 8 层与目录映射
 
@@ -17,13 +17,13 @@
 | L1 交互       | `cli/` `sdk/`                                 | 解析输入、渲染输出、审批交互               | `sdk` 只许经 runtime；`cli` 无规则 |
 | L2 编排       | `runtime/`                                    | 任务生命周期、主循环、状态机、预算、子代理 | 有                                 |
 | L3 模型       | `model/`                                      | 协议适配、流式、重试、记账                 | 有                                 |
-| L4 工具与扩展 | `tools/` `mcp/` `skills/` `plugins/` `patch/` | 能力表面、外部工具、技能、插件、编辑算法   | 有（`plugins` 未纳入）             |
+| L4 工具与扩展 | `tools/` `mcp/` `skills/` `plugins/` `patch/` | 能力表面、外部工具、技能、插件、编辑算法   | 有                                 |
 | L5 上下文     | `context/`                                    | 决定模型看到什么：提示词、规则、检索、压缩 | 有                                 |
 | L6 执行与安全 | `policy/` `sandbox/` `worktree/`              | 判定能不能做、隔离执行、工作区隔离         | 有                                 |
-| L7 持久化     | `store/`                                      | 任务、事件、会话、检查点、审批、产物       | 有（含 1 条借道）                  |
-| L8 质量与观测 | `observability/` `validation/`                | 日志、指标、验证执行与报告归一化           | 有（`validation` 含 1 条借道）     |
+| L7 持久化     | `store/`                                      | 任务、事件、会话、检查点、审批、产物       | 有                                 |
+| L8 质量与观测 | `observability/` `validation/`                | 日志、指标、验证执行与报告归一化           | 有                                 |
 
-`config/` 与 `shared/` 不在这 8 层里。`shared/` 是唯一叶子层：所有层都能 import 它，它只 import 自己。`config/` 是横切的装配输入（分层合并语义见 [security.md §4.1](../security.md)），由 `cli`、`runtime`、`policy`、`model` 各自读取；规则表把它和 `observability`、`patch`、`skills`、`worktree` 归进"只许依赖 shared"一组。
+`config/` 与 `shared/` 不在这 8 层里。`shared/` 是唯一叶子层：所有层都能 import 它，它只 import 自己。`config/` 是横切的装配输入（分层合并语义见 [security.md §4.1](../security.md)），由 `cli`、`runtime`、`policy`、`sandbox` 各自读取（`model` 不再依赖它，端点校验与档案模型已在 shared）；规则表把它和 `observability`、`patch`、`skills`、`worktree` 归进"只许依赖 shared"一组。
 
 ### 1.2 依赖方向
 
@@ -51,7 +51,6 @@ flowchart TD
 图里只画允许的边，不含全部真实数据流。两条容易记错：
 
 - `L4 → L6`：工具执行器要拿策略判定，但工具本身不碰 `sandbox`（规则表明确禁 `tools` import `sandbox`）——命令类工具把 `CommandRequest` 交给 runtime，由 runtime 转给 sandbox。
-- `L8 → L4`：`validation/runner` 复用 `tools/builtin/command` 的失败摘要函数，这是 §4 记的借道，并非设计意图。
 
 ## 2. 逐层契约
 
@@ -78,14 +77,14 @@ flowchart TD
 ### 2.3 L3 · 模型（`model/`）
 
 - **对外接口**：`ModelGateway`、`ModelProvider` 契约（`capabilities` / `generate` / `generateStream`）、`AnthropicProvider`、`OpenAICompatProvider`、`ScriptedProvider`、`resolveModelProfile`、`resolveContextWindowTokens`、`estimateCost`、`DEFAULT_PRICING`。
-- **禁止依赖**：只许 `shared` 与 `config`（`profiles.ts` 读 `HttpUrlSchema`、写用户设置，见 §4）。
+- **禁止依赖**：只许 `shared`（与 `model` 自身）。
 - **失败语义**：`MODEL_TIMEOUT` / `MODEL_RATE_LIMIT` / `MODEL_NETWORK` / `MODEL_AUTH_FAILED` / `MODEL_BAD_REQUEST` / `MODEL_INVALID_OUTPUT` / `MODEL_EXHAUSTED` 走统一重试与分类；`MODEL_STREAM_INTERRUPTED` 不可重试——增量已经吐出去了，重放会让用户看到重复的半段文本，它唯一的价值是携带 `details.toolCalls` 交给主循环补配对后继续，且每任务最多恢复一次。
 - **可观测事件**：不 emit。`retry.api` 的载荷由 `RetryEvent` 定义，gateway 只回调，由 runtime 落成事件。
 
 ### 2.4 L4 · 工具与扩展（`tools/` `mcp/` `skills/` `plugins/` `patch/`）
 
 - **对外接口**：`ToolRegistry`（`register` / `registerWithLengthCheck` / `assemble`）、`ToolExecutor`、`AgentTool` 契约（`name` / `description` / `inputSchema` / `risk` / `idempotency` / `streamsOutput` / `execute`）、内置工具工厂（`repo.*`、`command.run`、`test.run`、`plan.*`、`tool_search`、`agent.spawn`）、`EditEngine`、`diffText`、`formatUnifiedDiff`。
-- **禁止依赖**：`tools` 不得 import `runtime` / `sandbox` / `store`；`patch` 与 `skills` 只许 `shared`。`plugins` 见 §4——它今天没有规则兜住。
+- **禁止依赖**：`tools` 不得 import `runtime` / `sandbox` / `store`；`patch` 与 `skills` 只许 `shared`；`plugins` 只许 `shared` / `config` / `mcp`。
 - **失败语义**：`TOOL_TIMEOUT` / `TOOL_PERMISSION_DENIED` / `TOOL_SCHEMA_INVALID` / `TOOL_NOT_FOUND` / `TOOL_CANCELLED` / `TOOL_FAILED`；编辑类另有 `PATCH_CONFLICT` / `EDIT_NOT_FOUND` / `EDIT_NOT_UNIQUE` / `READ_BEFORE_EDIT` / `MTIME_CHANGED` / `FILE_TOO_LARGE`。工具错误一律转成 `is_error: true` 的 `tool_result` 回喂模型，不向上抛穿循环。
 - **可观测事件**：不 emit。`tool.started` / `tool.progress` / `tool.completed` 由 loop 按执行结果发；`tool.progress` 只对声明 `streamsOutput` 的工具开，且节流后落库。
 - **外部工具的默认值**：MCP server 没声明风险时，一律 `risk: "external_side_effect"` + `idempotency: "non_idempotent"`，即最严档。这是 fail-closed：协议本身不 enforce 安全，consent 必须由实现方做。
@@ -108,14 +107,14 @@ flowchart TD
 ### 2.7 L7 · 持久化（`store/`）
 
 - **对外接口**：`Store`（任务、租约、事件、会话消息、检查点、审批、工具调用、产物八组方法）、`createStore`、`SqliteStore`、`MemoryStore`、`VersionConflictError`。
-- **禁止依赖**：只许 `shared`（以及待消除的 `model` 类型借道，见 §4）。上层逻辑不得下沉进持久化层——store 不判断"该不该存"，只保证"存了就一致"。
+- **禁止依赖**：只许 `shared`。上层逻辑不得下沉进持久化层——store 不判断"该不该存"，只保证"存了就一致"。
 - **失败语义**：`VersionConflictError` 表示乐观锁冲突，本次转换作废、由调用方重读重试；SQLite 打不开时进 degraded 模式并记原因，任务仍能跑，但交付报告必须写明持久化降级。
 - **可观测事件**：不 emit，只持久化。`checkpoint.created` 由 loop 发。硬约束：`append` 与 `transition` 同事务、`(task_id, seq)` 唯一、审批与 `parameter_hash` 绑定且只生效一次。
 
 ### 2.8 L8 · 质量与观测（`observability/` `validation/`）
 
 - **对外接口**：`Logger`、`Metrics`、`noopLogger`、`buildTaskTrace`（事件流 → Agent Trace 投影，纯函数）、`buildTaskEnvironment`（运行指纹，纯函数）、`detectAnomalies`（trace 上的离线异常检测，纯函数）、`diffTaskTraces`（两次运行的行为对比，纯函数）；`runChecks`、`mapAcceptance`、`summarizeReport`。
-- **禁止依赖**：`observability` 只许 `shared`；`validation` 许 `shared` + `tools`（借道，见 §4）。
+- **禁止依赖**：`observability` 只许 `shared`；`validation` 只许 `shared`（失败摘要已下沉 `shared/failure-summary`）。
 - **失败语义**：检查失败映射为 `TYPECHECK_FAILED` / `LINT_FAILED` / `TEST_FAILED` / `BUILD_FAILED`；被策略拦下的检查记 `blocked` 并把整体判为 `partial`——"没跑"不算"通过"，这条在交付报告里必须显式写出。
 - **可观测事件**：不 emit。`validation.started` / `validation.completed` 由 loop 发。
 
@@ -132,9 +131,9 @@ flowchart TD
 7. 有副作用的工具必须声明 `risk` 与 `idempotency`；外部工具未声明时按最严档处理。
 8. 非幂等动作结果未知时不重试，记 `outcome_unknown`，由恢复流程查证。
 
-## 4. 已知借道与未覆盖目录
+## 4. 历史借道与覆盖范围
 
-四条借道已于 2026-12-15 全部消除（T3）：跨层类型各自找到了归宿，边界规则随之收紧，`eslint` 不再需要为它们留白。剩下一个没被纳入 `ALL_LAYERS` 的目录。
+四条借道已于 2026-12-15 全部消除（T3）：跨层类型各自找到了归宿，边界规则随之收紧，`eslint` 不再需要为它们留白。`plugins/` 也已补进 `ALL_LAYERS`，`src/` 下 18 个目录现在全部在规则表内，没有已知借道。
 
 | 原借道               | 归宿                                                                                | 现状                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
@@ -143,11 +142,9 @@ flowchart TD
 | `validation → tools` | 失败摘要 → `shared/failure-summary.ts`（依赖 `shared/output-notice.ts`）            | 已消除：`validation/runner` 改指 shared                                                   |
 | `model → config`     | 端点校验 → `shared/url.ts`；档案模型 → `shared/model-profiles.ts`；落盘副作用归 cli | 已消除：`profiles.ts` 只 re-export 纯 schema / 解析辅助，写盘由 cli 调 `saveUserSettings` |
 
-`model → config` 这一条没法靠搬文件消灭：`HttpUrlSchema` 搬走只解决了"读规则"，真正的问题是配置落盘与投影都在 config 层。配置文件路径、合并语义、写失败的报错是 config 的职责，让它反向依赖 model 是明确的层间错误，搬到 shared 也无法改善。所以拆成两半：model 只保留 shared 里的档案 schema 与纯解析辅助，config 负责读取、投影与落盘。
+`model → config` 这一条没有靠搬文件解决：`HttpUrlSchema` 搬到 shared 只解决了"读规则"，真正的问题是配置落盘与投影都在 config 层。配置文件路径、合并语义、写失败的报错是 config 的职责，让它反向依赖 model 是明确的层间错误。最终拆成两半：model 只保留 shared 里的档案 schema 与纯解析辅助，config 负责读取、投影与落盘。
 
-| 位置                  | 现状                                                            | 消除动作                                                             | 验收                         |
-| --------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------- | ---------------------------- |
-| `plugins/` 未纳入规则 | 不在 `ALL_LAYERS` 里，今天 import 不受限；实际依赖 config + mcp | 加 `'plugins'` 到 `ALL_LAYERS`，规则允许 `shared` / `config` / `mcp` | 新增反向 import 时 lint 报错 |
+`plugins/` 的覆盖动作（已落地）：把 `'plugins'` 加进 `scripts/eslint/boundaries.ts` 的 `ALL_LAYERS`，并补一条规则允许 `shared` / `config` / `mcp`；新增反向 import 时 lint 会报错。
 
 `cli` 没有反向依赖规则是刻意的，不进这张表：它是装配器，必须能触达各层。需要守住的是"不在这里写业务逻辑"：判断、执行、持久化都要在对应层里。
 

@@ -30,7 +30,7 @@ node dist/cli/main.js --version  # 冒烟：入口可启动
 node dist/cli/main.js doctor     # 只读自检：配置 / 存储 / 沙箱 / 工具 / 凭证
 ```
 
-首次交互运行会在终端里引导选择 provider、粘贴 API Key、填 Base URL（OpenAI 兼容）与模型 id。两个文件分工固定：`~/.mod/credentials` 只存 Key（`0600`，不回显，也可用 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` 覆盖）；`provider` / `baseUrl` / `model` 写进 `~/.mod/settings.json`。
+首次交互运行会在终端里引导选择 provider、粘贴 API Key、填 Base URL（OpenAI 兼容）与模型 id。两个文件分工固定：`~/.mod/credentials.json` 只存 Key（`0600`，不回显，也可用 `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` 覆盖）；`provider` / `baseUrl` / `model` 写进 `~/.mod/settings.json`。
 
 模型、后端与端点都可以在命令行临时指定，不必改配置文件：
 
@@ -38,7 +38,7 @@ node dist/cli/main.js doctor     # 只读自检：配置 / 存储 / 沙箱 / 工
 node dist/cli/main.js --provider openai-compat --base-url https://api.deepseek.com/v1 --model deepseek-chat
 ```
 
-三个参数只覆盖本次进程；API Key 仍然只从环境变量或 `~/.mod/credentials` 读取，**不作为命令行参数**（否则会进进程列表与 shell history）。想长期生效，把 `model` / `provider` / `baseUrl` 写进 `settings.json`。
+三个参数只覆盖本次进程；API Key 仍然只从环境变量或 `~/.mod/credentials.json` 读取，**不作为命令行参数**（否则会进进程列表与 shell history）。想长期生效，把 `model` / `provider` / `baseUrl` 写进 `settings.json`。
 
 不接真实模型也能跑：`--script <file>` 按文件里的决策序列离线回放，测试全部依赖这条通道，所以 `pnpm test` 不需要网络与 API Key。
 

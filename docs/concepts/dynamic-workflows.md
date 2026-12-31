@@ -1,5 +1,7 @@
 # Dynamic Workflows · 用确定性脚本编排 Agent 舰队
 
+> **状态：设计稿，尚未实现。** 本文描述的是 [roadmap.md](../roadmap.md) Phase 7/8 的规划能力，`src/` 中没有任何对应实现（`/goal`、`/loop`、`/bg`、`/schedule`、动态工作流、Agent Teams 目前都不可用）。文中引用的 Claude Code 命令、路径与环境变量仅作对标证据，不是 mod-agent 的现有行为。
+
 > 对于需要拆分成大量子任务的工作，可以用脚本明确任务列表、依赖关系、并发上限和结束条件，再交给运行时调度。这样同一份输入可以按相同规则执行，预算和并发限制也由代码控制。
 
 [verification-and-multiagent.md](./verification-and-multiagent.md) 介绍了主 Agent 委派、协调器分派 worker 和点对点协作等模式。这些模式适合任务边界清晰、规模有限的工作。当任务涉及大量文件、依赖链审查或批量候选核实时，完全依赖模型逐轮决定调度会带来几个问题：

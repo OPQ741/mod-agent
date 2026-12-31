@@ -40,11 +40,11 @@ Agent 完成后提供 diff 和验证记录；是否接受变更由开发者决�
 ### 1.2 任务模式
 
 - `ask`：只读分析，禁止写文件或执行有副作用命令；
-- `plan`：只探索并给出计划，不改文件；
+- `plan`：只读探索并提交结构化计划，模型调用 `plan.exit_plan_mode` 提交后退出只读态（`--mode plan` 下同一任务按 `edit` 继续）；
 - `edit`：允许工作区文件变更，验证后等待人审阅；
-- `autopilot`：在明确权限策略与预算内自动循环修复，仍不能跳过强制审批点。
+- `autopilot`：保留的模式值，当前与 `edit` 共用同一执行路径，不会自动获得额外权限。
 
-四档越靠后，Agent 可自动执行的动作越多；`autopilot` 仍受预算和强制审批规则约束，不会自动获得额外权限。新任务默认使用 `plan` 模式——任务模式决定工作流程，`permissionMode` 决定动作的授权方式，管理员和用户设定的权限边界始终高于模型的决定。用户侧的切换方式与典型用法见 [usage.md](./usage.md)。
+前两档（`ask` / `plan`）限制工具面，`edit` / `autopilot` 落进同一执行路径。新任务默认使用 `plan` 模式——任务模式决定工作流程，`permissionMode`（`default` / `acceptEdits` / `plan` / `auto` / `dontAsk` / `bypassPermissions`）决定动作的授权方式，管理员和用户设定的权限边界始终高于模型的决定。`permissionMode: "auto"` 的确定性分类器（`policy/classifier.ts`）已实现；更上层的自治循环（`/goal`、`/loop`、`/bg`）仍是未实现的设计稿，见 [roadmap.md](../roadmap.md)。用户侧的切换方式与典型用法见 [usage.md](./usage.md)。
 
 ### 1.3 一次任务怎样算成功
 

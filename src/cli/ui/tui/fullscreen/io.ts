@@ -19,7 +19,7 @@ import { createSystemLoadSampler, type SystemLoad, type SystemLoadSampler } from
 import { selectSymbols, type Symbols } from '../../shared/symbols'
 import { applyBoardEvent, classifyTool, createTaskBoard, type TaskBoardState } from '../task-board'
 import { formatApprovalReason, formatToolFailure } from '../../output/render'
-import { describeTaskWarning } from '../../output/presenters/task-presenter'
+import { describeTaskWarning } from '../../output/presenters/vocabulary'
 import { stripAnsi } from '../../shared/text'
 import {
   LINE_TRUNCATION_MARKER,

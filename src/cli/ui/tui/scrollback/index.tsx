@@ -26,7 +26,7 @@ import { logoFor, logoWidth } from '../logo'
 import { selectSymbols, type Symbols } from '../../shared/symbols'
 import { createMarkdownStream, type MarkdownStream } from '../markdown'
 import { formatTaskFailure, formatToolFailure, validationStatusLabel } from '../../output/render'
-import { describeTaskWarning } from '../../output/presenters/task-presenter'
+import { describeTaskWarning } from '../../output/presenters/vocabulary'
 import {
   applyBoardEvent,
   boardReadSummary,

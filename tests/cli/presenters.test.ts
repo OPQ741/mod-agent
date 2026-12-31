@@ -2,7 +2,7 @@
  * text presenter 分发的穷尽性与既有兜底行为。
  *
  * - `TASK_EVENT_TYPES` 里每个事件类型都必须有显式路由（新增类型时 `Record<TaskEventType, …>`
- *   编译就会提醒补样例；`presenters/index.ts` 的 switch 有 never 哨兵）；
+ *   编译就会提醒补样例；`project.ts` 的 switch 有 never 哨兵）；
  * - 契约内事件都有专属人读路由，不落回通用 `[type] payload` 兜底；
  * - 契约外的未知事件不抛错，仍输出类型与载荷。
  */
